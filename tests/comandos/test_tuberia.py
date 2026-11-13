@@ -18,27 +18,38 @@ a cada fuente falsa.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
+import psycopg
 import pytest
 
+from tests.apoyo import servidor_concesiones
 from tests.apoyo.conexiones import dsn_de_la_base, no_abre
 from tests.apoyo.registro import capturado
 from tests.comandos.test_barrido import FuenteFalsa, registros
 from tests.comandos.test_barrido_boe import BoeFalso
+from tests.comandos.test_proyeccion import _cargar_dia_pequeno_en_l0
+from tests.db.test_entidades import F_UTE, _concesiones, _fila, _sembrar
 
-from boe_agent.comandos import registro, tuberia
+from boe_agent.comandos import cola, proyeccion, registro, tuberia
 from boe_agent.db import cerrojo, corridas
 from boe_agent.db import cola as db_cola
+from boe_agent.db import convocantes as db_convocantes
+from boe_agent.db import entidades as db_entidades
+from boe_agent.db import organos as db_organos
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, EstadoDelEsquema, aplicar
 from boe_agent.db.taxonomias import cargar
 from boe_agent.dominio.calendario import dias_del_rango
+from boe_agent.dominio.tipo_entidad import organismos_fuera
 from boe_agent.fuentes import bdns
+from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.red.cliente import Cliente
 
 pytestmark = pytest.mark.db
@@ -215,6 +226,37 @@ def _toda_la_cola(conn) -> list[dict]:
     return _consultar(conn, "SELECT * FROM cola_de_trabajo ORDER BY fuente, ventana")
 
 
+def _organizaciones(dia: str, desde: int, cuantas: int) -> list[dict]:
+    """`cuantas` organizaciones reales del fixture de 2026-09-03 a partir de la
+    número `desde`, con `fechaConcesion` reescrita a `dia`: proyectan limpias,
+    a diferencia de `registros()`, cuyos registros sintéticos acaban todos en
+    cuarentena (`CuarentenaExcesiva`)."""
+    organizaciones = [
+        {**r, "fechaConcesion": dia}
+        for r in servidor_concesiones.registros_del_dia()
+        if not es_persona_fisica(r)
+    ]
+    return organizaciones[desde:desde + cuantas]
+
+
+def _concesiones_del_dia(conn, dia: str) -> int:
+    [fila] = _consultar(
+        conn, "SELECT count(*) AS n FROM concesion WHERE fecha_concesion = %s AND valid_to IS NULL",
+        (_d(dia),),
+    )
+    return fila["n"]
+
+
+def _proyectadas(eventos, fuente: str) -> list[str]:
+    """Las ventanas de `fuente` que la corrida proyectó, por sus eventos
+    `proyeccion.ventana`."""
+    return [e["ventana"] for e in eventos.de("proyeccion.ventana") if e["fuente"] == fuente]
+
+
+def _claves(informe: tuberia.Informe) -> set[str]:
+    return {a.clave for a in informe.avisos}
+
+
 # --- El esquema ------------------------------------------------------------
 
 
@@ -288,9 +330,8 @@ def test_las_ventanas_acaban_ayer_en_madrid(conn, correr):
     assert (boe_fila["desde"], boe_fila["hasta"]) == ("2026-11-10", "2026-11-12")
     assert boe.sumarios_pedidos == ["2026-11-10", "2026-11-11", "2026-11-12"]
     assert _corrida(conn, informe.corrida_id)["cuentas"]["profunda"]["hasta"] == "2026-07-15"
-    # Task 6 no proyecta todavía: cada fuente lleva su lista sin tocar.
-    assert bdns_fila["proyeccion_terminada"] is False
-    assert bdns_fila["corte_de_proyeccion"] is None
+    assert bdns_fila["proyeccion_terminada"] is True
+    assert bdns_fila["corte_de_proyeccion"] is not None
 
 
 def test_una_cola_vacia_no_se_carga_sola(conn, correr):
@@ -612,6 +653,323 @@ def test_la_segunda_corrida_del_dia_no_repite_la_semanal_ni_los_avisos(conn, cor
     assert not {a.clave for a in segunda.avisos if a.nuevo} & nuevos_en_la_primera
 
 
+def test_un_paso_que_falla_al_planear_es_paso_fallido_con_su_fila(conn, correr, monkeypatch):
+    """Lo que el diseño deja abierto y Task 7 decide: una excepción al planear
+    (aquí, `rebarrer`) es un paso fallido de su fuente, la corrida queda
+    `fallida` con su fila y el otro libro sigue."""
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
+
+    def roto(*args, **kwargs):
+        raise RuntimeError("marca-del-plan")
+
+    monkeypatch.setattr(cola, "rebarrer", roto)
+
+    informe = correr(Fabrica(FuenteFalsa(), _boe_tranquilo("2026-11-10", "2026-11-12")))
+
+    assert informe.resultado == "fallida"
+    assert "paso_fallido:bdns:plan:RuntimeError" in _claves(informe)
+    assert _fuente(conn, informe.corrida_id, "bdns")["pasadas"] == 0
+    assert all(_cola(conn, "boe")[v]["estado"] == "hecho" for v in _isos("2026-11-10", "2026-11-12"))
+    assert "marca-del-plan" not in json.dumps(_corrida(conn, informe.corrida_id), default=str)
+
+
+# --- La proyección ---------------------------------------------------------
+
+
+def test_se_proyecta_el_dia_que_l0_toco_y_no_el_que_no(conn, correr):
+    """DT2-5. Sin proyección anterior, la primera corrida proyecta lo que ella
+    misma trajo: el 2026-11-05, guardado antes de empezar, no. La segunda lee
+    desde el corte de la primera y, sin nada nuevo en la fuente, no proyecta
+    nada."""
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    _cargar_dia_pequeno_en_l0(conn, ventana="2026-11-05", cuantos=5)
+    fuente = FuenteFalsa({
+        "2026-11-05": _organizaciones("2026-11-05", 0, 5),
+        "2026-11-12": _organizaciones("2026-11-12", 5, 5),
+    })
+
+    primera = correr(Fabrica(fuente, BoeFalso()))
+
+    fila = _fuente(conn, primera.corrida_id, "bdns")
+    assert fila["corte_de_proyeccion"] is not None
+    assert fila["proyeccion_terminada"] is True
+    assert fila["sin_proyectar"] == []
+    assert _concesiones_del_dia(conn, "2026-11-05") == 0
+    assert _concesiones_del_dia(conn, "2026-11-12") == 5
+
+    with capturado() as eventos:
+        segunda = correr(Fabrica(fuente, BoeFalso()), ahora=SABADO)
+
+    assert _proyectadas(eventos, "bdns") == []
+    fila = _fuente(conn, segunda.corrida_id, "bdns")
+    assert fila["proyeccion_terminada"] is True
+    assert fila["corte_de_proyeccion"] > _fuente(conn, primera.corrida_id, "bdns")["corte_de_proyeccion"]
+
+
+def test_un_dia_en_cuarentena_excesiva_pasa_a_la_corrida_siguiente(conn, correr, monkeypatch):
+    """R6. Un día cuyos registros acaban todos en cuarentena no se proyecta:
+    queda en `sin_proyectar` y es un aviso nuevo. Arreglada la causa, la
+    corrida siguiente lo proyecta aunque L0 no se haya movido. El día por
+    proyectar es lo único que separa la primera corrida de `al_dia`."""
+    _sembrar_cola(conn, "bdns", "2026-11-09", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-09", "2026-11-09")
+    fuente = FuenteFalsa({"2026-11-12": registros(_d("2026-11-12"), 3)})
+    boe = _boe_tranquilo("2026-11-10", "2026-11-13")
+
+    primera = correr(Fabrica(fuente, boe))
+
+    fila = _fuente(conn, primera.corrida_id, "bdns")
+    assert fila["sin_proyectar"] == ["2026-11-12"]
+    assert fila["proyeccion_terminada"] is True
+    assert tuberia.Aviso("sin_proyectar:bdns:2026-11-12", nuevo=True) in primera.avisos
+    assert primera.resultado == "incompleta"
+
+    monkeypatch.setattr(proyeccion, "UMBRAL_CUARENTENA", 1.0)
+    with capturado() as eventos:
+        segunda = correr(Fabrica(fuente, boe), ahora=SABADO)
+
+    assert _proyectadas(eventos, "bdns") == ["2026-11-12"]
+    assert _fuente(conn, segunda.corrida_id, "bdns")["sin_proyectar"] == []
+    assert "sin_proyectar:bdns:2026-11-12" not in _claves(segunda)
+    assert segunda.resultado == "al_dia"
+
+
+def test_un_dia_arrastrado_sobrevive_a_una_corrida_que_salta_la_fuente(conn, correr, monkeypatch):
+    """§2.3: una fuente que no proyecta escribe la lista anterior sin tocarla.
+    La primera corrida arrastra un día; la segunda del día bloquea BDNS y lo
+    sigue arrastrando; la tercera la omite por el bloqueo y escribe la misma
+    lista; la del día siguiente, con la causa arreglada, lo proyecta."""
+    _sembrar_cola(conn, "bdns", "2026-11-09", "2026-11-09")
+    fuente = FuenteFalsa({"2026-11-12": registros(_d("2026-11-12"), 3)})
+
+    primera = correr(Fabrica(fuente, BoeFalso()))
+    assert _fuente(conn, primera.corrida_id, "bdns")["sin_proyectar"] == ["2026-11-12"]
+
+    fuente.alterar = _bloquear_la_sonda(1)
+    segunda = correr(Fabrica(fuente, BoeFalso()))
+    assert _fuente(conn, segunda.corrida_id, "bdns")["parada"] == "bloqueo"
+
+    tercera = correr(Fabrica(fuente, BoeFalso()))
+
+    fila = _fuente(conn, tercera.corrida_id, "bdns")
+    assert fila["omitida"] == "bloqueo de hoy"
+    assert fila["sin_proyectar"] == ["2026-11-12"]
+    assert (fila["proyeccion_terminada"], fila["corte_de_proyeccion"]) == (False, None)
+    assert "sin_proyectar:bdns:2026-11-12" in _claves(tercera)
+
+    fuente.alterar = None
+    monkeypatch.setattr(proyeccion, "UMBRAL_CUARENTENA", 1.0)
+    cuarta = correr(Fabrica(fuente, BoeFalso()), ahora=SABADO)
+
+    assert _fuente(conn, cuarta.corrida_id, "bdns")["sin_proyectar"] == []
+
+
+def test_un_error_de_psycopg_al_proyectar_no_lleva_su_mensaje(conn, correr, monkeypatch, capsys):
+    """`CODING_STANDARDS.md`, *Exception text in events and rows*: el día queda
+    por proyectar con su clase y su SQLSTATE, y el mensaje no llega a la
+    salida, al registro ni a la fila."""
+    _sembrar_cola(conn, "bdns", "2026-11-09", "2026-11-09")
+    fuente = FuenteFalsa({"2026-11-12": _organizaciones("2026-11-12", 0, 5)})
+    real = proyeccion.proyectar
+
+    def con_fallo(conn_, desde, hasta, **kwargs):
+        if desde == _d("2026-11-12"):
+            raise psycopg.errors.CheckViolation("marca-secreta-123")
+        return real(conn_, desde, hasta, **kwargs)
+
+    monkeypatch.setattr(proyeccion, "proyectar", con_fallo)
+
+    with capturado() as eventos:
+        informe = correr(Fabrica(fuente, BoeFalso()))
+    salida = capsys.readouterr()
+
+    assert _fuente(conn, informe.corrida_id, "bdns")["sin_proyectar"] == ["2026-11-12"]
+    assert re.search(r"bdns 2026-11-12: CheckViolation( \(sqlstate 23514\))?$", salida.out, re.M)
+    fila = json.dumps(_corrida(conn, informe.corrida_id), default=str)
+    for texto in (salida.out, salida.err, eventos.texto, fila):
+        assert "marca-secreta-123" not in texto
+
+
+# --- Los recomputos --------------------------------------------------------
+
+
+def test_una_parada_dura_al_recomputar_es_parada_dura_y_no_sigue(conn, correr, monkeypatch):
+    """DT2-10. Los recomputos corren aunque la proyección no escribiera nada.
+    Una `ParadaDura` en el primero de BDNS para los que le siguen; el BOE
+    recomputa igual."""
+    _sembrar_cola(conn, "bdns", "2026-11-09", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-09", "2026-11-09")
+
+    def menguada(conn_):
+        raise db_entidades.DimensionMenguada("la dimensión menguó")
+
+    convocantes: list[int] = []
+    organos: list[int] = []
+    organos_de_verdad = db_organos.proyectar_organos
+
+    def contar_organos(conn_):
+        organos.append(1)
+        return organos_de_verdad(conn_)
+
+    monkeypatch.setattr(db_entidades, "proyectar_entidades", menguada)
+    monkeypatch.setattr(db_convocantes, "proyectar_convocantes", lambda conn_: convocantes.append(1))
+    monkeypatch.setattr(db_organos, "proyectar_organos", contar_organos)
+
+    informe = correr(Fabrica(FuenteFalsa(), _boe_tranquilo("2026-11-10", "2026-11-12")))
+
+    assert (informe.resultado, informe.salida) == ("parada_dura", 1)
+    assert "parada_dura:bdns:DimensionMenguada" in _claves(informe)
+    assert _fuente(conn, informe.corrida_id, "bdns")["parada_dura"] == "DimensionMenguada"
+    assert convocantes == []
+    assert organos == [1]
+
+
+# --- La puerta -------------------------------------------------------------
+
+
+def test_menos_vigentes_que_lapidas_falla_la_puerta(conn, correr, monkeypatch):
+    """F6. Una concesión vigente se cierra durante la proyección sin que su
+    resumen la cuente como lápida: hay menos vigentes que antes menos las
+    lápidas, y la corrida no puede publicar."""
+    sembradas = _concesiones(F_UTE)[:3]
+    _sembrar(conn, sembradas)
+    conn.commit()
+    _sembrar_cola(conn, "bdns", "2026-11-09", "2026-11-09")
+    # El día se proyecta sin escribir ninguna concesión: todo a cuarentena,
+    # con el umbral abierto para que no sea `CuarentenaExcesiva`.
+    monkeypatch.setattr(proyeccion, "UMBRAL_CUARENTENA", 1.0)
+    fuente = FuenteFalsa({"2026-11-12": registros(_d("2026-11-12"), 3)})
+    real = proyeccion.proyectar
+
+    def y_cierra_una(conn_, desde, hasta, **kwargs):
+        resumen = real(conn_, desde, hasta, **kwargs)
+        conn_.execute(
+            "UPDATE concesion SET valid_to = now() WHERE id = %s AND valid_to IS NULL",
+            (sembradas[0].id,),
+        )
+        conn_.commit()
+        return resumen
+
+    monkeypatch.setattr(proyeccion, "proyectar", y_cierra_una)
+
+    informe = correr(Fabrica(fuente, BoeFalso()))
+
+    assert informe.resultado == "fallida"
+    assert "menguada:concesiones" in _claves(informe)
+    assert "menguada:contratos" not in _claves(informe)
+
+
+# --- Los avisos ------------------------------------------------------------
+
+
+def test_un_q_de_la_lista_de_fuera_no_es_aviso_y_otro_si_una_vez(conn, correr):
+    """R3. Dos organismos `Q` sin tipo por encima del listón: el que está en
+    `tipo_entidad_fuera.csv` no es aviso; el otro sí, nuevo la primera vez."""
+    apartado = sorted(organismos_fuera())[0]
+    base = _concesiones(F_UTE)[0]
+
+    def q(i: int, nif: str):
+        return _fila(
+            base, i, nif_beneficiario=nif,
+            beneficiario_raw=f"{nif} ORGANISMO DE PRUEBA (SINTETICO)",
+            id_persona=base.id_persona + i * 1_000_000,
+            importe=Decimal("2000000.00"), ayuda_equivalente=Decimal("2000000.00"),
+            ayuda_supera_importe=False,
+        )
+
+    _sembrar(conn, [q(301, apartado), q(302, "Q2826004J")])
+    db_entidades.proyectar_entidades(conn)
+    conn.commit()
+
+    primera = correr(Fabrica(FuenteFalsa(), BoeFalso()))
+    segunda = correr(Fabrica(FuenteFalsa(), BoeFalso()), ahora=SABADO)
+
+    def de_q(informe):
+        return {a for a in informe.avisos if a.clave.startswith("q_sin_clasificar:")}
+
+    assert de_q(primera) == {tuberia.Aviso("q_sin_clasificar:Q2826004J", nuevo=True)}
+    assert de_q(segunda) == {tuberia.Aviso("q_sin_clasificar:Q2826004J", nuevo=False)}
+
+
+def test_dos_dias_que_fallan_igual_son_fallos_en_serie(conn, correr):
+    """`pendientes.md`: dos días de una pasada que fallan con la misma clase
+    son un aviso, no dos líneas sueltas."""
+    _sembrar_cola(conn, "bdns", "2026-11-11", "2026-11-11")
+
+    def cortar(peticion, cuerpo):
+        raise httpx.ConnectError("")
+
+    informe = correr(Fabrica(FuenteFalsa(alterar=cortar), BoeFalso()))
+
+    cola_bdns = _cola(conn, "bdns")
+    assert [cola_bdns[v]["estado"] for v in ("2026-11-11", "2026-11-12")] == ["fallido"] * 2
+    assert "fallos_en_serie:bdns:ConnectError" in _claves(informe)
+
+
+def test_el_mismo_dia_parado_tres_corridas_es_parada_repetida(conn, correr):
+    """Departure 13: esta corrida y las dos anteriores pararon BDNS en el mismo
+    día."""
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+
+    def bloquear_el_diez(peticion, cuerpo):
+        if peticion.page_size == 1 and peticion.ventana == "2026-11-10":
+            return httpx.Response(200, content=b"<html>Rechazada</html>")
+        return cuerpo
+
+    fuente = FuenteFalsa(alterar=bloquear_el_diez)
+
+    informes = [correr(Fabrica(fuente, BoeFalso()), ahora=ahora)
+                for ahora in (VIERNES, SABADO, DOMINGO)]
+
+    for informe in informes:
+        assert _fuente(conn, informe.corrida_id, "bdns")["dia_parado"] == "2026-11-10"
+    clave = "parada_repetida:bdns:2026-11-10"
+    assert clave not in _claves(informes[1])
+    assert tuberia.Aviso(clave, nuevo=True) in informes[2].avisos
+
+
+# --- aviso.txt -------------------------------------------------------------
+
+
+def test_una_corrida_al_dia_deja_el_aviso_vacio_y_sale_0(conn, correr, tmp_path):
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
+    aviso = tmp_path / tuberia.FICHERO_AVISO
+    aviso.write_text("el aviso de ayer", encoding="utf-8")
+
+    informe = correr(Fabrica(FuenteFalsa(), _boe_tranquilo("2026-11-10", "2026-11-12")))
+
+    assert (informe.resultado, informe.salida) == ("al_dia", 0)
+    assert aviso.read_text(encoding="utf-8") == ""
+
+
+def test_una_corrida_incompleta_escribe_el_aviso(conn, correr, tmp_path):
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
+    fuente = FuenteFalsa(alterar=_bloquear_la_sonda(2))
+
+    informe = correr(Fabrica(fuente, _boe_tranquilo("2026-11-10", "2026-11-12")))
+
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert (informe.resultado, informe.salida) == ("incompleta", 1)
+    assert texto.startswith(f"boe-agent: corrida {informe.corrida_id} incompleta")
+    assert len(texto) <= 400
+
+
+def test_el_informe_acaba_con_los_avisos_y_los_dias_sin_proyectar(conn, correr, capsys):
+    _sembrar_cola(conn, "bdns", "2026-11-09", "2026-11-09")
+    fuente = FuenteFalsa({"2026-11-12": registros(_d("2026-11-12"), 3)})
+
+    informe = correr(Fabrica(fuente, BoeFalso()))
+
+    lineas = capsys.readouterr().out.splitlines()
+    nuevos = sum(1 for a in informe.avisos if a.nuevo)
+    cabecera = lineas.index(f"avisos ({len(informe.avisos)}, {nuevos} nuevos):")
+    assert "  * nuevo: sin_proyectar:bdns:2026-11-12" in lineas[cabecera + 1:]
+    assert lineas[-1] == "sin proyectar: bdns 2026-11-12: CuarentenaExcesiva"
+
+
 # --- El punto de entrada ---------------------------------------------------
 
 
@@ -654,6 +1012,32 @@ def test_main_con_el_cerrojo_tomado_sale_con_3(conexion_bd, dsn_contenedor, monk
 
     assert salida.value.code == registro.SALIDA_CORRIDA_EN_CURSO
     assert eventos.de("comando.fin")[0]["salida"] == registro.SALIDA_CORRIDA_EN_CURSO
+
+
+def test_main_cuando_la_corrida_revienta_deja_el_aviso_con_la_clase(
+    conexion_bd, dsn_contenedor, monkeypatch, tmp_path
+):
+    """Lo que no es un paso (un lector entre pasos, `registrar`) acaba la
+    corrida sin fila. `aviso.txt` lo dice igual, con la clase y sin el
+    mensaje, para que el envoltorio no publique el aviso de ayer."""
+    monkeypatch.setenv("BOE_AGENT_DSN", dsn_de_la_base(dsn_contenedor, conexion_bd.info.dbname))
+    monkeypatch.setenv(tuberia.VARIABLE_IMAGEN, "abc1234")
+    monkeypatch.setenv(tuberia.VARIABLE_DATOS, str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["tuberia"])
+    (tmp_path / tuberia.FICHERO_AVISO).write_text("", encoding="utf-8")
+
+    def revienta(*args, **kwargs):
+        raise psycopg.errors.CheckViolation("marca-secreta-456")
+
+    monkeypatch.setattr(tuberia, "correr", revienta)
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        tuberia._main()
+
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert texto.startswith("boe-agent: corrida sin fila")
+    assert "CheckViolation" in texto
+    assert "marca-secreta-456" not in texto
 
 
 def test_main_con_un_argumento_ensena_el_uso_y_sale_con_2(monkeypatch, capsys):
