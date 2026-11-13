@@ -18,6 +18,12 @@
 
 set -u
 
+# launchd da a un agente de usuario solo `/usr/bin:/bin:/usr/sbin:/sbin`, y `docker` es un
+# enlace de Docker Desktop en `/usr/local/bin`. Se añaden los directorios de Docker al
+# final del PATH (al final, para que unos programas falsos puestos antes sigan ganando).
+#   BOE_TUBERIA_RUTAS_DOCKER  /usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin
+PATH="$PATH:${BOE_TUBERIA_RUTAS_DOCKER:-/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin}"
+
 REPOSITORIO=$(cd "$(dirname "$0")/../.." && pwd -P)
 FICHERO_ENTORNO=${BOE_TUBERIA_FICHERO_ENTORNO:-$HOME/.config/boe-agent/tuberia.env}
 REGISTROS=${BOE_TUBERIA_REGISTROS:-$HOME/Library/Logs/boe-agent}
@@ -34,13 +40,19 @@ registrar() {
 }
 
 # Publica un texto en el Centro de notificaciones.
-# Por qué el texto va por el entorno: AppleScript lo lee con `system attribute`, así
-# que ninguna comilla ni barra del texto puede salirse del literal y ejecutar nada.
-# Un fallo al publicar no cambia el código de salida.
+# Por qué el texto va como argumento (`on run argv`): el guion de AppleScript es siempre
+# el mismo, así que ninguna comilla ni barra del texto puede salirse y ejecutar nada.
+# Por qué no `system attribute`: lee la variable de entorno como MacRoman y estropea las
+# tildes de cada aviso (`í` llega como `√≠`); el argumento llega en UTF-8.
+# Un fallo al publicar no cambia el código de salida, pero deja su código en el registro.
 avisar() {
-    BOE_TUBERIA_TEXTO=$1 osascript -e \
-        'display notification (system attribute "BOE_TUBERIA_TEXTO") with title "boe-agent"' \
-        > /dev/null 2>&1 || true
+    osascript -e 'on run argv' \
+        -e 'display notification (item 1 of argv) with title "boe-agent"' \
+        -e 'end run' -- "$1" > /dev/null 2>&1
+    publicado=$?
+    if [ "$publicado" -ne 0 ]; then
+        registrar "No se pudo publicar el aviso: osascript salió con código $publicado."
+    fi
 }
 
 # Anota el motivo, avisa y sale con 69 sin haber corrido el contenedor.

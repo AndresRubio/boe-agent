@@ -26,10 +26,11 @@ RAIZ = Path(__file__).resolve().parents[2]
 SCRIPT = RAIZ / "despliegue" / "mac" / "tuberia.sh"
 PLIST = RAIZ / "despliegue" / "mac" / "es.boe-agent.tuberia.plist"
 
-# Cada programa falso apunta sus argumentos, uno por línea, y cierra la llamada con `--`.
+# Cada programa falso apunta sus argumentos, uno por línea, y cierra la llamada con un
+# separador que ningún argumento lleva (`--` sí lo lleva en la llamada a `osascript`).
 _APUNTAR = r"""
 apuntar() {
-    { printf '%s\n' "$@"; echo "--"; } >> "$STUB_LLAMADAS/$NOMBRE"
+    { printf '%s\n' "$@"; echo "<<fin-de-llamada>>"; } >> "$STUB_LLAMADAS/$NOMBRE"
 }
 """
 
@@ -71,10 +72,20 @@ exit 0
 _CAFFEINATE = "#!/bin/bash\nNOMBRE=caffeinate\n" + _APUNTAR + 'apuntar "$@"\nshift\nexec "$@"\n'
 
 _OSASCRIPT = (
-    "#!/bin/bash\nNOMBRE=osascript\n"
-    + _APUNTAR
-    + 'apuntar "$@"\nprintf \'%s\' "${BOE_TUBERIA_TEXTO-}" > "$STUB_LLAMADAS/texto"\n'
+    "#!/bin/bash\nNOMBRE=osascript\n" + _APUNTAR + 'apuntar "$@"\nexit "${STUB_OSASCRIPT_CODIGO:-0}"\n'
 )
+
+# El guion de AppleScript que el envoltorio pasa siempre igual, línea a línea, y el
+# argumento `--` que separa el guion del texto, que va el último.
+GUION_DEL_AVISO = [
+    "-e",
+    "on run argv",
+    "-e",
+    'display notification (item 1 of argv) with title "boe-agent"',
+    "-e",
+    "end run",
+    "--",
+]
 
 
 class Montaje:
@@ -108,10 +119,13 @@ class Montaje:
         self.casa = tmp_path / "casa"
         self.casa.mkdir()
 
-    def correr(self, **extra: str) -> subprocess.CompletedProcess[str]:
+    def correr(
+        self, ruta: str | None = None, **extra: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Corre el envoltorio; `ruta` sustituye al PATH, que por omisión lleva los programas falsos primero."""
         entorno = {
             **os.environ,
-            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "PATH": ruta if ruta is not None else f"{self.bin}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(self.casa),
             "TMPDIR": str(self.temporal),
             "BOE_TUBERIA_FICHERO_ENTORNO": str(self.entorno),
@@ -132,7 +146,7 @@ class Montaje:
         resultado: list[list[str]] = []
         actual: list[str] = []
         for linea in fichero.read_text().splitlines():
-            if linea == "--":
+            if linea == "<<fin-de-llamada>>":
                 resultado.append(actual)
                 actual = []
             else:
@@ -141,8 +155,7 @@ class Montaje:
 
     def avisos(self) -> list[str]:
         """Los textos que llegaron a `osascript`, uno por notificación."""
-        texto = self.llamadas / "texto"
-        return [texto.read_text()] if self.llamadas_de("osascript") else []
+        return [llamada[-1] for llamada in self.llamadas_de("osascript")]
 
     def corridas(self) -> list[list[str]]:
         return [llamada for llamada in self.llamadas_de("docker") if llamada[0] == "run"]
@@ -292,14 +305,11 @@ def test_acepta_el_fichero_de_entorno_con_modo_600(montaje: Montaje) -> None:
 
 
 def test_un_texto_con_comillas_y_barra_llega_entero_y_no_corre_nada(montaje: Montaje) -> None:
-    texto = "Dijo \"hola\" y 'adios' \\ \\\" $(touch inyectado) `touch inyectado` ; do shell script"
+    texto = "Dijo \"hola\" y 'adiós' \\ \\\" $(touch inyectado) `touch inyectado` ; do shell script"
     resultado = montaje.correr(STUB_AVISO=texto, STUB_CODIGO="1")
     assert resultado.returncode == 1
-    assert montaje.avisos() == [texto]
     (llamada,) = montaje.llamadas_de("osascript")
-    assert llamada[0] == "-e"
-    assert 'system attribute "BOE_TUBERIA_TEXTO"' in llamada[1]
-    assert all(texto not in argumento for argumento in llamada)
+    assert llamada == [*GUION_DEL_AVISO, texto]
     assert not (Path.cwd() / "inyectado").exists()
     assert not (montaje.datos / "inyectado").exists()
 
@@ -307,7 +317,61 @@ def test_un_texto_con_comillas_y_barra_llega_entero_y_no_corre_nada(montaje: Mon
 def test_el_titulo_del_aviso_es_fijo(montaje: Montaje) -> None:
     montaje.correr(STUB_CODIGO="1")
     (llamada,) = montaje.llamadas_de("osascript")
-    assert 'with title "boe-agent"' in llamada[1]
+    assert 'with title "boe-agent"' in llamada[3]
+
+
+def test_un_osascript_que_falla_deja_su_codigo_en_el_registro_y_no_cambia_la_salida(
+    montaje: Montaje,
+) -> None:
+    resultado = montaje.correr(STUB_CODIGO="1", STUB_OSASCRIPT_CODIGO="7")
+    assert resultado.returncode == 1
+    registro = montaje.registros / f"tuberia-{datetime.now().strftime('%Y-%m-%d')}.log"
+    assert "No se pudo publicar el aviso: osascript salió con código 7." in registro.read_text()
+
+
+def test_con_el_path_de_launchd_halla_docker_en_las_rutas_de_docker(
+    montaje: Montaje, tmp_path: Path
+) -> None:
+    # launchd da `/usr/bin:/bin:/usr/sbin:/sbin`; `docker` vive aparte, en una de las rutas de Docker.
+    if shutil.which("docker", path="/usr/bin:/bin:/usr/sbin:/sbin") is not None:
+        pytest.skip("hay un docker real en el PATH de launchd")
+    de_launchd = tmp_path / "de_launchd"
+    de_launchd.mkdir()
+    rutas_de_docker = tmp_path / "rutas_de_docker"
+    rutas_de_docker.mkdir()
+    for nombre in ("caffeinate", "osascript"):
+        shutil.copy(montaje.bin / nombre, de_launchd / nombre)
+    shutil.move(montaje.bin / "docker", rutas_de_docker / "docker")
+    resultado = montaje.correr(
+        ruta=f"{de_launchd}{os.pathsep}/usr/bin:/bin:/usr/sbin:/sbin",
+        BOE_TUBERIA_RUTAS_DOCKER=str(rutas_de_docker),
+        STUB_AVISO="",
+    )
+    assert resultado.returncode == 0
+    assert len(montaje.corridas()) == 1
+
+
+@pytest.mark.skipif(shutil.which("osascript") is None, reason="osascript solo existe en macOS")
+def test_osascript_devuelve_intactos_los_bytes_utf8_de_un_texto_con_tildes() -> None:
+    """Usa el mismo `on run argv` del envoltorio, con `return` en lugar de publicar nada."""
+    texto = "Hay 3 convocantes nuevos: \"Ñandú\" \\ í ó"
+    resultado = subprocess.run(
+        [
+            "osascript",
+            "-e",
+            "on run argv",
+            "-e",
+            "return (item 1 of argv)",
+            "-e",
+            "end run",
+            "--",
+            texto,
+        ],
+        capture_output=True,
+        timeout=60,
+    )
+    assert resultado.returncode == 0
+    assert resultado.stdout == (texto + "\n").encode("utf-8")
 
 
 def test_el_registro_del_dia_recibe_cabecera_salida_y_errores(montaje: Montaje) -> None:
