@@ -1992,7 +1992,7 @@ class TestCompletitudEsDeSoloLectura:
             barrido._main()
         except SystemExit as salida:
             codigo = salida.code
-        except Exception as exc:  # noqa: BLE001 -- el fallo ES el hallazgo
+        except Exception as exc:  # el fallo ES el hallazgo
             pytest.fail(
                 f"--completitud intentó escribir en una sesión de sólo "
                 f"lectura: {exc!r}"

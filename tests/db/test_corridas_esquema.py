@@ -29,7 +29,7 @@ def _corrida(conn: psycopg.Connection, **cambios: str) -> int:
     columnas = ", ".join(valores)
     expresiones = ", ".join(valores.values())
     fila = conn.execute(
-        f"INSERT INTO corrida ({columnas}) VALUES ({expresiones}) RETURNING id"  # noqa: S608
+        f"INSERT INTO corrida ({columnas}) VALUES ({expresiones}) RETURNING id"
     ).fetchone()
     assert fila is not None
     return fila[0]
@@ -59,7 +59,7 @@ def test_una_corrida_con_sus_dos_fuentes_y_una_publicacion_entran(conexion_migra
         (cid,),
     )
     cuentas = [
-        conn.execute(f"SELECT count(*) FROM {tabla}").fetchone()[0]  # noqa: S608
+        conn.execute(f"SELECT count(*) FROM {tabla}").fetchone()[0]
         for tabla in ("corrida", "corrida_fuente", "publicacion")
     ]
     assert cuentas == [1, 2, 1]
