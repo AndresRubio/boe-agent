@@ -62,7 +62,14 @@ from tests.db.test_volcados import (
     _servir_la_vieja,
 )
 
-from boe_agent.comandos import cola, proyeccion, proyeccion_boe, registro, tuberia
+from boe_agent.comandos import (
+    cola,
+    copias_de_corrida,
+    proyeccion,
+    proyeccion_boe,
+    registro,
+    tuberia,
+)
 from boe_agent.db import cerrojo, corridas, volcados
 from boe_agent.db import cola as db_cola
 from boe_agent.db import convocantes as db_convocantes
@@ -208,7 +215,7 @@ def herramientas(id_contenedor) -> volcados.Herramientas:
 @pytest.fixture
 def roles_de_la_demo(monkeypatch):
     """`roles_demo.sql` del repositorio en vez del de la imagen."""
-    monkeypatch.setattr(tuberia, "ROLES_DEMO", ROLES_SQL)
+    monkeypatch.setattr(copias_de_corrida, "ROLES_DEMO", ROLES_SQL)
 
 
 @pytest.fixture
@@ -1203,7 +1210,7 @@ def _con_clave_mala(herramientas: volcados.Herramientas, id_contenedor: str,
 def test_una_puerta_que_no_pasa_no_toca_el_volcado(conn, correr, monkeypatch, tmp_path):
     """Diseño T2 §2.6, paso 12: sólo publica una corrida cuya puerta pasó."""
     fabrica = _sembrar_al_dia(conn)
-    publicado = tmp_path / tuberia.FICHERO_VOLCADO
+    publicado = tmp_path / copias_de_corrida.FICHERO_VOLCADO
     publicado.write_bytes(b"el volcado de ayer")
 
     def roto(*args, **kwargs):
@@ -1215,7 +1222,7 @@ def test_una_puerta_que_no_pasa_no_toca_el_volcado(conn, correr, monkeypatch, tm
 
     assert (informe.resultado, informe.publicada) == ("fallida", False)
     assert publicado.read_bytes() == b"el volcado de ayer"
-    assert not (tmp_path / tuberia.FICHERO_VOLCADO_NUEVO).exists()
+    assert not (tmp_path / copias_de_corrida.FICHERO_VOLCADO_NUEVO).exists()
     assert _publicaciones(conn, informe.corrida_id) == {}
 
 
@@ -1244,7 +1251,7 @@ def test_una_copia_de_seguridad_que_falla_deja_al_huerfano_como_estaba(
     despues = _cola(conn, "bdns")["2026-11-05"]
     assert (despues["estado"], despues["intentos"]) == ("en_curso", antes["intentos"])
     assert fuente.peticiones == [] and boe.peticiones == []
-    assert list((tmp_path / tuberia.DIRECTORIO_DE_COPIAS).iterdir()) == []
+    assert list((tmp_path / copias_de_corrida.DIRECTORIO_DE_COPIAS).iterdir()) == []
     texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
     assert "copia:VolcadoIlegible" in texto
     assert clave not in texto + capsys.readouterr().out
@@ -1269,7 +1276,7 @@ def test_una_corrida_al_dia_publica_el_volcado_y_rehace_la_copia(
         informe = correr(fabrica, copia=copia)
 
     assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 0, True)
-    publicado = tmp_path / tuberia.FICHERO_VOLCADO
+    publicado = tmp_path / copias_de_corrida.FICHERO_VOLCADO
     volcados.comprobar(publicado, herramientas=herramientas)
     contenido = publicado.read_bytes()
     esperada = {"sha256": hashlib.sha256(contenido).hexdigest(), "bytes": len(contenido)}
@@ -1282,7 +1289,7 @@ def test_una_corrida_al_dia_publica_el_volcado_y_rehace_la_copia(
         (f["fuente"], f["ventana"]) for f in _toda_la_cola(conn)
     ]
     assert sorted(ruta.name for ruta in tmp_path.iterdir()) == [
-        tuberia.FICHERO_AVISO, tuberia.FICHERO_VOLCADO, tuberia.DIRECTORIO_DE_COPIAS,
+        tuberia.FICHERO_AVISO, copias_de_corrida.FICHERO_VOLCADO, copias_de_corrida.DIRECTORIO_DE_COPIAS,
     ]
     [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "publicacion"]
     assert (paso["copia_local"], paso["octetos"]) == (True, len(contenido))
@@ -1291,7 +1298,7 @@ def test_una_corrida_al_dia_publica_el_volcado_y_rehace_la_copia(
     dsn = dsn_de_la_base(dsn_contenedor, conn.info.dbname)
     de_la_demo = _listar(publicado, dsn, herramientas)
     assert " ACL " not in de_la_demo and "TABLE DATA public chunk" not in de_la_demo
-    [respaldo] = (tmp_path / tuberia.DIRECTORIO_DE_COPIAS).iterdir()
+    [respaldo] = (tmp_path / copias_de_corrida.DIRECTORIO_DE_COPIAS).iterdir()
     del_respaldo = _listar(respaldo, dsn, herramientas)
     assert " ACL " in del_respaldo and "TABLE DATA public chunk" in del_respaldo
 
@@ -1306,8 +1313,8 @@ def test_con_5434_parada_se_publica_solo_el_volcado(conn, correr, herramientas, 
 
     assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 0, True)
     assert set(_publicaciones(conn, informe.corrida_id)) == {"volcado"}
-    assert tuberia.LINEA_SIN_COPIA_LOCAL in capsys.readouterr().out.splitlines()
-    volcados.comprobar(tmp_path / tuberia.FICHERO_VOLCADO, herramientas=herramientas)
+    assert copias_de_corrida.LINEA_SIN_COPIA_LOCAL in capsys.readouterr().out.splitlines()
+    volcados.comprobar(tmp_path / copias_de_corrida.FICHERO_VOLCADO, herramientas=herramientas)
     assert (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8") == ""
     [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "publicacion"]
     assert paso["copia_local"] is False
@@ -1322,7 +1329,7 @@ def test_una_copia_que_falla_no_toca_el_volcado_publicado(
     fabrica = _sembrar_al_dia(conn)
     _, base = copia
     _servir_la_vieja(dsn_contenedor, plantilla_migrada, base)
-    publicado = tmp_path / tuberia.FICHERO_VOLCADO
+    publicado = tmp_path / copias_de_corrida.FICHERO_VOLCADO
     publicado.write_bytes(b"el volcado de ayer")
 
     def distinta(conn_origen, conn_nueva, directorio):
@@ -1335,7 +1342,7 @@ def test_una_copia_que_falla_no_toca_el_volcado_publicado(
     clave = "publicacion:copia_local:CopiaDistinta"
     assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, False)
     assert publicado.read_bytes() == b"el volcado de ayer"
-    assert not (tmp_path / tuberia.FICHERO_VOLCADO_NUEVO).exists()
+    assert not (tmp_path / copias_de_corrida.FICHERO_VOLCADO_NUEVO).exists()
     assert tuberia.Aviso(clave, nuevo=True) in informe.avisos
     assert clave in (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
     assert clave not in _corrida(conn, informe.corrida_id)["avisos"]
@@ -1405,6 +1412,66 @@ def test_un_fallo_al_reparar_avisa_y_la_corrida_sigue(
     assert len(llamadas) == 2
 
 
+def _copia_con_clave_mala(dsn_contenedor: str, clave: str) -> str:
+    """El DSN de la copia local con una clave que el servidor rechaza: algo
+    escucha en su puerto, y la conexión falla."""
+    return make_conninfo(dsn_de_la_base(dsn_contenedor, "postgres"), password=clave)
+
+
+def test_una_copia_que_rechaza_la_clave_no_publica_y_avisa(
+    conn, correr, copia, dsn_contenedor, tmp_path, capsys
+):
+    """Una 5434 que contesta y rechaza la clave no es una copia parada (diseño
+    T2 §9, respuesta 5): la publicación falla, el volcado de antes se queda y
+    el aviso es nuevo con la salida 1."""
+    fabrica = _sembrar_al_dia(conn)
+    clave = "clave-mala-5434"
+    publicado = tmp_path / copias_de_corrida.FICHERO_VOLCADO
+    publicado.write_bytes(b"el volcado de ayer")
+
+    informe = correr(fabrica, copia=(_copia_con_clave_mala(dsn_contenedor, clave), copia[1]))
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, False)
+    assert tuberia.Aviso("publicacion:copia_local:OperationalError", nuevo=True) in informe.avisos
+    assert publicado.read_bytes() == b"el volcado de ayer"
+    assert not (tmp_path / copias_de_corrida.FICHERO_VOLCADO_NUEVO).exists()
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    salida = capsys.readouterr().out
+    assert "publicacion:copia_local:OperationalError" in texto
+    assert copias_de_corrida.LINEA_SIN_COPIA_LOCAL not in salida.splitlines()
+    assert clave not in texto + salida
+
+
+def test_una_copia_que_rechaza_la_clave_es_un_fallo_al_reparar(
+    conn, correr, copia, dsn_contenedor, tmp_path
+):
+    """El paso 2b con la misma 5434: el fallo al conectar va a la fila de la
+    corrida y como nuevo a `aviso.txt`."""
+    fabrica = _sembrar_al_dia(conn)
+
+    informe = correr(fabrica, copia=(_copia_con_clave_mala(dsn_contenedor, "otra-mala"), copia[1]))
+
+    assert tuberia.Aviso("reparacion:OperationalError", nuevo=True) in informe.avisos
+    assert "reparacion:OperationalError" in _corrida(conn, informe.corrida_id)["avisos"]
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert "reparacion:OperationalError" in texto
+    assert informe.salida == 1
+
+
+def test_una_copia_por_socket_no_se_sondea_y_su_fallo_avisa(conn, correr, tmp_path):
+    """Un DSN de la copia sin host TCP (la ruta de un socket) no se sondea: no
+    cuenta como 5434 parada, y no poder conectar es un fallo de la reparación
+    y de la publicación."""
+    fabrica = _sembrar_al_dia(conn)
+
+    informe = correr(fabrica, copia=("host=/no/existe dbname=postgres user=nadie", "boe"))
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, False)
+    assert {"reparacion:OperationalError", "publicacion:copia_local:OperationalError"} <= {
+        a.clave for a in informe.avisos if a.nuevo
+    }
+
+
 def test_un_dsn_de_la_copia_mal_escrito_es_un_fallo_de_la_demo(conn, correr, tmp_path, capsys):
     """Un `BOE_TUBERIA_DSN_COPIA` que no se puede leer no es una 5434 parada:
     es un fallo de la reparación y de la publicación, y la corrida sigue."""
@@ -1417,7 +1484,7 @@ def test_un_dsn_de_la_copia_mal_escrito_es_un_fallo_de_la_demo(conn, correr, tmp
     assert {"reparacion:ProgrammingError", "publicacion:copia_local:ProgrammingError"} <= {
         a.clave for a in informe.avisos if a.nuevo
     }
-    assert not (tmp_path / tuberia.FICHERO_VOLCADO).exists()
+    assert not (tmp_path / copias_de_corrida.FICHERO_VOLCADO).exists()
     assert roto not in capsys.readouterr().out
     assert roto not in (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
 
@@ -1441,7 +1508,7 @@ def test_un_fallo_al_escribir_la_fila_del_volcado_lo_dice_ya_publicado(
         informe = correr(fabrica)
 
     assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, True)
-    assert (tmp_path / tuberia.FICHERO_VOLCADO).exists()
+    assert (tmp_path / copias_de_corrida.FICHERO_VOLCADO).exists()
     assert tuberia.Aviso("publicacion:volcado:CheckViolation", nuevo=True) in informe.avisos
     texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
     assert "publicacion:volcado:CheckViolation" in texto and "marca-de-la-fila-77" not in texto
@@ -1451,7 +1518,7 @@ def test_un_fallo_al_escribir_la_fila_del_volcado_lo_dice_ya_publicado(
 
 def test_la_rotacion_corre_tras_la_copia_nueva(conn, correr, tmp_path):
     """Diseño T2 §2.6, paso 3: siete copias, la de la corrida entre ellas."""
-    copias = tmp_path / tuberia.DIRECTORIO_DE_COPIAS
+    copias = tmp_path / copias_de_corrida.DIRECTORIO_DE_COPIAS
     copias.mkdir()
     viejas = [copias / f"boe-5433-2020010{dia}T030000Z.dump" for dia in range(1, 9)]
     for vieja in viejas:

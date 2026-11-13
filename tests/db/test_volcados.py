@@ -191,6 +191,17 @@ def _copias(directorio: Path, instantes: list[str]) -> list[Path]:
 INSTANTES = [f"202611{dia:02d}T030000Z" for dia in range(1, 10)]
 
 
+def test_direccion_tcp_lee_el_host_y_el_puerto():
+    assert volcados.direccion_tcp("postgresql://nadie@127.0.0.1:5434/postgres") == ("127.0.0.1", 5434)
+    assert volcados.direccion_tcp("host=copia.local dbname=postgres") == ("copia.local", 5432)
+
+
+def test_direccion_tcp_sin_host_o_con_un_socket_no_da_direccion():
+    """Sin host TCP no hay sonda: quien llama trata cualquier fallo al conectar como un fallo."""
+    assert volcados.direccion_tcp("dbname=boe") is None
+    assert volcados.direccion_tcp("host=/var/run/postgresql dbname=boe") is None
+
+
 def test_rotar_conserva_siete_y_no_cuenta_los_parciales(tmp_path):
     copias = _copias(tmp_path, INSTANTES)
     parcial = tmp_path / "boe-5433-20261110T030000Z.dump.parcial"

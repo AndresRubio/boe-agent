@@ -284,6 +284,26 @@ CUENTAS_DE_LA_COPIA: tuple[tuple[str, LiteralString], ...] = (
 )
 
 
+#: El puerto de un DSN que no lo dice, el de libpq.
+PUERTO_POR_DEFECTO = 5432
+
+
+def direccion_tcp(dsn: str) -> tuple[str, int] | None:
+    """El host y el puerto TCP de `dsn` (el puerto, 5432 si no lo dice), o `None` si no trae
+    host o lo trae como la ruta de un socket. Lanza `psycopg.ProgrammingError` si `dsn` no
+    se puede leer. No abre nada.
+
+    Por qué: quien llama sondea esa dirección (`red.sonda.escucha`) para saber si el
+    servidor está parado, porque psycopg da `OperationalError` sin SQLSTATE tanto a un
+    servidor parado como a una clave equivocada o a una base que falta. Sin dirección TCP
+    no hay sonda, y cualquier fallo al conectar es un fallo de verdad."""
+    partes = conninfo_to_dict(dsn)
+    host = partes.get("host")
+    if not host or str(host).startswith("/"):
+        return None
+    return str(host), int(partes.get("port") or PUERTO_POR_DEFECTO)
+
+
 def _nueva(base: str) -> str:
     return f"{base}_nueva"
 

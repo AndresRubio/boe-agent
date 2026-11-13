@@ -1,6 +1,8 @@
 """Traer y validar una respuesta HTTP. No sabe de ninguna fuente.
 
-Un solo módulo, `cliente.py`, con el `Cliente` y su escalera de validación.
+`cliente.py` tiene el `Cliente` y su escalera de validación; `sonda.py`, la
+única pregunta que no es HTTP: si algo acepta una conexión TCP en un host y un
+puerto.
 Las excepciones que lanza (`ErrorFuente` y sus hijas) se definen en
 `dominio/errores.py` y `cliente.py` las reexporta: así quien sólo las lanza o
 las captura no carga `httpx`.
