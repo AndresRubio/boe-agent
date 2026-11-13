@@ -103,24 +103,46 @@ class Fabrica:
     """La `fabrica` de clientes de la corrida: uno nuevo por llamada, con el
     transporte de mentira de su fuente y `reintentos=1`. Más de `limite`
     clientes en una corrida lanzan `AssertionError` (resolución C del plan):
-    una pasada que se repitiera sin fin falla en vez de colgarse."""
+    una pasada que se repitiera sin fin falla en vez de colgarse.
+
+    Con `bloquear_el_primero_de_bdns`, el primer cliente de BDNS contesta todo
+    con la página de bloqueo del WAF y no llega a la `FuenteFalsa`: en una
+    corrida semanal ese cliente es el de las taxonomías, que va antes del
+    llenado."""
 
     def __init__(self, bdns_falsa: FuenteFalsa, boe_falso: BoeFalso, *,
-                 tope: int | None = 1000, limite: int | None = None) -> None:
+                 tope: int | None = 1000, limite: int | None = None,
+                 bloquear_el_primero_de_bdns: bool = False) -> None:
         self.falsas: dict[str, FuenteFalsa | BoeFalso] = {"bdns": bdns_falsa, "boe": boe_falso}
         self.tope = tope
         self.limite = limite
+        self.bloquear_el_primero_de_bdns = bloquear_el_primero_de_bdns
         self.construidos: list[str] = []
 
     def __call__(self, fuente: str) -> Cliente:
         if self.limite is not None and len(self.construidos) >= self.limite:
             raise AssertionError(f"más de {self.limite} clientes")
+        primero_de_bdns = fuente == "bdns" and "bdns" not in self.construidos
         self.construidos.append(fuente)
-        return Cliente(
-            transport=httpx.MockTransport(self.falsas[fuente].handler),
-            reintentos=1,
-            tope=self.tope,
-        )
+        if primero_de_bdns and self.bloquear_el_primero_de_bdns:
+            transporte = httpx.MockTransport(
+                lambda peticion: httpx.Response(200, content=b"<html>Rechazada</html>")
+            )
+        else:
+            transporte = httpx.MockTransport(self.falsas[fuente].handler)
+        return Cliente(transport=transporte, reintentos=1, tope=self.tope)
+
+
+class TaxonomiasQuePiden:
+    """Un `cargar_taxonomias` que pide de verdad la primera taxonomía por el
+    cliente que recibe (`bdns.traer_taxonomia`) y apunta cada llamada."""
+
+    def __init__(self) -> None:
+        self.llamadas = 0
+
+    def __call__(self, conn, cliente) -> None:
+        self.llamadas += 1
+        bdns.traer_taxonomia(cliente, bdns.TAXONOMIAS[0])
 
 
 class Taxonomias:
@@ -335,24 +357,58 @@ def test_un_bloqueo_en_bdns_deja_correr_al_boe_y_la_siguiente_corrida_del_dia_no
     conn, correr
 ):
     """DT2-6: un bloqueo para su fuente el resto del día en Madrid; la otra
-    fuente sigue."""
-    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    fuente sigue. La cola llega más atrás que `ayer - 120`, así que la pasada
+    profunda, que el bloqueo impide, deja la semanal por hacer."""
+    _sembrar_cola(conn, "bdns", "2026-07-01", "2026-11-09")
     _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
     fuente = FuenteFalsa(alterar=_bloquear_la_sonda(2))
     fabrica = Fabrica(fuente, _boe_tranquilo("2026-11-10", "2026-11-12"))
+    taxos = Taxonomias()
 
-    primera = correr(fabrica)
+    primera = correr(fabrica, taxonomias_=taxos)
+    assert taxos.llamadas == 1
+    assert _corrida(conn, primera.corrida_id)["semanal"] is False
 
     fila = _fuente(conn, primera.corrida_id, "bdns")
-    assert (fila["parada"], fila["dia_parado"]) == ("bloqueo", "2026-11-02")
+    assert (fila["parada"], fila["dia_parado"]) == ("bloqueo", "2026-07-17")
     assert all(_cola(conn, "boe")[v]["estado"] == "hecho" for v in _isos("2026-11-10", "2026-11-12"))
     assert primera.resultado == "incompleta" and primera.salida == 1
 
     pedidas = len(fuente.peticiones)
-    segunda = correr(fabrica)
+    segunda = correr(fabrica, taxonomias_=taxos)
 
     assert _fuente(conn, segunda.corrida_id, "bdns")["omitida"] == "bloqueo de hoy"
     assert len(fuente.peticiones) == pedidas
+    # La semanal sigue por hacer, y aun así las taxonomías no van a una BDNS
+    # que hoy ya bloqueó.
+    assert taxos.llamadas == 1
+    assert _corrida(conn, segunda.corrida_id)["semanal"] is False
+
+
+def test_un_bloqueo_al_cargar_las_taxonomias_bloquea_bdns_para_la_corrida(conn, correr):
+    """Departure 6 con DT2-6: el cliente de las taxonomías encuentra el WAF, y
+    BDNS cuenta como bloqueada. No se llena, su fila dice `bloqueo` para que la
+    corrida siguiente del día la omita, y el BOE sigue."""
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
+    fuente = FuenteFalsa()
+    fabrica = Fabrica(fuente, _boe_tranquilo("2026-11-10", "2026-11-12"),
+                      bloquear_el_primero_de_bdns=True)
+    taxos = TaxonomiasQuePiden()
+
+    informe = correr(fabrica, taxonomias_=taxos)
+
+    assert taxos.llamadas == 1
+    fila = _fuente(conn, informe.corrida_id, "bdns")
+    assert (fila["parada"], fila["pasadas"], fila["peticiones"]) == ("bloqueo", 0, 0)
+    assert fuente.peticiones == []
+    assert fabrica.construidos.count("bdns") == 1
+    assert all(_cola(conn, "boe")[v]["estado"] == "hecho" for v in _isos("2026-11-10", "2026-11-12"))
+    assert "taxonomias:BloqueoWAF" in {a.clave for a in informe.avisos}
+    assert informe.resultado == "incompleta"
+    assert _corrida(conn, informe.corrida_id)["semanal"] is False
+    assert "bdns" in corridas.bloqueadas_hoy(conn, hoy=VIERNES.date())
+    conn.rollback()
 
 
 def test_una_pasada_que_llega_al_tope_tras_cerrar_dias_se_repite(conn, correr):
@@ -458,15 +514,21 @@ def test_un_domingo_perdido_se_hace_el_lunes(conn, correr):
 
 
 def test_unas_taxonomias_que_fallan_dejan_la_semanal_por_hacer(conn, correr):
-    """Departure 6."""
-    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    """Departure 6, y la resolución G: con las taxonomías falladas la pasada
+    profunda no corre, porque la semanal vuelve en la corrida siguiente y un
+    rango re-armado cada vez volvería a pedirlo entero."""
+    _sembrar_cola(conn, "bdns", "2026-07-01", "2026-11-09")
     _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
     boe = _boe_tranquilo("2026-11-10", "2026-11-13")
     taxos = Taxonomias(RuntimeError("la taxonomía no llegó"))
+    fuente = FuenteFalsa()
 
-    informe = correr(Fabrica(FuenteFalsa(), boe), taxonomias_=taxos)
+    informe = correr(Fabrica(fuente, boe), taxonomias_=taxos)
 
-    assert _corrida(conn, informe.corrida_id)["semanal"] is False
+    corrida = _corrida(conn, informe.corrida_id)
+    assert corrida["semanal"] is False
+    assert corrida["cuentas"]["profunda"]["corrida"] is False
+    assert not set(_isos("2026-07-01", "2026-07-15")) & set(fuente.sondas)
     assert informe.resultado != "al_dia"
     assert "taxonomias:RuntimeError" in {a.clave for a in informe.avisos}
 
@@ -553,10 +615,16 @@ def test_la_segunda_corrida_del_dia_no_repite_la_semanal_ni_los_avisos(conn, cor
 # --- El punto de entrada ---------------------------------------------------
 
 
-def test_main_sin_variables_sale_con_2_sin_conectar(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize(
+    "falta", ["BOE_AGENT_DSN", tuberia.VARIABLE_IMAGEN, tuberia.VARIABLE_DATOS]
+)
+def test_main_sin_variables_sale_con_2_sin_conectar(falta, monkeypatch, tmp_path, capsys):
+    """Departure 4: cualquiera de las tres que falte es la negativa de salida
+    2, antes de conectar."""
     monkeypatch.setenv("BOE_AGENT_DSN", "postgresql://nadie@127.0.0.1:1/nada")
+    monkeypatch.setenv(tuberia.VARIABLE_IMAGEN, "abc1234")
     monkeypatch.setenv(tuberia.VARIABLE_DATOS, str(tmp_path))
-    monkeypatch.delenv(tuberia.VARIABLE_IMAGEN, raising=False)
+    monkeypatch.delenv(falta)
     monkeypatch.setattr(tuberia, "conectar", no_abre("no debía conectar"))
     monkeypatch.setattr(sys, "argv", ["tuberia"])
 
@@ -564,7 +632,7 @@ def test_main_sin_variables_sale_con_2_sin_conectar(monkeypatch, tmp_path, capsy
         tuberia._main()
 
     assert salida.value.code == 2
-    assert tuberia.VARIABLE_IMAGEN in capsys.readouterr().err
+    assert falta in capsys.readouterr().err
 
 
 def test_main_con_el_cerrojo_tomado_sale_con_3(conexion_bd, dsn_contenedor, monkeypatch, tmp_path):
