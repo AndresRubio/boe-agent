@@ -791,7 +791,7 @@ item 22.
     from the previous run, not new, when this run's recompute did not run, and `fallos_en_serie` cuts a
     psycopg class at its ` (sqlstate` suffix.
     2026-11-13, T2b: it added `comandos/lecturas_de_corrida.py` and `comandos/copias_de_corrida.py`, so
-    there are five helpers without `__main__`, and `comandos/tuberia.py` is 1,226 lines
+    there are five helpers without `__main__`, and `comandos/tuberia.py` is 1,241 lines
     by `wc -l`.
 21. The weekly taxonomy load is skipped when BDNS was blocked earlier the same day (DT2-6), and a
     failed taxonomy load makes the run `incompleta`, not `fallida`: the data the run touched is
@@ -870,3 +870,12 @@ while building and checked against the code.
     `localhost:5434` (refused inside the container) or a mistyped port reads as a stopped copy, and
     without a notice the copy would never refresh and nobody would hear. The item changes neither
     `resultado` nor the exit code; the report line of step 12 stays.
+41. A failure after `cambiar` put the new copy in place no longer reads as "nothing changed". The drop of
+    `<base>_vieja` is left to `reparar` with the report line `LINEA_VIEJA_SIN_BORRAR` (`cambiar` returns
+    `False`), a failed `publicacion` row of the copy is an item, and the dump is still published so it
+    matches the copy that 5434 serves. `Publicacion` carries `fallos`, a tuple of keys, in place of one
+    `fallo`. This amends step 12's "A failure keeps the old dump and the old copy", which now holds for
+    failures before the switch.
+42. Each backup first removes the `.parcial` files a killed run left (the run holds the lock, so no other run
+    writes one), and `rotar` never deletes the backup this run just wrote: its name carries 5433's clock,
+    and a clock behind the names of seven older backups would have sorted the new one first.

@@ -6,11 +6,14 @@ dos roles de `roles_demo.sql` (diseño `docs/superpowers/specs/2026-10-01-demo-w
 
 ## Hacer el volcado
 
-Sólo lee 5433. Deja fuera `chunk` (DW-14).
+Sólo lee 5433. Deja fuera `chunk` (DW-14) y los privilegios (`--no-privileges`): una vez concedido
+`rol_tuberia.sql` a `boe_tuberia` en 5433, un volcado con privilegios no se restaura en 5434, donde ese
+rol no existe, y `despliegue/initdb/10-restaurar.sh` usa `--exit-on-error`, así que el arranque falla
+después de que `down -v` borrara la copia que servía (diseño T2 §1.5, DT2-15).
 
 ```bash
 mkdir -p despliegue/datos
-docker exec boe-agent-db-1 pg_dump -Fc --exclude-table=chunk -U boe -d boe > despliegue/datos/boe_demo.dump
+docker exec boe-agent-db-1 pg_dump -Fc --exclude-table=chunk --no-privileges -U boe -d boe > despliegue/datos/boe_demo.dump
 ```
 
 `despliegue/datos/` no se versiona.
@@ -201,7 +204,8 @@ el esquema no es el esperado); 3 otra corrida tiene el cerrojo.
 Un trabajo de launchd, `es.boe-agent.tuberia`, corre cada día a las 09:00 (y al instalarlo) el
 envoltorio `despliegue/mac/tuberia.sh`. El envoltorio espera a que Docker conteste y a que
 `boe-agent-db-1` esté `healthy`, corre la imagen `boe-tuberia:fijada` y publica en el Centro de
-notificaciones el `aviso.txt` que la imagen deja. La corrida hace, por orden: la copia de seguridad de
+notificaciones el `aviso.txt` que la imagen deja. La corrida hace, por orden: repara la copia de 5434 si un cambio de
+base quedó a medias por una caída, la copia de seguridad de
 5433 (si falla, la corrida acaba `fallida` y no escribe nada más que su fila), la ventana diaria de
 cada fuente, la proyección, los recomputos y la puerta. Cuando la puerta deja publicar, sustituye
 `despliegue/datos/boe_demo.dump` y rehace la copia de 5434 al lado de la que sirve, con un cambio de
@@ -252,7 +256,8 @@ El envoltorio corre siempre `boe-tuberia:fijada`; cambiar de versión es repetir
 ### Instalar y desinstalar
 
 El plist lleva dos marcas, `@REPOSITORIO@` (la raíz de este repositorio) y `@REGISTROS@` (el
-directorio de registros). El `sed` usa `$PWD`, así que se corre desde la raíz del repositorio. launchd no crea el directorio de `StandardOutPath`, así que se crea antes
+directorio de registros). El `sed` usa `$PWD`, así que se corre desde la raíz del repositorio, y la ruta del repositorio no
+puede llevar `&`, `|` ni `<`: la sustitución del `sed` y el XML del plist los leerían como sintaxis. launchd no crea el directorio de `StandardOutPath`, así que se crea antes
 del `bootstrap`:
 
 ```bash
@@ -270,7 +275,8 @@ rm ~/Library/LaunchAgents/es.boe-agent.tuberia.plist
 ```
 
 Una primera corrida a voluntad, sin esperar a las 09:00: `launchctl kickstart -k gui/$UID/es.boe-agent.tuberia`
-(`-k` mata antes la corrida que hubiera en marcha).
+(`-k` manda una señal al envoltorio que esté corriendo; no está comprobado que el contenedor se pare
+con él, y uno que siga en marcha hace fallar la corrida nueva por el nombre `boe-tuberia`).
 
 ### Dónde queda cada cosa
 
@@ -278,14 +284,15 @@ Una primera corrida a voluntad, sin esperar a las 09:00: `launchctl kickstart -k
   `launchd.log` en el mismo directorio guarda lo que launchd mismo escribe.
 - Copias de seguridad de 5433: `despliegue/datos/copias/boe-5433-AAAAMMDDTHHMMSSZ.dump`. Se leen
   enteras antes de ocupar su nombre y se conservan las siete últimas; la rotación sólo toca
-  nombres de esa forma, no una copia con nombre a mano.
+  nombres de esa forma, no una copia con nombre a mano, y nunca borra la copia recién escrita. Un
+  `.parcial` que dejó una corrida muerta se borra antes de la copia siguiente.
 - `despliegue/datos/boe_demo.dump` (el volcado sin `chunk` y sin privilegios) y
   `despliegue/datos/aviso.txt`.
 
-El envoltorio sale con el código del contenedor (0 al día, 1 incompleta o fallida, 2 rechazo por
+El envoltorio sale con el código del contenedor (0 al día, 1 cualquier otro resultado salvo el rechazo, o un `al_dia` cuya reparación o publicación falló, 2 rechazo por
 esquema o variable ausente, 3 otra orden tenía el cerrojo) o con 69 si se niega a correr (fichero de
 entorno ausente o con otro modo, Docker o la base 5433 no listos tras `BOE_TUBERIA_ESPERA` segundos,
-300 por defecto). La notificación nombra el 3 y el 69. Una carga a mano de `carga-de-meses.md` que
+300 por defecto). La notificación del 3 nombra su código; las del 69 dicen el motivo. Una carga a mano de `carga-de-meses.md` que
 tenga el cerrojo hace que la corrida de las 09:00 salga con 3; no espera.
 
 `BOE_TUBERIA_RUTAS_DOCKER` es la lista, separada por `:`, donde el envoltorio busca `docker` además
@@ -307,12 +314,12 @@ del `PATH` de launchd (`/usr/bin:/bin:/usr/sbin:/sbin`). Por defecto
 ### Restaurar una copia de seguridad a mano
 
 La copia es de 5433 entera y con sus privilegios, así que sus `GRANT` nombran roles. En una base
-vacía, el rol `boe_tuberia` (y los que nombre el volcado) tiene que existir antes; si no, se pasa
-`pg_restore -x` y se pierden los privilegios:
+vacía, el rol `boe_tuberia` (y los que nombre el volcado) tiene que existir antes. Si no existe, se añade
+`-x` al `pg_restore` y se pierden los privilegios:
 
 ```bash
 docker exec boe-agent-db-1 createdb -U boe boe_restaurada
-docker exec -i boe-agent-db-1 pg_restore -U boe -d boe_restaurada -x < despliegue/datos/copias/boe-5433-AAAAMMDDTHHMMSSZ.dump
+docker exec -i boe-agent-db-1 pg_restore -U boe -d boe_restaurada < despliegue/datos/copias/boe-5433-AAAAMMDDTHHMMSSZ.dump
 ```
 
 Eso deja la copia al lado y no toca `boe`; cambiarla por `boe` es una decisión del dueño, con el
