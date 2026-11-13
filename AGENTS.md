@@ -35,7 +35,7 @@ and writes nothing to the database.
 uv sync --extra dev                                                              # Python 3.12 (.python-version), uv only, never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
 uv run pytest -n auto                                                            # the same suite, one worker per core (pytest-xdist); never with -m red
-uv run pytest -n auto -m "not db and not red and not modelo"                     # the smoke layer: the offline tests that need no Docker
+uv run pytest -n auto -m "not db and not red and not modelo and not imagen"                     # the smoke layer: the offline tests that need no Docker
 uv run pytest -m red                                                             # [live] the live-API tests
 uv --directory despliegue/aws run pytest                                         # the AWS deploy suite, its own uv project (Pulumi); its boot tests need Docker and ubuntu:latest
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules

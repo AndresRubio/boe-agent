@@ -189,11 +189,11 @@ ladder, measured 2026-10-29 on the 10-core Mac with Docker warm:
 |---|---|---|---|
 | mirror file | after an edit to `src/boe_agent/<paquete>/<modulo>.py` | `uv run pytest tests/<paquete>/test_<modulo>*.py` | seconds |
 | mirror package | before moving to another package, or before a commit | `uv run pytest -n auto tests/<paquete>/` | tens of seconds (`tests/db/`, the largest: 50 s) |
-| smoke layer | after a batch of edits | `uv run pytest -n auto -m "not db and not red and not modelo"` | 1,962 tests, 13–14 s |
+| smoke layer | after a batch of edits | `uv run pytest -n auto -m "not db and not red and not modelo and not imagen"` | 1,962 tests, 13–14 s |
 | full suite | the finish line: before merging to `main` or reporting a unit done | `uv run pytest -n auto` | 4,645 tests, 95–122 s |
 
 A `-m` on the command line replaces the one in `addopts`, so the smoke layer repeats
-`not red and not modelo`. The rules around the ladder:
+`not red and not modelo and not imagen`. The rules around the ladder:
 
 - A changed test file runs itself; a new or renamed guard also runs
   `tests/guardas/test_pruebas_md.py`, which pins the table of guards above.

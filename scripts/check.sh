@@ -4,7 +4,7 @@
 #
 # Not covered, because it needs Docker, a database or the network:
 #   - the `suite` job runs `uv run pytest -n auto`, which includes the `db` tests (Docker).
-#     Here only the smoke layer runs: not db, not red, not modelo.
+#     Here only the smoke layer runs: not db, not red, not modelo, not imagen.
 #   - the `aws` job (`docker pull ubuntu:latest`, then the despliegue/aws suite) needs Docker.
 #   - `uv sync --locked` is replaced by `uv run --locked --extra dev`, which also fails on a stale uv.lock.
 #
@@ -60,7 +60,7 @@ step() {
 
 step uv run --locked --extra dev ruff check
 step uv run --locked --extra dev mypy
-step uv run --locked --extra dev pytest -n auto -m "not db and not red and not modelo"
+step uv run --locked --extra dev pytest -n auto -m "not db and not red and not modelo and not imagen"
 
 if [ -n "$failed" ]; then
   echo "==> failed:$failed"
