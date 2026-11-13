@@ -2164,8 +2164,10 @@ does `boe_demo.dump.nuevo` replace `boe_demo.dump`, and each destination writes 
 listens on 5434's host and port, the dump is published alone and the report says so (§9, answer 5); the run also
 adds the item `copia_local_parada`, new only on the first run after the copy stops, so a stop gives one notice
 (§11 item 40). Any other
-failure keeps the old dump and the old copy, writes `publicacion:<destino>:<Clase>` into `aviso.txt` as new, and
-makes the exit code 1 even for `al_dia`. Every run that passes the schema check first repairs a switch that a crash
+failure before the copy's switch keeps the old dump and the old copy, writes `publicacion:<destino>:<Clase>` into
+`aviso.txt` as new, and makes the exit code 1 even for `al_dia`. Once the copy has switched, the dump follows it:
+a failed `publicacion` row is an item and the publication goes on, and only a failed rename of the dump leaves the
+old dump behind the new copy (§11 item 41). Every run that passes the schema check first repairs a switch that a crash
 left half done on 5434 (`reparar`), whatever the run's result.
 
 Where it lives. `db/volcados.py` runs PostgreSQL 16's `pg_dump` and `pg_restore` as subprocesses that stream
@@ -2187,8 +2189,8 @@ exit code) as a macOS notification. The launchd job `es.boe-agent.tuberia` start
 `AGENTS.md` gains the dated exception: the installed job is the owner's standing yes for the run's `[live, writes]`
 on 5433. The LEEME's run by hand now goes through the image, because the Mac has no `pg_dump` 16.
 
-Departures. Writing the plan changed the design in nine places (§11 items 23 to 31) and building it in nine more
-(items 32 to 40). The ones a reader of §2 would miss: "5434 does not answer" means nothing listens on its port, so
+Departures. Writing the plan changed the design in nine places (§11 items 23 to 31) and building it in eleven
+more (items 32 to 42). The ones a reader of §2 would miss: "5434 does not answer" means nothing listens on its port, so
 a wrong password or a mistyped host name is a failure with a notice, and a stop gets one notice of its own (item
 40, which amends item 27); the run takes the copy's database name as
 `base_copia`; the next run skips a run whose backup failed (it has no `corrida_fuente` rows) when it reads the
@@ -2237,8 +2239,44 @@ item dropped, the backup took 42.5 s, the publication 278.7 s (a 350,740,582-byt
 the stand-in switched to hold run 4's row. Both ended `incompleta` with exit 1, as the first two did, since the
 network let no request out, and `copias/` held four backups.
 
-The full offline suite on the final tree (`214dcf7` and the edits to this section and `pendientes.md`): 5,498 passed
-and 133 warnings in 185 s (`uv run pytest -n auto`).
+The full offline suite on `214dcf7` with the edits to this section and `pendientes.md`: 5,498 passed and 133
+warnings in 185 s (`uv run pytest -n auto`).
+
+The lead's review. Before the push, the lead reviewed `origin/main` against `6b3c592` on correctness and on the
+spec with the standards, and found nothing catastrophic and three things to fix. A failure after `cambiar` had put
+the new copy in place (the drop of `<base>_vieja`, or the copy's `publicacion` row) read as "nothing changed": the
+old dump stayed while 5434 served the new data, and the event said `copia_local: false`. Now the drop is left to
+the next `reparar` with a line in the report, a failed row is an item, and the dump is published so that it
+matches the copy (design §11 item 41). The demo dump made by hand in `despliegue/LEEME.md` kept its privileges, so
+once `rol_tuberia.sql` grants to `boe_tuberia` on 5433, rebuilding 5434 by hand would fail after `down -v` had
+already removed the copy that served; it now takes `--no-privileges`. A backup killed in the middle of `pg_dump`
+left a `.parcial` of about 350 MB that nothing removed; each backup now removes those first, and the rotation
+never deletes the backup it just wrote, even when the Docker VM's clock lags (item 42). The same pass made a
+`BOE_TUBERIA_ESPERA` that is not a number of seconds a refusal with a notification, read `08` as eight, and
+corrected the LEEME where it was untrue of the code: the exit codes, the notification texts, the repair and
+`kickstart -k`. A fresh re-review (Opus) found every item addressed and five minor points, which a second round
+fixed and a second re-review checked.
+
+What the review raised and stays:
+- `entorno()` still gives `pg_dump` and `pg_restore` the whole environment, both DSNs included. Inside the
+  container both already sit in the first process's environment; narrowing it, and passing `sslmode` and the other
+  DSN parameters `entorno` drops, is T3's call when it reuses the module against a managed database.
+- `ROLES_DEMO` stays `/app/despliegue/roles_demo.sql`: the image is the documented way to run, and a path derived
+  from the module would need the image checked again.
+- `direccion_tcp` stays in `db/volcados.py`, and the module stays whole until T3 reuses the switch.
+- The backup is not `fsync`ed before its rename: only a power loss could leave a truncated file under its final
+  name, one of seven copies at most.
+- A failure right after the first rename can leave 5434 without `boe` until the next run's `reparar`, a day at most
+  with nothing lost. This is reasoning, not a test.
+- The local copy's three values (DSN, database name, tools) still travel as separate parameters, and `tuberia.py`
+  keeps its thin wrappers around the copies' steps (§11 item 35) and its two places that add
+  `copia_local_parada`; both wait for the split of `tuberia.py`.
+- Every launch is a full run, so a login before 09:00 gives two runs that day (design §2.8); `pendientes.md`
+  already sizes it.
+
+The full offline suite on the final tree (`954a35d` and the edits to this section and `pruebas.md`): 5,511 passed
+and 133 warnings in 162 s (`uv run pytest -n auto`). The smoke layer alone: 2,554 passed in 37 s; one wrapper test
+waits about 8 s for real, since only a leading-zero wait of eight seconds shows the octal bug it pins.
 
 ---
 

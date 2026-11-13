@@ -189,14 +189,14 @@ Run only the tests the change implies, and the whole suite once at the end. "The
 is the diff against the merge-base with `main` plus the working tree: what CI will judge
 when the branch lands. CI runs the full offline suite on every pull request and every push to
 `main` either way. The
-ladder, measured 2026-10-29 on the 10-core Mac with Docker warm:
+ladder, measured 2026-10-29 on the 10-core Mac with Docker warm (the last two rows again on 2026-11-14):
 
 | Rung | When | Command | Measured cost |
 |---|---|---|---|
 | mirror file | after an edit to `src/boe_agent/<paquete>/<modulo>.py` | `uv run pytest tests/<paquete>/test_<modulo>*.py` | seconds |
 | mirror package | before moving to another package, or before a commit | `uv run pytest -n auto tests/<paquete>/` | tens of seconds (`tests/db/`, the largest: 50 s) |
-| smoke layer | after a batch of edits | `uv run pytest -n auto -m "not db and not red and not modelo and not imagen"` | 1,962 tests, 13–14 s |
-| full suite | the finish line: before merging to `main` or reporting a unit done | `uv run pytest -n auto` | 4,645 tests, 95–122 s |
+| smoke layer | after a batch of edits | `uv run pytest -n auto -m "not db and not red and not modelo and not imagen"` | 2,554 tests, 30–37 s (2026-11-14) |
+| full suite | the finish line: before merging to `main` or reporting a unit done | `uv run pytest -n auto` | 5,511 tests, 135–185 s (2026-11-14) |
 
 A `-m` on the command line replaces the one in `addopts`, so the smoke layer repeats
 `not red and not modelo and not imagen`. The rules around the ladder:
