@@ -16,9 +16,22 @@
 -- (`--no-privileges`), así que se restaura en 5434 y en AWS, donde el rol no existe
 -- (§1.5, DT2-15, T2b).
 --
--- Los derechos por defecto del final no llevan `FOR ROLE`: valen para lo que cree
--- quien corre este fichero. En 5433 es `boe`, el rol que aplica las migraciones, y
--- así una migración posterior llega al rol sin volver a correr el fichero.
+-- Los derechos por defecto (`ALTER DEFAULT PRIVILEGES`) nombran al dueño de `migracion`
+-- con `FOR ROLE`: es el rol que aplica las migraciones, y así una tabla, una secuencia o
+-- una función que cree una migración posterior llega al rol sin volver a correr el
+-- fichero. Quien lo corre tiene que ser ese dueño, miembro suyo o superusuario (en 5433,
+-- `boe`); si no, PostgreSQL rechaza el `ALTER DEFAULT PRIVILEGES ... FOR ROLE`.
+--
+-- Las funciones: `contrato` y los índices de búsqueda de `entidad`, `concesion` y demás
+-- llaman a `clave_adjudicatario` y `normalizar_busqueda`, y el rol las ejecuta en cada
+-- proyección. PUBLIC las ejecuta en 5433 y las pierde en las copias de la demo
+-- (`REVOKE EXECUTE ON ALL FUNCTIONS ... FROM PUBLIC` de `roles_demo.sql`), y la base
+-- donde la tubería corra en AWS (T3) puede perderlas igual: por eso se conceden al rol.
+--
+-- Cierra con una guarda que falla si, tras los `GRANT`, el rol puede crear en `public`,
+-- escribir `migracion` o borrar y vaciar una tabla, por el motivo que sea (PUBLIC
+-- incluido): un derecho de más que el fichero no puede quitar se ve aquí, no en una
+-- corrida de madrugada.
 
 DO $$
 BEGIN
@@ -47,5 +60,37 @@ GRANT SELECT, USAGE ON ALL SEQUENCES IN SCHEMA public TO boe_tuberia;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_try_advisory_lock(bigint),
                           pg_catalog.pg_advisory_xact_lock(bigint) TO boe_tuberia;
 
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO boe_tuberia;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, USAGE ON SEQUENCES TO boe_tuberia;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO boe_tuberia;
+
+DO $$
+DECLARE
+    dueno text;
+BEGIN
+    SELECT pg_get_userbyid(relowner) INTO dueno FROM pg_class WHERE oid = 'public.migracion'::regclass;
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO boe_tuberia', dueno);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, USAGE ON SEQUENCES TO boe_tuberia', dueno);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO boe_tuberia', dueno);
+END
+$$;
+
+DO $$
+DECLARE
+    tabla text;
+BEGIN
+    IF has_schema_privilege('boe_tuberia', 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'boe_tuberia puede crear en public: no debe';
+    END IF;
+    IF has_table_privilege('boe_tuberia', 'public.migracion', 'INSERT')
+       OR has_table_privilege('boe_tuberia', 'public.migracion', 'UPDATE') THEN
+        RAISE EXCEPTION 'boe_tuberia puede escribir public.migracion: no debe';
+    END IF;
+    FOR tabla IN
+        SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+          AND (has_table_privilege('boe_tuberia', c.oid, 'DELETE')
+               OR has_table_privilege('boe_tuberia', c.oid, 'TRUNCATE'))
+    LOOP
+        RAISE EXCEPTION 'boe_tuberia puede borrar o vaciar %: no debe', tabla;
+    END LOOP;
+END
+$$;

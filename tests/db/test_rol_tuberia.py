@@ -12,6 +12,7 @@ pone la fixture aparte, como `\\password` en 5433.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -20,6 +21,7 @@ from psycopg import errors, sql
 
 from boe_agent.comandos import cola
 from boe_agent.comandos.convocantes import proyectar_convocantes
+from boe_agent.comandos import proyeccion_boe
 from boe_agent.comandos.proyeccion import proyectar
 from boe_agent.db import cerrojo, corridas, migraciones
 from boe_agent.db import cola as db_cola
@@ -35,11 +37,13 @@ from tests.apoyo import servidor_concesiones
 from tests.comandos.test_barrido import ENERO_30, FuenteFalsa
 from tests.comandos.test_proyeccion import _cargar_taxonomia_instrumentos
 from tests.db.test_corridas import _corrida, _fuente
+from tests.comandos.test_proyeccion_boe import VENTANA as VENTANA_BOE
 from tests.db.test_organos import COMPRADORES_MEDIDOS, _sembrar_contratos
 
 pytestmark = pytest.mark.db
 
 ROL = "boe_tuberia"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "boe"
 SCRIPT = Path(__file__).parents[2] / "despliegue" / "rol_tuberia.sql"
 
 
@@ -51,12 +55,17 @@ def base(conexion_migrada, dsn_contenedor):
 
     Devuelve `(dueno, rol)`: las dos conexiones a la misma base."""
     dueno = conexion_migrada
-    # Como en las copias de la demo (`roles_demo.sql`): PUBLIC no ejecuta los dos
-    # cerrojos, así que sólo el `GRANT EXECUTE` del script se los da al rol.
+    # Desde la 15 PUBLIC ya no crea en `public`: con una imagen anterior el
+    # rechazo de `CREATE TABLE` no probaría nada.
+    assert dueno.info.server_version >= 150000, dueno.info.server_version
+    # Como en las copias de la demo (`roles_demo.sql`): PUBLIC no ejecuta ni los
+    # dos cerrojos ni las funciones de `public`, así que sólo los `GRANT EXECUTE`
+    # del script se los dan al rol.
     dueno.execute(
         "REVOKE EXECUTE ON FUNCTION pg_catalog.pg_try_advisory_lock(bigint),"
         " pg_catalog.pg_advisory_xact_lock(bigint) FROM PUBLIC"
     )
+    dueno.execute("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC")
     dueno.execute(SCRIPT.read_text(encoding="utf-8"))
     dueno.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(ROL), sql.Literal(CLAVE)))
     _cargar_taxonomia_instrumentos(dueno)
@@ -81,6 +90,20 @@ def _fuente_con_cinco_registros(dia) -> FuenteFalsa:
     return FuenteFalsa({dia.isoformat(): registros})
 
 
+class _BoeDeUnDia:
+    """El BOE de mentira de `VENTANA_BOE`: el sumario medido de ese día y, de
+    cada anuncio, el XML de `tests/fixtures/boe/anuncios/`."""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "/sumario/" in url:
+            cuerpo = (FIXTURES / "sumario-20250312.json").read_bytes()
+        else:
+            identificador = url.rsplit("id=", 1)[-1]
+            cuerpo = (FIXTURES / "anuncios" / f"{identificador}.xml").read_bytes()
+        return httpx.Response(200, content=cuerpo)
+
+
 def _cliente(fuente) -> Cliente:
     return Cliente(transport=httpx.MockTransport(fuente.handler), reintentos=1)
 
@@ -92,6 +115,15 @@ def _una_pasada_con_su_proyeccion(rol) -> None:
     with _cliente(_fuente_con_cinco_registros(dia)) as cliente:
         cola.procesar(rol, cliente, fuente="bdns", maximo=None)
     proyectar(rol, dia, dia)
+
+
+def _una_pasada_del_boe_con_su_proyeccion(rol) -> None:
+    db_cola.encolar(rol, fuente="boe", ventanas=[VENTANA_BOE])
+    rol.commit()
+    with _cliente(_BoeDeUnDia()) as cliente:
+        cola.procesar(rol, cliente, fuente="boe", maximo=None)
+    dia = date.fromisoformat(VENTANA_BOE)
+    proyeccion_boe.proyectar(rol, dia, dia)
 
 
 def test_toma_el_cerrojo_y_lee_el_estado_del_esquema(base):
@@ -111,6 +143,24 @@ def test_una_pasada_de_la_cola_y_la_proyeccion_de_su_dia(base):
     vigentes = dueno.execute("SELECT count(*) FROM concesion WHERE valid_to IS NULL").fetchone()
     assert estado == [("hecho",)]
     assert vigentes == (5,)
+
+
+def test_una_pasada_del_boe_y_la_proyeccion_de_su_dia(base):
+    dueno, rol = base
+    _una_pasada_del_boe_con_su_proyeccion(rol)
+
+    estado = dueno.execute(
+        "SELECT estado FROM cola_de_trabajo WHERE fuente = 'boe' AND ventana = %s",
+        (VENTANA_BOE,),
+    ).fetchall()
+    documentos = dueno.execute("SELECT count(*) FROM l0_documentos").fetchone()[0]
+    contratos = dueno.execute(
+        "SELECT count(*) FROM contrato WHERE valid_to IS NULL"
+        " AND documento_id IN (SELECT documento_id FROM l0_documentos)"
+    ).fetchone()[0]
+    assert estado == [("hecho",)]
+    assert documentos >= 46  # los 46 anuncios del sumario medido, como mínimo
+    assert contratos > 0
 
 
 def test_los_cuatro_recomputos(base):
@@ -174,6 +224,40 @@ def test_una_tabla_creada_despues_por_el_dueno_le_llega(base):
     rol.commit()
 
     assert rol.execute("SELECT id, a FROM tabla_posterior").fetchall() == [(1, 7)]
+    for sentencia in ("DELETE FROM tabla_posterior", "TRUNCATE tabla_posterior"):
+        with pytest.raises(errors.InsufficientPrivilege):
+            rol.execute(sentencia)
+        rol.rollback()
+
+
+def test_una_funcion_creada_despues_por_el_dueno_le_llega(base):
+    dueno, rol = base
+    # Sin esto PUBLIC ejecuta toda función nueva y el rol la vería sin el derecho
+    # por defecto del script.
+    dueno.execute("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC")
+    dueno.execute("CREATE FUNCTION funcion_posterior() RETURNS int LANGUAGE sql AS 'SELECT 7'")
+    dueno.commit()
+
+    assert rol.execute("SELECT funcion_posterior()").fetchone() == (7,)
+
+
+@pytest.mark.parametrize(
+    "derecho_de_mas",
+    [
+        "GRANT CREATE ON SCHEMA public TO PUBLIC",
+        "GRANT INSERT ON migracion TO PUBLIC",
+        "GRANT UPDATE ON migracion TO PUBLIC",
+        "GRANT DELETE ON cola_de_trabajo TO PUBLIC",
+        "GRANT TRUNCATE ON cola_de_trabajo TO PUBLIC",
+    ],
+)
+def test_el_fichero_falla_si_el_rol_conserva_un_derecho_que_no_debe(base, derecho_de_mas):
+    """La guarda final ve lo que llega por PUBLIC, que el `REVOKE` del rol no quita."""
+    dueno, _ = base
+    dueno.execute(derecho_de_mas)
+    with pytest.raises(errors.RaiseException):
+        dueno.execute(SCRIPT.read_text(encoding="utf-8"))
+    dueno.rollback()
 
 
 def test_el_fichero_se_puede_correr_dos_veces(base):

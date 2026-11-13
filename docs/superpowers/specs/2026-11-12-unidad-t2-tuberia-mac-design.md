@@ -726,7 +726,7 @@ charged before the backup.
 ## 11. What the T2a plan changed, 2026-11-13
 
 The plan ([`2026-11-12-unidad-t2a.md`](../plans/2026-11-12-unidad-t2a.md)) departs from this
-document in fourteen places, each written here in the same commit. None changes `0042`.
+document in fifteen places, each written here in the same commit. None changes `0042`.
 
 1. `db/cola.extremos` returns the oldest and the newest queued day in one query, in place of
    `ultima_ventana`: the weekly deep range needs both.
@@ -753,3 +753,10 @@ document in fourteen places, each written here in the same commit. None changes 
     their names, since `comandos/tuberia.py` imports both.
 13. `parada_repetida` is this run's `dia_parado` plus the previous two rows'.
 14. The weekly deep pass runs only when BDNS's daily fill ended without a stop.
+15. `rol_tuberia.sql` also grants `EXECUTE` on every function in `public`, and as a default privilege.
+    The BOE write path calls `clave_adjudicatario` (the unique index on `contrato`) and the search
+    indexes call `normalizar_busqueda`; PUBLIC holds those rights on 5433 and loses them on the demo
+    copies, and T3 creates the role on its own database. The default privileges (tables, sequences,
+    functions) name the owner of `migracion` with `FOR ROLE`, as §2.2 asked, so whoever runs the file
+    must be that owner, a member of it or a superuser. A closing block fails the run if the role ends
+    up able to create in `public`, write `migracion`, or delete or truncate a table.
