@@ -1458,6 +1458,24 @@ def test_una_copia_que_rechaza_la_clave_es_un_fallo_al_reparar(
     assert informe.salida == 1
 
 
+def test_una_copia_con_un_host_que_no_existe_no_publica_y_avisa(conn, correr, tmp_path):
+    """Un host mal escrito en el DSN de la copia (aquí, del dominio reservado
+    `.invalid`) no es una 5434 parada: la publicación falla con la salida 1 y
+    el volcado de antes se queda."""
+    fabrica = _sembrar_al_dia(conn)
+    publicado = tmp_path / copias_de_corrida.FICHERO_VOLCADO
+    publicado.write_bytes(b"el volcado de ayer")
+
+    informe = correr(fabrica, copia=("postgresql://nadie@copia-local.invalid:5434/postgres", "boe"))
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, False)
+    assert tuberia.Aviso("publicacion:copia_local:gaierror", nuevo=True) in informe.avisos
+    assert tuberia.Aviso("reparacion:gaierror", nuevo=True) in informe.avisos
+    assert publicado.read_bytes() == b"el volcado de ayer"
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert "publicacion:copia_local:gaierror" in texto
+
+
 def test_una_copia_por_socket_no_se_sondea_y_su_fallo_avisa(conn, correr, tmp_path):
     """Un DSN de la copia sin host TCP (la ruta de un socket) no se sondea: no
     cuenta como 5434 parada, y no poder conectar es un fallo de la reparación

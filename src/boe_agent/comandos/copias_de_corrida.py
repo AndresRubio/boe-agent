@@ -104,7 +104,8 @@ class Publicacion:
 def _copia_parada(dsn_copia: str) -> bool:
     """Si 5434 está parada: nada acepta la conexión TCP en el host y el puerto
     de `dsn_copia`. Un DSN sin host TCP no se sondea y no cuenta como parada.
-    Lanza `psycopg.ProgrammingError` si `dsn_copia` no se puede leer."""
+    Lanza `psycopg.ProgrammingError` si `dsn_copia` no se puede leer, y lo que
+    lance `sonda.escucha` (un host que no se resuelve, por ejemplo)."""
     direccion = volcados.direccion_tcp(dsn_copia)
     return direccion is not None and not sonda.escucha(*direccion)
 
