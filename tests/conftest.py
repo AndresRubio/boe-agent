@@ -83,8 +83,12 @@ def _administrar(dsn_contenedor: str, orden: sql.Composed) -> None:
 
 
 @pytest.fixture(scope="session")
-def dsn_contenedor() -> Iterator[str]:
-    """DSN de un contenedor Postgres real, vivo durante toda la sesión de tests."""
+def contenedor_postgres() -> Iterator[PostgresContainer]:
+    """El contenedor Postgres real de la sesión, ya arrancado, y se para al acabar.
+
+    Lo piden `dsn_contenedor` (su DSN) e `id_contenedor` (su id, para las pruebas
+    que corren las herramientas de Postgres dentro de él con `docker exec`).
+    """
     contenedor = PostgresContainer(IMAGEN_POSTGRES, driver=None).with_command(
         ARRANQUE_SIN_DISCO
     )
@@ -106,9 +110,21 @@ def dsn_contenedor() -> Iterator[str]:
             # la fixture) debe seguir siendo un error visible, no desaparecer
             # de la tanda como si faltara Docker.
             pytest.skip(f"Docker no disponible para levantar Postgres: {exc}")
-        yield contenedor.get_connection_url()
+        yield contenedor
     finally:
         contenedor.stop()
+
+
+@pytest.fixture(scope="session")
+def dsn_contenedor(contenedor_postgres: PostgresContainer) -> str:
+    """DSN de un contenedor Postgres real, vivo durante toda la sesión de tests."""
+    return contenedor_postgres.get_connection_url()
+
+
+@pytest.fixture(scope="session")
+def id_contenedor(contenedor_postgres: PostgresContainer) -> str:
+    """El id del contenedor de la sesión, el que `docker exec` recibe."""
+    return str(contenedor_postgres.get_wrapped_container().id)
 
 
 @pytest.fixture(scope="session")
