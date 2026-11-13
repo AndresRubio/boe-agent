@@ -13,8 +13,10 @@ corren `pg_dump` y `pg_restore` y hablan con 5434, y se entienden solos
 
 Invariantes:
 - Un fallo antes del cambio de la copia local deja `boe_demo.dump` y la copia como
-  estaban. Pasado el cambio, el volcado sigue a la copia: se publica igual, y el
-  fallo de una fila de `publicacion` es un aviso mientras la publicación sigue.
+  estaban. Pasado el cambio, el volcado sigue a la copia: se publica salvo que falle
+  su propio renombrado (el aviso `publicacion:volcado:<Clase>`, con `publicada` en
+  `False`), y el fallo de una fila de `publicacion` es un aviso mientras la
+  publicación sigue.
   `boe_demo.dump.nuevo` se borra siempre.
 - 5434 "no contesta" sólo cuando nada acepta la conexión TCP en su host y su
   puerto (`red.sonda.escucha`); con algo escuchando, o sin host TCP en el DSN,

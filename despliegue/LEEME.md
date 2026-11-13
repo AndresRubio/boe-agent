@@ -195,7 +195,8 @@ publicación (sección siguiente). Cada paso de abajo es del dueño.
 La primera corrida hace también la parte semanal: la re-barrida profunda de BDNS, del primer
 día de la cola hasta 120 días antes de ayer: una sonda por día del rango, unas 560 hoy, una más cada día. Tarda más que una diaria.
 
-Salidas: 0 la corrida quedó `al_dia`; 1 acabó `incompleta`, `fallida` o `parada_dura`, o una
+Salidas: 0 la corrida quedó `al_dia` y no falló ni al reparar la copia local ni al publicar; 1 acabó
+`incompleta`, `fallida` o `parada_dura`, quedó `al_dia` con uno de esos dos fallos, o una
 excepción la cortó fuera de un paso; 2 se negó a correr (una variable falta, hay un argumento o
 el esquema no es el esperado); 3 otra corrida tiene el cerrojo.
 
@@ -205,7 +206,7 @@ Un trabajo de launchd, `es.boe-agent.tuberia`, corre cada día a las 09:00 (y al
 envoltorio `despliegue/mac/tuberia.sh`. El envoltorio espera a que Docker conteste y a que
 `boe-agent-db-1` esté `healthy`, corre la imagen `boe-tuberia:fijada` y publica en el Centro de
 notificaciones el `aviso.txt` que la imagen deja. La corrida hace, por orden: repara la copia de 5434 si un cambio de
-base quedó a medias por una caída, la copia de seguridad de
+base quedó a medias por una caída o con la base vieja sin borrar, la copia de seguridad de
 5433 (si falla, la corrida acaba `fallida` y no escribe nada más que su fila), la ventana diaria de
 cada fuente, la proyección, los recomputos y la puerta. Cuando la puerta deja publicar, sustituye
 `despliegue/datos/boe_demo.dump` y rehace la copia de 5434 al lado de la que sirve, con un cambio de
@@ -292,7 +293,7 @@ con él, y uno que siga en marcha hace fallar la corrida nueva por el nombre `bo
 El envoltorio sale con el código del contenedor (0 al día, 1 cualquier otro resultado salvo el rechazo, o un `al_dia` cuya reparación o publicación falló, 2 rechazo por
 esquema o variable ausente, 3 otra orden tenía el cerrojo) o con 69 si se niega a correr (fichero de
 entorno ausente o con otro modo, Docker o la base 5433 no listos tras `BOE_TUBERIA_ESPERA` segundos,
-300 por defecto). La notificación del 3 nombra su código; las del 69 dicen el motivo. Una carga a mano de `carga-de-meses.md` que
+300 por defecto). Las notificaciones del 2, del 3 y la de otro código sin aviso nombran el código; las del 69 dicen el motivo, sin el número. Una carga a mano de `carga-de-meses.md` que
 tenga el cerrojo hace que la corrida de las 09:00 salga con 3; no espera.
 
 `BOE_TUBERIA_RUTAS_DOCKER` es la lista, separada por `:`, donde el envoltorio busca `docker` además

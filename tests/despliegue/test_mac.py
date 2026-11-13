@@ -317,6 +317,18 @@ def test_rechaza_una_espera_que_no_son_digitos(montaje: Montaje, espera: str) ->
     assert espera in texto
 
 
+def test_una_espera_con_cero_a_la_izquierda_se_lee_en_decimal(montaje: Montaje) -> None:
+    """Bash lee `08` como octal y la aritmética de la espera falla: el bucle se corta con un
+    error y la corrida sigue con Docker caído. La espera se normaliza a decimal, así que
+    con Docker caído la corrida se niega tras 8 s."""
+    resultado = montaje.correr(BOE_TUBERIA_ESPERA="08", STUB_INFO_FALLOS="1000")
+    assert resultado.returncode == 69
+    assert montaje.corridas() == []
+    (texto,) = montaje.avisos()
+    assert "Docker" in texto
+    assert "tras 8 s" in texto
+
+
 def test_rechaza_un_fichero_de_entorno_que_no_existe(montaje: Montaje) -> None:
     montaje.entorno.unlink()
     resultado = montaje.correr()

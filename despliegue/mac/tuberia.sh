@@ -105,6 +105,8 @@ case "$ESPERA" in
         negarse "La tubería no corrió: BOE_TUBERIA_ESPERA debe ser un número entero de segundos y vale $ESPERA."
         ;;
 esac
+# Por qué `10#`: bash lee `08` y `09` como octal inválido y falla en la aritmética del bucle.
+ESPERA=$((10#$ESPERA))
 
 # Espera a Docker y a la base, con una sonda cada 5 s hasta agotar `ESPERA`.
 inicio=$SECONDS

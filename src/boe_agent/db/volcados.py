@@ -582,7 +582,7 @@ def cambiar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> bool:
 
     Si deshacer también falla, se relanza el primer fallo y lo que quede lo deshace `reparar`.
 
-    El último paso no es un fallo: el cambio ya está hecho cuando se borra `<base>_vieja`. Si
+    El cambio ya está hecho cuando se borra `<base>_vieja`, así que ese paso no lo anula. Si
     ese `DROP DATABASE` falla con un error de psycopg, se calla y `reparar` la borra la
     próxima vez. Devuelve `True` si `<base>_vieja` se borró y `False` si quedó. Cualquier otra
     excepción, `SystemExit` incluida, se propaga."""

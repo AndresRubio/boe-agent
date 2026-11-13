@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -1483,6 +1484,40 @@ def test_una_fila_de_la_copia_local_que_falla_no_deja_el_volcado_atras(
     assert eventos.de("tuberia.fin")[0]["publicada"] is True
     texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
     assert clave in texto and "marca-de-la-fila-copia-91" not in texto + eventos.texto
+    assert _filas(dsn_contenedor, base) == [(f["fuente"], f["ventana"]) for f in _toda_la_cola(conn)]
+
+
+def test_un_renombrado_del_volcado_que_falla_deja_el_volcado_de_antes(
+    conn, correr, copia, plantilla_migrada, dsn_contenedor, monkeypatch, tmp_path
+):
+    """La copia ya sirve cuando falla el `os.replace` sobre `boe_demo.dump`: el volcado de
+    antes se queda, el aviso nuevo dice que el volcado no se publicó, el `.nuevo` se borra
+    y sólo la copia local deja su fila. La salida es 1."""
+    fabrica = _sembrar_al_dia(conn)
+    _, base = copia
+    _servir_la_vieja(dsn_contenedor, plantilla_migrada, base)
+    publicado = tmp_path / copias_de_corrida.FICHERO_VOLCADO
+    publicado.write_bytes(b"el volcado de ayer")
+    real = os.replace
+
+    def sin_publicar(origen, destino):
+        if Path(destino).name == copias_de_corrida.FICHERO_VOLCADO:
+            raise OSError("fallo inyectado al renombrar")
+        real(origen, destino)
+
+    monkeypatch.setattr(os, "replace", sin_publicar)
+
+    with capturado() as eventos:
+        informe = correr(fabrica, copia=copia)
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, False)
+    assert tuberia.Aviso("publicacion:volcado:OSError", nuevo=True) in informe.avisos
+    assert publicado.read_bytes() == b"el volcado de ayer"
+    assert not (tmp_path / copias_de_corrida.FICHERO_VOLCADO_NUEVO).exists()
+    assert set(_publicaciones(conn, informe.corrida_id)) == {"copia_local"}
+    [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "publicacion"]
+    assert paso["copia_local"] is True
+    assert eventos.de("tuberia.fin")[0]["publicada"] is False
     assert _filas(dsn_contenedor, base) == [(f["fuente"], f["ventana"]) for f in _toda_la_cola(conn)]
 
 
