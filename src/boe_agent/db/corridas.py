@@ -1,0 +1,233 @@
+"""Las corridas de la tubería programada: `corrida`, `corrida_fuente` y
+`publicacion` de `0042`.
+
+Capa `db/`. `registrar` escribe una corrida con una fila por fuente que tocó, y
+los lectores devuelven lo que la corrida siguiente necesita: el bloqueo de hoy,
+el corte de la última proyección terminada, los días por proyectar, los avisos
+de la vez anterior, los días en que paró cada fuente y si la fase semanal ya
+corrió.
+
+Por qué: las tres tablas son de sólo inserciones. Cada corrida lleva hacia
+delante lo que no cerró (`sin_proyectar`), así que la fila más nueva de una
+fuente ya es la lista entera y ningún lector necesita sumar filas ni corregir
+una vieja. Lo que hay aquí sólo inserta y lee; una guarda
+(`tests/guardas/test_corridas_solo_insertan.py`) lo vigila. "Más nueva" quiere
+decir el `corrida_id` mayor: el reloj de la corrida no ordena, porque el de las
+pruebas no se mueve.
+
+Invariantes:
+- `registrar` confirma una sola transacción con la corrida y todas sus
+  fuentes, o no deja ninguna fila.
+- Los conjuntos cerrados de abajo son los `CHECK` de `0042`; una prueba los
+  ata a `pg_constraint`.
+- Transacción: `registrar` confirma la suya (y con ella lo que el llamante
+  tuviera pendiente en la conexión) y la deshace si lanza; los lectores son del
+  llamante y no escriben nada.
+
+Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
+(§2.1, §2.3 y §11).
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+#: La máquina que corre la tubería en T2; T3 dice cómo la fija una corrida en AWS.
+MAQUINA_MAC = "mac"
+
+#: El conjunto cerrado de `corrida.resultado`, en el orden de `0042`.
+AL_DIA = "al_dia"
+INCOMPLETA = "incompleta"
+FALLIDA = "fallida"
+PARADA_DURA = "parada_dura"
+RECHAZADA = "rechazada"
+
+RESULTADOS = (AL_DIA, INCOMPLETA, FALLIDA, PARADA_DURA, RECHAZADA)
+
+#: El conjunto cerrado de `corrida_fuente.parada`.
+PARADA_BLOQUEO = "bloqueo"
+PARADA_TOPE = "tope"
+PARADA_FALLOS_SEGUIDOS = "fallos_seguidos"
+
+
+@dataclass(frozen=True)
+class Corrida:
+    """Una fila de `corrida`. `empezada_en` es el reloj de la base al empezar y
+    `hoy` el día en Madrid; `acabada_en` lo pone la base al insertar."""
+
+    maquina: str
+    imagen: str
+    empezada_en: datetime
+    hoy: date
+    semanal: bool
+    resultado: str
+    copia_de_seguridad: str | None
+    avisos: tuple[str, ...]
+    cuentas: dict[str, object]
+
+
+@dataclass(frozen=True)
+class CorridaFuente:
+    """Una fila de `corrida_fuente`: lo que una fuente hizo en la corrida y lo
+    que deja para la siguiente (`sin_proyectar`, `corte_de_proyeccion`)."""
+
+    fuente: str
+    desde: str | None
+    hasta: str | None
+    omitida: str | None
+    pasadas: int
+    peticiones: int
+    parada: str | None
+    dia_parado: str | None
+    dias_cerrados: int
+    dias_hechos: int
+    dias_repaginados: int | None
+    parada_dura: str | None
+    corte_de_proyeccion: datetime | None
+    proyeccion_terminada: bool
+    sin_proyectar: tuple[str, ...]
+
+
+def registrar(
+    conn: psycopg.Connection, corrida: Corrida, fuentes: Sequence[CorridaFuente]
+) -> int:
+    """Escribe una corrida y una fila por fuente en una transacción, la
+    confirma y devuelve el `id` nuevo.
+
+    `ValueError` si `conn.autocommit` es True. Cualquier excepción deshace la
+    transacción entera y se relanza: o entra la corrida con todas sus fuentes o
+    no entra nada. El `except BaseException` es deliberado, como el de
+    `db/cola.py`: un Ctrl-C a mitad también tiene que deshacer.
+
+    Por qué: la corrida siguiente lee la fila más nueva de cada fuente, y una
+    corrida a medias le haría creer que una fuente no corrió."""
+    if conn.autocommit:
+        raise ValueError(
+            "registrar necesita una conexión con autocommit=False: la corrida y "
+            "sus fuentes tienen que entrar juntas, y con autocommit=True cada "
+            "INSERT se confirmaría solo"
+        )
+    try:
+        fila = conn.execute(
+            "INSERT INTO corrida (maquina, imagen, empezada_en, hoy, semanal, resultado,"
+            " copia_de_seguridad, avisos, cuentas)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (
+                corrida.maquina,
+                corrida.imagen,
+                corrida.empezada_en,
+                corrida.hoy,
+                corrida.semanal,
+                corrida.resultado,
+                corrida.copia_de_seguridad,
+                list(corrida.avisos),
+                Jsonb(corrida.cuentas),
+            ),
+        ).fetchone()
+        assert fila is not None
+        corrida_id: int = fila[0]
+        for fuente in fuentes:
+            conn.execute(
+                "INSERT INTO corrida_fuente (corrida_id, fuente, desde, hasta, omitida,"
+                " pasadas, peticiones, parada, dia_parado, dias_cerrados, dias_hechos,"
+                " dias_repaginados, parada_dura, corte_de_proyeccion, proyeccion_terminada,"
+                " sin_proyectar)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    corrida_id,
+                    fuente.fuente,
+                    fuente.desde,
+                    fuente.hasta,
+                    fuente.omitida,
+                    fuente.pasadas,
+                    fuente.peticiones,
+                    fuente.parada,
+                    fuente.dia_parado,
+                    fuente.dias_cerrados,
+                    fuente.dias_hechos,
+                    fuente.dias_repaginados,
+                    fuente.parada_dura,
+                    fuente.corte_de_proyeccion,
+                    fuente.proyeccion_terminada,
+                    list(fuente.sin_proyectar),
+                ),
+            )
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return corrida_id
+
+
+def bloqueadas_hoy(conn: psycopg.Connection, *, hoy: date) -> frozenset[str]:
+    """Las fuentes en las que alguna corrida de `hoy` paró por un bloqueo."""
+    filas = conn.execute(
+        "SELECT DISTINCT f.fuente FROM corrida_fuente f"
+        " JOIN corrida c ON c.id = f.corrida_id"
+        " WHERE c.hoy = %s AND f.parada = %s",
+        (hoy, PARADA_BLOQUEO),
+    ).fetchall()
+    return frozenset(fila[0] for fila in filas)
+
+
+def ultima_proyeccion_terminada(conn: psycopg.Connection, *, fuente: str) -> datetime | None:
+    """`corte_de_proyeccion` de la corrida más nueva cuya proyección de esa
+    fuente terminó, o `None` si ninguna."""
+    fila = conn.execute(
+        "SELECT corte_de_proyeccion FROM corrida_fuente"
+        " WHERE fuente = %s AND proyeccion_terminada AND corte_de_proyeccion IS NOT NULL"
+        " ORDER BY corrida_id DESC LIMIT 1",
+        (fuente,),
+    ).fetchone()
+    return fila[0] if fila else None
+
+
+def sin_proyectar(conn: psycopg.Connection, *, fuente: str) -> tuple[str, ...]:
+    """Los días por proyectar de la fila más nueva de la fuente; `()` si no hay
+    ninguna. Cada fila lleva la lista entera hacia delante, así que la más
+    nueva basta."""
+    fila = conn.execute(
+        "SELECT sin_proyectar FROM corrida_fuente"
+        " WHERE fuente = %s ORDER BY corrida_id DESC LIMIT 1",
+        (fuente,),
+    ).fetchone()
+    return tuple(fila[0]) if fila else ()
+
+
+def avisos_anteriores(conn: psycopg.Connection) -> frozenset[str]:
+    """Los `avisos` de la corrida más nueva que no fue rechazada; vacío si no
+    hay ninguna. Una corrida rechazada no llegó a mirar nada, así que sus
+    avisos vacíos no deben borrar los de la anterior."""
+    fila = conn.execute(
+        "SELECT avisos FROM corrida WHERE resultado <> %s ORDER BY id DESC LIMIT 1",
+        (RECHAZADA,),
+    ).fetchone()
+    return frozenset(fila[0]) if fila else frozenset()
+
+
+def paradas_recientes(conn: psycopg.Connection, *, fuente: str, n: int) -> list[str | None]:
+    """El `dia_parado` de las últimas `n` filas de la fuente, de la más nueva a
+    la más vieja."""
+    filas = conn.execute(
+        "SELECT dia_parado FROM corrida_fuente"
+        " WHERE fuente = %s ORDER BY corrida_id DESC LIMIT %s",
+        (fuente, n),
+    ).fetchall()
+    return [fila[0] for fila in filas]
+
+
+def semanal_hecha_desde(conn: psycopg.Connection, *, domingo: date) -> bool:
+    """Si alguna corrida con `semanal` verdadero tiene `hoy >= domingo`.
+
+    Por qué compara con `hoy` y no con `acabada_en`: `hoy` sale del `ahora` que
+    inyectan las pruebas, y `acabada_en` es el reloj de la base, que no se
+    puede mover (diseño de T2 §11, punto 2)."""
+    fila = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM corrida WHERE semanal AND hoy >= %s)",
+        (domingo,),
+    ).fetchone()
+    assert fila is not None
+    return bool(fila[0])
