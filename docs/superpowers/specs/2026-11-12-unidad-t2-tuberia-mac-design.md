@@ -823,9 +823,13 @@ The T2b plan ([`2026-11-13-unidad-t2b.md`](../plans/2026-11-13-unidad-t2b.md)) d
 29. The wrapper reads its paths from `BOE_TUBERIA_FICHERO_ENTORNO`, `BOE_TUBERIA_REGISTROS` and
     `BOE_TUBERIA_ESPERA`, with §2.8's defaults, so tests run it against stubs.
 30. `registrar_publicacion` takes `octetos` in place of `bytes`, which would shadow the builtin.
-31. The switch recovers from what §2.5 leaves out. A switch that stops between its two renames leaves
-    no `boe`, so the demo has no database, and one that stops before its drop leaves a `boe_vieja`
-    that makes every later rename fail. `reparar` undoes both before each restore, and a failure
-    between the renames renames `boe_vieja` back at once. `cambiar` also ends the sessions of
-    `boe_nueva`: one left open there (the run's own `comprobar_copia` connection, for instance)
-    fails the second rename after the first has already taken `boe` away.
+31. The switch recovers from what §2.5 leaves out. A switch stopped after it refuses connections and
+    before its first rename leaves a `boe` nobody can open; one stopped between the two renames leaves
+    no `boe`, so the demo has no database; one stopped before its drop leaves a `boe_vieja` that makes
+    every later rename fail. `reparar` undoes all three, in a step between §2.6's steps 2 and 3 that
+    runs whatever the run's result (the copy cannot wait for a run that publishes), and again before
+    each restore. It drops `boe_vieja` only once `boe` answers, and otherwise switches back to it. Its
+    failure is the item `reparacion:<Clase>`, exit 1, and the run goes on. `cambiar` undoes its own
+    failures at once, between the renames and after them. It also ends the sessions of `boe_nueva`:
+    one left open there (the run's own `comprobar_copia` connection, for instance) fails the second
+    rename after the first has already taken `boe` away.
