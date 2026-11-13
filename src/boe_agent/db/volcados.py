@@ -1,6 +1,7 @@
-"""Volcar una base con `pg_dump`, comprobar el volcado leyéndolo entero y rotar las copias.
+"""Volcar una base con `pg_dump`, comprobar el volcado leyéndolo entero y rotar las copias;
+restaurar un volcado al lado de la base servida, compararlo con su origen y cambiar de base.
 
-Diseño `2026-11-12-unidad-t2-tuberia-mac-design.md` §2.5, §1.4 y §1.5. Los dos programas
+Diseño `2026-11-12-unidad-t2-tuberia-mac-design.md` §2.5, §1.4, §1.5 y §11 punto 31. Los dos programas
 son los de la versión 16 y corren como procesos hijos que no cargan con la clave: la
 conexión viaja en `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` y `PGDATABASE` del entorno
 del hijo, nunca en su línea de órdenes, donde la vería `ps`.
@@ -15,19 +16,35 @@ y sólo entonces ocupa su nombre con un `os.replace`: un fichero con el nombre f
 siempre pasó la lectura. Por qué entero y no `pg_restore --list`: la lista sólo lee el
 índice y deja pasar un volcado cortado (diseño §1.4).
 
+La copia de la demo se rehace al lado: `restaurar_al_lado` deja el volcado en
+`<base>_nueva`, `comprobar_copia` la compara con su origen y `cambiar` la pone en el
+lugar de `<base>` con dos renombres bajo el cerrojo de corrida. `<base>` sigue sirviendo
+mientras tanto. Un cambio que falla se deshace en el acto, y uno que se mató a medias lo
+deshace `reparar`, que corre antes de cada restauración: en cualquier caso `<base>` vuelve
+a contestar con las filas que debe, y `<base>_vieja` sólo se borra cuando `<base>`
+contesta. Cada orden que no necesita otra base corre desde la base `postgres` del
+servidor, en una conexión en autocommit: `CREATE`, `DROP` y `ALTER DATABASE` no corren
+dentro de una transacción.
+
 No importa nada de `comandos/`.
 """
 
+import contextlib
 import hashlib
 import os
 import subprocess
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO
+from typing import IO, LiteralString
 
-from psycopg.conninfo import conninfo_to_dict
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+from boe_agent.db import cerrojo, migraciones
+from boe_agent.db.conexion import conectar
 
 #: Las copias que escribe la corrida: `boe-5433-AAAAMMDDTHHMMSSZ.dump`.
 #: Por qué la forma y no `boe-5433-*.dump`: `rotar` sólo borra lo que esta corrida
@@ -79,10 +96,17 @@ class Volcado:
 
 
 class VolcadoIlegible(Exception):
-    """Un volcado que la lectura entera rechaza, o una herramienta que falló.
+    """Un volcado que la lectura entera rechaza, o una herramienta que falló o no llegó a correr.
 
     El mensaje nombra el programa y su código de salida, y a lo sumo la última línea de
-    lo que escribió por su salida de error si en ella no están ni el DSN ni la clave."""
+    lo que escribió por su salida de error si en ella no están ni el DSN ni la clave. Si
+    el programa no llegó a correr (falta la herramienta, o no se pudo abrir el volcado),
+    nombra el programa y la clase y el `errno` del error, sin el camino."""
+
+
+class CopiaDistinta(Exception):
+    """La copia restaurada no es la de su origen: nombra la primera cuenta o la parte del
+    esquema que difiere, con las dos cifras o las versiones, nunca el valor de una fila."""
 
 
 def entorno(dsn: str, herramientas: Herramientas = EN_LA_IMAGEN) -> dict[str, str]:
@@ -120,6 +144,15 @@ def _fallo(programa: str, codigo: int, error: IO[bytes], secretos: Sequence[str]
     return VolcadoIlegible(mensaje)
 
 
+def _sin_arrancar(programa: str, fallo: OSError) -> VolcadoIlegible:
+    """El `VolcadoIlegible` de un `programa` que no llegó a correr por `fallo`.
+
+    Por qué sin el texto del error: el de un `OSError` lleva el camino del fichero."""
+    return VolcadoIlegible(
+        f"{programa} no llegó a correr: {type(fallo).__name__}, errno {fallo.errno}"
+    )
+
+
 def volcar(
     dsn: str,
     destino: Path,
@@ -150,7 +183,7 @@ def volcar(
     except OSError as fallo:
         parcial.unlink(missing_ok=True)
         raise VolcadoIlegible(
-            f"no se pudo escribir o lanzar el volcado: {type(fallo).__name__}, errno {fallo.errno}"
+            f"no se pudo escribir el volcado: {type(fallo).__name__}, errno {fallo.errno}"
         ) from None
     except BaseException:
         parcial.unlink(missing_ok=True)
@@ -165,9 +198,12 @@ def _volcar_en(
     suma = hashlib.sha256()
     octetos = 0
     with tempfile.TemporaryFile() as error, parcial.open("wb") as fichero:
-        hijo = subprocess.Popen(
-            orden, env=entorno_hijo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=error
-        )
+        try:
+            hijo = subprocess.Popen(
+                orden, env=entorno_hijo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=error
+            )
+        except OSError as fallo:
+            raise _sin_arrancar("pg_dump", fallo) from None
         try:
             assert hijo.stdout is not None
             while trozo := hijo.stdout.read(_TROZO):
@@ -191,13 +227,30 @@ def comprobar(fichero: Path, *, herramientas: Herramientas = EN_LA_IMAGEN) -> No
 
     Por qué entero: la lista del índice deja pasar un volcado cortado, y `-f /dev/null`
     recorre cada bloque de datos (diseño §1.4)."""
-    orden = [*herramientas.prefijo, "pg_restore", "-f", os.devnull]
-    with tempfile.TemporaryFile() as error, fichero.open("rb") as entrada:
-        hecho = subprocess.run(
-            orden, stdin=entrada, stdout=subprocess.DEVNULL, stderr=error, env=dict(os.environ)
-        )
-        if hecho.returncode != 0:
-            raise _fallo("pg_restore", hecho.returncode, error, ())
+    _pg_restore(["-f", os.devnull], fichero, dict(os.environ), (), herramientas)
+
+
+def _pg_restore(
+    argumentos: Sequence[str],
+    fichero: Path,
+    entorno_hijo: dict[str, str],
+    secretos: Sequence[str],
+    herramientas: Herramientas,
+) -> None:
+    """Corre `pg_restore` con `argumentos` y `fichero` por su entrada.
+
+    Lanza `VolcadoIlegible` si sale con un código distinto de cero, y también si no llega
+    a correr: falta la herramienta, o `fichero` no se puede abrir."""
+    orden = [*herramientas.prefijo, "pg_restore", *argumentos]
+    try:
+        with tempfile.TemporaryFile() as error, fichero.open("rb") as entrada:
+            hecho = subprocess.run(
+                orden, stdin=entrada, stdout=subprocess.DEVNULL, stderr=error, env=entorno_hijo
+            )
+            if hecho.returncode != 0:
+                raise _fallo("pg_restore", hecho.returncode, error, secretos)
+    except OSError as fallo:
+        raise _sin_arrancar("pg_restore", fallo) from None
 
 
 def rotar(directorio: Path, *, conservar: int = 7) -> tuple[Path, ...]:
@@ -212,3 +265,282 @@ def rotar(directorio: Path, *, conservar: int = 7) -> tuple[Path, ...]:
     for ruta in sobran:
         ruta.unlink()
     return tuple(sobran)
+
+
+# ---------------------------------------------------------------------------
+# Restaurar al lado, comparar la copia y cambiar de base (diseño §2.5 y §11 punto 31).
+
+#: Lo que la copia debe contar igual que su origen, en el orden del diseño §2.5. El
+#: esquema lo mira antes `migraciones.estado`.
+CUENTAS_DE_LA_COPIA: tuple[tuple[str, LiteralString], ...] = (
+    ("concesiones vigentes", "SELECT count(*) FROM concesion WHERE valid_to IS NULL"),
+    ("contratos vigentes", "SELECT count(*) FROM contrato WHERE valid_to IS NULL"),
+    ("entidad", "SELECT count(*) FROM entidad"),
+    ("organo", "SELECT count(*) FROM organo"),
+    ("convocante", "SELECT count(*) FROM convocante"),
+    ("cola_de_trabajo", "SELECT count(*) FROM cola_de_trabajo"),
+    ("corrida", "SELECT count(*) FROM corrida"),
+    ("migracion", "SELECT count(*) FROM migracion"),
+)
+
+
+def _nueva(base: str) -> str:
+    return f"{base}_nueva"
+
+
+def _vieja(base: str) -> str:
+    return f"{base}_vieja"
+
+
+def _en(dsn_admin: str, base: str) -> str:
+    """`dsn_admin` apuntando a la base `base` del mismo servidor."""
+    return make_conninfo(dsn_admin, dbname=base)
+
+
+@contextlib.contextmanager
+def _desde_postgres(dsn_admin: str) -> Iterator[psycopg.Connection]:
+    """Una conexión en autocommit a la base `postgres` del servidor de `dsn_admin`."""
+    admin = conectar(_en(dsn_admin, "postgres"))
+    try:
+        admin.autocommit = True
+        yield admin
+    finally:
+        admin.close()
+
+
+def _ejecutar(admin: psycopg.Connection, orden: sql.Composed) -> None:
+    """Corre `orden` en `admin`. Es la costura por la que las pruebas hacen fallar un paso."""
+    admin.execute(orden)
+
+
+def _contestar(dsn: str) -> None:
+    """Abre una conexión nueva a `dsn` y corre `SELECT 1`; lanza el error de psycopg si no contesta."""
+    with conectar(dsn) as conn:
+        conn.execute("SELECT 1")
+
+
+def _permitir_conexiones(base: str, permitir: bool) -> sql.Composed:
+    plantilla: LiteralString = (
+        "ALTER DATABASE {} ALLOW_CONNECTIONS true"
+        if permitir
+        else "ALTER DATABASE {} ALLOW_CONNECTIONS false"
+    )
+    return sql.SQL(plantilla).format(sql.Identifier(base))
+
+
+def _renombrar(de: str, a: str) -> sql.Composed:
+    return sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(de), sql.Identifier(a))
+
+
+def _borrar(base: str) -> sql.Composed:
+    return sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(base))
+
+
+def _terminar_sesiones(*bases: str) -> sql.Composed:
+    """Termina cada sesión de `bases` salvo la propia (que está en `postgres`)."""
+    return sql.SQL(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+        " WHERE datname IN ({}) AND pid <> pg_backend_pid()"
+    ).format(sql.SQL(", ").join(sql.Literal(base) for base in bases))
+
+
+def _bases(admin: psycopg.Connection, base: str) -> dict[str, bool]:
+    """Cuáles de `<base>` y `<base>_vieja` existen, cada una con su `datallowconn`."""
+    filas = admin.execute(
+        "SELECT datname, datallowconn FROM pg_database WHERE datname IN (%s, %s)",
+        (base, _vieja(base)),
+    ).fetchall()
+    return {nombre: acepta for nombre, acepta in filas}
+
+
+def _volver_a_la_vieja(admin: psycopg.Connection, base: str) -> None:
+    """Vuelve a servir `<base>_vieja` como `<base>`; la que servía queda como `<base>_nueva`.
+
+    Cierra `<base>` a conexiones nuevas, termina las suyas, la renombra a `<base>_nueva`,
+    renombra `<base>_vieja` a `<base>` y la abre. `<base>_nueva` queda para que la borre
+    la próxima restauración. Lo comparten `reparar` y `cambiar`."""
+    _ejecutar(admin, _permitir_conexiones(base, False))
+    _ejecutar(admin, _terminar_sesiones(base))
+    _ejecutar(admin, _renombrar(base, _nueva(base)))
+    _ejecutar(admin, _renombrar(_vieja(base), base))
+    _ejecutar(admin, _permitir_conexiones(base, True))
+
+
+def reparar(dsn_admin: str, *, base: str = "boe") -> tuple[str, ...]:
+    """Deshace lo que dejó un cambio parado a medias y devuelve una línea por cada cosa deshecha.
+
+    Lee `pg_database` desde la base `postgres` y, en este orden:
+
+    - `<base>` y `<base>_vieja` existen (se paró tras el segundo renombre): si `<base>`
+      contesta, borra `<base>_vieja`; si no, vuelve a la vieja (`_volver_a_la_vieja`).
+    - Sólo existe `<base>_vieja` (se paró entre los renombres): la renombra a `<base>`.
+    - Al final, si `<base>` no acepta conexiones (se paró antes del primer renombre, o la
+      dejó así una rama de arriba), la abre.
+
+    Sin nada que deshacer devuelve `()`. Por qué preguntar si `<base>` contesta antes de
+    borrar `<base>_vieja`: borrarla es irreversible, y si la nueva no sirve es la única
+    copia que sirve."""
+    vieja = _vieja(base)
+    hecho: list[str] = []
+    with _desde_postgres(dsn_admin) as admin:
+        bases = _bases(admin, base)
+        if base in bases and vieja in bases:
+            try:
+                _contestar(_en(dsn_admin, base))
+            except psycopg.Error:
+                _volver_a_la_vieja(admin, base)
+                hecho.append(
+                    f"{base} no contestaba: {vieja} vuelve a servirse como {base}"
+                    f" y la otra queda como {_nueva(base)}"
+                )
+            else:
+                _ejecutar(admin, _borrar(vieja))
+                hecho.append(f"{base} contesta: {vieja} borrada")
+        elif vieja in bases:
+            _ejecutar(admin, _renombrar(vieja, base))
+            hecho.append(f"{vieja} vuelve a llamarse {base}")
+        if _bases(admin, base).get(base) is False:
+            _ejecutar(admin, _permitir_conexiones(base, True))
+            hecho.append(f"{base} vuelve a aceptar conexiones")
+    return tuple(hecho)
+
+
+def restaurar_al_lado(
+    dsn_admin: str,
+    volcado: Path,
+    *,
+    roles: Path,
+    base: str = "boe",
+    herramientas: Herramientas = EN_LA_IMAGEN,
+) -> None:
+    """Restaura `volcado` en `<base>_nueva`, al lado de `<base>`, que sigue sirviendo.
+
+    Primero `reparar`. Luego, desde `postgres`, borra una `<base>_nueva` que sobrara y la
+    crea; `pg_restore --exit-on-error` con el volcado por la entrada; dentro de ella
+    `ANALYZE` y el texto de `roles` (la copia de `roles_demo.sql` de la imagen), y confirma.
+    Por qué `roles` dentro: cambia la base en la que corre y una nueva no hereda nada de
+    la anterior (diseño §1.8).
+
+    Un fallo borra `<base>_nueva` si puede y se relanza; `<base>` no se toca. Una
+    herramienta que falla lanza `VolcadoIlegible`."""
+    nueva = _nueva(base)
+    dsn_nueva = _en(dsn_admin, nueva)
+    reparar(dsn_admin, base=base)
+    with _desde_postgres(dsn_admin) as admin:
+        _ejecutar(admin, _borrar(nueva))
+        _ejecutar(admin, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nueva)))
+        try:
+            _pg_restore(
+                ["--exit-on-error", "-d", nueva],
+                volcado,
+                entorno(dsn_nueva, herramientas),
+                _secretos(dsn_nueva),
+                herramientas,
+            )
+            with conectar(dsn_nueva) as conn:  # el `with` confirma al salir sin error
+                conn.execute("ANALYZE")
+                conn.execute(roles.read_text(encoding="utf-8"))
+        except BaseException:
+            # Por qué callar un fallo al borrar: el que se relanza es el que importa, y una
+            # `<base>_nueva` que quede la borra la próxima restauración.
+            with contextlib.suppress(psycopg.Error):
+                _ejecutar(admin, _borrar(nueva))
+            raise
+
+
+def _contar(conn: psycopg.Connection, consulta: LiteralString) -> int:
+    """El `count(*)` de `consulta` en `conn`; si `conn` estaba ociosa, la deja ociosa."""
+    ociosa = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    try:
+        fila = conn.execute(consulta).fetchone()
+    finally:
+        if ociosa:
+            conn.rollback()
+    assert fila is not None  # un count(*) devuelve siempre una fila
+    return int(fila[0])
+
+
+def comprobar_copia(
+    conn_origen: psycopg.Connection, conn_nueva: psycopg.Connection, directorio_migraciones: Path
+) -> None:
+    """Comprueba que la copia de `conn_nueva` es la de `conn_origen`; no escribe en ninguna.
+
+    El esquema de la copia es el de `directorio_migraciones` (`migraciones.estado` da tres
+    tuplas vacías) y cada cuenta de `CUENTAS_DE_LA_COPIA` da lo mismo en las dos. Lanza
+    `CopiaDistinta` con la primera diferencia."""
+    estado = migraciones.estado(conn_nueva, directorio_migraciones)
+    for parte, versiones in estado._asdict().items():
+        if versiones:
+            raise CopiaDistinta(f"la copia tiene migraciones {parte}: {', '.join(versiones)}")
+    for nombre, consulta in CUENTAS_DE_LA_COPIA:
+        en_el_origen = _contar(conn_origen, consulta)
+        en_la_copia = _contar(conn_nueva, consulta)
+        if en_el_origen != en_la_copia:
+            raise CopiaDistinta(f"{nombre}: {en_el_origen} en el origen y {en_la_copia} en la copia")
+
+
+def _deshacer_antes_de_los_renombres(admin: psycopg.Connection, base: str) -> None:
+    """Deshace un cambio que falló antes de sus renombres: abre `<base>` y borra `<base>_nueva`.
+
+    Por qué callar sus fallos: quien llama relanza el fallo que importa, y lo que quede lo
+    deshace `reparar` y la próxima restauración."""
+    with contextlib.suppress(psycopg.Error):
+        _ejecutar(admin, _permitir_conexiones(base, True))
+    with contextlib.suppress(psycopg.Error):
+        _ejecutar(admin, _borrar(_nueva(base)))
+
+
+def cambiar(dsn_admin: str, *, base: str = "boe") -> None:
+    """Pone `<base>_nueva` en el lugar de `<base>` y borra la que servía (diseño §2.5, DT2-13).
+
+    Toma el cerrojo de corrida en `<base>` sin esperar (`CorridaEnCurso` se propaga sin
+    tocar nada), cierra `<base>` a conexiones nuevas, suelta el cerrojo cerrando su
+    conexión, termina las sesiones de `<base>` y de `<base>_nueva`, renombra `<base>` a
+    `<base>_vieja` y `<base>_nueva` a `<base>`, abre la nueva `<base>`, comprueba que
+    contesta y borra `<base>_vieja`. Por qué también las sesiones de `<base>_nueva`: una
+    abierta allí hace fallar el segundo renombre cuando el primero ya se llevó `<base>`.
+
+    Un fallo se deshace en el acto y se relanza:
+
+    - antes de los renombres: `<base>` vuelve a aceptar conexiones y `<base>_nueva` se borra;
+    - entre los dos: `<base>_vieja` vuelve a llamarse `<base>` y se abre; `<base>_nueva` queda;
+    - tras los dos y antes de borrar: se vuelve a la vieja (`_volver_a_la_vieja`);
+    - al borrar `<base>_vieja`: el cambio ya está hecho, y `reparar` la borra la próxima vez.
+
+    Si deshacer también falla, se relanza el primer fallo y lo que quede lo deshace `reparar`."""
+    vieja, nueva = _vieja(base), _nueva(base)
+    with _desde_postgres(dsn_admin) as admin:
+        with conectar(_en(dsn_admin, base)) as sesion_del_cerrojo:
+            cerrojo.tomar(sesion_del_cerrojo)
+            try:
+                _ejecutar(admin, _permitir_conexiones(base, False))
+            except BaseException:
+                _deshacer_antes_de_los_renombres(admin, base)
+                raise
+        # Al salir del `with` se cierra la conexión y con ella el cerrojo: `<base>` ya no
+        # admite sesiones nuevas, y el primer renombre no puede tener ninguna dentro.
+
+        try:
+            _ejecutar(admin, _terminar_sesiones(base, nueva))
+            _ejecutar(admin, _renombrar(base, vieja))
+        except BaseException:
+            _deshacer_antes_de_los_renombres(admin, base)
+            raise
+
+        try:
+            _ejecutar(admin, _renombrar(nueva, base))
+        except BaseException:
+            with contextlib.suppress(psycopg.Error):
+                _ejecutar(admin, _renombrar(vieja, base))
+                _ejecutar(admin, _permitir_conexiones(base, True))
+            raise
+
+        try:
+            _ejecutar(admin, _permitir_conexiones(base, True))
+            _contestar(_en(dsn_admin, base))
+        except BaseException:
+            with contextlib.suppress(psycopg.Error):
+                _volver_a_la_vieja(admin, base)
+            raise
+
+        _ejecutar(admin, _borrar(vieja))
