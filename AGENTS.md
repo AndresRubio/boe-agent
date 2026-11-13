@@ -85,8 +85,10 @@ exit 3. Read-only means *the database*:
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
 names its code and says why, as `# noqa: B023 -- why` or `# type: ignore[arg-type]  # why`
 (mypy rejects other text after the bracket; `tests/guardas/test_supresiones.py` checks both). CI (`.github/workflows/comprobaciones.yml`) runs ruff and mypy in one
-job, the offline suite split across parallel jobs and the AWS suite in another, on every push and
-pull request.
+job, the offline suite split across parallel jobs and the AWS suite in another, on every pull
+request and every push to `main`. A branch without a pull request runs it by hand:
+`gh workflow run comprobaciones --ref <branch>`. Its actions are pinned to commits with a
+`# vX.Y.Z` comment, and Dependabot (`.github/dependabot.yml`) proposes new versions each week.
 
 While developing, run the tests the change implies: the changed module's mirror file
 (`tests/<paquete>/test_<modulo>*.py`), its package before moving on, the smoke layer
