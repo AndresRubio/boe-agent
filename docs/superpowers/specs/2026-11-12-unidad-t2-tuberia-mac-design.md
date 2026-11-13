@@ -785,7 +785,7 @@ item 22.
     short text in `aviso.txt`, so the wrapper never posts the previous run's notice, and exits 1.
 20. The items live in `comandos/avisos_de_corrida.py`, the run's projection and recompute in
     `comandos/proyeccion_de_corrida.py`, and what the run knows of each source (its book, projector,
-    L0 store, recomputes, closed-rows field and conflict prefix) in one frozen record per source in
+    L0 store, recomputes, closed-rows field and incoherent prefix) in one frozen record per source in
     `comandos/fuentes_de_corrida.py`: three helpers without `__main__`, which keep
     `comandos/tuberia.py` near 900 lines. `organo_incoherente` and `convocante_incoherente` are carried
     from the previous run, not new, when this run's recompute did not run, and `fallos_en_serie` cuts a

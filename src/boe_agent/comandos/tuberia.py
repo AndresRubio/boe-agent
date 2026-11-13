@@ -73,19 +73,18 @@ import psycopg
 # `avisos_de_corrida`, las claves de los avisos y `aviso.txt`;
 # `proyeccion_de_corrida`, la proyección, los recomputos y las filas vigentes
 # que cuenta la puerta; `fuentes_de_corrida`, las fuentes y lo que sabe de
-# cada una.
+# cada una; `lecturas_de_corrida`, las lecturas que comparte con la proyección.
 from boe_agent.comandos import avisos_de_corrida, cola, proyeccion_de_corrida, taxonomias
 from boe_agent.comandos.avisos_de_corrida import Aviso
-from boe_agent.comandos.fuentes_de_corrida import FUENTES, POR_NOMBRE
-from boe_agent.comandos.proyeccion_de_corrida import leer, motivo, reloj_de_la_base
-from boe_agent.db import (
-    cerrojo,
-    concesiones_versionadas,
-    contratos,
-    corridas,
-    migraciones,
-    paginas_redactadas,
+from boe_agent.comandos.fuentes_de_corrida import BDNS, FUENTES, POR_NOMBRE
+from boe_agent.comandos.lecturas_de_corrida import (
+    leer,
+    motivo,
+    reloj_de_la_base,
+    sin_proyectar_antes,
+    tocadas,
 )
+from boe_agent.db import cerrojo, concesiones_versionadas, contratos, corridas, migraciones
 from boe_agent.db import cola as db_cola
 from boe_agent.db import entidades as db_entidades
 from boe_agent.db.conexion import VARIABLE_DSN, conectar
@@ -242,6 +241,30 @@ class _Fuente:
         return (self.omitida is None and self.parada is None
                 and self.parada_dura is None and not self.pasos_fallidos)
 
+    def fila(self) -> corridas.CorridaFuente:
+        """La `CorridaFuente` de lo que la fuente hizo hasta ahora. No toca la
+        base.
+
+        Por qué un método: la copia campo a campo está en un solo sitio, junto
+        a los campos que copia, y `_Fuente` sigue mudable durante la corrida."""
+        return corridas.CorridaFuente(
+            fuente=self.nombre,
+            desde=None if self.desde is None else self.desde.isoformat(),
+            hasta=None if self.hasta is None else self.hasta.isoformat(),
+            omitida=self.omitida,
+            pasadas=self.pasadas,
+            peticiones=self.peticiones,
+            parada=self.parada,
+            dia_parado=self.dia_parado,
+            dias_cerrados=self.dias_cerrados,
+            dias_hechos=self.dias_hechos,
+            dias_repaginados=self.dias_repaginados,
+            parada_dura=self.parada_dura,
+            corte_de_proyeccion=self.corte,
+            proyeccion_terminada=self.proyeccion_terminada,
+            sin_proyectar=tuple(sorted(self.sin_proyectar)),
+        )
+
 
 @dataclass(frozen=True)
 class _Profunda:
@@ -251,6 +274,44 @@ class _Profunda:
     desde: date
     hasta: date
     abierta: bool
+
+
+@dataclass(frozen=True)
+class _Semanal:
+    """Lo que dejó la fase semanal: si tocaba, el rango de la pasada profunda
+    (`None` si no toca o BDNS no llega tan atrás), si se reabrieron los
+    temporales de las dos fuentes, si cargaron las taxonomías y, si no, la
+    clase de su fallo."""
+
+    debida: bool
+    profunda: _Profunda | None = None
+    reabiertas_todas: bool = True
+    taxonomias_cargadas: bool = False
+    fallo_de_taxonomias: str | None = None
+
+
+@dataclass
+class _Corrida:
+    """Lo que la corrida lleva de una fase a la siguiente: su principio en el
+    reloj de la base, `hoy` en Madrid, el estado de cada fuente, los segundos
+    de cada paso y las cuentas que van a `corrida.cuentas`."""
+
+    empezada_en: datetime
+    hoy: date
+    fuentes: dict[str, _Fuente] = field(
+        default_factory=lambda: {nombre: _Fuente(nombre) for nombre in FUENTES})
+    segundos: dict[str, float] = field(default_factory=dict)
+    cuentas: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def ayer(self) -> date:
+        """El último día que la corrida encola y reclama."""
+        return self.hoy - timedelta(days=1)
+
+    @property
+    def bdns(self) -> _Fuente:
+        """El estado de BDNS, la fuente con fase semanal y pasada profunda."""
+        return self.fuentes[BDNS.nombre]
 
 
 def _sin_cerrar(conn: psycopg.Connection, fuente: str) -> list[db_cola.FilaAbierta]:
@@ -587,27 +648,6 @@ def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_e
     return avisos_de_corrida.componer(cuarentenas, otras, anteriores)
 
 
-def _fila_de(fuente: _Fuente) -> corridas.CorridaFuente:
-    """La `CorridaFuente` de `fuente`. No toca la base."""
-    return corridas.CorridaFuente(
-        fuente=fuente.nombre,
-        desde=None if fuente.desde is None else fuente.desde.isoformat(),
-        hasta=None if fuente.hasta is None else fuente.hasta.isoformat(),
-        omitida=fuente.omitida,
-        pasadas=fuente.pasadas,
-        peticiones=fuente.peticiones,
-        parada=fuente.parada,
-        dia_parado=fuente.dia_parado,
-        dias_cerrados=fuente.dias_cerrados,
-        dias_hechos=fuente.dias_hechos,
-        dias_repaginados=fuente.dias_repaginados,
-        parada_dura=fuente.parada_dura,
-        corte_de_proyeccion=fuente.corte,
-        proyeccion_terminada=fuente.proyeccion_terminada,
-        sin_proyectar=tuple(sorted(fuente.sin_proyectar)),
-    )
-
-
 def _linea_de(fuente: _Fuente) -> str:
     """La línea del informe de una fuente. No toca la base."""
     if fuente.omitida is not None:
@@ -631,6 +671,288 @@ def _linea_de(fuente: _Fuente) -> str:
     )
 
 
+def _comprobar_esquema(conn: psycopg.Connection,
+                       corrida: _Corrida) -> migraciones.EstadoDelEsquema:
+    """Compara las migraciones de la base con las del código (diseño T2 §2.6,
+    paso 2) y apunta el paso `esquema` con lo que las separa. Devuelve el
+    estado; tres tuplas vacías dejan seguir.
+
+    Transacción: la de `migraciones.estado`, que no escribe. No sale a la red."""
+    empieza = time.monotonic()
+    esquema = migraciones.estado(conn, migraciones.DIRECTORIO_POR_DEFECTO)
+    _paso(corrida.segundos, "esquema", None, empieza, pendientes=len(esquema.pendientes),
+          sobrantes=len(esquema.sobrantes), alteradas=len(esquema.alteradas))
+    return esquema
+
+
+def _cobrar_huerfanas(conn: psycopg.Connection, corrida: _Corrida) -> None:
+    """Cobra un intento a cada día que un proceso muerto dejó `en_curso`, en
+    las dos fuentes (diseño T2 §2.6, paso 4). Un fallo es paso fallido
+    `huerfanas` de su fuente.
+
+    Transacción: `cerrar_huerfanas` confirma la suya por fuente; un fallo se
+    deshace. No sale a la red."""
+    huerfanas: dict[str, list[str]] = {}
+    for nombre in FUENTES:
+        empieza = time.monotonic()
+        try:
+            huerfanas[nombre] = list(cola.cerrar_huerfanas(conn, fuente=nombre))
+        except Exception as exc:
+            _fallar(conn, corrida.fuentes[nombre], "huerfanas", exc)
+            huerfanas[nombre] = []
+        _paso(corrida.segundos, "huerfanas", nombre, empieza, dias=len(huerfanas[nombre]))
+    corrida.cuentas["huerfanas"] = huerfanas
+
+
+def _planear_fuentes(conn: psycopg.Connection, corrida: _Corrida) -> None:
+    """Planea la ventana de cada fuente con `_planear` (diseño T2 §2.6, paso
+    5), sabiendo cuáles bloqueó hoy otra corrida. Un fallo es paso fallido
+    `plan` de su fuente.
+
+    Transacción: las lecturas se deshacen; `encolar` y `rebarrer` confirman la
+    suya, y un fallo se deshace. No sale a la red."""
+    bloqueadas = leer(conn, lambda: corridas.bloqueadas_hoy(conn, hoy=corrida.hoy))
+    for nombre in FUENTES:
+        empieza = time.monotonic()
+        try:
+            _planear(conn, corrida.fuentes[nombre], hoy=corrida.hoy, ayer=corrida.ayer,
+                     bloqueadas=bloqueadas)
+        except Exception as exc:
+            _fallar(conn, corrida.fuentes[nombre], "plan", exc)
+        _paso(corrida.segundos, "plan", nombre, empieza, omitida=corrida.fuentes[nombre].omitida)
+
+
+def _fase_semanal(
+    conn: psycopg.Connection,
+    corrida: _Corrida,
+    fabrica: Callable[[str], Cliente],
+    cargar_taxonomias: Callable[[psycopg.Connection, Cliente], object],
+) -> _Semanal:
+    """Corre la fase semanal cuando ninguna corrida la acabó desde el domingo
+    más reciente (diseño T2 §2.6, paso 6): mira antes el rango de la pasada
+    profunda, reabre los temporales de las dos fuentes y carga las
+    taxonomías, salvo con una BDNS que hoy ya bloqueó. Una reapertura que
+    falla es paso fallido `reapertura` de su fuente.
+
+    Transacción: las lecturas se deshacen; `reabrir_temporales` y `cargar`
+    confirman la suya, y un fallo se deshace. Sale a la red: BDNS, para las
+    taxonomías."""
+    debida = not leer(
+        conn, lambda: corridas.semanal_hecha_desde(conn, domingo=domingo_de(corrida.hoy))
+    )
+    if not debida:
+        return _Semanal(debida=False)
+    bdns = corrida.bdns
+    profunda = _rango_profundo(conn, bdns, corrida.ayer)
+    empieza = time.monotonic()
+    reabiertas_todas = True
+    reapertura: dict[str, dict[str, list[str]]] = {}
+    for nombre in FUENTES:
+        try:
+            hecha = cola.reabrir_temporales(conn, fuente=nombre)
+        except Exception as exc:
+            _fallar(conn, corrida.fuentes[nombre], "reapertura", exc)
+            reabiertas_todas = False
+            continue
+        reapertura[nombre] = {"reabiertas": [v for v, _ in hecha.reabiertas],
+                              "se_quedan": [v for v, _ in hecha.se_quedan]}
+    corrida.cuentas["reapertura"] = reapertura
+    peticiones = 0
+    fallo_de_taxonomias: str | None = None
+    taxonomias_cargadas = False
+    # Una BDNS que hoy ya bloqueó no recibe ni la petición de las
+    # taxonomías (DT2-6); la semanal queda para la corrida siguiente.
+    if bdns.omitida != OMITIDA_POR_BLOQUEO:
+        fallo_de_taxonomias, peticiones = _cargar_las_taxonomias(
+            conn, bdns, fabrica, cargar_taxonomias
+        )
+        taxonomias_cargadas = fallo_de_taxonomias is None
+    corrida.cuentas["taxonomias"] = {"cargadas": taxonomias_cargadas, "peticiones": peticiones}
+    _paso(corrida.segundos, "semanal", None, empieza,
+          reabiertas=sum(len(r["reabiertas"]) for r in reapertura.values()),
+          taxonomias_cargadas=taxonomias_cargadas, fallo=fallo_de_taxonomias)
+    return _Semanal(True, profunda, reabiertas_todas, taxonomias_cargadas, fallo_de_taxonomias)
+
+
+def _llenar_fuentes(conn: psycopg.Connection, corrida: _Corrida,
+                    fabrica: Callable[[str], Cliente]) -> None:
+    """Llena L0 de cada fuente con algo que reclamar, sobre su ventana, BDNS y
+    luego el BOE (diseño T2 §2.6, paso 7). Una fuente parada no frena a la
+    otra.
+
+    Transacción: las de `procesar`. Sale a la red: BDNS y BOE."""
+    for nombre in FUENTES:
+        fuente = corrida.fuentes[nombre]
+        if fuente.llena:
+            assert fuente.desde is not None and fuente.hasta is not None
+            empieza = time.monotonic()
+            _llenar(conn, fuente, fabrica, fuente.desde, fuente.hasta)
+            _paso(corrida.segundos, "llenado", nombre, empieza, pasadas=fuente.pasadas,
+                  peticiones=fuente.peticiones, dias_cerrados=fuente.dias_cerrados,
+                  dias_hechos=fuente.dias_hechos, parada=fuente.parada,
+                  parada_dura=fuente.parada_dura)
+
+
+def _pasada_profunda(conn: psycopg.Connection, corrida: _Corrida, semanal: _Semanal,
+                     fabrica: Callable[[str], Cliente]) -> bool:
+    """La pasada profunda semanal de BDNS sobre su rango (diseño T2 §2.6, paso
+    7, y DT2-16): re-arma el rango si al planear no tenía días abiertos y lo
+    llena. Devuelve si llegó a llenarlo. Un re-armado que falla es paso
+    fallido `profunda` de BDNS.
+
+    Transacción: `rebarrer` y `procesar` confirman la suya; un fallo se
+    deshace. Sale a la red: BDNS."""
+    profunda = semanal.profunda
+    if profunda is None:
+        return False
+    bdns = corrida.bdns
+    llenada = False
+    # Sólo si BDNS llenó sus días recientes sin tropiezo (diseño T2 §11,
+    # punto 14) y las taxonomías cargaron (punto 16): con ellas falladas
+    # la semanal vuelve mañana, y un rango re-armado cada día volvería a
+    # pedir dos años cada día.
+    if semanal.taxonomias_cargadas and bdns.sin_tropiezos:
+        empieza = time.monotonic()
+        if not profunda.abierta:
+            try:
+                cola.rebarrer(conn, fuente=bdns.nombre, desde=profunda.desde,
+                              hasta=profunda.hasta, hoy=corrida.hoy)
+            except Exception as exc:
+                _fallar(conn, bdns, "profunda", exc)
+        if bdns.sin_tropiezos:
+            _llenar(conn, bdns, fabrica, profunda.desde, profunda.hasta)
+            llenada = True
+        _paso(corrida.segundos, "profunda", bdns.nombre, empieza, pasadas=bdns.pasadas,
+              parada=bdns.parada, parada_dura=bdns.parada_dura)
+    corrida.cuentas["profunda"] = {"desde": profunda.desde.isoformat(),
+                                   "hasta": profunda.hasta.isoformat(),
+                                   "rearmada": llenada and not profunda.abierta,
+                                   "corrida": llenada}
+    return llenada
+
+
+def _semanal_hecha(conn: psycopg.Connection, bdns: _Fuente, semanal: _Semanal,
+                   profunda_corrida: bool) -> bool:
+    """Si la corrida acabó la semanal (`corrida.semanal`): el plan de BDNS no
+    falló, se reabrió todo, cargaron las taxonomías y la pasada profunda, si
+    tocaba, corrió y no deja días abiertos en su rango.
+
+    Por qué un plan de BDNS fallido la deja sin hacer: puede dejar `primera`
+    sin leer (si falló `extremos`) y la pasada profunda sin rango; si falló
+    después, en `encolar` o `rebarrer`, tampoco se da por hecha. La semanal se
+    repite al día siguiente, que cuesta menos que saltarse la de la semana.
+
+    Transacción: la lectura de la cola se deshace. No sale a la red."""
+    profunda = semanal.profunda
+    return (
+        not any(paso == "plan" for paso, _ in bdns.pasos_fallidos)
+        and semanal.reabiertas_todas
+        and semanal.taxonomias_cargadas
+        and (profunda is None or (
+            profunda_corrida and not _hay_abiertas(conn, bdns.nombre, profunda.desde,
+                                                   profunda.hasta)
+        ))
+    )
+
+
+def _contar_repaginados(conn: psycopg.Connection, corrida: _Corrida) -> None:
+    """Apunta en BDNS, si corrió, cuántas ventanas de su L0 guardaron algo en
+    esta corrida (`corrida_fuente.dias_repaginados`).
+
+    Transacción: la lectura se deshace. No sale a la red."""
+    bdns = corrida.bdns
+    if bdns.omitida is None:
+        bdns.dias_repaginados = len(tocadas(conn, BDNS, corrida.empezada_en))
+
+
+def _proyectar_fuentes(conn: psycopg.Connection, corrida: _Corrida) -> None:
+    """Proyecta cada fuente que corrió sin parada dura y pliega en ella lo que
+    dejó (diseño T2 §2.6, paso 8). Una que no proyecta arrastra los días que
+    la fila anterior dejó por proyectar.
+
+    Transacción: cada día confirma la suya; las lecturas se deshacen. No sale
+    a la red."""
+    de_la_proyeccion: dict[str, dict[str, int]] = {}
+    for nombre in FUENTES:
+        fuente = corrida.fuentes[nombre]
+        if fuente.omitida is not None or fuente.parada_dura is not None:
+            fuente.sin_proyectar = dict.fromkeys(
+                sin_proyectar_antes(conn, nombre),
+                proyeccion_de_corrida.MOTIVO_SIN_PROYECCION)
+            continue
+        empieza = time.monotonic()
+        proyectada = proyeccion_de_corrida.proyectar_fuente(
+            conn, nombre, empezada_en=corrida.empezada_en)
+        _plegar_proyeccion(fuente, proyectada)
+        de_la_proyeccion[nombre] = dict(proyectada.cuentas)
+        _paso(corrida.segundos, "proyeccion", nombre, empieza,
+              dias=proyectada.cuentas.get("ventanas", 0),
+              sin_proyectar=len(proyectada.sin_proyectar),
+              terminada=proyectada.terminada, parada_dura=proyectada.parada_dura)
+    corrida.cuentas["proyeccion"] = de_la_proyeccion
+
+
+def _recomputar_fuentes(conn: psycopg.Connection, corrida: _Corrida) -> None:
+    """Recomputa las dimensiones de cada fuente cuya proyección llegó a su
+    último día y pliega en ella lo que dejaron (diseño T2 §2.6, paso 9).
+
+    Transacción: cada recomputo confirma la suya; un fallo se deshace. No
+    sale a la red."""
+    recomputos: dict[str, dict[str, dict[str, int]]] = {}
+    for nombre in FUENTES:
+        if corrida.fuentes[nombre].proyeccion_terminada:
+            recomputo = proyeccion_de_corrida.recomputar_fuente(conn, nombre)
+            _plegar_recomputo(corrida.fuentes[nombre], recomputo)
+            recomputos[nombre] = {paso: dict(c) for paso, c in recomputo.cuentas.items()}
+            for paso, transcurrido in recomputo.segundos.items():
+                _apuntar_paso(corrida.segundos, paso, nombre, transcurrido)
+    corrida.cuentas["recomputo"] = recomputos
+
+
+def _pasar_la_puerta(conn: psycopg.Connection, corrida: _Corrida,
+                     vigentes_antes: dict[str, int], *, semanal_debida: bool,
+                     semanal: bool) -> tuple[str, list[str]]:
+    """Cuenta las filas vigentes de cada libro, compara con `vigentes_antes`
+    menos lo que las proyecciones cerraron a propósito y decide el resultado
+    con `_resultado` (diseño T2 §2.6, paso 10). Devuelve el resultado y los
+    libros menguados.
+
+    Transacción: las lecturas se deshacen. No sale a la red."""
+    vigentes_despues = proyeccion_de_corrida.vigentes(conn)
+    cerradas = {n: corrida.fuentes[n].cerradas_a_proposito for n in FUENTES}
+    menguadas = proyeccion_de_corrida.menguadas(cerradas, vigentes_antes, vigentes_despues)
+    corrida.cuentas["vigentes"] = {
+        "antes": vigentes_antes,
+        "despues": vigentes_despues,
+        "cerradas_a_proposito": cerradas,
+    }
+    resultado = _resultado(conn, corrida.fuentes, semanal_debida=semanal_debida,
+                           semanal=semanal, menguadas=menguadas)
+    return resultado, menguadas
+
+
+def _registrar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Configuracion, *,
+               semanal: bool, resultado: str, avisos: tuple[Aviso, ...]) -> Informe:
+    """Escribe la fila de la corrida y una por fuente con `corridas.registrar`
+    (diseño T2 §2.6, paso 11) y devuelve el `Informe`.
+
+    Transacción: la de `registrar`, que confirma. No sale a la red."""
+    corrida.cuentas["segundos"] = corrida.segundos
+    fila = corridas.Corrida(
+        maquina=configuracion.maquina,
+        imagen=configuracion.imagen,
+        empezada_en=corrida.empezada_en,
+        hoy=corrida.hoy,
+        semanal=semanal,
+        resultado=resultado,
+        copia_de_seguridad=None,
+        avisos=tuple(a.clave for a in avisos),
+        cuentas=corrida.cuentas,
+    )
+    corrida_id = corridas.registrar(conn, fila, [corrida.fuentes[n].fila() for n in FUENTES])
+    return Informe(corrida_id, resultado, avisos)
+
+
 def correr(
     conn: psycopg.Connection,
     *,
@@ -643,7 +965,7 @@ def correr(
     corrida tomado y cierra él: comprueba el esquema, cobra los huérfanos,
     planea, corre la fase semanal si toca, llena L0, proyecta, recomputa, pasa
     la puerta, escribe la fila, el informe y `aviso.txt`. Devuelve el
-    `Informe`.
+    `Informe`. Cada fase es una función con su transacción y su red.
 
     `ahora` sólo da `hoy` (`hoy_en_madrid`); todo instante escrito es el reloj
     de la base. `fabrica` da un cliente nuevo por pasada y por carga de
@@ -652,185 +974,33 @@ def correr(
 
     Transacción: cada paso confirma la suya y las lecturas se deshacen; nada
     queda abierto mientras sale a la red. Sale a la red: BDNS y BOE."""
-    empezada_en = reloj_de_la_base(conn)
-    hoy = hoy_en_madrid(ahora)
-    ayer = hoy - timedelta(days=1)
-    segundos: dict[str, float] = {}
-
-    empieza = time.monotonic()
-    esquema = migraciones.estado(conn, migraciones.DIRECTORIO_POR_DEFECTO)
-    _paso(segundos, "esquema", None, empieza, pendientes=len(esquema.pendientes),
-          sobrantes=len(esquema.sobrantes), alteradas=len(esquema.alteradas))
+    corrida = _Corrida(empezada_en=reloj_de_la_base(conn), hoy=hoy_en_madrid(ahora))
+    esquema = _comprobar_esquema(conn, corrida)
     if any(esquema):
-        informe = _rechazar(conn, configuracion, empezada_en, hoy, esquema)
+        informe = _rechazar(conn, configuracion, corrida.empezada_en, corrida.hoy, esquema)
         _cerrar(informe, configuracion, fuentes=None)
         return informe
-
+    # El paso 3 del diseño, la copia de seguridad (T2b), va aquí: tras el
+    # esquema y antes de cobrar un intento a los huérfanos.
     vigentes_antes = proyeccion_de_corrida.vigentes(conn)
-    cuentas: dict[str, object] = {}
-    fuentes = {nombre: _Fuente(nombre) for nombre in FUENTES}
-    huerfanas: dict[str, list[str]] = {}
-    for nombre in FUENTES:
-        empieza = time.monotonic()
-        try:
-            huerfanas[nombre] = list(cola.cerrar_huerfanas(conn, fuente=nombre))
-        except Exception as exc:
-            _fallar(conn, fuentes[nombre], "huerfanas", exc)
-            huerfanas[nombre] = []
-        _paso(segundos, "huerfanas", nombre, empieza, dias=len(huerfanas[nombre]))
-    cuentas["huerfanas"] = huerfanas
-
-    bloqueadas = leer(conn, lambda: corridas.bloqueadas_hoy(conn, hoy=hoy))
-    for nombre in FUENTES:
-        empieza = time.monotonic()
-        try:
-            _planear(conn, fuentes[nombre], hoy=hoy, ayer=ayer, bloqueadas=bloqueadas)
-        except Exception as exc:
-            _fallar(conn, fuentes[nombre], "plan", exc)
-        _paso(segundos, "plan", nombre, empieza, omitida=fuentes[nombre].omitida)
-    bdns = fuentes["bdns"]
-
-    semanal_debida = not leer(
-        conn, lambda: corridas.semanal_hecha_desde(conn, domingo=domingo_de(hoy))
-    )
-    profunda = _rango_profundo(conn, bdns, ayer) if semanal_debida else None
-    reabiertas_todas = True
-    taxonomias_cargadas = False
-    fallo_de_taxonomias: str | None = None
-    if semanal_debida:
-        empieza = time.monotonic()
-        reapertura: dict[str, dict[str, list[str]]] = {}
-        for nombre in FUENTES:
-            try:
-                hecha = cola.reabrir_temporales(conn, fuente=nombre)
-            except Exception as exc:
-                _fallar(conn, fuentes[nombre], "reapertura", exc)
-                reabiertas_todas = False
-                continue
-            reapertura[nombre] = {"reabiertas": [v for v, _ in hecha.reabiertas],
-                                  "se_quedan": [v for v, _ in hecha.se_quedan]}
-        cuentas["reapertura"] = reapertura
-        peticiones = 0
-        # Una BDNS que hoy ya bloqueó no recibe ni la petición de las
-        # taxonomías (DT2-6); la semanal queda para la corrida siguiente.
-        if bdns.omitida != OMITIDA_POR_BLOQUEO:
-            fallo_de_taxonomias, peticiones = _cargar_las_taxonomias(
-                conn, bdns, fabrica, cargar_taxonomias
-            )
-            taxonomias_cargadas = fallo_de_taxonomias is None
-        cuentas["taxonomias"] = {"cargadas": taxonomias_cargadas, "peticiones": peticiones}
-        _paso(segundos, "semanal", None, empieza,
-              reabiertas=sum(len(r["reabiertas"]) for r in reapertura.values()),
-              taxonomias_cargadas=taxonomias_cargadas, fallo=fallo_de_taxonomias)
-
-    for nombre in FUENTES:
-        fuente = fuentes[nombre]
-        if fuente.llena:
-            assert fuente.desde is not None and fuente.hasta is not None
-            empieza = time.monotonic()
-            _llenar(conn, fuente, fabrica, fuente.desde, fuente.hasta)
-            _paso(segundos, "llenado", nombre, empieza, pasadas=fuente.pasadas,
-                  peticiones=fuente.peticiones, dias_cerrados=fuente.dias_cerrados,
-                  dias_hechos=fuente.dias_hechos, parada=fuente.parada,
-                  parada_dura=fuente.parada_dura)
-
-    profunda_corrida = False
-    if profunda is not None:
-        # Sólo si BDNS llenó sus días recientes sin tropiezo (diseño T2 §11,
-        # punto 14) y las taxonomías cargaron (punto 16): con ellas falladas
-        # la semanal vuelve mañana, y un rango re-armado cada día volvería a
-        # pedir dos años cada día.
-        if taxonomias_cargadas and bdns.sin_tropiezos:
-            empieza = time.monotonic()
-            if not profunda.abierta:
-                try:
-                    cola.rebarrer(conn, fuente="bdns", desde=profunda.desde,
-                                  hasta=profunda.hasta, hoy=hoy)
-                except Exception as exc:
-                    _fallar(conn, bdns, "profunda", exc)
-            if bdns.sin_tropiezos:
-                _llenar(conn, bdns, fabrica, profunda.desde, profunda.hasta)
-                profunda_corrida = True
-            _paso(segundos, "profunda", "bdns", empieza, pasadas=bdns.pasadas,
-                  parada=bdns.parada, parada_dura=bdns.parada_dura)
-        cuentas["profunda"] = {"desde": profunda.desde.isoformat(),
-                               "hasta": profunda.hasta.isoformat(),
-                               "rearmada": profunda_corrida and not profunda.abierta,
-                               "corrida": profunda_corrida}
-
-    # Un plan de BDNS que falló puede dejar `primera` sin leer (si falló
-    # `extremos`) y la pasada profunda sin rango; si falló después, en `encolar`
-    # o `rebarrer`, tampoco se da por hecha: la semanal se repite al día
-    # siguiente, que cuesta menos que saltarse la de la semana.
-    semanal = (
-        not any(paso == "plan" for paso, _ in bdns.pasos_fallidos)
-        and reabiertas_todas
-        and taxonomias_cargadas
-        and (profunda is None or (
-            profunda_corrida and not _hay_abiertas(conn, "bdns", profunda.desde, profunda.hasta)
-        ))
-    )
-
-    if bdns.omitida is None:
-        bdns.dias_repaginados = len(leer(
-            conn, lambda: paginas_redactadas.ventanas_tocadas(conn, desde=empezada_en)
-        ))
-
-    de_la_proyeccion: dict[str, dict[str, int]] = {}
-    for nombre in FUENTES:
-        fuente = fuentes[nombre]
-        if fuente.omitida is not None or fuente.parada_dura is not None:
-            fuente.sin_proyectar = dict.fromkeys(
-                proyeccion_de_corrida.sin_proyectar_antes(conn, nombre),
-                proyeccion_de_corrida.MOTIVO_SIN_PROYECCION)
-            continue
-        empieza = time.monotonic()
-        proyectada = proyeccion_de_corrida.proyectar_fuente(conn, nombre, empezada_en=empezada_en)
-        _plegar_proyeccion(fuente, proyectada)
-        de_la_proyeccion[nombre] = dict(proyectada.cuentas)
-        _paso(segundos, "proyeccion", nombre, empieza,
-              dias=proyectada.cuentas.get("ventanas", 0),
-              sin_proyectar=len(proyectada.sin_proyectar),
-              terminada=proyectada.terminada, parada_dura=proyectada.parada_dura)
-    cuentas["proyeccion"] = de_la_proyeccion
-
-    recomputos: dict[str, dict[str, dict[str, int]]] = {}
-    for nombre in FUENTES:
-        if fuentes[nombre].proyeccion_terminada:
-            recomputo = proyeccion_de_corrida.recomputar_fuente(conn, nombre)
-            _plegar_recomputo(fuentes[nombre], recomputo)
-            recomputos[nombre] = {paso: dict(c) for paso, c in recomputo.cuentas.items()}
-            for paso, transcurrido in recomputo.segundos.items():
-                _apuntar_paso(segundos, paso, nombre, transcurrido)
-    cuentas["recomputo"] = recomputos
-
-    vigentes_despues = proyeccion_de_corrida.vigentes(conn)
-    cerradas = {n: fuentes[n].cerradas_a_proposito for n in FUENTES}
-    menguadas = proyeccion_de_corrida.menguadas(cerradas, vigentes_antes, vigentes_despues)
-    cuentas["vigentes"] = {
-        "antes": vigentes_antes,
-        "despues": vigentes_despues,
-        "cerradas_a_proposito": cerradas,
-    }
-    resultado = _resultado(conn, fuentes, semanal_debida=semanal_debida, semanal=semanal,
-                           menguadas=menguadas)
-    avisos = _avisos(conn, fuentes, empezada_en=empezada_en,
-                     fallo_de_taxonomias=fallo_de_taxonomias, menguadas=menguadas)
-    cuentas["segundos"] = segundos
-    corrida = corridas.Corrida(
-        maquina=configuracion.maquina,
-        imagen=configuracion.imagen,
-        empezada_en=empezada_en,
-        hoy=hoy,
-        semanal=semanal,
-        resultado=resultado,
-        copia_de_seguridad=None,
-        avisos=tuple(a.clave for a in avisos),
-        cuentas=cuentas,
-    )
-    corrida_id = corridas.registrar(conn, corrida, [_fila_de(fuentes[n]) for n in FUENTES])
-    informe = Informe(corrida_id, resultado, avisos)
-    _cerrar(informe, configuracion, fuentes=fuentes)
+    _cobrar_huerfanas(conn, corrida)
+    _planear_fuentes(conn, corrida)
+    semanal = _fase_semanal(conn, corrida, fabrica, cargar_taxonomias)
+    _llenar_fuentes(conn, corrida, fabrica)
+    profunda_corrida = _pasada_profunda(conn, corrida, semanal, fabrica)
+    semanal_hecha = _semanal_hecha(conn, corrida.bdns, semanal, profunda_corrida)
+    _contar_repaginados(conn, corrida)
+    _proyectar_fuentes(conn, corrida)
+    _recomputar_fuentes(conn, corrida)
+    resultado, menguadas = _pasar_la_puerta(conn, corrida, vigentes_antes,
+                                            semanal_debida=semanal.debida, semanal=semanal_hecha)
+    avisos = _avisos(conn, corrida.fuentes, empezada_en=corrida.empezada_en,
+                     fallo_de_taxonomias=semanal.fallo_de_taxonomias, menguadas=menguadas)
+    informe = _registrar(conn, corrida, configuracion, semanal=semanal_hecha,
+                         resultado=resultado, avisos=avisos)
+    # El paso 12 del diseño, la publicación (T2b), va aquí: tras la fila, que
+    # el volcado lleva, y antes del informe y de `aviso.txt`.
+    _cerrar(informe, configuracion, fuentes=corrida.fuentes)
     return informe
 
 
