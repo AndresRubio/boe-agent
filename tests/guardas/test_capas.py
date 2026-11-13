@@ -302,3 +302,42 @@ class TestSoloEscrituraAplicaMigraciones:
 
     def test_escritura_es_la_unica_que_importa_aplicar(self):
         assert _quien_importa_aplicar() == {"boe_agent.db.escritura"}
+
+
+class TestLaTuberiaNoAplicaMigraciones:
+    """Diseño T2a §2.9 y F3: `comandos/tuberia.py` comprueba el esquema con
+    `migraciones.estado` y no aplica nada, así que no importa `db/escritura`
+    (que aplica al abrir) ni el nombre `migraciones.aplicar`. Es más estrecha
+    que prohibir `escritura` a medio `src/`: los doce comandos que escriben la
+    importan en su `_main`."""
+
+    PROHIBIDOS = ("boe_agent.db.escritura", "boe_agent.db.migraciones.aplicar")
+
+    @staticmethod
+    def _prohibidos_de(codigo: str, paquete: str = "boe_agent.comandos") -> list[str]:
+        return [
+            i.nombre
+            for i in importaciones(codigo, paquete)
+            if i.nombre in TestLaTuberiaNoAplicaMigraciones.PROHIBIDOS
+            or i.nombre.startswith("boe_agent.db.escritura.")
+        ]
+
+    def test_la_tuberia_no_importa_escritura(self):
+        rutas = [ruta for modulo, _, ruta in _modulos_de_src() if modulo == "boe_agent.comandos.tuberia"]
+        assert len(rutas) == 1, "el control de descubrimiento: la ruta de la tubería existe"
+        assert self._prohibidos_de(rutas[0].read_text(encoding="utf-8")) == []
+
+    @pytest.mark.parametrize("codigo", [
+        "from boe_agent.db.escritura import abrir\n",
+        "from boe_agent.db import escritura\n",
+        "import boe_agent.db.escritura\n",
+        "from ..db import escritura\n",
+        "def f():\n    from boe_agent.db.migraciones import aplicar\n",
+        "from boe_agent.db.migraciones import aplicar as a\n",
+    ])
+    def test_la_guarda_marca_lo_que_prohibe(self, codigo):
+        assert self._prohibidos_de(codigo) != []
+
+    def test_la_guarda_deja_pasar_estado(self):
+        assert self._prohibidos_de("from boe_agent.db import migraciones\n"
+                                   "from boe_agent.db.migraciones import estado\n") == []

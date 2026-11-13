@@ -8,7 +8,7 @@ dominio/         errores · canonico · mascara · nif -- one definition each, s
 red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: a record in, objects out, nothing opened
-db/              conexion · migraciones · cerrojo · escritura · taxonomias ·
+db/              conexion · migraciones · cerrojo · escritura · corridas · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
                  concesiones_versionadas · entidades · contratos
 comandos/        the `python -m` entry points. Nothing imports them.
@@ -30,7 +30,7 @@ table is a new numbered migration, not an edit. L0/L1 remain the vocabulary for 
 symbol that already carried them.
 
 Entry points (`python -m`) sit above the stack, one per unit of the ingestion
-order, **twenty-two of them**: `comandos.taxonomias` (1),
+order, **twenty-three of them**: `comandos.taxonomias` (1),
 `comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3, plus `--completitud`),
 `comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6),
 `comandos.recogida_boe` (7), `comandos.proyeccion_boe` (8),
@@ -48,7 +48,14 @@ order, **twenty-two of them**: `comandos.taxonomias` (1),
 `comandos.evaluar_preguntas` (21, read-only, applies no migration: scores a model
 on the demo questions against a local Ollama),
 `comandos.modelfile` (22, read-only, applies no migration: prints the Modelfile
-that bakes the chat prompt, DW-19).
+that bakes the chat prompt, DW-19),
+`comandos.tuberia` (23, `[live, writes]`, applies no migration: the scheduled run, with no
+arguments, reading `BOE_AGENT_DSN`, `BOE_TUBERIA_IMAGEN` and `BOE_TUBERIA_DATOS`. It plans each
+source's window, fills L0 under a request cap, projects what L0 moved, recomputes the
+dimensions, writes one `corrida` row and one per source, and refuses with exit 2 on a schema
+`migraciones.estado` does not expect). Two modules without a `__main__` serve it, as
+`comandos.registro` serves the others: `comandos/proyeccion_de_corrida` (the projection and
+the recomputes of a run) and `comandos/avisos_de_corrida` (the warning keys and `aviso.txt`).
 
 > *Until 2026-09-23 this paragraph read "**fifteen of them**" and the list stopped at
 > `comandos.metricas` (15). Unit O1 added `comandos.cola` (16) the same day and never

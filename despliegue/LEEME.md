@@ -131,3 +131,43 @@ Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemm
 
 La misma demo en una instancia del plan gratuito, con qwen2.5-coder 3b en lugar de gemma4 y
 `compose.aws.yml` encima de este compose (y, con el interruptor del registro, `compose.cloudwatch.yml`): `despliegue/aws/LEEME.md`.
+
+## La tubería a mano (T2a)
+
+`python -m boe_agent.comandos.tuberia` es la corrida programada contra 5433: la ventana diaria
+de cada fuente, la fase semanal cuando toca, la proyección, los recomputos y la tabla `corrida`.
+No aplica migraciones y sale con 2 si el esquema no es el que el código espera. T2a la deja
+lista para correr a mano; lo que la programa y publica es T2b. Cada paso de abajo es del dueño.
+
+1. Aplicar `0042` en 5433. Aplicar una migración la congela para siempre, así que lo decide el dueño:
+
+   ```bash
+   BOE_AGENT_DSN=postgresql://boe:...@localhost:5433/boe uv run python -c "from boe_agent.db.escritura import abrir; abrir().close()"
+   ```
+
+2. Crear el rol `boe_tuberia`. Lo corre el dueño de `migracion` (en 5433, `boe`), un miembro suyo
+   o un superusuario: el fichero no pone clave, y se niega (falla) si el rol acabaría con CREATE en
+   `public`, una escritura en `migracion` o DELETE o TRUNCATE en alguna tabla. La clave la pone el
+   dueño, a mano:
+
+   ```bash
+   docker exec -i boe-agent-db-1 psql -v ON_ERROR_STOP=1 -U boe -d boe < despliegue/rol_tuberia.sql
+   docker exec -it boe-agent-db-1 psql -U boe -d boe -c '\password boe_tuberia'
+   ```
+
+3. Tomar un volcado de 5433 a mano, como dice el paso 1 de `docs/superpowers/specs/carga-de-meses.md`.
+
+4. Correr con tres variables: `BOE_AGENT_DSN` con el rol `boe_tuberia`, `BOE_TUBERIA_IMAGEN` con el
+   commit del que sale el código y `BOE_TUBERIA_DATOS` con un directorio que exista (ahí queda
+   `aviso.txt`). Si falta una, sale con 2 antes de conectar.
+
+   ```bash
+   BOE_AGENT_DSN=postgresql://boe_tuberia:...@localhost:5433/boe BOE_TUBERIA_IMAGEN=$(git rev-parse HEAD) BOE_TUBERIA_DATOS=$HOME/boe-tuberia uv run python -m boe_agent.comandos.tuberia
+   ```
+
+La primera corrida hace también la parte semanal: la re-barrida profunda de BDNS hasta el primer
+día de la cola, que son al menos unas 678 sondas. Tarda más que una diaria.
+
+Salidas: 0 la corrida quedó `al_dia`; 1 acabó `incompleta`, `fallida` o `parada_dura`, o una
+excepción la cortó fuera de un paso; 2 se negó a correr (una variable falta, hay un argumento o
+el esquema no es el esperado); 3 otra corrida tiene el cerrojo.

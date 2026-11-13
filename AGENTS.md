@@ -71,13 +71,14 @@ uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      
 uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03      # [writes] a person reopens a dead_letter day
 uv run python -m boe_agent.comandos.evaluar_ruta                                 # [read-only] P5: the award-route regex scored, held-out first (no database)
 uv run python -m boe_agent.comandos.rutas                                        # [writes] P5b: classify every convocatoria's title into ruta_convocatoria
+uv run python -m boe_agent.comandos.tuberia                                      # [live, writes] the scheduled run: daily window, weekly phases, projection, recompute, the runs table; applies no migration and refuses (exit 2) on a schema it does not expect
 BOE_DEMO_DSN_PAGINAS=… BOE_DEMO_DSN_CHAT=… BOE_DEMO_MODELO=… uv run python -m boe_agent.comandos.web  # [read-only] the demo on 127.0.0.1:8000 (despliegue/LEEME.md)
 BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.evaluar_preguntas gemma4:latest desarrollo  # [read-only] score a model on the demo questions
 BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:latest > "$TMPDIR/Modelfile" && ollama create boe-demo-gemma4:<huella> -f "$TMPDIR/Modelfile"  # [read-only] bake the prompt into a model (DW-19)
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
-`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`**. A command that writes first takes the run lock
+`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas`, `modelfile` and `tuberia`**. A command that writes first takes the run lock
 (`db/cerrojo.py`, one writing session per database); another run holding it makes the command
 exit 3. Read-only means *the database*:
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
@@ -109,7 +110,7 @@ fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bd
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · cerrojo · escritura · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
-                 observaciones_boe · concesiones_versionadas · entidades · contratos
+                 observaciones_boe · concesiones_versionadas · entidades · contratos · corridas
 pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client; imports only db/ and dominio/
 web/             the demo's FastAPI app; only comandos/web.py imports it
 comandos/        the `python -m` entry points, one per unit. Nothing below them imports them; `web/` uses their readers and line-builders.
