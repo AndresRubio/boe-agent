@@ -96,11 +96,17 @@ def test_el_flujo_corre_en_push_y_pull_request_con_permisos_minimos() -> None:
     assert "cancel-in-progress: true" in lineas
 
 
-def test_el_flujo_fija_las_acciones_a_una_version_mayor() -> None:
-    """Un `@main` o sin versión cambiaría bajo los pies del repositorio."""
+def test_el_flujo_fija_cada_accion_a_una_version() -> None:
+    """Un `@main` o sin versión cambiaría bajo los pies del repositorio. `actions/checkout`
+    mantiene la etiqueta de su versión mayor. `setup-uv` dejó de publicarla en su v8.0.0 y
+    sólo saca versiones inmutables, así que su línea lleva la versión entera. Se compara el
+    conjunto de todos los `uses:`, abran el paso (`- uses:`) o vayan bajo un `- name:`: un
+    trabajo que se quedara en una versión vieja, o una acción nueva que nadie ha aceptado,
+    lo ponen en rojo."""
     lineas = lineas_de_comandos(FLUJO.read_text(encoding="utf-8"))
-    assert "- uses: actions/checkout@v4" in lineas
-    assert "- uses: astral-sh/setup-uv@v6" in lineas
+    usos = {uso[1].strip("\"'") for linea in lineas
+            if (uso := re.match(r"(?:- )?uses:\s*(.+)$", linea))}
+    assert usos == {"actions/checkout@v7", "astral-sh/setup-uv@v10.3.3"}
 
 
 def test_python_version_es_3_12_y_casa_con_mypy_y_ruff() -> None:

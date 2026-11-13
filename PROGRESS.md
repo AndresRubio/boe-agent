@@ -2148,6 +2148,60 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 100. CI's two actions move to Node 24 (T-node20). Built 2026-11-13, branch `claude/t-node20` (cut from `main` `2fd551e`)
+
+The owner pasted the warning every CI run prints: `actions/checkout@v4` and `astral-sh/setup-uv@v6` target
+Node 20, and GitHub forces them onto Node 24. The workflow now uses `actions/checkout@v7` and
+`astral-sh/setup-uv@v10.3.3`. The `action.yml` of each, read at those tags on 2026-11-13, says
+`using: node24`. This closes T-node20 in `pendientes.md`. §99 is T2a, on branch `claude/t2`, which was not
+merged when this section was written.
+
+setup-uv has tagged no major version since its v8.0.0. From that release on, its releases are immutable and
+carry only the full version, so `@v8` or `@v10` does not resolve. Its old `v7` tag runs on Node 24 too, and
+it stopped at v7.6.0 (both are commit `37802ad`), so it would miss what v8 to v10 changed. The line pins
+`v10.3.3`, the latest release on 2026-11-13, and a newer one has to be bumped by hand. checkout still moves
+its `v7` tag, so its line keeps the major version. A comment above the jobs says so.
+
+The release notes between the old and new versions, read on 2026-11-13, change one thing this workflow uses:
+where uv is downloaded from. The workflow runs on `push` and `pull_request`, passes neither action an input,
+and keeps setup-uv's default cache:
+
+- checkout v5 to v7: Node 24, which needs runner 2.327.1 or newer (GitHub's hosted runners qualify). In v6 the
+  persisted credentials moved to a separate file. In v7 a fork's pull request is no longer checked out on
+  `pull_request_target` or `workflow_run`.
+- setup-uv v7 to v10: Node 24 and the `server-url` input removed (v7.0.0). uv comes from Astral's mirror by
+  default instead of GitHub Releases (v7.6.0), and the GitHub token is no longer sent to that mirror (v8.2.0),
+  whose new input `download-from-astral-mirror: false` goes straight to GitHub. The old `manifest-file` format
+  is gone (v8.0.0), and `prune-cache` is false by default, so the saved cache keeps the wheels uv built
+  (v9.0.0). From v10.0.0 the default cache is off for releases, tag pushes, `pull_request_target` and
+  `workflow_run`: its release notes leave tag pushes out, and its `action.yml` names them. Branch pushes and
+  pull requests keep the cache. How much bigger it gets without pruning is not measured; the first runs will
+  show it.
+
+The guard. `test_el_flujo_fija_las_acciones_a_una_version_mayor` in `tests/guardas/test_comprobaciones.py`
+is now `test_el_flujo_fija_cada_accion_a_una_version`. It compares the set of actions named after every
+`uses:`, whether the line opens the step or sits under a `- name:`, with the two expected ones. The old test
+only asked that each expected line appear in some job, so a job left on an old version, or a third action
+nobody had accepted, passed it. The new test was red against the old workflow. On the new one, `mutar` caught
+5 of 5: the third job's checkout back to `@v4`, the second job's setup-uv back to `@v6`, the first job's
+setup-uv on the `@v10` tag that does not exist, the third job's setup-uv back to `@v6` under a `- name:`
+line, and an `actions/setup-node@v6` step added to the first job. The fourth comes from the fresh review: the
+first version of the test read only the lines that start with `- uses:`, and that mutation survived it.
+
+A fresh Opus agent reviewed the diff with this section in it and found six things, none blocking: the
+`- name:` gap in the guard, the date of the tag-push change (this section first gave it to v10.3.3), the
+mirror change missing from the notes, the pendientes row's wording, one line left unwrapped, and setup-uv's
+`v7` tag as an option that needs no bumping by hand. The first five are fixed, and the sixth is answered
+above.
+
+`uv run pytest -n auto` passed 5,207 tests in 1:50 after the review's fixes, and
+`uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 171, rerun on the final text.
+ruff and mypy are clean. PyYAML, run through `uv run --with pyyaml` because the project does not depend on
+it, reads the workflow as three jobs, each with `actions/checkout@v7` and `astral-sh/setup-uv@v10.3.3`. No
+CI run has used the new versions yet: the first push shows whether the warning is gone.
+
+---
+
 ## 98. T1b: one writer per database, a stated address, and the readers T2 will call. Built 2026-11-12, branch `claude/t1b-970109` (cut from `main` `a7d634b`)
 
 T1b is §2.7 to §2.12 of unit T1's [design](docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md),
