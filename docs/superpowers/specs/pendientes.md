@@ -178,3 +178,15 @@ proposal (§9): T2 is built as three units, T2a (the run against 5433 and `0042`
 one run while it closes days; a source stops after three failed days in a row; a day left `en_curso` by a dead
 process is charged an attempt; the dump is published when 5434 is stopped; and a missed Sunday's weekly
 phases run at the next run.
+
+T2a, the run against 5433, was built on 2026-11-13 (`PROGRESS.md` §99) on branch `claude/t2` and waits for
+the owner's word to merge. Then the owner's steps, in `despliegue/LEEME.md` (*La tubería a mano*): a backup
+by hand, applying `0042` on 5433, creating `boe_tuberia` with `rol_tuberia.sql` as `boe` and setting its
+password with `\password`, and a first run by hand, which also does the weekly part (about 560 probes for the
+deep re-sweep today). T2b (backups, the copy on 5434, the image, launchd, the `AGENTS.md` exception) and T2c
+(the freshness line and the web reload) come next. Three points T2a left: the BDNS event
+`proyeccion.ventana_fallida` (and its BOE twin) still carries `str(exc)[:400]` of an `ErrorIngesta`, our own
+text but able to quote a source value, and `motivo` already holds the class, so `error` can go; two runs on
+the same day (login, then 09:00) both re-sweep BDNS's 120 days, about 120 extra probes, which the two weeks
+of `dias_repaginados` rows can size; and the `entidades` recompute took 74 s of a 100 s run on a clone of
+5433, the step to watch as the data grows.

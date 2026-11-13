@@ -71,8 +71,8 @@ updates this section together with its `PROGRESS.md` section.
   `migraciones.aplicar`. Claude applied `0041` (the seven grants metric views with the two-arm
   period predicate, and `v_metrica_ruta` reading the rollup once, unit metricas-paralelas, §83)
   on 5433 and 5434 on 2026-10-28 at the owner's word, the same way (O-10): `/metricas` on the
-  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0041` are frozen. The next new migration
-  is `0042`. Since §79 `db/conexion.conectar` starts every
+  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0041` are frozen. `0042` (the runs table,
+  unit T2a) is written and not applied: the owner applies it on 5433. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
@@ -112,7 +112,9 @@ updates this section together with its `PROGRESS.md` section.
 - The scheduled pipeline on the Mac, T2: designed on 2026-11-12
   ([the design](2026-11-12-unidad-t2-tuberia-mac-design.md)), with migration `0042` (the runs table)
   and the owner's six answers of 2026-11-13 in its §9. It is built as T2a, T2b and T2c, in that
-  order, and none of them is built yet.
+  order. T2a, the run against 5433, was built on 2026-11-13 (`PROGRESS.md` §99) and waits to
+  merge; it runs by hand once the owner applies `0042` and creates the role. T2b and T2c are
+  not built.
 - What waits, and every open owner decision: [`pendientes.md`](pendientes.md), the one
   register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
@@ -194,6 +196,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | chat-vacias-y-fallos | the chat marks a result with no row or only zeros and NULLs as `vacia` (a notice on the card, an amber dot, WARNING in the log), prints on the card what the SQL revision sent back and the second attempt ran anyway, keeps the first attempt when the retry gives no query and names the cause, and sends back a closed-list value that does not exist or a NIF the question did not give, with the lists read from the copy at startup; the prompt and the fingerprint `27f0f04ff1fd` unchanged (§77, 2026-10-25, not merged) | `pregunta/flujo.py`, `pregunta/revision.py`, `pregunta/esquema.py`, `web/`, `comandos/web.py`, `comandos/evaluar_preguntas.py` |
 | T1a | the client and the queue run unattended: a WAF block page or a request cap stops the client (`ClienteParado`, `http.parada`), and both sweeps stop with it; a claimed queue day ends `hecho`, `fallido`, or back to `pendiente` without an attempt (`devolver`), unless an interrupt or a database failure while recording it leaves it to its lease; eleven hard stops derive from `ParadaDura`; `encolar`, `rebarrer` and `reabrir` refuse a range ending today or later in Madrid; `reabrir_temporales` for T2; RV-1 closed; no migration (§96, 2026-11-12, merged as pull request 2) | `red/cliente.py`, `dominio/errores.py`, `dominio/calendario.py`, `db/cola.py`, `comandos/cola.py`, `comandos/barrido.py`, `comandos/barrido_boe.py`, `comandos/recogida_boe.py` |
 | T1b | one writer per database: `escritura.abrir` takes a session advisory lock (`cerrojo`, key `50_000_0001`) before applying migrations, the twelve writing commands open with it, and a hand command that finds it taken exits 3; `BOE_AGENT_DSN` required (`DsnAusente`); `migraciones.estado` reads the schema's difference without applying it; `motivos_de_fallo` in both projections' `resumen`; `ventanas_tocadas`, `causas_abiertas` and `organismos_q_sin_clasificar` for T2; a conflicting buyer or payer is written unmapped (B12 closed); no migration (§98, 2026-11-12, merged as pull request 4) | `db/migraciones.py`, `db/cerrojo.py`, `db/escritura.py`, `db/conexion.py`, `comandos/registro.py`, the twelve writing commands, `comandos/proyeccion.py`, `comandos/proyeccion_boe.py`, `db/paginas_redactadas.py`, `db/documentos_integros.py`, `db/concesiones_versionadas.py`, `db/contratos.py`, `db/organos.py`, `db/convocantes.py`, `db/entidades.py` |
+| T2a | the scheduled run against 5433, by hand until T2b: `python -m boe_agent.comandos.tuberia` refuses on a schema it does not expect (exit 2), charges an attempt to days a dead process left `en_curso`, queues the new days, re-sweeps BDNS's last 120, fills both sources in passes of 1,000 requests that repeat while they close days, stops a source after three failed days in a row, runs the weekly phases once a week (reopen temporary dead letters, taxonomies, the deep re-sweep), projects only the days L0 moved and carries the ones it could not, recomputes the dimensions, judges the run (`al_dia`, `incompleta`, `fallida`, `parada_dura`, `rechazada`) and writes it to `0042`'s runs table with its report items and `aviso.txt`; the role `boe_tuberia` (`despliegue/rol_tuberia.sql`) writes rows and no schema; migration `0042`, not applied (§99, 2026-11-13, not merged) | `migraciones/0042_corridas.sql`, `db/corridas.py`, `db/cola.py`, `comandos/cola.py`, `comandos/tuberia.py`, `comandos/proyeccion_de_corrida.py`, `comandos/avisos_de_corrida.py`, `dominio/tipo_entidad.py`, `despliegue/rol_tuberia.sql` |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 

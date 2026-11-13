@@ -295,7 +295,7 @@ All reads are read-only and leave the transaction to the caller, as T1's readers
   gains `cortada: bool`, and `limpio` is false when it is set. `cola procesar` by hand passes
   `None` and behaves as today. `corrida_fuente.parada = 'fallos_seguidos'` comes from `cortada`:
   the client's `Parada` knows only `bloqueo` and `tope` (`red/cliente.py:69-70`).
-- `comandos/cola.cerrar_huerfanas(conn, *, fuente) -> list[str]` (§9, answer 4): every `en_curso`
+- `comandos/cola.cerrar_huerfanas(conn, *, fuente) -> tuple[str, ...]` (§9, answer 4): every `en_curso`
   row of the source is failed through `cola.fallar` with `ultimo_error` starting
   `CorridaInterrumpida:`. Only a caller holding the run lock may call it, since under the lock no
   live process can own such a row. `CorridaInterrumpida` stays out of `CAUSAS_TEMPORALES`.
@@ -726,7 +726,8 @@ charged before the backup.
 ## 11. What the T2a plan changed, 2026-11-13
 
 The plan ([`2026-11-12-unidad-t2a.md`](../plans/2026-11-12-unidad-t2a.md)) departs from this
-document in fifteen places, each written here in the same commit. None changes `0042`.
+document in fifteen places, each written here in the same commit. None changes `0042`. Building
+it added six more, items 16 to 21, written when T2a was finished.
 
 1. `db/cola.extremos` returns the oldest and the newest queued day in one query, in place of
    `ultima_ventana`: the weekly deep range needs both.
@@ -760,3 +761,27 @@ document in fifteen places, each written here in the same commit. None changes `
     functions) name the owner of `migracion` with `FOR ROLE`, as §2.2 asked, so whoever runs the file
     must be that owner, a member of it or a superuser. A closing block fails the run if the role ends
     up able to create in `public`, write `migracion`, or delete or truncate a table.
+16. The weekly deep pass also needs the taxonomies loaded in the same run. Otherwise a taxonomy load
+    that keeps failing leaves `semanal` false, every run counts as weekly, and each one re-arms and
+    re-probes the whole deep range (about 560 days today).
+17. A BDNS quarantine key keeps its `detalle` only when it is a bare field token (`beneficiario`, the
+    one detail on 5433 on 2026-11-13, 708 rows); any other detail goes into the key as the first 8
+    hex characters of its sha256. The store's fallback writes PostgreSQL's message into `detalle`,
+    other details quote source values, and the key reaches the row, stdout and `aviso.txt`.
+18. The projection reads L0 since the cutoff of the last finished projection, or else since the start
+    of the oldest run in the table (`corridas.primera_empezada_en`, refused runs included), or else
+    since this run's start. Without the middle step, days a first run fetched and then lost to a hard
+    stop would never be projected. Reading from an old refused run only projects more days, which costs
+    time.
+19. A failure in a step that writes outside a fill pass (`huerfanas`, `plan`, `reapertura`, the deep
+    pass's re-arm) is a failed step, `paso_fallido:<fuente>:<paso>:<Clase>`, and the run is recorded
+    `fallida`. An exception that still escapes (a read between steps, `registrar` itself) leaves a
+    short text in `aviso.txt`, so the wrapper never posts the previous run's notice, and exits 1.
+20. The items live in `comandos/avisos_de_corrida.py` and the run's projection and recompute in
+    `comandos/proyeccion_de_corrida.py`, two helpers without `__main__`, which keeps
+    `comandos/tuberia.py` near 900 lines. `organo_incoherente` and `convocante_incoherente` are carried
+    from the previous run, not new, when this run's recompute did not run, and `fallos_en_serie` cuts a
+    psycopg class at its ` (sqlstate` suffix.
+21. The weekly taxonomy load is skipped when BDNS was blocked earlier the same day (DT2-6), and a
+    failed taxonomy load makes the run `incompleta`, not `fallida`: the data the run touched is
+    consistent and the next run tries again.
