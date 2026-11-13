@@ -801,7 +801,7 @@ item 22.
 ### What the T2b plan changed, 2026-11-13
 
 The T2b plan ([`2026-11-13-unidad-t2b.md`](../plans/2026-11-13-unidad-t2b.md)) departs from §2.5 to
-§2.8 in eight places.
+§2.8 in nine places.
 
 23. The tools stream: `pg_dump` writes to its stdout and Python writes the file, and `pg_restore` reads
     the file from its stdin. A custom-format dump cut to 99%, 90%, 50% or 10% and fed through stdin to
@@ -823,3 +823,9 @@ The T2b plan ([`2026-11-13-unidad-t2b.md`](../plans/2026-11-13-unidad-t2b.md)) d
 29. The wrapper reads its paths from `BOE_TUBERIA_FICHERO_ENTORNO`, `BOE_TUBERIA_REGISTROS` and
     `BOE_TUBERIA_ESPERA`, with §2.8's defaults, so tests run it against stubs.
 30. `registrar_publicacion` takes `octetos` in place of `bytes`, which would shadow the builtin.
+31. The switch recovers from what §2.5 leaves out. A switch that stops between its two renames leaves
+    no `boe`, so the demo has no database, and one that stops before its drop leaves a `boe_vieja`
+    that makes every later rename fail. `reparar` undoes both before each restore, and a failure
+    between the renames renames `boe_vieja` back at once. `cambiar` also ends the sessions of
+    `boe_nueva`: one left open there (the run's own `comprobar_copia` connection, for instance)
+    fails the second rename after the first has already taken `boe` away.
