@@ -6,9 +6,8 @@ aplica migraciones: eso lo decide el `_main` de un comando de `comandos/`, que
 abre con `conexion.conectar` para leer o con `escritura.abrir` para escribir
 (esta toma el cerrojo de corrida y aplica las migraciones pendientes).
 
-`volcados` es la excepción: no es un store, sino infraestructura de las copias, y
-abre sus propias conexiones, a la base `postgres` de un servidor, a `<base>` y a
-`<base>_nueva`, porque renombrar y borrar una base no corre dentro de la que se
+`volcados` es infraestructura de las copias y es la excepción: abre sus propias
+conexiones, a la base `postgres` de un servidor, a `<base>` y a `<base>_nueva`, porque renombrar y borrar una base no corre dentro de la que se
 renombra. No aplica migraciones; `cambiar` toma el cerrojo de corrida de `<base>` para
 que ningún comando escriba en la copia mientras la cambia.
 

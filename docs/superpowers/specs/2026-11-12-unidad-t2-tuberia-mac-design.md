@@ -791,8 +791,8 @@ item 22.
     from the previous run, not new, when this run's recompute did not run, and `fallos_en_serie` cuts a
     psycopg class at its ` (sqlstate` suffix.
     2026-11-13, T2b: it added `comandos/lecturas_de_corrida.py` and `comandos/copias_de_corrida.py`, so
-    there are five helpers without `__main__`, and `comandos/tuberia.py` is about 1,230 lines
-    (1,226 by `wc -l`).
+    there are five helpers without `__main__`, and `comandos/tuberia.py` is 1,226 lines
+    by `wc -l`.
 21. The weekly taxonomy load is skipped when BDNS was blocked earlier the same day (DT2-6), and a
     failed taxonomy load makes the run `incompleta`, not `fallida`: the data the run touched is
     consistent and the next run tries again.

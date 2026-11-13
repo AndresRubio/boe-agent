@@ -158,16 +158,23 @@ publicación (sección siguiente). Cada paso de abajo es del dueño.
    docker exec -it boe-agent-db-1 psql -U boe -d boe -c '\password boe_tuberia'
    ```
 
-4. Correr con cuatro variables: `BOE_AGENT_DSN` con el rol `boe_tuberia`, `BOE_TUBERIA_IMAGEN` con el
-   commit del que sale el código, `BOE_TUBERIA_DATOS` con un directorio que exista (ahí quedan
-   `aviso.txt`, `copias/` y `boe_demo.dump`) y `BOE_TUBERIA_DSN_COPIA` con el administrador de la copia
-   local, en su base `postgres`. Si falta una, sale con 2 antes de conectar. Fuera de la imagen hacen
-   falta además `pg_dump` y `pg_restore` de la versión 16 en el `PATH` y los roles de la demo en
-   `/app/despliegue/roles_demo.sql`; por eso la corrida diaria va dentro de la imagen.
+4. Correr la imagen, desde la raíz del repositorio. Antes hacen falta la imagen `boe-tuberia:fijada` y el
+   fichero de entorno `~/.config/boe-agent/tuberia.env`, que explica la sección *La tubería en el Mac*
+   (más abajo: *El fichero de entorno* y *Construir la imagen*); hazlos primero. La corrida hace la copia
+   de seguridad con `pg_dump` 16 y publica con los roles de `/app/despliegue/roles_demo.sql`, y el Mac no
+   tiene ni lo uno ni lo otro, así que va dentro de la imagen. Si falta una variable del fichero, sale con
+   2 antes de conectar.
 
    ```bash
-   BOE_AGENT_DSN=postgresql://boe_tuberia:<clave>@localhost:5433/boe BOE_TUBERIA_DSN_COPIA=postgresql://boe:<clave_admin>@localhost:5434/postgres BOE_TUBERIA_IMAGEN=$(git rev-parse HEAD) BOE_TUBERIA_DATOS=$HOME/boe-tuberia uv run python -m boe_agent.comandos.tuberia
+   docker run --rm --name boe-tuberia --env-file ~/.config/boe-agent/tuberia.env -v "$PWD/despliegue/datos:/datos" boe-tuberia:fijada
    ```
+
+   Es el mismo nombre de contenedor que usa el envoltorio, así que una corrida a mano y una programada
+   no se pisan sin que Docker lo diga. Con el trabajo de launchd instalado,
+   `launchctl kickstart -k gui/$UID/es.boe-agent.tuberia` hace lo mismo y además publica el aviso. La
+   forma `uv run python -m boe_agent.comandos.tuberia` es la excepción: pide el cliente de PostgreSQL 16 en
+   el `PATH`, el fichero de roles en esa ruta y las cuatro variables (`BOE_AGENT_DSN`,
+   `BOE_TUBERIA_DSN_COPIA`, `BOE_TUBERIA_IMAGEN`, `BOE_TUBERIA_DATOS`).
 
 5. Si esa primera corrida no termina y no deja fila (la tabla `corrida` sigue vacía; su `aviso.txt`
    dice que no terminó, salvo si el proceso murió sin llegar a escribirlo), proyectar a mano los
@@ -242,7 +249,7 @@ El envoltorio corre siempre `boe-tuberia:fijada`; cambiar de versión es repetir
 ### Instalar y desinstalar
 
 El plist lleva dos marcas, `@REPOSITORIO@` (la raíz de este repositorio) y `@REGISTROS@` (el
-directorio de registros). launchd no crea el directorio de `StandardOutPath`, así que se crea antes
+directorio de registros). El `sed` usa `$PWD`, así que se corre desde la raíz del repositorio. launchd no crea el directorio de `StandardOutPath`, así que se crea antes
 del `bootstrap`:
 
 ```bash
@@ -251,7 +258,8 @@ sed -e "s|@REPOSITORIO@|$PWD|" -e "s|@REGISTROS@|$HOME/Library/Logs/boe-agent|" 
 launchctl bootstrap gui/$UID ~/Library/LaunchAgents/es.boe-agent.tuberia.plist
 ```
 
-El plist lleva `RunAtLoad`: el `bootstrap` lanza ya una corrida. Para quitarlo:
+El plist lleva `RunAtLoad`: el `bootstrap` lanza ya una corrida. Para reinstalarlo tras editar el plist
+hay que quitarlo antes (un `bootstrap` de una etiqueta cargada falla). Para quitarlo:
 
 ```bash
 launchctl bootout gui/$UID/es.boe-agent.tuberia
