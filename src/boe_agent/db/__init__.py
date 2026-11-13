@@ -1,10 +1,16 @@
 """El almacén: un módulo por tabla (o par L0/L1), más `conexion`,
-`migraciones`, `cerrojo` y `escritura` como infraestructura del paquete.
+`migraciones`, `cerrojo`, `escritura` y `volcados` como infraestructura del paquete.
 
 Capa `db/`: aquí vive el SQL de cada store. Ningún store abre la conexión ni
 aplica migraciones: eso lo decide el `_main` de un comando de `comandos/`, que
 abre con `conexion.conectar` para leer o con `escritura.abrir` para escribir
 (esta toma el cerrojo de corrida y aplica las migraciones pendientes).
+
+`volcados` es la excepción: no es un store, sino infraestructura de las copias, y
+abre sus propias conexiones, a la base `postgres` de un servidor, a `<base>` y a
+`<base>_nueva`, porque renombrar y borrar una base no corre dentro de la que se
+renombra. No aplica migraciones; `cambiar` toma el cerrojo de corrida de `<base>` para
+que ningún comando escriba en la copia mientras la cambia.
 
 Invariantes:
 - Importa `dominio/` y, hoy, `fuentes/` y `red/` (los stores que paginan);

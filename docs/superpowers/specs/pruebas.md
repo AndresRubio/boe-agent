@@ -6,7 +6,7 @@ rationale: [`2026-09-12-bdd-gherkin-design.md`](2026-09-12-bdd-gherkin-design.md
 ## Layout
 
 `tests/` is a package and mirrors the package it tests (`tests/<paquete>/test_<modulo>.py`
-for each `src/boe_agent/<paquete>/<modulo>.py`), plus four folders that mirror nothing,
+for each `src/boe_agent/<paquete>/<modulo>.py`), plus five folders that mirror nothing,
 because their subject is not a module:
 
 | | |
@@ -15,6 +15,12 @@ because their subject is not a module:
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
 | `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated (`test_importe_no_se_agrega.py`); the package import rules of `AGENTS.md`, and that `comandos/tuberia.py` imports neither `db/escritura` nor `migraciones.aplicar` (`test_capas.py`); the packaged demo passes `web` what `comandos.web` reads and names the model of today's huella (`test_despliegue.py`); the pre-commit hook, the CI workflow, `.python-version` and the smoke layer written here and in `AGENTS.md` agree with what they should run (`test_comprobaciones.py`, §74); the AWS demo's model carries today's huella and no live deployment file names another (`test_modelo_aws.py`, §72, merged 2026-10-26); the eleven subclasses of `ParadaDura` are the closed list of hard stops (`test_paradas_duras.py`, unit T1a); `db/corridas.py` never says `UPDATE` or `DELETE`, since the runs tables are insert-only (`test_corridas_solo_insertan.py`, unit T2a); every `noqa` and `type: ignore` names its code and says why (`test_supresiones.py`, retro of T2); and this table names every module of `tests/apoyo/` and every guard here (`test_pruebas_md.py`, §74) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
+| `tests/despliegue/` | the deploy files that are not Python: `test_mac.py` runs the Mac wrapper `despliegue/mac/tuberia.sh` against stub programs and checks its launchd plist (it needs only `bash`, so it runs in the default suite and the smoke layer); `test_imagen.py` builds the `tuberia` image from `git archive HEAD` (marker `imagen`, below) |
+
+The `imagen` marker is on the tests that build the container image of `despliegue/Dockerfile`
+(`tests/despliegue/test_imagen.py`). They need Docker and a network for the base image and apt,
+and take minutes, so `addopts` deselects them like `red` and `modelo`. Run them by naming the
+marker: `uv run pytest -m imagen tests/despliegue/test_imagen.py`. Without Docker they skip.
 
 Two consequences to know before adding a file:
 

@@ -136,8 +136,9 @@ La misma demo en una instancia del plan gratuito, con qwen2.5-coder 3b en lugar 
 
 `python -m boe_agent.comandos.tuberia` es la corrida programada contra 5433: la ventana diaria
 de cada fuente, la fase semanal cuando toca, la proyección, los recomputos y la tabla `corrida`.
-No aplica migraciones y sale con 2 si el esquema no es el que el código espera. T2a la deja
-lista para correr a mano; lo que la programa y publica es T2b. Cada paso de abajo es del dueño.
+No aplica migraciones y sale con 2 si el esquema no es el que el código espera. T2a la dejó
+lista para correr a mano; T2b la programa en el Mac y le añade la copia de seguridad y la
+publicación (sección siguiente). Cada paso de abajo es del dueño.
 
 1. Tomar un volcado de 5433 a mano, como dice el paso 1 de `docs/superpowers/specs/carga-de-meses.md`. Va primero: el volcado útil es el anterior a la migración.
 
@@ -157,12 +158,15 @@ lista para correr a mano; lo que la programa y publica es T2b. Cada paso de abaj
    docker exec -it boe-agent-db-1 psql -U boe -d boe -c '\password boe_tuberia'
    ```
 
-4. Correr con tres variables: `BOE_AGENT_DSN` con el rol `boe_tuberia`, `BOE_TUBERIA_IMAGEN` con el
-   commit del que sale el código y `BOE_TUBERIA_DATOS` con un directorio que exista (ahí queda
-   `aviso.txt`). Si falta una, sale con 2 antes de conectar.
+4. Correr con cuatro variables: `BOE_AGENT_DSN` con el rol `boe_tuberia`, `BOE_TUBERIA_IMAGEN` con el
+   commit del que sale el código, `BOE_TUBERIA_DATOS` con un directorio que exista (ahí quedan
+   `aviso.txt`, `copias/` y `boe_demo.dump`) y `BOE_TUBERIA_DSN_COPIA` con el administrador de la copia
+   local, en su base `postgres`. Si falta una, sale con 2 antes de conectar. Fuera de la imagen hacen
+   falta además `pg_dump` y `pg_restore` de la versión 16 en el `PATH` y los roles de la demo en
+   `/app/despliegue/roles_demo.sql`; por eso la corrida diaria va dentro de la imagen.
 
    ```bash
-   BOE_AGENT_DSN=postgresql://boe_tuberia:...@localhost:5433/boe BOE_TUBERIA_IMAGEN=$(git rev-parse HEAD) BOE_TUBERIA_DATOS=$HOME/boe-tuberia uv run python -m boe_agent.comandos.tuberia
+   BOE_AGENT_DSN=postgresql://boe_tuberia:<clave>@localhost:5433/boe BOE_TUBERIA_DSN_COPIA=postgresql://boe:<clave_admin>@localhost:5434/postgres BOE_TUBERIA_IMAGEN=$(git rev-parse HEAD) BOE_TUBERIA_DATOS=$HOME/boe-tuberia uv run python -m boe_agent.comandos.tuberia
    ```
 
 5. Si esa primera corrida no termina y no deja fila (la tabla `corrida` sigue vacía; su `aviso.txt`
@@ -184,3 +188,121 @@ día de la cola hasta 120 días antes de ayer: una sonda por día del rango, una
 Salidas: 0 la corrida quedó `al_dia`; 1 acabó `incompleta`, `fallida` o `parada_dura`, o una
 excepción la cortó fuera de un paso; 2 se negó a correr (una variable falta, hay un argumento o
 el esquema no es el esperado); 3 otra corrida tiene el cerrojo.
+
+## La tubería en el Mac (T2b)
+
+Un trabajo de launchd, `es.boe-agent.tuberia`, corre cada día a las 09:00 (y al instalarlo) el
+envoltorio `despliegue/mac/tuberia.sh`. El envoltorio espera a que Docker conteste y a que
+`boe-agent-db-1` esté `healthy`, corre la imagen `boe-tuberia:fijada` y publica en el Centro de
+notificaciones el `aviso.txt` que la imagen deja. La corrida hace, por orden: la copia de seguridad de
+5433 (si falla, la corrida acaba `fallida` y no escribe nada más que su fila), la ventana diaria de
+cada fuente, la proyección, los recomputos y la puerta. Cuando la puerta deja publicar, sustituye
+`despliegue/datos/boe_demo.dump` y rehace la copia de 5434 al lado de la que sirve, con un cambio de
+nombre al final. Instalarlo es del dueño: es su permiso permanente para la corrida `[live, writes]`.
+
+### El fichero de entorno
+
+Vive fuera del repositorio, con modo 600 (el envoltorio se niega, con salida 69, a leer uno con otro
+modo). Por defecto es `~/.config/boe-agent/tuberia.env`; `BOE_TUBERIA_FICHERO_ENTORNO` lo cambia.
+Lleva sólo los dos DSN, sin comillas y sin `export` porque lo lee `docker run --env-file`, y con
+`host.docker.internal` como host, ya que la corrida va dentro de un contenedor:
+
+```bash
+mkdir -p ~/.config/boe-agent
+cat > ~/.config/boe-agent/tuberia.env <<'FIN'
+BOE_AGENT_DSN=postgresql://boe_tuberia:<clave>@host.docker.internal:5433/boe
+BOE_TUBERIA_DSN_COPIA=postgresql://boe:<clave_admin>@host.docker.internal:5434/postgres
+FIN
+chmod 600 ~/.config/boe-agent/tuberia.env
+```
+
+La imagen pone `BOE_TUBERIA_DATOS=/datos` y `BOE_TUBERIA_IMAGEN` con el commit de su construcción; el
+envoltorio monta `despliegue/datos` en `/datos`. El rol `boe_tuberia` y `0042` son los pasos 2 y 3 de
+*La tubería a mano*.
+
+La copia de 5434 necesita su base `boe`, que el compose de la demo crea en su primer arranque
+(*La demo empaquetada*). Sin ella cada corrida falla el cambio de base con
+`publicacion:copia_local:OperationalError` y no publica nada. 5434 "no contesta" sólo si nada escucha
+en su host y su puerto (la parada que hace el dueño a propósito): entonces la corrida publica el
+volcado solo, deja una línea en el informe y no cambia su código de salida. Una clave equivocada, un
+nombre de host que no se resuelve o una base que falta no son una parada: son un fallo con su aviso
+y salida 1.
+
+### Construir la imagen
+
+La imagen sale de un commit elegido, no del árbol de trabajo:
+
+```bash
+git archive <commit> | docker build --target tuberia --build-arg COMMIT=<commit> -t boe-tuberia:<commit> -f despliegue/Dockerfile -
+docker tag boe-tuberia:<commit> boe-tuberia:fijada
+```
+
+El envoltorio corre siempre `boe-tuberia:fijada`; cambiar de versión es repetir el `docker tag`.
+
+### Instalar y desinstalar
+
+El plist lleva dos marcas, `@REPOSITORIO@` (la raíz de este repositorio) y `@REGISTROS@` (el
+directorio de registros). launchd no crea el directorio de `StandardOutPath`, así que se crea antes
+del `bootstrap`:
+
+```bash
+mkdir -p ~/Library/Logs/boe-agent
+sed -e "s|@REPOSITORIO@|$PWD|" -e "s|@REGISTROS@|$HOME/Library/Logs/boe-agent|" despliegue/mac/es.boe-agent.tuberia.plist > ~/Library/LaunchAgents/es.boe-agent.tuberia.plist
+launchctl bootstrap gui/$UID ~/Library/LaunchAgents/es.boe-agent.tuberia.plist
+```
+
+El plist lleva `RunAtLoad`: el `bootstrap` lanza ya una corrida. Para quitarlo:
+
+```bash
+launchctl bootout gui/$UID/es.boe-agent.tuberia
+rm ~/Library/LaunchAgents/es.boe-agent.tuberia.plist
+```
+
+Una primera corrida a voluntad, sin esperar a las 09:00: `launchctl kickstart -k gui/$UID/es.boe-agent.tuberia`
+(`-k` mata antes la corrida que hubiera en marcha).
+
+### Dónde queda cada cosa
+
+- Registro del día: `~/Library/Logs/boe-agent/tuberia-AAAA-MM-DD.log`, con la salida de la imagen.
+  `launchd.log` en el mismo directorio guarda lo que launchd mismo escribe.
+- Copias de seguridad de 5433: `despliegue/datos/copias/boe-5433-AAAAMMDDTHHMMSSZ.dump`. Se leen
+  enteras antes de ocupar su nombre y se conservan las siete últimas; la rotación sólo toca
+  nombres de esa forma, no una copia con nombre a mano.
+- `despliegue/datos/boe_demo.dump` (el volcado sin `chunk` y sin privilegios) y
+  `despliegue/datos/aviso.txt`.
+
+El envoltorio sale con el código del contenedor (0 al día, 1 incompleta o fallida, 2 rechazo por
+esquema o variable ausente, 3 otra orden tenía el cerrojo) o con 69 si se niega a correr (fichero de
+entorno ausente o con otro modo, Docker o la base 5433 no listos tras `BOE_TUBERIA_ESPERA` segundos,
+300 por defecto). La notificación nombra el 3 y el 69. Una carga a mano de `carga-de-meses.md` que
+tenga el cerrojo hace que la corrida de las 09:00 salga con 3; no espera.
+
+`BOE_TUBERIA_RUTAS_DOCKER` es la lista, separada por `:`, donde el envoltorio busca `docker` además
+del `PATH` de launchd (`/usr/bin:/bin:/usr/sbin:/sbin`). Por defecto
+`/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin`, añadidos al final.
+
+### Dos cosas por comprobar en este Mac
+
+- Privacidad de macOS (TCC). Un LaunchAgent que corre `/bin/bash` sobre un guion bajo `~/Desktop`,
+  `~/Documents` o `~/Downloads` probablemente lo rechaza macOS, sin notificación y con
+  `Operation not permitted` en `launchd.log`. No está comprobado en este Mac, y el repositorio vive
+  bajo `~/Desktop/projects`. El dueño puede dar a `/bin/bash` acceso total al disco o mover el
+  repositorio fuera de esas carpetas. El primer `launchctl kickstart` dice cuál es el caso.
+- La frescura del aviso. El envoltorio publica `aviso.txt` sólo si su fecha de modificación no es
+  anterior al comienzo de su corrida, en segundos enteros. Si el reloj de la máquina virtual de
+  Docker va por detrás del del Mac tras una suspensión, un aviso nuevo puede parecer viejo y no
+  publicarse; el código de salida y el registro siguen diciendo lo que pasó.
+
+### Restaurar una copia de seguridad a mano
+
+La copia es de 5433 entera y con sus privilegios, así que sus `GRANT` nombran roles. En una base
+vacía, el rol `boe_tuberia` (y los que nombre el volcado) tiene que existir antes; si no, se pasa
+`pg_restore -x` y se pierden los privilegios:
+
+```bash
+docker exec boe-agent-db-1 createdb -U boe boe_restaurada
+docker exec -i boe-agent-db-1 pg_restore -U boe -d boe_restaurada -x < despliegue/datos/copias/boe-5433-AAAAMMDDTHHMMSSZ.dump
+```
+
+Eso deja la copia al lado y no toca `boe`; cambiarla por `boe` es una decisión del dueño, con el
+volcado previo de `carga-de-meses.md`.

@@ -8,6 +8,10 @@
 > weighed again and stays out: its schedules need a resident process, and no step of the
 > pipeline waits for a person, which was the strongest reason to take it.*
 
+> *Note 2026-11-13 (unit T2b): cron was never installed. The `es.boe-agent.tuberia` launchd job
+> (09:00 each day, `despliegue/mac/`) runs the pipeline command `comandos.tuberia` in a container,
+> and that replaces the cron line this decision names. The AWS demo's systemd timer is a later unit.*
+
 ## Why no framework
 
 The count ledger ([04-sync.md](04-sync.md)) already provides what durable execution sells. Each `(fuente, dia)` unit is:

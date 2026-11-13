@@ -12,6 +12,14 @@ Step 2 is `[live]` (it sends requests to BDNS and BOE) and steps 2 to 9 write 54
 only on the owner's explicit word for this range. A refusal from the session's permission
 policy is a stop: ask the owner and wait for their word on that same command.
 
+Since T2b the scheduled run (`es.boe-agent.tuberia`, 09:00 on the Mac, `despliegue/LEEME.md`) also
+writes 5433, so a load by hand can meet it. Both take the run lock: while a command of this
+runbook holds it, the 09:00 run exits 3 and posts a notice, and while the run holds it, the next
+command here exits 3. The run waits for nobody and does not retry that day, so a load planned
+across 09:00 is better done with the job booted out (`launchctl bootout gui/$UID/es.boe-agent.tuberia`)
+and installed again afterwards. The run's own backups sit in `despliegue/datos/copias/` and its
+rotation never touches the hand-named dump of step 1.
+
 ## Setup
 
 ```bash
