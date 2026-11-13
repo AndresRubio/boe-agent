@@ -1070,7 +1070,7 @@ def _publicar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Config
               informe: Informe, *, herramientas: volcados.Herramientas, base: str) -> Informe:
     """Publica con `copias_de_corrida.publicar` cuando la puerta pasó (diseño
     T2 §2.6, paso 12), pliega sus líneas en `corrida`, emite `publicacion` y
-    devuelve el `Informe` con `publicada`. Un fallo es el aviso nuevo
+    devuelve el `Informe` con `publicada`. Cada fallo es un aviso nuevo
     `publicacion:<destino>:<Clase>` con la salida 1 (§11, punto 27): no va a
     `corrida.avisos`, que ya está escrita.
 
@@ -1087,9 +1087,9 @@ def _publicar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Config
     corrida.lineas.extend(hecha.lineas)
     _apuntar_paso(corrida.segundos, "publicacion", None, hecha.segundos, octetos=hecha.octetos,
                   copia_local=hecha.copia_local)
-    if hecha.fallo is None:
-        return replace(informe, publicada=True)
-    return replace(informe, avisos=avisos_de_corrida.con_nuevos(informe.avisos, [hecha.fallo]),
+    if not hecha.fallos:
+        return replace(informe, publicada=hecha.publicada)
+    return replace(informe, avisos=avisos_de_corrida.con_nuevos(informe.avisos, hecha.fallos),
                    publicada=hecha.publicada, fallo_en_la_demo=True)
 
 

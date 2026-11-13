@@ -241,6 +241,37 @@ def test_rotar_rechaza_conservar_menos_de_una(tmp_path):
     assert sorted(tmp_path.iterdir()) == copias
 
 
+def test_rotar_con_nueva_no_la_borra_aunque_su_nombre_ordene_primero(tmp_path):
+    """El nombre lleva el reloj de 5433: si va atrasado, la copia recién escrita ordena la
+    primera. `nueva` cuenta entre las que se conservan y nunca se borra."""
+    nueva = tmp_path / "boe-5433-20200101T000000Z.dump"
+    nueva.write_bytes(b"x")
+    otras = _copias(tmp_path, INSTANTES[:8])
+
+    borradas = volcados.rotar(tmp_path, conservar=7, nueva=nueva)
+
+    assert borradas == tuple(otras[:2])
+    assert sorted(tmp_path.iterdir()) == sorted([nueva, *otras[2:]])
+    assert len(list(tmp_path.glob("*.dump"))) == 7
+
+
+def test_borrar_parciales_quita_los_de_las_copias_y_nada_mas(tmp_path):
+    copias = _copias(tmp_path, INSTANTES[:2])
+    parciales = [
+        tmp_path / f"boe-5433-{INSTANTES[3]}.dump.parcial",
+        tmp_path / f"boe-5433-{INSTANTES[4]}.dump.parcial",
+    ]
+    a_mano = tmp_path / "boe-5433-antes-de-x.dump.parcial"
+    ajeno = tmp_path / "notas.txt"
+    for ruta in [*parciales, a_mano, ajeno]:
+        ruta.write_bytes(b"x")
+
+    borrados = volcados.borrar_parciales(tmp_path)
+
+    assert sorted(borrados) == sorted(parciales)
+    assert sorted(tmp_path.iterdir()) == sorted([*copias, a_mano, ajeno])
+
+
 def test_un_volcado_que_falla_borra_su_parcial_y_no_rota(
     dsn_base, herramientas, id_contenedor, tmp_path
 ):
@@ -650,7 +681,7 @@ def test_restaurar_comprobar_y_cambiar_dejan_la_base_nueva_con_sus_roles(
         dsn_contenedor, volcado_del_origen, roles=ROLES_SQL, base=servida, herramientas=herramientas
     )
     _comprobar(dsn_contenedor, origen, _nueva(servida))
-    volcados.cambiar(dsn_contenedor, base=servida)
+    assert volcados.cambiar(dsn_contenedor, base=servida) is True
 
     assert _filas(dsn_contenedor, servida) == NUEVAS
     assert _lee_concesion_como_las_paginas(dsn_contenedor, servida) == 1
@@ -839,6 +870,30 @@ def test_un_cambio_que_falla_tras_los_dos_renombres_devuelve_la_base(
     assert _bases(dsn_contenedor, lista) == {lista: True, _nueva(lista): False}
     assert _filas(dsn_contenedor, lista) == VIEJAS
     assert _filas_aunque_no_acepte(dsn_contenedor, _nueva(lista)) == NUEVAS
+
+
+def test_un_fallo_al_borrar_la_vieja_no_deshace_un_cambio_ya_hecho(
+    dsn_contenedor, lista, monkeypatch
+):
+    """El último paso de `cambiar` no vuelve el cambio un fallo: devuelve `False`, la
+    nueva sirve, la vieja queda y la borra `reparar` la próxima vez."""
+    real = volcados._ejecutar
+    borrar_la_vieja = volcados._borrar(_vieja(lista)).as_string()
+
+    def falla_al_borrar_la_vieja(admin, orden):
+        if orden.as_string(admin) == borrar_la_vieja:
+            raise psycopg.errors.ObjectInUse("fallo inyectado al borrar la vieja")
+        real(admin, orden)
+
+    monkeypatch.setattr(volcados, "_ejecutar", falla_al_borrar_la_vieja)
+
+    assert volcados.cambiar(dsn_contenedor, base=lista) is False
+
+    assert _filas(dsn_contenedor, lista) == NUEVAS
+    assert _bases(dsn_contenedor, lista) == {lista: True, _vieja(lista): False}  # la vieja sigue cerrada
+    monkeypatch.setattr(volcados, "_ejecutar", real)
+    assert volcados.reparar(dsn_contenedor, base=lista) == (f"{lista} contesta: {_vieja(lista)} borrada",)
+    assert _bases(dsn_contenedor, lista) == {lista: True}
 
 
 def test_reparar_sobre_una_base_limpia_no_hace_nada(dsn_contenedor, servida):

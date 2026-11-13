@@ -50,8 +50,8 @@ from boe_agent.db import cerrojo, migraciones
 from boe_agent.db.conexion import conectar
 
 #: Las copias que escribe la corrida: `boe-5433-AAAAMMDDTHHMMSSZ.dump`.
-#: Por qué la forma y no `boe-5433-*.dump`: `rotar` sólo borra lo que esta corrida
-#: escribió, y una copia con nombre a mano (`boe-5433-antes-de-x.dump`) no la tiene.
+#: Por qué la forma y no `boe-5433-*.dump`: `rotar` sólo borra copias con el nombre
+#: que esta corrida escribe, y una con nombre a mano (`boe-5433-antes-de-x.dump`) no lo tiene.
 PATRON_DE_COPIA = "boe-5433-????????T??????Z.dump"
 
 #: El nombre de la base que sirve la copia local de la demo (5434), por omisión de
@@ -181,7 +181,9 @@ def volcar(
     `comprobar` y lo renombra sobre `destino`. `excluir` son tablas que quedan fuera
     (`--exclude-table`) y `sin_privilegios` añade `--no-privileges`: un volcado con
     permisos no se restaura donde falta su rol (diseño §1.5). Un `.parcial` que dejó una
-    corrida muerta se sobrescribe.
+    corrida muerta se sobrescribe sólo si el destino repite el nombre (el
+    `boe_demo.dump.nuevo.parcial` de la publicación); el de una copia de seguridad lleva el
+    instante en su nombre y lo borra `borrar_parciales` antes de la copia siguiente.
 
     Cualquier fallo borra el `.parcial` y lanza `VolcadoIlegible`; el fichero que hubiera
     en `destino` queda como estaba."""
@@ -267,18 +269,43 @@ def _pg_restore(
         raise _sin_arrancar("pg_restore", fallo) from None
 
 
-def rotar(directorio: Path, *, conservar: int = 7) -> tuple[Path, ...]:
+def rotar(
+    directorio: Path, *, conservar: int = 7, nueva: Path | None = None
+) -> tuple[Path, ...]:
     """Borra las copias más viejas de `directorio` por encima de `conservar` y las devuelve.
 
     Sólo toca los nombres de `PATRON_DE_COPIA`, ordenados por nombre, que lleva el
-    instante; un `.parcial` o un fichero con otro nombre ni cuenta ni se borra."""
+    instante; un `.parcial` o un fichero con otro nombre ni cuenta ni se borra.
+
+    `nueva` es la copia que esta corrida acaba de escribir: no se borra nunca y cuenta
+    entre las `conservar`. Por qué: su nombre lleva el `now()` de 5433, el reloj de la
+    máquina virtual de Docker, y si va atrasado respecto a los nombres de siete copias
+    anteriores, la recién escrita y comprobada ordenaría la primera y se borraría."""
     if conservar < 1:
         raise ValueError(f"conservar debe ser al menos 1, no {conservar}")
     copias = sorted(ruta for ruta in directorio.glob(PATRON_DE_COPIA) if ruta.is_file())
-    sobran = copias[: max(len(copias) - conservar, 0)]
+    otras = [ruta for ruta in copias if nueva is None or ruta.name != nueva.name]
+    hueco = conservar - (len(copias) - len(otras))
+    sobran = otras[: max(len(otras) - hueco, 0)]
     for ruta in sobran:
         ruta.unlink()
     return tuple(sobran)
+
+
+def borrar_parciales(directorio: Path) -> tuple[Path, ...]:
+    """Borra de `directorio` los `.parcial` de las copias de seguridad y los devuelve.
+
+    Sólo los nombres de `PATRON_DE_COPIA` más `SUFIJO_PARCIAL`, los que escribe la corrida:
+    una copia a mano o un fichero ajeno se queda. Por qué hace falta: un `.parcial` lleva el
+    instante de la corrida que lo escribió, así que la siguiente no lo sobrescribe, y una
+    corrida muerta a medias dejaría su resto en el disco para siempre. Quien llama tiene el
+    cerrojo de corrida: ninguna otra corrida está escribiendo una copia."""
+    parciales = sorted(
+        ruta for ruta in directorio.glob(PATRON_DE_COPIA + SUFIJO_PARCIAL) if ruta.is_file()
+    )
+    for ruta in parciales:
+        ruta.unlink()
+    return tuple(parciales)
 
 
 # ---------------------------------------------------------------------------
@@ -537,7 +564,7 @@ def _deshacer_antes_de_los_renombres(admin: psycopg.Connection, base: str) -> No
         _ejecutar(admin, _borrar(_nueva(base)))
 
 
-def cambiar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> None:
+def cambiar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> bool:
     """Pone `<base>_nueva` en el lugar de `<base>` y borra la que servía (diseño §2.5, DT2-13).
 
     Toma el cerrojo de corrida en `<base>` sin esperar (`CorridaEnCurso` se propaga sin
@@ -551,10 +578,14 @@ def cambiar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> None:
 
     - antes de los renombres: `<base>` vuelve a aceptar conexiones y `<base>_nueva` se borra;
     - entre los dos: `<base>_vieja` vuelve a llamarse `<base>` y se abre; `<base>_nueva` queda;
-    - tras los dos y antes de borrar: se vuelve a la vieja (`_volver_a_la_vieja`);
-    - al borrar `<base>_vieja`: el cambio ya está hecho, y `reparar` la borra la próxima vez.
+    - tras los dos y antes de borrar: se vuelve a la vieja (`_volver_a_la_vieja`).
 
-    Si deshacer también falla, se relanza el primer fallo y lo que quede lo deshace `reparar`."""
+    Si deshacer también falla, se relanza el primer fallo y lo que quede lo deshace `reparar`.
+
+    El último paso no es un fallo: el cambio ya está hecho cuando se borra `<base>_vieja`. Si
+    ese `DROP DATABASE` falla con un error de psycopg, se calla y `reparar` la borra la
+    próxima vez. Devuelve `True` si `<base>_vieja` se borró y `False` si quedó. Cualquier otra
+    excepción, `SystemExit` incluida, se propaga."""
     vieja, nueva = _vieja(base), _nueva(base)
     with _desde_postgres(dsn_admin) as admin:
         with conectar(_en(dsn_admin, base)) as sesion_del_cerrojo:
@@ -590,4 +621,9 @@ def cambiar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> None:
                 _volver_a_la_vieja(admin, base)
             raise
 
-        _ejecutar(admin, _borrar(vieja))
+        # El cambio ya está hecho: un fallo al borrar la vieja no lo anula, y `reparar` la
+        # borra la próxima vez.
+        with contextlib.suppress(psycopg.Error):
+            _ejecutar(admin, _borrar(vieja))
+            return True
+        return False

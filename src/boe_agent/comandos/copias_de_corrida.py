@@ -12,8 +12,10 @@ corren `pg_dump` y `pg_restore` y hablan con 5434, y se entienden solos
 (diseño T2 §2.5, §2.6 y §11, puntos 27 y 31).
 
 Invariantes:
-- `boe_demo.dump` y la copia local sólo cambian cuando pasó todo lo de antes del
-  cambio; un fallo deja los dos como estaban y borra `boe_demo.dump.nuevo`.
+- Un fallo antes del cambio de la copia local deja `boe_demo.dump` y la copia como
+  estaban. Pasado el cambio, el volcado sigue a la copia: se publica igual, y el
+  fallo de una fila de `publicacion` es un aviso mientras la publicación sigue.
+  `boe_demo.dump.nuevo` se borra siempre.
 - 5434 "no contesta" sólo cuando nada acepta la conexión TCP en su host y su
   puerto (`red.sonda.escucha`); con algo escuchando, o sin host TCP en el DSN,
   cualquier fallo al conectar es un fallo de verdad.
@@ -61,6 +63,10 @@ ROLES_DEMO = Path("/app/despliegue/roles_demo.sql")
 #: lee igual.
 LINEA_SIN_COPIA_LOCAL = "copia local: 5434 no contesta; se publica sólo el volcado"
 
+#: La línea del informe cuando la copia ya sirve la base nueva y el último paso del cambio,
+#: borrar `<base>_vieja`, falló: la borra `volcados.reparar` en la corrida siguiente.
+LINEA_VIEJA_SIN_BORRAR = "copia local: la base vieja quedó en 5434 y la borra la próxima corrida"
+
 #: Los resultados que dejan publicar: la puerta pasó (diseño T2 §2.6, paso 10).
 PUBLICAN = frozenset({corridas.AL_DIA, corridas.INCOMPLETA})
 
@@ -94,12 +100,13 @@ class CopiaDeSeguridad:
 @dataclass(frozen=True)
 class Publicacion:
     """Lo que dejó la publicación: si sustituyó `boe_demo.dump`, si rehízo la
-    copia local, la clave del fallo (`publicacion:<destino>:<Clase>`, o
-    `None`), las líneas del informe, sus segundos y los octetos del volcado."""
+    copia local, las claves de sus fallos (`publicacion:<destino>:<Clase>`; vacía
+    si nada falló), las líneas del informe, sus segundos y los octetos del
+    volcado."""
 
     publicada: bool
     copia_local: bool
-    fallo: str | None
+    fallos: tuple[str, ...]
     lineas: tuple[str, ...]
     segundos: float
     octetos: int | None
@@ -156,7 +163,8 @@ def copiar_la_base(dsn: str, datos: Path, *, empezada_en: datetime,
                    herramientas: volcados.Herramientas) -> CopiaDeSeguridad:
     """Vuelca la base de `dsn` entera y con sus privilegios en
     `datos/copias/boe-5433-<instante>.dump`, ya leída entera, y rota las
-    copias (diseño T2 §2.6, paso 3, F10).
+    copias (diseño T2 §2.6, paso 3, F10). Antes borra los `.parcial` que dejó
+    una corrida muerta, y la rotación no borra nunca la copia recién escrita.
 
     Subprocesos: `pg_dump` y `pg_restore -f /dev/null`. No abre ninguna
     conexión de psycopg."""
@@ -165,19 +173,22 @@ def copiar_la_base(dsn: str, datos: Path, *, empezada_en: datetime,
     destino = copias / f"boe-5433-{_instante(empezada_en)}.dump"
     try:
         copias.mkdir(exist_ok=True)
+        # Por qué es seguro: la corrida tiene el cerrojo, y ninguna otra escribe una copia.
+        volcados.borrar_parciales(copias)
         volcado = volcados.volcar(dsn, destino, herramientas=herramientas)
-        volcados.rotar(copias)
+        volcados.rotar(copias, nueva=destino)
     except Exception as exc:
         return CopiaDeSeguridad(None, type(exc).__name__, _desde(empieza), None)
     return CopiaDeSeguridad(destino.name, None, _desde(empieza), volcado.octetos)
 
 
 def _rehacer_la_copia(conn: psycopg.Connection, dsn_copia: str, volcado: Path, *,
-                      base: str, herramientas: volcados.Herramientas) -> None:
+                      base: str, herramientas: volcados.Herramientas) -> bool:
     """Restaura `volcado` al lado de la copia local, la compara con 5433 y la
     pone en su lugar (diseño T2 §2.5). Cierra la conexión a `<base>_nueva`
     antes del cambio. Un fallo se propaga y deja `<base>` sirviendo lo de
-    antes (`volcados` lo deshace).
+    antes (`volcados` lo deshace). Devuelve lo que `volcados.cambiar`: `True`
+    si borró la base vieja, `False` si quedó en 5434 para `reparar`.
 
     Subprocesos: `pg_restore`. Transacción: `comprobar_copia` deshace sus
     lecturas en `conn`. Sale a la red: a 5434."""
@@ -185,56 +196,85 @@ def _rehacer_la_copia(conn: psycopg.Connection, dsn_copia: str, volcado: Path, *
                                herramientas=herramientas)
     with conectar(volcados.dsn_de_la_nueva(dsn_copia, base=base)) as nueva:
         volcados.comprobar_copia(conn, nueva, migraciones.DIRECTORIO_POR_DEFECTO)
-    volcados.cambiar(dsn_copia, base=base)
+    return volcados.cambiar(dsn_copia, base=base)
 
 
 def publicar(conn: psycopg.Connection, *, corrida_id: int, dsn: str, dsn_copia: str,
              datos: Path, base: str, herramientas: volcados.Herramientas) -> Publicacion:
     """Publica la corrida `corrida_id`, cuya puerta ya pasó (diseño T2 §2.6,
-    paso 12, y §9, respuesta 5): vuelca la base de `dsn` sin `chunk` y sin
-    privilegios en `boe_demo.dump.nuevo`; si 5434 contesta, rehace la copia
-    local y escribe su `publicacion`, y si no, lo dice una línea del informe;
-    luego renombra el volcado sobre `boe_demo.dump` y escribe la `publicacion`
-    del volcado.
+    paso 12, y §9, respuesta 5), en tres etapas:
 
-    Un fallo deja `boe_demo.dump` y la copia de antes, borra el `.nuevo` y
-    vuelve como la clave `publicacion:<destino>:<Clase>` (§11, punto 27). Las
-    dos excepciones son los fallos al escribir una fila de `publicacion` tras
-    su cambio: el de la fila de la copia local llega con la copia ya cambiada
-    (y el volcado sin publicar), y el de la fila del volcado, con el volcado ya
-    renombrado; en los dos la clave dice que falta la fila.
+    1. Vuelca la base de `dsn` sin `chunk` y sin privilegios en
+       `boe_demo.dump.nuevo`.
+    2. Si 5434 contesta, rehace la copia local y escribe su `publicacion`; si
+       no, lo dice una línea del informe. Si la copia ya sirve y su base vieja
+       quedó sin borrar, otra línea lo dice.
+    3. Renombra el volcado sobre `boe_demo.dump` y escribe su `publicacion`.
+
+    Un fallo de la etapa 1 o antes del cambio de la etapa 2 deja `boe_demo.dump`
+    y la copia como estaban, y vuelve como la clave `publicacion:<destino>:<Clase>`
+    (§11, punto 27). Pasado el cambio, el volcado sigue a la copia: el fallo de
+    la fila `copia_local` es una clave más y la etapa 3 corre. El fallo del
+    renombrado deja `publicada` en `False`; el de la fila del volcado, con el
+    volcado ya renombrado, deja una clave que dice que falta la fila.
+    `boe_demo.dump.nuevo` se borra siempre.
 
     Subprocesos: `pg_dump` y `pg_restore`. Transacción: `registrar_publicacion`
     confirma la suya. Sale a la red: a 5434."""
     empieza = time.monotonic()
     nuevo = datos / FICHERO_VOLCADO_NUEVO
-    # `etapa` es el destino que la publicación está haciendo (el volcado, la copia local y
-    # otra vez el volcado), no sólo el de la fila que escribe: si algo falla, la clave del
-    # fallo nombra la etapa en que estaba, y por eso se reasigna al empezar cada una.
-    etapa = corridas.DESTINO_VOLCADO
     octetos: int | None = None
     copia_local = publicada = False
     lineas: list[str] = []
-    fallo: str | None = None
+    fallos: list[str] = []
+
+    def resultado() -> Publicacion:
+        return Publicacion(publicada, copia_local, tuple(fallos), tuple(lineas),
+                           _desde(empieza), octetos)
+
     try:
-        volcado = volcados.volcar(dsn, nuevo, excluir=EXCLUIDAS_DEL_VOLCADO,
-                                  sin_privilegios=True, herramientas=herramientas)
+        try:  # etapa 1: el volcado
+            volcado = volcados.volcar(dsn, nuevo, excluir=EXCLUIDAS_DEL_VOLCADO,
+                                      sin_privilegios=True, herramientas=herramientas)
+        except Exception as exc:
+            fallos.append(avisos_de_corrida.publicacion(corridas.DESTINO_VOLCADO, type(exc).__name__))
+            return resultado()
         octetos = volcado.octetos
-        etapa = corridas.DESTINO_COPIA_LOCAL  # empieza la copia local
-        if not _copia_parada(dsn_copia):
-            _rehacer_la_copia(conn, dsn_copia, nuevo, base=base, herramientas=herramientas)
-            corridas.registrar_publicacion(conn, corrida_id=corrida_id, destino=etapa,
-                                           sha256=volcado.sha256, octetos=volcado.octetos)
-            copia_local = True
-        else:
+
+        try:  # etapa 2: la copia local, hasta su cambio
+            parada = _copia_parada(dsn_copia)
+            vieja_borrada = parada or _rehacer_la_copia(
+                conn, dsn_copia, nuevo, base=base, herramientas=herramientas)
+        except Exception as exc:
+            fallos.append(
+                avisos_de_corrida.publicacion(corridas.DESTINO_COPIA_LOCAL, type(exc).__name__))
+            return resultado()
+        if parada:
             lineas.append(LINEA_SIN_COPIA_LOCAL)
-        etapa = corridas.DESTINO_VOLCADO  # empieza el renombrado del volcado
-        os.replace(nuevo, datos / FICHERO_VOLCADO)
+        else:
+            copia_local = True  # la copia ya es la nueva: el volcado debe seguirla
+            if not vieja_borrada:
+                lineas.append(LINEA_VIEJA_SIN_BORRAR)
+            try:
+                corridas.registrar_publicacion(
+                    conn, corrida_id=corrida_id, destino=corridas.DESTINO_COPIA_LOCAL,
+                    sha256=volcado.sha256, octetos=volcado.octetos)
+            except Exception as exc:
+                fallos.append(avisos_de_corrida.publicacion(
+                    corridas.DESTINO_COPIA_LOCAL, type(exc).__name__))
+
+        try:  # etapa 3: el volcado publicado
+            os.replace(nuevo, datos / FICHERO_VOLCADO)
+        except Exception as exc:
+            fallos.append(avisos_de_corrida.publicacion(corridas.DESTINO_VOLCADO, type(exc).__name__))
+            return resultado()
         publicada = True
-        corridas.registrar_publicacion(conn, corrida_id=corrida_id, destino=etapa,
-                                       sha256=volcado.sha256, octetos=volcado.octetos)
-    except Exception as exc:
-        fallo = avisos_de_corrida.publicacion(etapa, type(exc).__name__)
+        try:
+            corridas.registrar_publicacion(
+                conn, corrida_id=corrida_id, destino=corridas.DESTINO_VOLCADO,
+                sha256=volcado.sha256, octetos=volcado.octetos)
+        except Exception as exc:
+            fallos.append(avisos_de_corrida.publicacion(corridas.DESTINO_VOLCADO, type(exc).__name__))
+        return resultado()
     finally:
         nuevo.unlink(missing_ok=True)
-    return Publicacion(publicada, copia_local, fallo, tuple(lineas), _desde(empieza), octetos)

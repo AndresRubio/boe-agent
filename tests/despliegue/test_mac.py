@@ -307,6 +307,16 @@ def test_rechaza_un_fichero_de_entorno_con_modo_644(montaje: Montaje) -> None:
     assert "600" in texto
 
 
+@pytest.mark.parametrize("espera", ["abc", "5s", "-1", "1.5"])
+def test_rechaza_una_espera_que_no_son_digitos(montaje: Montaje, espera: str) -> None:
+    resultado = montaje.correr(BOE_TUBERIA_ESPERA=espera)
+    assert resultado.returncode == 69
+    assert montaje.llamadas_de("docker") == []
+    (texto,) = montaje.avisos()
+    assert "BOE_TUBERIA_ESPERA" in texto
+    assert espera in texto
+
+
 def test_rechaza_un_fichero_de_entorno_que_no_existe(montaje: Montaje) -> None:
     montaje.entorno.unlink()
     resultado = montaje.correr()

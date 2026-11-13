@@ -1410,6 +1410,82 @@ def test_una_copia_que_falla_no_toca_el_volcado_publicado(
     assert _bases(dsn_contenedor, base)[base] is True
 
 
+def test_una_vieja_que_no_se_borra_no_deshace_la_publicacion(
+    conn, correr, copia, plantilla_migrada, dsn_contenedor, monkeypatch, tmp_path, capsys
+):
+    """La copia ya sirve cuando falla el `DROP DATABASE <base>_vieja`: el volcado se
+    publica igual, con las dos filas, el informe lo dice y no hay aviso de publicación;
+    `reparar` la borra la próxima vez."""
+    fabrica = _sembrar_al_dia(conn)
+    _, base = copia
+    _servir_la_vieja(dsn_contenedor, plantilla_migrada, base)
+    publicado = tmp_path / copias_de_corrida.FICHERO_VOLCADO
+    publicado.write_bytes(b"el volcado de ayer")
+    real = volcados._ejecutar
+    borrar_la_vieja = volcados._borrar(f"{base}_vieja").as_string()
+
+    def sin_borrar_la_vieja(admin, orden):
+        if orden.as_string(admin) == borrar_la_vieja:
+            raise psycopg.errors.ObjectInUse("fallo inyectado al borrar la vieja")
+        real(admin, orden)
+
+    monkeypatch.setattr(volcados, "_ejecutar", sin_borrar_la_vieja)
+
+    with capturado() as eventos:
+        informe = correr(fabrica, copia=copia)
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 0, True)
+    assert not {a.clave for a in informe.avisos if a.clave.startswith("publicacion:")}
+    assert publicado.read_bytes() != b"el volcado de ayer"
+    assert set(_publicaciones(conn, informe.corrida_id)) == {"volcado", "copia_local"}
+    assert not (tmp_path / copias_de_corrida.FICHERO_VOLCADO_NUEVO).exists()
+    [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "publicacion"]
+    assert paso["copia_local"] is True
+    assert copias_de_corrida.LINEA_VIEJA_SIN_BORRAR in capsys.readouterr().out.splitlines()
+    assert _filas(dsn_contenedor, base) == [(f["fuente"], f["ventana"]) for f in _toda_la_cola(conn)]
+    assert set(_bases(dsn_contenedor, base)) == {base, f"{base}_vieja"}
+    monkeypatch.setattr(volcados, "_ejecutar", real)
+    volcados.reparar(dsn_contenedor, base=base)
+    assert _bases(dsn_contenedor, base) == {base: True}
+
+
+def test_una_fila_de_la_copia_local_que_falla_no_deja_el_volcado_atras(
+    conn, correr, copia, plantilla_migrada, dsn_contenedor, monkeypatch, tmp_path
+):
+    """Con la copia ya cambiada, el fallo de la fila `copia_local` es un aviso nuevo
+    y la publicación sigue: el volcado se renombra y escribe su fila, para que
+    `boe_demo.dump` sea lo que sirve 5434. La salida es 1."""
+    fabrica = _sembrar_al_dia(conn)
+    _, base = copia
+    _servir_la_vieja(dsn_contenedor, plantilla_migrada, base)
+    publicado = tmp_path / copias_de_corrida.FICHERO_VOLCADO
+    publicado.write_bytes(b"el volcado de ayer")
+    real = corridas.registrar_publicacion
+
+    def sin_fila_de_la_copia(conn_, *, destino, **resto):
+        if destino == corridas.DESTINO_COPIA_LOCAL:
+            raise psycopg.errors.CheckViolation("marca-de-la-fila-copia-91")
+        real(conn_, destino=destino, **resto)
+
+    monkeypatch.setattr(corridas, "registrar_publicacion", sin_fila_de_la_copia)
+
+    with capturado() as eventos:
+        informe = correr(fabrica, copia=copia)
+
+    clave = "publicacion:copia_local:CheckViolation"
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, True)
+    assert tuberia.Aviso(clave, nuevo=True) in informe.avisos
+    assert publicado.read_bytes() != b"el volcado de ayer"
+    assert set(_publicaciones(conn, informe.corrida_id)) == {"volcado"}
+    assert not (tmp_path / copias_de_corrida.FICHERO_VOLCADO_NUEVO).exists()
+    [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "publicacion"]
+    assert paso["copia_local"] is True
+    assert eventos.de("tuberia.fin")[0]["publicada"] is True
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert clave in texto and "marca-de-la-fila-copia-91" not in texto + eventos.texto
+    assert _filas(dsn_contenedor, base) == [(f["fuente"], f["ventana"]) for f in _toda_la_cola(conn)]
+
+
 def test_una_corrida_que_no_publica_repara_la_copia(
     conn, correr, copia, plantilla_migrada, dsn_contenedor, herramientas, id_contenedor, capsys
 ):
@@ -1611,6 +1687,39 @@ def test_la_rotacion_corre_tras_la_copia_nueva(conn, correr, tmp_path):
     assert sorted(ruta.name for ruta in copias.iterdir()) == sorted(
         [vieja.name for vieja in viejas[2:]] + [propia]
     )
+
+
+def test_la_rotacion_no_borra_la_copia_recien_escrita_con_el_reloj_atrasado(conn, correr, tmp_path):
+    """El nombre de la copia lleva el reloj de 5433: si va atrasado respecto a siete
+    copias anteriores, la nueva ordena la primera y no se borra por ello."""
+    copias = tmp_path / copias_de_corrida.DIRECTORIO_DE_COPIAS
+    copias.mkdir()
+    adelantadas = [copias / f"boe-5433-2099010{dia}T030000Z.dump" for dia in range(1, 8)]
+    for ruta in adelantadas:
+        ruta.write_bytes(b"una copia con el reloj adelantado")
+
+    informe = correr(Fabrica(FuenteFalsa(), BoeFalso()))
+
+    propia = _corrida(conn, informe.corrida_id)["copia_de_seguridad"]
+    assert sorted(ruta.name for ruta in copias.iterdir()) == sorted(
+        [ruta.name for ruta in adelantadas[1:]] + [propia]
+    )
+
+
+def test_un_parcial_de_una_copia_que_dejo_una_corrida_muerta_se_borra(conn, correr, tmp_path):
+    """Un `.parcial` de copia de seguridad lleva el instante de la corrida que murió y
+    ninguna otra lo sobrescribe: la copia siguiente lo borra, y no toca lo que no es suyo."""
+    copias = tmp_path / copias_de_corrida.DIRECTORIO_DE_COPIAS
+    copias.mkdir()
+    resto = copias / "boe-5433-20261112T030000Z.dump.parcial"
+    resto.write_bytes(b"resto de una corrida muerta")
+    a_mano = copias / "boe-5433-antes-de-x.dump.parcial"
+    a_mano.write_bytes(b"a mano")
+
+    informe = correr(Fabrica(FuenteFalsa(), BoeFalso()))
+
+    propia = _corrida(conn, informe.corrida_id)["copia_de_seguridad"]
+    assert sorted(ruta.name for ruta in copias.iterdir()) == sorted([propia, a_mano.name])
 
 
 def test_dias_repaginados_cuenta_las_ventanas_de_bdns(conn, correr):

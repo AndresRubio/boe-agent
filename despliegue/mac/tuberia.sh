@@ -98,6 +98,14 @@ if [ "$modo" != "600" ]; then
     negarse "La tubería no corrió: el fichero de entorno $FICHERO_ENTORNO debe tener modo 600 y tiene ${modo:-desconocido}."
 fi
 
+# Por qué se comprueba aquí: con `set -u`, una espera que no es un número entero hace
+# abortar la aritmética del bucle con la salida 1 y sin aviso.
+case "$ESPERA" in
+    ''|*[!0-9]*)
+        negarse "La tubería no corrió: BOE_TUBERIA_ESPERA debe ser un número entero de segundos y vale $ESPERA."
+        ;;
+esac
+
 # Espera a Docker y a la base, con una sonda cada 5 s hasta agotar `ESPERA`.
 inicio=$SECONDS
 while ! listo; do
