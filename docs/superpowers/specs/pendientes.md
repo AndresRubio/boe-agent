@@ -201,3 +201,15 @@ text but able to quote a source value, and `motivo` already holds the class, so 
 the same day (login, then 09:00) both re-sweep BDNS's 120 days, about 120 extra probes, which the two weeks
 of `dias_repaginados` rows can size; and the `entidades` recompute took 74 s of a 100 s run on a clone of
 5433, the step to watch as the data grows.
+
+What T2b leaves, from its final review (2026-11-13). Nothing bounds a run that hangs: `docker info`,
+`docker run` and `pg_dump` have no timeout, launchd starts no new run while one is still running, and an
+`al_dia` run posts nothing, so until T2c's freshness line a hang looks like quiet good days. Two points bind
+T3's restore command, which reuses the switch: `volcados.cambiar` does not check that `<base>_nueva` exists
+before it closes `<base>` (the run always restores first, and the failure is undone), and `reparar` takes no
+lock (nothing but the run switches 5434 today). Unverified: the AWS boot installs `docker.io` and
+`docker-compose-v2` without `docker-buildx`, and if compose falls back to the classic builder it builds the
+`tuberia` stage before `web`. The web image stays the same, but the boot gains the PostgreSQL apt step and its
+network; T3 checks `docker buildx version` on the instance or installs `docker-buildx`. `comandos/tuberia.py`
+is 1,241 lines, and the final review proposes moving the run's state and its report into helpers of their own,
+as `copias_de_corrida.py` did for the copies.

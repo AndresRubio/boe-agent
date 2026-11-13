@@ -2161,7 +2161,9 @@ when the gate held (`al_dia` or `incompleta`), the run dumps 5433 without `chunk
 `boe_demo.dump.nuevo`. It restores that file beside the copy on 5434 as `boe_nueva`, runs `roles_demo.sql` there,
 compares eight counts and the applied migrations with 5433, and switches the names under the run lock. Only then
 does `boe_demo.dump.nuevo` replace `boe_demo.dump`, and each destination writes its `publicacion` row. When nothing
-listens on 5434's host and port, the dump is published alone and the report says so (§9, answer 5). Any other
+listens on 5434's host and port, the dump is published alone and the report says so (§9, answer 5); the run also
+adds the item `copia_local_parada`, new only on the first run after the copy stops, so a stop gives one notice
+(§11 item 40). Any other
 failure keeps the old dump and the old copy, writes `publicacion:<destino>:<Clase>` into `aviso.txt` as new, and
 makes the exit code 1 even for `al_dia`. Every run that passes the schema check first repairs a switch that a crash
 left half done on 5434 (`reparar`), whatever the run's result.
@@ -2173,7 +2175,7 @@ repair, and T3 will reuse the last four. `red/sonda.py` says whether a TCP port 
 the network guard lets no other layer open a socket. Steps 2b (the repair), 3 (the backup) and 12 (the
 publication) live in `comandos/copias_de_corrida.py`, which returns frozen values that the run folds in. The reads
 both run helpers share moved to `comandos/lecturas_de_corrida.py`, and `correr` became a sequence of phase
-functions, 49 lines long. `comandos/tuberia.py` is 1,226 lines.
+functions with a 35-line body. `comandos/tuberia.py` is 1,241 lines.
 
 The image and the Mac. `despliegue/Dockerfile` has three stages. `tuberia` adds `postgresql-client-16` from the
 PostgreSQL apt repository, `migraciones/` and `roles_demo.sql`, and takes the commit as `BOE_TUBERIA_IMAGEN`.
@@ -2185,9 +2187,10 @@ exit code) as a macOS notification. The launchd job `es.boe-agent.tuberia` start
 `AGENTS.md` gains the dated exception: the installed job is the owner's standing yes for the run's `[live, writes]`
 on 5433. The LEEME's run by hand now goes through the image, because the Mac has no `pg_dump` 16.
 
-Departures. Writing the plan changed the design in nine places (§11 items 23 to 31) and building it in eight more
-(items 32 to 39). The ones a reader of §2 would miss: "5434 does not answer" means nothing listens on its port, so
-a wrong password or a mistyped host name is a failure with a notice; the run takes the copy's database name as
+Departures. Writing the plan changed the design in nine places (§11 items 23 to 31) and building it in nine more
+(items 32 to 40). The ones a reader of §2 would miss: "5434 does not answer" means nothing listens on its port, so
+a wrong password or a mistyped host name is a failure with a notice, and a stop gets one notice of its own (item
+40, which amends item 27); the run takes the copy's database name as
 `base_copia`; the next run skips a run whose backup failed (it has no `corrida_fuente` rows) when it reads the
 previous items; and the wrapper passes the notice to `osascript` as an argument and appends Docker's directories to
 launchd's `PATH`.
@@ -2213,6 +2216,29 @@ true. The stand-in then held only `boe`, with the run's row, `0042`, and the clo
 the demo pages role could read it. A second run took 39.3 s for the backup and 268.6 s for the publication, reported
 the same five items with none new, switched the copy again (it held both runs' rows and no `boe_vieja`), and left
 two backups in `copias/`.
+
+The final review. A fresh review on Opus read `origin/main` `490b4f9` against `c6f3e78` on two axes, the standards
+and the spec, and found no blocker. The spec axis found that a copy pointed at the wrong address (`localhost:5434`
+inside the container, a mistyped port) read as stopped every day without a notice, which item 40 now answers. It
+also found that nothing bounds a run that hangs; `pendientes.md` records that against T2c and T3, with the two
+points that bind T3's restore command and an unverified question about the AWS boot's builder. The standards axis
+found a false comment on what the dump's child processes inherit, an unproven one in the wrapper, a stale meaning
+for exit 1, and the database name `"boe"` written as a default in five places. All four were fixed, the last as
+`volcados.BASE_SERVIDA`. It also found two modules that change for several reasons: `db/volcados.py` stays whole,
+because the design puts the dump files and the switch together, and splitting `comandos/tuberia.py` waits for the
+owner. The fix wave (`214dcf7`) also gave exit 2 its own notice text, added `--pull never` to the wrapper's
+`docker run`, and made the wrapper's tests run `/bin/bash` when it exists. A scoped re-review found all sixteen
+items addressed.
+
+Two more runs used the image of `214dcf7` on the same clone and stand-in. Run 3 pointed the copy's DSN at a port
+where nothing listens (`clon:5434`): `copia_local_parada` was its only new item, the dump was published alone (one
+`publicacion` row, `volcado`), the backup took 88.7 s and the publication 53.1 s. Run 4 had the copy back: the
+item dropped, the backup took 42.5 s, the publication 278.7 s (a 350,740,582-byte dump, both rows written), and
+the stand-in switched to hold run 4's row. Both ended `incompleta` with exit 1, as the first two did, since the
+network let no request out, and `copias/` held four backups.
+
+The full offline suite on the final tree (`214dcf7` and the edits to this section and `pendientes.md`): 5,498 passed
+and 133 warnings in 185 s (`uv run pytest -n auto`).
 
 ---
 
