@@ -43,6 +43,7 @@ from tests.comandos.test_barrido import (
     ENERO_30,
     ENERO_31,
     FEBRERO_1,
+    FEBRERO_2,
     FuenteFalsa,
     fuente_con,
     observaciones,
@@ -60,14 +61,16 @@ from boe_agent.red.cliente import PARADA_POR_BLOQUEO, Cliente
 
 pytestmark = pytest.mark.db
 
+FEBRERO_3 = date(2026, 2, 3)
 
-def _cortar(ventana: str):
-    """Un `alterar` para `FuenteFalsa` que corta el transporte en `ventana`:
-    `ConnectError` no es `ErrorIngesta`, y con `reintentos=1` el `Cliente`
-    lo relanza crudo a la primera."""
+
+def _cortar(*ventanas: str):
+    """Un `alterar` para `FuenteFalsa` que corta el transporte en cada una de
+    `ventanas`: `ConnectError` no es `ErrorIngesta`, y con `reintentos=1` el
+    `Cliente` lo relanza crudo a la primera."""
 
     def alterar(peticion, cuerpo):
-        if peticion.ventana == ventana:
+        if peticion.ventana in ventanas:
             raise httpx.ConnectError("")
         return cuerpo
 
@@ -757,6 +760,153 @@ class TestMaximo:
         assert _fila(conexion_bd, "bdns", "2026-01-30")["estado"] == "pendiente"
 
 
+# ------------------------------------------- procesar sin parar (T2a, §9.3)
+
+CINCO_DIAS = (ENERO_30, ENERO_31, FEBRERO_1, FEBRERO_2, FEBRERO_3)
+
+
+def _encolar_cinco_dias(conn) -> None:
+    db_cola.encolar(conn, fuente="bdns", ventanas=[d.isoformat() for d in CINCO_DIAS])
+    conn.commit()
+
+
+@pytest.mark.usefixtures("conexion_migrada")
+class TestPararTrasFallidos:
+    """Diseño T2 §2.4 y §9, respuesta 3: tres días seguidos cerrados `fallido`
+    o `dead_letter` cortan la pasada, para que una caída de la fuente no gaste
+    un intento de cada día de la ventana."""
+
+    def test_tras_tres_dias_fallidos_seguidos_la_pasada_se_corta(self, conexion_bd, capsys):
+        _encolar_cinco_dias(conexion_bd)
+        fuente = fuente_con(CINCO_DIAS)
+        fuente.alterar = _cortar(*(d.isoformat() for d in CINCO_DIAS))
+
+        with _cliente_de(fuente) as cliente:
+            pasada = cola.procesar(
+                conexion_bd, cliente, fuente="bdns", maximo=None, parar_tras_fallidos=3
+            )
+
+        for dia in CINCO_DIAS[:3]:
+            fila = _fila(conexion_bd, "bdns", dia.isoformat())
+            assert (fila["estado"], fila["intentos"]) == ("fallido", 1), dia
+        for dia in CINCO_DIAS[3:]:
+            fila = _fila(conexion_bd, "bdns", dia.isoformat())
+            assert (fila["estado"], fila["intentos"]) == ("pendiente", 0), dia
+        assert {p.ventana for p in fuente.peticiones} == {
+            "2026-01-30", "2026-01-31", "2026-02-01"
+        }
+        assert pasada.cortada is True
+        assert pasada.limpio is False
+        assert pasada.sin_cerrar == (), "una pasada cortada no lee lo que queda"
+        assert "pasada cortada tras 3 dias seguidos fallidos" in capsys.readouterr().out
+
+    def test_un_dia_hecho_reinicia_la_cuenta(self, conexion_bd):
+        _encolar_cinco_dias(conexion_bd)
+        fuente = fuente_con(CINCO_DIAS)
+        fuente.alterar = _cortar(
+            *(d.isoformat() for d in (ENERO_30, ENERO_31, FEBRERO_2, FEBRERO_3))
+        )
+
+        with _cliente_de(fuente) as cliente:
+            pasada = cola.procesar(
+                conexion_bd, cliente, fuente="bdns", maximo=None, parar_tras_fallidos=3
+            )
+
+        assert [estado for _, estado in pasada.cerradas] == [
+            "fallido", "fallido", "hecho", "fallido", "fallido"
+        ]
+        assert pasada.cortada is False
+
+    def test_sin_parar_tras_fallidos_nada_cambia(self, conexion_bd):
+        _encolar_cinco_dias(conexion_bd)
+        fuente = fuente_con(CINCO_DIAS)
+        fuente.alterar = _cortar(*(d.isoformat() for d in CINCO_DIAS))
+
+        with _cliente_de(fuente) as cliente:
+            pasada = cola.procesar(conexion_bd, cliente, fuente="bdns", maximo=None)
+
+        assert [estado for _, estado in pasada.cerradas] == ["fallido"] * 5
+        assert pasada.cortada is False
+
+    @pytest.mark.parametrize("valor", [0, -1])
+    def test_parar_tras_fallidos_menor_que_uno_se_rechaza(self, conexion_bd, valor):
+        _encolar_cinco_dias(conexion_bd)
+        fuente = fuente_con(CINCO_DIAS)
+
+        with _cliente_de(fuente) as cliente, pytest.raises(ValueError, match="parar_tras_fallidos"):
+            cola.procesar(
+                conexion_bd, cliente, fuente="bdns", maximo=None, parar_tras_fallidos=valor
+            )
+
+        assert fuente.peticiones == []
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["estado"] == "pendiente"
+
+
+def _dejar_en_curso(conn, fuente: str, ventana: str, *, fallos_previos: int = 0) -> None:
+    """Deja `ventana` `en_curso` con `fallos_previos` fallos anotados, como la
+    dejaría un proceso que la reclamó y murió."""
+    antes = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    db_cola.encolar(conn, fuente=fuente, ventanas=[ventana], ahora=antes)
+    conn.commit()
+    for n in range(fallos_previos):
+        instante = antes + timedelta(days=n)
+        [trabajo] = db_cola.reclamar(conn, fuente=fuente, ahora=instante)
+        db_cola.fallar(conn, trabajo, error="caída previa", ahora=instante)
+    [trabajo] = db_cola.reclamar(conn, fuente=fuente)
+    assert trabajo.ventana == ventana
+
+
+@pytest.mark.usefixtures("conexion_migrada")
+class TestCerrarHuerfanas:
+    """Diseño T2 §2.4 y §9, respuesta 4: bajo el cerrojo de corrida ningún
+    proceso vivo es dueño de un `en_curso`, así que cada uno cuesta un intento."""
+
+    def test_cerrar_huerfanas_falla_el_dia_en_curso_con_un_intento(self, conexion_bd):
+        _dejar_en_curso(conexion_bd, "bdns", "2026-01-30")
+        _dejar_en_curso(conexion_bd, "boe", "2026-01-30")
+
+        cerradas = cola.cerrar_huerfanas(conexion_bd, fuente="bdns")
+
+        assert cerradas == ("2026-01-30",)
+        fila = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert (fila["estado"], fila["intentos"]) == ("fallido", 1)
+        assert fila["ultimo_error"].startswith(f"{cola.CAUSA_INTERRUMPIDA}: ")
+        assert fila["reclamada_en"] is None
+        ajena = _fila(conexion_bd, "boe", "2026-01-30")
+        assert (ajena["estado"], ajena["intentos"], ajena["ultimo_error"]) == ("en_curso", 0, None)
+
+    def test_sin_filas_en_curso_no_hace_nada(self, conexion_bd):
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30", "2026-01-31"])
+        conexion_bd.commit()
+
+        assert cola.cerrar_huerfanas(conexion_bd, fuente="bdns") == ()
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["estado"] == "pendiente"
+
+    def test_devuelve_los_dias_en_orden(self, conexion_bd):
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30", "2026-01-31"])
+        conexion_bd.commit()
+        db_cola.reclamar(conexion_bd, fuente="bdns", n=2)
+
+        assert cola.cerrar_huerfanas(conexion_bd, fuente="bdns") == ("2026-01-30", "2026-01-31")
+
+    def test_el_quinto_huerfano_queda_en_dead_letter_y_la_reapertura_semanal_no_lo_toca(
+        self, conexion_bd
+    ):
+        _dejar_en_curso(conexion_bd, "bdns", "2026-01-30", fallos_previos=4)
+
+        assert cola.cerrar_huerfanas(conexion_bd, fuente="bdns") == ("2026-01-30",)
+        fila = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert (fila["estado"], fila["intentos"]) == ("dead_letter", db_cola.MAXIMO_INTENTOS)
+
+        reapertura = cola.reabrir_temporales(conexion_bd, fuente="bdns")
+
+        assert reapertura.reabiertas == ()
+        assert [ventana for ventana, _ in reapertura.se_quedan] == ["2026-01-30"]
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["estado"] == "dead_letter"
+        assert cola.CAUSA_INTERRUMPIDA not in cola.CAUSAS_TEMPORALES
+        assert cola.nombre_de_la_causa(fila["ultimo_error"]) == cola.CAUSA_INTERRUMPIDA
+
+
 class TestProcesarBoe:
     def test_un_dia_completo_acaba_hecho_con_su_observacion(self, correr, conexion_bd):
         fuente = BoeFalso()
@@ -922,7 +1072,18 @@ class TestRegistroDeEventos:
         assert "ESTO-NO-DEBE-SALIR" not in fila["ultimo_error"]
 
     def test_un_error_de_psycopg_sin_sqlstate_lleva_solo_la_clase(self):
-        assert cola._texto_del_fallo(psycopg.OperationalError("host=db password=x")) == "OperationalError"
+        assert cola.texto_del_fallo(psycopg.OperationalError("host=db password=x")) == "OperationalError"
+
+    @pytest.mark.parametrize(("ultimo_error", "clase"), [
+        ("CheckViolation (sqlstate 23514)", "CheckViolation"),
+        ("KeyError: 'nombre (x)'", "KeyError"),
+        ("OperationalError", "OperationalError"),
+        (None, ""),
+    ])
+    def test_la_clase_del_error_quita_el_mensaje_y_el_sqlstate(self, ultimo_error, clase):
+        """Revisión final de T2a, 7: la clase sola, tanto de `describir` como
+        de `texto_del_fallo`."""
+        assert cola.clase_del_error(ultimo_error) == clase
 
     def test_un_dia_del_boe_lleva_su_fuente(self, correr, conexion_bd):
         fuente = BoeFalso()

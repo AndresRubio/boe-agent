@@ -25,7 +25,8 @@ def test_cada_relacion_que_ve_el_modelo_tiene_su_linea():
 def test_lo_que_el_chat_no_ve():
     # B10: l0_documentos sale del chat; el día de un anuncio lo da v_anuncio_publicado.
     fuera = {"contrato", "cuarentena", "contrato_cuarentena", "l0_paginas", "l0_documentos",
-             "conteos_dia", "observaciones_boe", "cola_de_trabajo", "migracion", "chunk"}
+             "conteos_dia", "observaciones_boe", "cola_de_trabajo", "migracion", "chunk",
+             "corrida", "corrida_fuente", "publicacion"}
     assert fuera.isdisjoint(esquema.RELACIONES_CHAT)
     assert "l0_documentos" not in esquema.DESCRIPCIONES
     assert "l0_documentos" not in esquema.bloque_de_permisos()
