@@ -2148,12 +2148,14 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 100. CI's actions run on Node 24, pinned to commits and kept current by Dependabot (T-node20). Built 2026-11-13, branch `claude/t-node20` (cut from `main` `2fd551e`), pull request 6
+## 100. CI's actions run on Node 24, pinned to commits and kept current by Dependabot (T-node20). Built 2026-11-13, branch `claude/t-node20` (cut from `main` `2fd551e`, with `main` `aa1a858` merged in), pull request 6
 
 The owner pasted the warning every CI run printed: `actions/checkout@v4` and `astral-sh/setup-uv@v6` target
 Node 20, and GitHub forces them onto Node 24. The workflow now uses checkout v7.0.1 and setup-uv v10.3.3, and
-the `action.yml` of each says `using: node24`. This closes T-node20 in `pendientes.md`. §99 is T2a, on branch
-`claude/t2` (pull request 5), which was not merged when this section was written.
+the `action.yml` of each says `using: node24`. This closes T-node20 in `pendientes.md`. §99 is T2a (pull
+request 5), which reached `main` while this branch was open. T2b's plan (`docs/superpowers/plans/2026-11-13-unidad-t2b.md`)
+names §100 for its own section; it was written before this one, and T2b is not built yet, so T2b takes the next
+free number.
 
 The first commit, `b01b617`, pinned `actions/checkout@v7` and `astral-sh/setup-uv@v10.3.3`. Both CI runs it
 started on pull request 6 (43440814367 on push, 43440946389 on the pull request) passed, and no job carried
@@ -2252,7 +2254,90 @@ Dependabot file pinned. It also noted that `LATEST_KNOWN` accepts mismatched quo
 and mypy are clean. PyYAML, run through `uv run --with pyyaml` because the project does not depend on it, reads
 the triggers as `push` on `main`, `pull_request` and `workflow_dispatch`, and each of the three jobs with the
 two commit pins and `version: latest-known`, plus the `aws` job's cache glob. The CI runs of `b01b617` show the
-warning gone. This tree's own CI run waits for the next push.
+warning gone. With `main` `aa1a858` merged in (T2a and T2b's plan), `uv run pytest -n auto` passed 5,392 tests in
+2:07, the guards 228, and `uv --directory despliegue/aws run pytest` 194. This tree's own CI run waits for the
+next push.
+
+---
+
+## 99. T2a: the scheduled run against 5433, by hand until T2b. Built 2026-11-13, branch `claude/t2` (cut from `main` `2fd551e`)
+
+T2a is the first of the three units the owner split T2 into on 2026-11-13
+([design](docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md), §9, answer 1). It builds the run
+itself. Backups, the copy on 5434, the image and launchd are T2b; the web reading the runs is T2c. It adds
+migration `0042`, which nobody has applied to 5433 yet.
+
+The command. `python -m boe_agent.comandos.tuberia` is entry point twenty-three. It reads `BOE_AGENT_DSN`,
+`BOE_TUBERIA_IMAGEN` and `BOE_TUBERIA_DATOS`, and exits 2 before connecting when one is missing. It opens with
+`conectar()` and `cerrojo.tomar`, never with `escritura.abrir`, so it applies no migration: when
+`migraciones.estado` does not return three empty tuples it refuses (exit 2) and writes a `rechazada` row if
+the runs table exists. Then it charges an attempt to every day a dead process left `en_curso`
+(`cola.cerrar_huerfanas`), queues the new days up to yesterday in Madrid, re-arms BDNS's last 120 days (never
+before the queue's first day), and fills each source in passes of up to 1,000 requests that repeat while a pass
+closes a day. A block stops its source for the rest of the Madrid day. Three failed days in a row stop it for
+the run (`procesar(..., parar_tras_fallidos=3)`, `Pasada.cortada`). When no run has finished the weekly phases
+since the most recent Sunday, it reopens temporary dead letters, loads the taxonomies and re-sweeps BDNS from
+the queue's first day to 120 days before yesterday. A re-sweep cut short resumes on the next run without
+re-arming its range.
+
+Projection, recompute and the gate. Each source whose fill ran without a hard stop projects, one day per call,
+the days L0 touched since the cutoff of the last finished projection, plus the days the previous run could not
+project. Days it cannot project now are carried in `corrida_fuente.sin_proyectar`. A source's dimensions are
+recomputed after every projection that reached its last day. A run may publish (T2b) when no step failed, no hard stop rose, and current
+grants and contracts did not fall by more than the tombstones and withdrawals the projections reported. The
+result is `al_dia` (exit 0), `incompleta`, `fallida` or `parada_dura` (exit 1), or `rechazada` (exit 2).
+Another command holding the lock is exit 3.
+
+The report. Each run writes one `corrida` row and one `corrida_fuente` row per source through
+`db/corridas.py`, which inserts only, and a guard holds that module to no `UPDATE` and no `DELETE`. The items
+are stable keys, each new or already seen: quarantine causes, conflicting buyers and payers, untyped public
+bodies (minus `tipo_entidad_fuera.csv`), dead letters, a day stopped three runs running, several days failing
+with one class, days left unprojected, failed steps, hard stops, a book that shrank, and a failed taxonomy
+load. `aviso.txt` holds one short paragraph when the run is not `al_dia` or something is new, and is empty
+otherwise. A BDNS quarantine key keeps its `detalle` only when that is a field name; any other detail goes in
+as 8 hex characters of its sha256, because the store's fallback puts PostgreSQL's message in `detalle`.
+`comandos/tuberia.py` is about 900 lines. Projection and recompute live in `comandos/proyeccion_de_corrida.py`,
+the items in `comandos/avisos_de_corrida.py` and one frozen record per source in `comandos/fuentes_de_corrida.py`,
+three helpers without `__main__`.
+
+The role. `despliegue/rol_tuberia.sql` creates `boe_tuberia`. It reads, inserts and updates rows, executes the
+functions of `public` and the two advisory-lock functions, and cannot create, alter, delete, truncate or
+write `migracion`. Its default privileges name the owner of `migracion`, and a closing block fails the script
+if the role could still create in `public`, write `migracion`, or delete or truncate a table.
+`tests/db/test_rol_tuberia.py` runs, as the role, a BDNS queue pass and its projection, a BOE queue pass and
+its projection, the four recomputes and a run row, and checks each refusal.
+
+Departures. Writing the plan changed the design in fifteen places, building it in six more and its final
+review in one, all listed in the design's new §11. The ones a reader of §2 would miss: `db/cola.extremos` in place of `ultima_ventana`; the
+weekly check compares Madrid dates, since tests cannot move the database clock; the deep pass needs the
+taxonomies loaded in the same run; the projection falls back to the oldest run's start when no projection has
+finished; and the role executes `public`'s functions, which PUBLIC loses on the demo copies.
+
+How it was built. One subagent per task (Sonnet for tasks 1 to 5 and 8, Opus for 6 and 7), a fresh review of
+each, and a fix round for tasks 4, 6, 7 and 8. The reviews found that the role relied on PUBLIC's `EXECUTE` and
+named no owner for its default privileges; that no test covered a taxonomy load meeting a block; that a
+quarantine key could carry a psycopg message; that the branches keeping projection days had no tests; and that
+the LEEME gave the first deep pass 678 probes where the code gives about 560. Every mutation the plan names was
+caught (exit 0), and each task's report lists its commands. The final review, on coding standards and on the
+spec, found no blocker. Its fix wave moved each source's knowledge into one record, hashed a field-like
+`detalle` with five digits in a row (a NIE), kept a failed BDNS plan from counting as the week's deep pass,
+and added a step to the LEEME for a first run that dies before writing its row.
+
+Checked on a clone. 5433 was copied into a throwaway `postgres:16` on port 55433 (the verify skill's recipe). On
+it, before `0042`, the command refused with exit 2 and wrote nothing. `abrir()` then applied `0042`,
+`migraciones.estado` came back empty, `rol_tuberia.sql` ran as `boe`, and the command ran twice as
+`boe_tuberia` with `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` pointing at `127.0.0.1:9`. Every client's
+transports were checked to route there first, so no request left the Mac. The first run: windows
+2026-07-16..2026-11-12 for BDNS and 2026-11-10..2026-11-12 for BOE, three failed days per source and then
+`fallos_seguidos`, the taxonomies failed so no deep pass, `incompleta`, exit 1, 100 s, of which the `entidades`
+recompute took 74 s. The second run reported the same items and none new.
+
+The offline suite: 5,343 passed (`uv run pytest -n auto`, 85 s, on `7a2192e` with the final fix wave
+uncommitted). Its warnings come from the BDD tests and FastAPI, as before.
+
+What waits for the owner: the word to merge; then, in `despliegue/LEEME.md` (*La tubería a mano*), a backup
+by hand, applying `0042` on 5433, creating `boe_tuberia` as `boe` with its password, and a first run by hand,
+which also does the weekly part. T2b and T2c come next.
 
 ---
 

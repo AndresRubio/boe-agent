@@ -47,7 +47,7 @@ from boe_agent.db.rutas import clasificar_rutas
 from tests.apoyo.escaner_red import nombres_de_red_importados
 # `sembrada` es una fixture: importarla la registra en este módulo, con otro
 # nombre porque este módulo ya tiene la suya.
-from tests.db.test_cpv_pyme_paginas import sembrada as sembrada_cpv  # noqa: F401
+from tests.db.test_cpv_pyme_paginas import sembrada as sembrada_cpv  # noqa: F401 -- una fixture, registrada al importarla
 from tests.db.test_metricas import _g
 from tests.db.test_periodo import _anunciar
 from tests.db.test_vistas import (

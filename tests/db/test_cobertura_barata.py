@@ -25,7 +25,7 @@ import pytest
 from psycopg import sql
 
 from tests.apoyo.migracion_texto import RAIZ, cuerpo_de_vista
-from tests.db.test_cobertura_periodo import (  # noqa: F401
+from tests.db.test_cobertura_periodo import (  # noqa: F401 -- `sembrada` y `con_un_contrato_sin_anuncio` son fixtures
     CONSULTA_TEXTO,
     ENERO,
     FEBRERO,

@@ -117,6 +117,9 @@ applies pending migrations first. Each run:
 2. Refuses to start when a migration is pending, when the database is ahead of the code, or when
    the last run recorded a block page for today.
 3. On the Mac, dumps 5433, checks the dump with `pg_restore --list`, and keeps the last 7.
+   *(2026-11-13, T2's design §1.4 and §1.5: `--list` exited 0 on a dump cut to 10% of its bytes,
+   so T2 reads each dump whole with `pg_restore -f /dev/null`. The dump published to 5434 and AWS
+   is taken with `--no-privileges`, since the pipeline's role exists only on 5433.)*
 4. Works out the days to fetch from the last pull recorded in the database, however long the
    system was off (the next subsection). "Today" is computed in Europe/Madrid, and windows end
    at yesterday so a Sunday or an early boot never stores a day BOE has not published yet.

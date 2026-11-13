@@ -6,7 +6,8 @@ o en `fallar`, que reintenta con espera creciente y, al agotar
 `MAXIMO_INTENTOS`, lo deja en `dead_letter` -- **a la vista, nunca
 descartado en silencio**. `devolver` lo deja `pendiente` sin gastar un intento,
 para el día que no se terminó por algo que no es del día. `sin_cerrar` lee lo
-que no está `hecho`. `reparto` cuenta cómo está un calendario.
+que no está `hecho`. `reparto` cuenta cómo está un calendario y `extremos`
+dice entre qué días vive la cola de una fuente.
 
 **Este módulo no sabe nada de páginas ni de fuentes.** Qué es "procesar un
 día" lo decide el conductor (`comandos/cola.py`, que pasa cada ventana por
@@ -23,9 +24,9 @@ Invariantes:
 - Todo instante sale de un único reloj: el `ahora` que pasa quien llama o, si
   no pasa ninguno, `now()` de Postgres -- nunca el reloj de Python, que no es
   el mismo que escribió `disponible_en` ni `reclamada_en`.
-- Transacción: `encolar`, `reparto` y `sin_cerrar`, del llamante; `reclamar`,
-  `completar`, `fallar` y `devolver` confirman la suya (y con ella lo que el
-  llamante tuviera pendiente en la conexión), y la deshacen si lanzan.
+- Transacción: `encolar`, `reparto`, `sin_cerrar` y `extremos`, del llamante;
+  `reclamar`, `completar`, `fallar` y `devolver` confirman la suya (y con ella
+  lo que el llamante tuviera pendiente en la conexión), y la deshacen si lanzan.
   El `except BaseException` de las cuatro es deliberado: un Ctrl-C a mitad
   del `UPDATE` también tiene que deshacer, y relanzan siempre.
 
@@ -583,3 +584,30 @@ def reparto(
             f"{resultado} y fuera del conjunto {contados}"
         )
     return resultado
+
+
+def extremos(conn: psycopg.Connection, *, fuente: str) -> tuple[str, str] | None:
+    """La ventana más antigua y la más nueva de `fuente`, `(min, max)`, sea cual
+    sea el estado de cada fila, o `None` si la fuente no tiene ninguna.
+
+    `ValueError` si `conn.autocommit` es True.
+
+    Transacción: del llamante; sólo lee. No sale a la red.
+
+    Por qué sin mirar el estado: el primer día nuevo de la pasada diaria es el
+    siguiente al más nuevo que la cola conoce. Un día que `encolar(...,
+    rebarrer=True)` re-armó ya no es `hecho`, y el más nuevo `hecho` retrocedería
+    tras cada re-barrido (diseño T2 §2.4)."""
+    _exigir_transaccion_explicita(conn, "extremos")
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL("SELECT min(ventana), max(ventana) FROM {t} WHERE fuente = %s").format(
+                t=sql.Identifier(TABLA)
+            ),
+            (fuente,),
+        )
+        fila = cur.fetchone()
+    # Un agregado sin `GROUP BY` devuelve siempre una fila.
+    assert fila is not None
+    minima, maxima = fila
+    return None if minima is None else (minima, maxima)

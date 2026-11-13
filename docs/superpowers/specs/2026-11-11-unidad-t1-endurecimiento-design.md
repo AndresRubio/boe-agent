@@ -444,7 +444,9 @@ stays open for the hand command for the same reason: the pipeline never projects
 does not hold.
 
 Deferred to T2: `desde` (the start of the last run whose projection finished, from the runs
-table), the loop over touched days, and the report of new causes. `ventanas_tocadas` alone
+table), the loop over touched days, and the report of new causes. *(2026-11-13, T2's design
+DT2-5: `desde` is the instant that projection read its own days, so a day a run fetched is not
+projected again by the next run.)* `ventanas_tocadas` alone
 misses one case: a day whose projection failed (a BDNS `CuarentenaExcesiva`, a BOE
 `DiaEnteroEnCuarentena`, any `ventanas_con_fallo` row) has no new L0 by the next run, so it
 would never be projected again. T2 adds the days that earlier runs failed to project, read
