@@ -640,7 +640,9 @@ after a restart until the web part lands (§2.10).
 - Anything about a live day: every test drives a mock. The first scheduled run is the owner's.
 - How many days of the 120-day window move per day, and so what a daily run costs. The runs table
   counts it from the first run; the overall design §9 fixes the window after two weeks.
-- How long `pg_dump` of 5433 and a restore into 5434 take inside the container. §95 restored 5434
+- How long `pg_dump` of 5433 and a restore into 5434 take inside the container. On 2026-11-13 a
+  read-only `pg_dump -Fc` of 5433 through `docker exec` took 36 s for 350,648,640 bytes, and the same
+  dump streamed into a full read 31 s; inside the image it is unmeasured. §95 restored 5434
   in 231 s with `ANALYZE` through Docker's initdb; the runs table's `cuentas` times both from the
   first run.
 - That a `LaunchAgent` fires on wake and posts a notification on this Mac: `man launchd.plist` says
@@ -795,3 +797,29 @@ item 22.
     (`proyeccion_terminada`), so not after a `TaxonomiaInstrumentosVacia` or a hard stop. Nothing is
     lost: that run is `fallida` or `parada_dura`, the days it did not reach stay in `sin_proyectar`, and
     the next run projects them and recomputes.
+
+### What the T2b plan changed, 2026-11-13
+
+The T2b plan ([`2026-11-13-unidad-t2b.md`](../plans/2026-11-13-unidad-t2b.md)) departs from §2.5 to
+§2.8 in eight places.
+
+23. The tools stream: `pg_dump` writes to its stdout and Python writes the file, and `pg_restore` reads
+    the file from its stdin. A custom-format dump cut to 99%, 90%, 50% or 10% and fed through stdin to
+    `pg_restore -f /dev/null` exits 1 every time, for a dump written to a file and one written through
+    stdout (2026-11-13, a throwaway `postgres:16-alpine` with `--network none`), so the full read of §1.4
+    still holds.
+24. `db/volcados.py` takes a `Herramientas(prefijo, traducir_dsn)`: empty and the identity in the image;
+    in tests, `docker exec -i` into the test's container and that container's own address. The password
+    reaches the child through `PGPASSWORD` in its environment, never its arguments.
+25. The restore and the switch take the database's name (`base="boe"` by default), so tests use a unique
+    name on the shared test cluster.
+26. `roles_demo.sql` runs through psycopg, as the tests already run it; the image needs no `psql`.
+27. A publication happens after the run's row is written (DT2-2), so its failures cannot go into
+    `corrida.avisos`: each is printed and written into `aviso.txt` as new, with the key
+    `publicacion:<destino>:<Clase>`. A stopped 5434 (§9, answer 5) is a report line, not an item, since
+    the owner stops the copy on purpose.
+28. The image sets `BOE_TUBERIA_DATOS=/datos` and `BOE_TUBERIA_IMAGEN` from its build argument; the env
+    file on the Mac holds the two DSNs.
+29. The wrapper reads its paths from `BOE_TUBERIA_FICHERO_ENTORNO`, `BOE_TUBERIA_REGISTROS` and
+    `BOE_TUBERIA_ESPERA`, with §2.8's defaults, so tests run it against stubs.
+30. `registrar_publicacion` takes `octetos` in place of `bytes`, which would shadow the builtin.
