@@ -179,15 +179,23 @@ one run while it closes days; a source stops after three failed days in a row; a
 process is charged an attempt; the dump is published when 5434 is stopped; and a missed Sunday's weekly
 phases run at the next run.
 
-T2a, the run against 5433, was built on 2026-11-13 (`PROGRESS.md` §99) on branch `claude/t2` and waits for
-the owner's word to merge. Then the owner's steps, in `despliegue/LEEME.md` (*La tubería a mano*): a backup
-by hand, applying `0042` on 5433, creating `boe_tuberia` with `rol_tuberia.sql` as `boe` and setting its
-password with `\password`, and a first run by hand, which also does the weekly part (about 560 probes for the
-deep re-sweep today). If that first run dies before writing its row (its `aviso.txt` says the run did not
+T2a, the run against 5433, was built on 2026-11-13 (`PROGRESS.md` §99) and merged into `main` as pull
+request 5 the same day; `0042` is still unapplied on 5433. T2b, the Mac around the run, was built on
+2026-11-13 (`PROGRESS.md` §101) on branch `claude/quizzical-swartz-62a5b8` and waits for the owner's word to
+merge. It adds a checked backup before the run writes, publishes `boe_demo.dump` and the copy on 5434 when the
+gate holds, and brings the `tuberia` image target, the launchd job and the `AGENTS.md` exception. After the
+merge the owner's steps are in `despliegue/LEEME.md`. *La tubería a mano*: a backup by hand, applying `0042` on
+5433, creating `boe_tuberia` with `rol_tuberia.sql` as `boe` and setting its password with `\password`, and a
+first run by hand, which also does the weekly part (about 560 probes for the deep re-sweep today). Since T2b
+that run goes through the image, because the Mac has no `pg_dump` 16, so *La tubería en el Mac* comes first
+for the env file and the image built from a chosen commit; installing the launchd job follows. The first
+install shows two things no test here could: whether macOS lets a launchd job run a script under `~/Desktop`,
+where the repository lives (if not, `/bin/bash` needs Full Disk Access or the repository moves), and whether
+the notification appears. If that first run dies before writing its row (its `aviso.txt` says the run did not
 finish and `corrida` stays empty), the owner projects by hand the days it fetched, with `proyeccion` and
 `proyeccion_boe` over the days its output listed: the next run reads L0 only from its own start, BOE's days
-are already `hecho`, and an unchanged BDNS day stores no new page, so nothing else would project them. T2b (backups, the copy on 5434, the image, launchd, the `AGENTS.md` exception) and T2c
-(the freshness line and the web reload) come next. Three points T2a left: the BDNS event
+are already `hecho`, and an unchanged BDNS day stores no new page, so nothing else would project them. T2c
+(the freshness line and the web reload) comes next. Three points T2a left: the BDNS event
 `proyeccion.ventana_fallida` (and its BOE twin) still carries `str(exc)[:400]` of an `ErrorIngesta`, our own
 text but able to quote a source value, and `motivo` already holds the class, so `error` can go; two runs on
 the same day (login, then 09:00) both re-sweep BDNS's 120 days, about 120 extra probes, which the two weeks

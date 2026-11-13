@@ -2148,6 +2148,74 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 101. T2b: the Mac around the run, with a checked backup, the publication, the image and launchd. Built 2026-11-13, branch `claude/quizzical-swartz-62a5b8` (cut from `main` `490b4f9`)
+
+T2b is the second of the three units the owner split T2 into
+([design](docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md), §9, answer 1). It wraps T2a's run in
+what the Mac needs to run it unattended. It adds no migration, and `0042` (T2a's) is still unapplied on 5433.
+
+The run's new steps. Before it writes, the run backs up 5433 whole into `datos/copias/boe-5433-<instant>.dump`,
+reads the file back in full with `pg_restore -f /dev/null`, and keeps the newest seven. A backup that fails ends
+the run `fallida` before it charges an orphaned day or fetches anything. After the run's row is written, and only
+when the gate held (`al_dia` or `incompleta`), the run dumps 5433 without `chunk` and without privileges into
+`boe_demo.dump.nuevo`. It restores that file beside the copy on 5434 as `boe_nueva`, runs `roles_demo.sql` there,
+compares eight counts and the applied migrations with 5433, and switches the names under the run lock. Only then
+does `boe_demo.dump.nuevo` replace `boe_demo.dump`, and each destination writes its `publicacion` row. When nothing
+listens on 5434's host and port, the dump is published alone and the report says so (§9, answer 5). Any other
+failure keeps the old dump and the old copy, writes `publicacion:<destino>:<Clase>` into `aviso.txt` as new, and
+makes the exit code 1 even for `al_dia`. Every run that passes the schema check first repairs a switch that a crash
+left half done on 5434 (`reparar`), whatever the run's result.
+
+Where it lives. `db/volcados.py` runs PostgreSQL 16's `pg_dump` and `pg_restore` as subprocesses that stream
+through their stdin and stdout. The password reaches the child through its environment, never its command line.
+The module holds the dump, the full read, the rotation, the restore beside, the comparison, the switch and the
+repair, and T3 will reuse the last four. `red/sonda.py` says whether a TCP port listens; it sits in `red/` because
+the network guard lets no other layer open a socket. Steps 2b (the repair), 3 (the backup) and 12 (the
+publication) live in `comandos/copias_de_corrida.py`, which returns frozen values that the run folds in. The reads
+both run helpers share moved to `comandos/lecturas_de_corrida.py`, and `correr` became a sequence of phase
+functions, 49 lines long. `comandos/tuberia.py` is 1,226 lines.
+
+The image and the Mac. `despliegue/Dockerfile` has three stages. `tuberia` adds `postgresql-client-16` from the
+PostgreSQL apt repository, `migraciones/` and `roles_demo.sql`, and takes the commit as `BOE_TUBERIA_IMAGEN`.
+`web` stays last, so `compose build web` and the AWS boot build the same web image as before. A test marked
+`imagen` builds the `tuberia` target from `git archive HEAD`; the default run and CI deselect it.
+`despliegue/mac/tuberia.sh` waits up to five minutes for Docker and for `boe-agent-db-1` to be healthy, runs the
+image under `caffeinate`, appends its output to a dated log, and posts `aviso.txt` (or a fixed text naming the
+exit code) as a macOS notification. The launchd job `es.boe-agent.tuberia` starts it at 09:00 and at login.
+`AGENTS.md` gains the dated exception: the installed job is the owner's standing yes for the run's `[live, writes]`
+on 5433. The LEEME's run by hand now goes through the image, because the Mac has no `pg_dump` 16.
+
+Departures. Writing the plan changed the design in nine places (§11 items 23 to 31) and building it in eight more
+(items 32 to 39). The ones a reader of §2 would miss: "5434 does not answer" means nothing listens on its port, so
+a wrong password or a mistyped host name is a failure with a notice; the run takes the copy's database name as
+`base_copia`; the next run skips a run whose backup failed (it has no `corrida_fuente` rows) when it reads the
+previous items; and the wrapper passes the notice to `osascript` as an argument and appends Docker's directories to
+launchd's `PATH`.
+
+How it was built. One subagent per task on the model the global table gives it (Sonnet for tasks 1, 5, 6 and 7,
+Opus for 2, 3 and 4), and a fresh review of each. Three reviews sent work back. In Task 4, any connection error on
+5434 read as "5434 is stopped", so a wrong password would have left the copy stale with exit 0 and no notice, day
+after day; the run now probes the port first, and a second round made a host name that does not resolve a failure
+too. The same review moved the new steps out of `tuberia.py`, which had grown to 1,325 lines. In Task 6, launchd's
+`PATH` lacks `/usr/local/bin`, so the wrapper would never have found `docker`, and `system attribute` read the
+notice as MacRoman and garbled every accent. In Task 7, the LEEME's run by hand could not work on the Mac. Every
+mutation check the tasks ran caught its mutation (exit 0); each task's report lists them.
+
+Checked on throwaway containers. 5433 was dumped read-only through `docker exec` (350,648,640 bytes) and restored
+into a `pgvector/pgvector:pg16` clone, where `0042` and `rol_tuberia.sql` were applied. A second
+`pgvector/pgvector:pg16` stood in for 5434, restored from the current `boe_demo.dump` by the demo's own initdb
+scripts. The `tuberia` image was built from `git archive` of `6fae39d` and ran as `boe_tuberia` on a Docker
+network created with `--internal`, so no request could leave. The first run: the backup took 51.6 s (350,839,781
+bytes, `chunk` included), the fill failed three days per source with `ConnectError` and stopped, the taxonomies
+failed, the `entidades` recompute took 99.2 s, and the publication took 279.2 s (a 350,707,865-byte dump, the copy
+restored, compared and switched). The run ended `incompleta` with exit 1 and three new items, and `publicada` was
+true. The stand-in then held only `boe`, with the run's row, `0042`, and the clone's 1,484,062 current grants, and
+the demo pages role could read it. A second run took 39.3 s for the backup and 268.6 s for the publication, reported
+the same five items with none new, switched the copy again (it held both runs' rows and no `boe_vieja`), and left
+two backups in `copias/`.
+
+---
+
 ## 100. CI's actions run on Node 24, pinned to commits and kept current by Dependabot (T-node20). Built 2026-11-13, branch `claude/t-node20` (cut from `main` `2fd551e`, with `main` `aa1a858` merged in), pull request 6
 
 The owner pasted the warning every CI run printed: `actions/checkout@v4` and `astral-sh/setup-uv@v6` target
