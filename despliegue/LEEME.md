@@ -165,8 +165,9 @@ lista para correr a mano; lo que la programa y publica es T2b. Cada paso de abaj
    BOE_AGENT_DSN=postgresql://boe_tuberia:...@localhost:5433/boe BOE_TUBERIA_IMAGEN=$(git rev-parse HEAD) BOE_TUBERIA_DATOS=$HOME/boe-tuberia uv run python -m boe_agent.comandos.tuberia
    ```
 
-5. Si esa primera corrida no termina y no deja fila (su `aviso.txt` dice que no terminó y la
-   tabla `corrida` sigue vacía), proyectar a mano los días que trajo. Nada más los proyectaría: la
+5. Si esa primera corrida no termina y no deja fila (la tabla `corrida` sigue vacía; su `aviso.txt`
+   dice que no terminó, salvo si el proceso murió sin llegar a escribirlo), proyectar a mano los
+   días que trajo. Nada más los proyectaría: la
    corrida siguiente lee L0 sólo desde su propio comienzo, los días del BOE ya están `hecho` y un
    día de BDNS que no cambió no guarda página nueva. La salida de la corrida lista cada día que
    trajo en su línea (`bdns 2026-11-12: hecho (intentos 1)`); cada fuente se proyecta del primero

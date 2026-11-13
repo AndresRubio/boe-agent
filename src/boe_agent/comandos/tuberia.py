@@ -23,8 +23,9 @@ excepción, la deshacen y la apuntan como paso fallido de su fuente
 (`paso_fallido:<fuente>:<paso>:<Clase>`), y la corrida queda `fallida` con su
 fila. Un día de la proyección que lanza se deshace y se queda en
 `sin_proyectar` con su clase, que deja la corrida `incompleta` si nada más
-falló (diseño T2 §2.3); sólo una `TaxonomiaInstrumentosVacia` acaba la
-proyección como paso fallido. Lo que no es un paso (una lectura entre pasos,
+falló (diseño T2 §2.3); una `TaxonomiaInstrumentosVacia` acaba la
+proyección como paso fallido, y una `ParadaDura` acaba la fuente como
+`parada_dura`. Lo que no es un paso (una lectura entre pasos,
 `registrar`) acaba la corrida, normalmente sin fila, con la salida 1 de
 `registro.correr`, y `_main` deja en `aviso.txt` la clase para que no se
 publique el aviso de ayer.
@@ -757,8 +758,10 @@ def correr(
                                "rearmada": profunda_corrida and not profunda.abierta,
                                "corrida": profunda_corrida}
 
-    # Un plan de BDNS que falló deja `primera` sin leer y la pasada profunda
-    # sin rango, no limpia: dar la semanal por hecha saltaría la de la semana.
+    # Un plan de BDNS que falló puede dejar `primera` sin leer (si falló
+    # `extremos`) y la pasada profunda sin rango; si falló después, en `encolar`
+    # o `rebarrer`, tampoco se da por hecha: la semanal se repite al día
+    # siguiente, que cuesta menos que saltarse la de la semana.
     semanal = (
         not any(paso == "plan" for paso, _ in bdns.pasos_fallidos)
         and reabiertas_todas
