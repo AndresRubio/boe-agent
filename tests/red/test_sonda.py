@@ -34,22 +34,22 @@ def test_un_nombre_que_no_se_resuelve_se_propaga():
 
 
 @pytest.mark.parametrize(
-    ("fallo", "escucha"),
+    "fallo",
     [
-        (TimeoutError("timed out"), False),
-        (OSError(errno.EHOSTUNREACH, "No route to host"), False),
-        (OSError(errno.ENETUNREACH, "Network is unreachable"), False),
+        TimeoutError("timed out"),
+        OSError(errno.EHOSTUNREACH, "No route to host"),
+        OSError(errno.ENETUNREACH, "Network is unreachable"),
     ],
     ids=["tiempo", "host_inalcanzable", "red_inalcanzable"],
 )
-def test_lo_que_no_llega_no_escucha(monkeypatch, fallo, escucha):
+def test_lo_que_no_llega_no_escucha(monkeypatch, fallo):
     """El sistema da estos fallos con una red que no llega; aquí se simulan."""
 
     def conectar(*args, **kwargs):
         raise fallo
 
     monkeypatch.setattr(socket, "create_connection", conectar)
-    assert sonda.escucha("10.255.255.1", 5432) is escucha
+    assert sonda.escucha("10.255.255.1", 5432) is False
 
 
 def test_otro_fallo_del_sistema_se_propaga(monkeypatch):

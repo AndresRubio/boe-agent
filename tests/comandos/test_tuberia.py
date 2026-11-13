@@ -1244,9 +1244,10 @@ def test_una_copia_de_seguridad_que_falla_deja_al_huerfano_como_estaba(
                      herramientas_=_con_clave_mala(herramientas, id_contenedor, clave))
 
     assert (informe.resultado, informe.salida) == ("fallida", 1)
-    assert _claves(informe) == {"copia:VolcadoIlegible"}
+    assert _claves(informe) == {"copia:VolcadoIlegible", "copia_local_parada"}
     fila = _corrida(conn, informe.corrida_id)
-    assert (fila["copia_de_seguridad"], fila["avisos"]) == (None, ["copia:VolcadoIlegible"])
+    assert (fila["copia_de_seguridad"], fila["avisos"]) == (
+        None, ["copia:VolcadoIlegible", "copia_local_parada"])
     assert _consultar(conn, "SELECT * FROM corrida_fuente") == []
     despues = _cola(conn, "bdns")["2026-11-05"]
     assert (despues["estado"], despues["intentos"]) == ("en_curso", antes["intentos"])
@@ -1305,7 +1306,8 @@ def test_una_corrida_al_dia_publica_el_volcado_y_rehace_la_copia(
 
 def test_con_5434_parada_se_publica_solo_el_volcado(conn, correr, herramientas, tmp_path, capsys):
     """Diseño T2 §9, respuesta 5: sin copia local el volcado se publica tras su
-    lectura entera, y la línea del informe lo dice sin hacer de ello un aviso."""
+    lectura entera, y la línea del informe lo dice. El aviso `copia_local_parada`
+    de esa corrida lo prueba `test_una_copia_parada_avisa_una_vez_por_parada`."""
     fabrica = _sembrar_al_dia(conn)
 
     with capturado() as eventos:
@@ -1315,9 +1317,66 @@ def test_con_5434_parada_se_publica_solo_el_volcado(conn, correr, herramientas, 
     assert set(_publicaciones(conn, informe.corrida_id)) == {"volcado"}
     assert copias_de_corrida.LINEA_SIN_COPIA_LOCAL in capsys.readouterr().out.splitlines()
     volcados.comprobar(tmp_path / copias_de_corrida.FICHERO_VOLCADO, herramientas=herramientas)
-    assert (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8") == ""
     [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "publicacion"]
     assert paso["copia_local"] is False
+
+
+def test_una_copia_parada_avisa_una_vez_por_parada(conn, correr, tmp_path, capsys):
+    """Diseño T2 §11, punto 40: 5434 parada es el aviso `copia_local_parada`,
+    nuevo sólo cuando la corrida anterior no lo tenía. Una parada avisa una
+    vez, no cada día; la salida y el resultado no cambian por él."""
+    aviso = tmp_path / tuberia.FICHERO_AVISO
+    clave = "copia_local_parada"
+
+    primera = correr(_sembrar_al_dia(conn))
+
+    assert (primera.resultado, primera.salida, primera.publicada) == ("al_dia", 0, True)
+    assert tuberia.Aviso(clave, nuevo=True) in primera.avisos
+    assert clave in _corrida(conn, primera.corrida_id)["avisos"]
+    assert clave in aviso.read_text(encoding="utf-8")
+    assert copias_de_corrida.LINEA_SIN_COPIA_LOCAL in capsys.readouterr().out.splitlines()
+
+    segunda = correr(_sembrar_al_dia(conn))
+
+    assert (segunda.resultado, segunda.salida) == ("al_dia", 0)
+    assert tuberia.Aviso(clave, nuevo=False) in segunda.avisos
+    assert clave in _corrida(conn, segunda.corrida_id)["avisos"]
+    assert aviso.read_text(encoding="utf-8") == ""
+    assert copias_de_corrida.LINEA_SIN_COPIA_LOCAL in capsys.readouterr().out.splitlines()
+
+
+def test_una_copia_que_vuelve_deja_de_avisar_de_su_parada(
+    conn, correr, copia, plantilla_migrada, dsn_contenedor, tmp_path
+):
+    """Con 5434 de vuelta, la corrida no lleva `copia_local_parada`; si se
+    para otra vez, el aviso vuelve a ser nuevo."""
+    clave = "copia_local_parada"
+    _servir_la_vieja(dsn_contenedor, plantilla_migrada, copia[1])
+
+    parada = correr(_sembrar_al_dia(conn))
+    de_vuelta = correr(_sembrar_al_dia(conn), copia=copia)
+    parada_otra_vez = correr(_sembrar_al_dia(conn))
+
+    assert tuberia.Aviso(clave, nuevo=True) in parada.avisos
+    assert clave not in {a.clave for a in de_vuelta.avisos}
+    assert clave not in _corrida(conn, de_vuelta.corrida_id)["avisos"]
+    assert (de_vuelta.resultado, de_vuelta.salida, de_vuelta.publicada) == ("al_dia", 0, True)
+    assert tuberia.Aviso(clave, nuevo=True) in parada_otra_vez.avisos
+    assert clave in (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+
+
+def test_una_copia_parada_avisa_tambien_si_la_copia_de_seguridad_falla(
+    conn, correr, herramientas, id_contenedor, tmp_path
+):
+    """El paso 2b va antes de la copia de seguridad: una corrida que acaba ahí,
+    `fallida`, lleva también `copia_local_parada`."""
+    informe = correr(Fabrica(FuenteFalsa(), BoeFalso(), limite=0),
+                     herramientas_=_con_clave_mala(herramientas, id_contenedor, "otra-clave"))
+
+    assert informe.resultado == "fallida"
+    assert tuberia.Aviso("copia_local_parada", nuevo=True) in informe.avisos
+    assert "copia_local_parada" in _corrida(conn, informe.corrida_id)["avisos"]
+    assert "copia_local_parada" in (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
 
 
 def test_una_copia_que_falla_no_toca_el_volcado_publicado(
@@ -1584,6 +1643,8 @@ def test_una_corrida_al_dia_deja_el_aviso_vacio_y_sale_0(conn, correr, tmp_path)
     _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
     _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
     aviso = tmp_path / tuberia.FICHERO_AVISO
+    # La primera corrida avisa de la copia local parada; la segunda ya no, y queda al día.
+    correr(Fabrica(FuenteFalsa(), _boe_tranquilo("2026-11-10", "2026-11-12")))
     aviso.write_text("el aviso de ayer", encoding="utf-8")
 
     informe = correr(Fabrica(FuenteFalsa(), _boe_tranquilo("2026-11-10", "2026-11-12")))

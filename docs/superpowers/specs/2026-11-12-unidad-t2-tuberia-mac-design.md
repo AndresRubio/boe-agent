@@ -820,7 +820,7 @@ The T2b plan ([`2026-11-13-unidad-t2b.md`](../plans/2026-11-13-unidad-t2b.md)) d
 27. A publication happens after the run's row is written (DT2-2), so its failures cannot go into
     `corrida.avisos`: each is printed and written into `aviso.txt` as new, with the key
     `publicacion:<destino>:<Clase>`. A stopped 5434 (§9, answer 5) is a report line, not an item, since
-    the owner stops the copy on purpose.
+    the owner stops the copy on purpose (item 40 adds one notice per stop).
 28. The image sets `BOE_TUBERIA_DATOS=/datos` and `BOE_TUBERIA_IMAGEN` from its build argument; the env
     file on the Mac holds the two DSNs.
 29. The wrapper reads its paths from `BOE_TUBERIA_FICHERO_ENTORNO`, `BOE_TUBERIA_REGISTROS` and
@@ -864,3 +864,9 @@ while building and checked against the code.
     (`BOE_TUBERIA_RUTAS_DOCKER`), judges the notice's freshness with `! aviso -ot marca` in whole
     seconds, and exits 69 on its own refusals (environment file missing or not mode 600, Docker or 5433
     not ready within `BOE_TUBERIA_ESPERA`).
+40. A stopped 5434 is also the item `copia_local_parada`, which step 2b adds to `corrida.avisos` (it runs
+    before `registrar`). It is new only when the previous run's items lack it, so a stop gives one
+    notice and not one per day. This amends item 27 and departure 5 of the plan: a DSN with
+    `localhost:5434` (refused inside the container) or a mistyped port reads as a stopped copy, and
+    without a notice the copy would never refresh and nobody would hear. The item changes neither
+    `resultado` nor the exit code; the report line of step 12 stays.

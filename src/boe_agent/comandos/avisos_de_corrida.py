@@ -213,6 +213,18 @@ def reparacion(clase: str) -> str:
     return f"reparacion:{clase}"
 
 
+def copia_local_parada() -> str:
+    """`copia_local_parada`: nada aceptó la conexión TCP en el host y el puerto
+    de la copia local (5434) en el paso 2b (diseño T2 §11, punto 40).
+
+    Por qué un aviso y no sólo una línea: un DSN con `localhost:5434` dentro del
+    contenedor, o un puerto mal escrito, se lee igual que una copia que el dueño
+    paró, y sin aviso la copia no se refrescaría nunca y nadie lo sabría. Es
+    nuevo sólo cuando la corrida anterior no lo tenía: una parada avisa una
+    vez, no cada día."""
+    return "copia_local_parada"
+
+
 def publicacion(destino: str, clase: str) -> str:
     """`publicacion:<destino>:<Clase>`: publicar en `destino` (`volcado` o
     `copia_local`) falló (diseño T2 §11, punto 27)."""

@@ -1,9 +1,9 @@
 """Si algo acepta una conexión TCP en un host y un puerto.
 
 Capa `red/`. No sabe de ninguna fuente ni de ninguna base: recibe un host y un
-puerto y abre, y cierra en el acto, un socket. La usa la corrida de la tubería
-para saber si la copia local de la demo (5434) está parada (diseño T2 §9,
-respuesta 5): `db/volcados.direccion_tcp` saca el host y el puerto del DSN.
+puerto y abre, y cierra en el acto, un socket. Dice si la conexión se acepta;
+un error que no viene del otro lado (un nombre que no se resuelve, un permiso
+denegado) se propaga.
 
 Por qué aquí: `red/` es la única capa que abre un socket (`arquitectura.md`,
 `tests/apoyo/test_escaner_red.py`). Sólo biblioteca estándar.

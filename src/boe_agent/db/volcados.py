@@ -2,9 +2,11 @@
 restaurar un volcado al lado de la base servida, compararlo con su origen y cambiar de base.
 
 Diseño `2026-11-12-unidad-t2-tuberia-mac-design.md` §2.5, §1.4, §1.5 y §11 punto 31. Los dos programas
-son los de la versión 16 y corren como procesos hijos que no cargan con la clave: la
-conexión viaja en `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` y `PGDATABASE` del entorno
-del hijo, nunca en su línea de órdenes, donde la vería `ps`.
+son los de la versión 16 y corren como procesos hijos. La clave nunca llega a una línea de
+órdenes, donde la vería `ps`: la conexión viaja en `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
+y `PGDATABASE` del entorno del hijo. Ese entorno es el del proceso con esas cinco variables
+cambiadas (`entorno`), así que el hijo hereda también el resto, `BOE_AGENT_DSN` y
+`BOE_TUBERIA_DSN_COPIA` incluidos.
 
 `pg_dump` escribe en su salida y Python guarda el fichero mientras calcula su suma;
 `pg_restore` lee el fichero por su entrada. Por qué por las tuberías y no por rutas:
@@ -23,8 +25,9 @@ mientras tanto. Un cambio que falla se deshace en el acto, y uno que se mató a 
 deshace `reparar`, que corre antes de cada restauración: en cualquier caso `<base>` vuelve
 a contestar con las filas que debe, y `<base>_vieja` sólo se borra cuando `<base>`
 contesta. Cada orden que no necesita otra base corre desde la base `postgres` del
-servidor, en una conexión en autocommit: `CREATE`, `DROP` y `ALTER DATABASE` no corren
-dentro de una transacción.
+servidor, en una conexión en autocommit: `CREATE DATABASE` y `DROP DATABASE` no corren
+dentro de una transacción; los `ALTER DATABASE` de este módulo sí podrían (sólo `SET
+TABLESPACE` no), y van en autocommit por compartir la conexión.
 
 No importa nada de `comandos/`.
 """
@@ -50,6 +53,11 @@ from boe_agent.db.conexion import conectar
 #: Por qué la forma y no `boe-5433-*.dump`: `rotar` sólo borra lo que esta corrida
 #: escribió, y una copia con nombre a mano (`boe-5433-antes-de-x.dump`) no la tiene.
 PATRON_DE_COPIA = "boe-5433-????????T??????Z.dump"
+
+#: El nombre de la base que sirve la copia local de la demo (5434), por omisión de
+#: `reparar`, `restaurar_al_lado`, `dsn_de_la_nueva`, `cambiar` y de la corrida. Las
+#: pruebas pasan otro, único en el clúster compartido.
+BASE_SERVIDA = "boe"
 
 #: El sufijo del fichero a medio escribir.
 SUFIJO_PARCIAL = ".parcial"
@@ -101,7 +109,11 @@ class VolcadoIlegible(Exception):
     El mensaje nombra el programa y su código de salida, y a lo sumo la última línea de
     lo que escribió por su salida de error si en ella no están ni el DSN ni la clave. Si
     el programa no llegó a correr (falta la herramienta, o no se pudo abrir el volcado),
-    nombra el programa y la clase y el `errno` del error, sin el camino."""
+    nombra el programa y la clase y el `errno` del error, sin el camino.
+
+    El mensaje es para quien lee a mano un traceback, y nunca debe llegar a un evento, a
+    una fila, a la salida estándar ni a `aviso.txt`: la última línea de la salida de error
+    de `pg_restore -d` puede citar una fila. La corrida guarda sólo la clase."""
 
 
 class CopiaDistinta(Exception):
@@ -133,7 +145,9 @@ def _secretos(dsn: str) -> tuple[str, ...]:
 def _fallo(programa: str, codigo: int, error: IO[bytes], secretos: Sequence[str]) -> VolcadoIlegible:
     """El `VolcadoIlegible` de un `programa` que salió con `codigo`; `error` es su salida de error.
 
-    Añade la última línea de esa salida sólo si en ella no está ninguno de los `secretos`."""
+    Añade la última línea de esa salida sólo si en ella no está ninguno de los `secretos`. Esa
+    línea puede citar datos de una fila, así que el mensaje no sale de un traceback
+    (véase `VolcadoIlegible`)."""
     error.seek(0)
     mensaje = f"{programa} terminó con el código {codigo}"
     lineas = error.read().decode(errors="replace").strip().splitlines()
@@ -329,12 +343,19 @@ def _desde_postgres(dsn_admin: str) -> Iterator[psycopg.Connection]:
 
 
 def _ejecutar(admin: psycopg.Connection, orden: sql.Composed) -> None:
-    """Corre `orden` en `admin`. Es la costura por la que las pruebas hacen fallar un paso."""
+    """Corre `orden` en `admin`. Es la costura por la que las pruebas hacen fallar un paso.
+
+    Por qué una costura: en el servidor real un paso falla por algo que una prueba no
+    provoca a voluntad, como una sesión de otro que sostiene la base mientras se renombra."""
     admin.execute(orden)
 
 
 def _contestar(dsn: str) -> None:
-    """Abre una conexión nueva a `dsn` y corre `SELECT 1`; lanza el error de psycopg si no contesta."""
+    """Abre una conexión nueva a `dsn` y corre `SELECT 1`; lanza el error de psycopg si no contesta.
+
+    Es la costura por la que las pruebas simulan una `<base>` nueva que rechaza las
+    conexiones tras el cambio, que es lo que `cambiar` comprueba antes de dar el cambio
+    por bueno."""
     with conectar(dsn) as conn:
         conn.execute("SELECT 1")
 
@@ -386,7 +407,7 @@ def _volver_a_la_vieja(admin: psycopg.Connection, base: str) -> None:
     _ejecutar(admin, _permitir_conexiones(base, True))
 
 
-def reparar(dsn_admin: str, *, base: str = "boe") -> tuple[str, ...]:
+def reparar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> tuple[str, ...]:
     """Deshace lo que dejó un cambio parado a medias y devuelve una línea por cada cosa deshecha.
 
     Lee `pg_database` desde la base `postgres` y, en este orden:
@@ -430,7 +451,7 @@ def restaurar_al_lado(
     volcado: Path,
     *,
     roles: Path,
-    base: str = "boe",
+    base: str = BASE_SERVIDA,
     herramientas: Herramientas = EN_LA_IMAGEN,
 ) -> None:
     """Restaura `volcado` en `<base>_nueva`, al lado de `<base>`, que sigue sirviendo.
@@ -480,7 +501,7 @@ def _contar(conn: psycopg.Connection, consulta: LiteralString) -> int:
     return int(fila[0])
 
 
-def dsn_de_la_nueva(dsn_admin: str, *, base: str = "boe") -> str:
+def dsn_de_la_nueva(dsn_admin: str, *, base: str = BASE_SERVIDA) -> str:
     """`dsn_admin` apuntando a `<base>_nueva`: la copia que deja `restaurar_al_lado` y lee
     `comprobar_copia`. Por qué aquí: el nombre de la nueva es cosa de este módulo."""
     return _en(dsn_admin, _nueva(base))
@@ -516,7 +537,7 @@ def _deshacer_antes_de_los_renombres(admin: psycopg.Connection, base: str) -> No
         _ejecutar(admin, _borrar(_nueva(base)))
 
 
-def cambiar(dsn_admin: str, *, base: str = "boe") -> None:
+def cambiar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> None:
     """Pone `<base>_nueva` en el lugar de `<base>` y borra la que servía (diseño §2.5, DT2-13).
 
     Toma el cerrojo de corrida en `<base>` sin esperar (`CorridaEnCurso` se propaga sin

@@ -3,8 +3,9 @@
 # corre el contenedor `boe-tuberia:fijada`, deja su salida en un registro del día y
 # publica en el Centro de notificaciones el `aviso.txt` que el contenedor escribe.
 #
-# Salida: el código del contenedor (0 al día, 1 incompleta o fallida, 2 rechazo por
-# esquema o variable ausente, 3 otra orden tenía el cerrojo), o 69 si el propio
+# Salida: el código del contenedor (0 al día; 1 incompleta o fallida, o un fallo al
+# reparar la copia local o al publicar con cualquier resultado; 2 rechazo por esquema
+# o variable ausente; 3 otra orden tenía el cerrojo), o 69 si el propio
 # envoltorio se niega a correr (falta el fichero de entorno, tiene un modo distinto
 # de 600, o Docker o la base 5433 no estuvieron listos a tiempo).
 #
@@ -111,18 +112,22 @@ while ! listo; do
     sleep "$paso"
 done
 
-caffeinate -is docker run --rm --name boe-tuberia --env-file "$FICHERO_ENTORNO" \
+# `--pull never`: si falta `boe-tuberia:fijada` falla al momento, sin buscarla en Docker Hub.
+caffeinate -is docker run --rm --pull never --name boe-tuberia --env-file "$FICHERO_ENTORNO" \
     -v "$DATOS:/datos" boe-tuberia:fijada >> "$REGISTRO" 2>&1
 codigo=$?
 registrar "== $(date '+%Y-%m-%d %H:%M:%S') tubería: fin con código $codigo"
 
 # Publica el aviso del contenedor si lo escribió en esta corrida (no es más viejo que el
-# marcador) y no está vacío. Por qué `! -ot` y no `-nt`: bash 3.2 compara las fechas en
-# segundos enteros, y un aviso escrito en el mismo segundo que el marcador no sería
-# "más nuevo"; uno de una corrida anterior es más viejo por mucho más que un segundo.
+# marcador) y no está vacío. Por qué `! -ot` y no `-nt`: con `-nt` un aviso escrito en el
+# mismo segundo que el marcador no contaría como "más nuevo" si bash compara las fechas
+# en segundos enteros (sin medir en bash 3.2); `! -ot` lo acepta en los dos casos, y uno de
+# una corrida anterior es más viejo por mucho más que un segundo.
 aviso=$DATOS/aviso.txt
 if [ -s "$aviso" ] && [ ! "$aviso" -ot "$marca" ]; then
     avisar "$(cat "$aviso")"
+elif [ "$codigo" -eq 2 ]; then
+    avisar "La tubería se negó a arrancar (código 2): falta una variable de configuración o el esquema no es el esperado; mira el registro $REGISTRO."
 elif [ "$codigo" -eq 3 ]; then
     avisar "La tubería no corrió: otra orden tenía el cerrojo de la ejecución (código 3)."
 elif [ "$codigo" -ne 0 ]; then

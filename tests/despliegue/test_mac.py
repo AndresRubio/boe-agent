@@ -1,7 +1,7 @@
 """Prueba el envoltorio de la tubería para el Mac y su trabajo de launchd.
 
-El envoltorio `despliegue/mac/tuberia.sh` corre de verdad, bajo el `bash` del PATH,
-contra programas falsos (`docker`, `caffeinate`, `osascript`) que apuntan lo que
+El envoltorio `despliegue/mac/tuberia.sh` corre de verdad, bajo `/bin/bash` (el que usa
+launchd; el del PATH si no existe), contra programas falsos (`docker`, `caffeinate`, `osascript`) que apuntan lo que
 reciben. Nada toca Docker, ni un puerto, ni el Centro de notificaciones.
 
 Por qué se copia el script: el envoltorio halla el repositorio por su propia ruta,
@@ -20,7 +20,11 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="bash no está en el PATH")
+#: El `bash` que corre el envoltorio: el de launchd (`/bin/bash`, 3.2 en el Mac) si existe,
+#: y si no el del PATH.
+BASH = "/bin/bash" if Path("/bin/bash").exists() else shutil.which("bash")
+
+pytestmark = pytest.mark.skipif(BASH is None, reason="bash no está en el PATH")
 
 RAIZ = Path(__file__).resolve().parents[2]
 SCRIPT = RAIZ / "despliegue" / "mac" / "tuberia.sh"
@@ -135,7 +139,7 @@ class Montaje:
             **extra,
         }
         return subprocess.run(
-            ["bash", str(self.script)], env=entorno, capture_output=True, text=True, timeout=60
+            [str(BASH), str(self.script)], env=entorno, capture_output=True, text=True, timeout=60
         )
 
     def llamadas_de(self, programa: str) -> list[list[str]]:
@@ -182,6 +186,8 @@ def test_corre_el_contenedor_con_el_mandato_del_diseno(montaje: Montaje) -> None
             "docker",
             "run",
             "--rm",
+            "--pull",
+            "never",
             "--name",
             "boe-tuberia",
             "--env-file",
@@ -210,6 +216,18 @@ def test_sin_aviso_y_con_fallo_publica_el_texto_fijo_con_el_codigo(montaje: Mont
     (texto,) = montaje.avisos()
     assert "código 1" in texto
     assert "registro" in texto
+
+
+def test_el_codigo_2_dice_que_la_corrida_se_nego_a_arrancar(montaje: Montaje) -> None:
+    """Un 2 sin `aviso.txt` es una variable ausente o un esquema que la corrida no
+    espera: el texto no culpa a Docker y manda al registro."""
+    resultado = montaje.correr(STUB_CODIGO="2")
+    assert resultado.returncode == 2
+    (texto,) = montaje.avisos()
+    assert "se negó a arrancar" in texto
+    assert "configuración" in texto and "esquema" in texto
+    assert "registro" in texto
+    assert "Docker" not in texto
 
 
 def test_el_codigo_3_dice_que_otra_orden_tenia_el_cerrojo(montaje: Montaje) -> None:

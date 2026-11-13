@@ -55,8 +55,10 @@ EXCLUIDAS_DEL_VOLCADO = ("chunk",)
 #: El Dockerfile copia aquí `despliegue/roles_demo.sql`; las pruebas lo cambian.
 ROLES_DEMO = Path("/app/despliegue/roles_demo.sql")
 
-#: La línea del informe cuando 5434 no contesta (diseño T2 §9, respuesta 5):
-#: el dueño la para a propósito, y por eso no es un aviso.
+#: La línea del informe cuando 5434 no contesta (diseño T2 §9, respuesta 5).
+#: Además lleva el aviso `copia_local_parada`, nuevo una vez por parada (§11,
+#: punto 40): el dueño la puede parar a propósito, pero un DSN mal escrito se
+#: lee igual.
 LINEA_SIN_COPIA_LOCAL = "copia local: 5434 no contesta; se publica sólo el volcado"
 
 #: Los resultados que dejan publicar: la puerta pasó (diseño T2 §2.6, paso 10).
@@ -66,10 +68,12 @@ PUBLICAN = frozenset({corridas.AL_DIA, corridas.INCOMPLETA})
 @dataclass(frozen=True)
 class Reparacion:
     """Lo que dejó la reparación de la copia local: si corrió (5434 contestó o
-    el DSN no se pudo leer), las líneas del informe, la clase del fallo (o
-    `None`), sus segundos y cuántas cosas deshizo (`None` si falló)."""
+    el DSN no se pudo leer), si 5434 estaba parada (nada aceptó la conexión),
+    las líneas del informe, la clase del fallo (o `None`), sus segundos y
+    cuántas cosas deshizo (`None` si falló)."""
 
     corrio: bool = False
+    parada: bool = False
     lineas: tuple[str, ...] = ()
     fallo: str | None = None
     segundos: float = 0.0
@@ -103,7 +107,8 @@ class Publicacion:
 
 def _copia_parada(dsn_copia: str) -> bool:
     """Si 5434 está parada: nada acepta la conexión TCP en el host y el puerto
-    de `dsn_copia`. Un DSN sin host TCP no se sondea y no cuenta como parada.
+    de `dsn_copia` (`db/volcados.direccion_tcp` los saca del DSN y `red/sonda`
+    sondea; diseño T2 §9, respuesta 5). Un DSN sin host TCP no se sondea y no cuenta como parada.
     Lanza `psycopg.ProgrammingError` si `dsn_copia` no se puede leer, y lo que
     lance `sonda.escucha` (un host que no se resuelve, por ejemplo)."""
     direccion = volcados.direccion_tcp(dsn_copia)
@@ -118,17 +123,19 @@ def reparar_la_copia(dsn_copia: str, *, base: str) -> Reparacion:
     """Deshace en la copia local lo que dejó un cambio parado a medias, si
     5434 contesta (diseño T2 §11, punto 31). Cada cosa deshecha es una línea
     `copia local reparada: <línea>`. Un fallo, también al conectar con algo
-    escuchando, vuelve como su clase.
+    escuchando, vuelve como su clase. Con 5434 parada no hace nada y lo dice
+    en `parada`.
 
     Por qué en cada corrida y no sólo en la que publica: una corrida que no
     pasa la puerta no restaura nada, y la demo no puede quedarse sin base hasta
-    la próxima que pase. Sin 5434 no hace nada; el paso 12 lo dice si llega.
+    la próxima que pase. Sin 5434 no hace nada; el paso 12 lo dice si llega y
+    la corrida lo avisa (`avisos_de_corrida.copia_local_parada`).
 
     Transacción: ninguna en 5433. Sale a la red: a 5434."""
     empieza = time.monotonic()
     try:
         if _copia_parada(dsn_copia):
-            return Reparacion()
+            return Reparacion(parada=True)
         deshecho = volcados.reparar(dsn_copia, base=base)
     except Exception as exc:
         return Reparacion(corrio=True, fallo=type(exc).__name__, segundos=_desde(empieza))
@@ -201,7 +208,10 @@ def publicar(conn: psycopg.Connection, *, corrida_id: int, dsn: str, dsn_copia: 
     confirma la suya. Sale a la red: a 5434."""
     empieza = time.monotonic()
     nuevo = datos / FICHERO_VOLCADO_NUEVO
-    destino = corridas.DESTINO_VOLCADO
+    # `etapa` es el destino que la publicación está haciendo (el volcado, la copia local y
+    # otra vez el volcado), no sólo el de la fila que escribe: si algo falla, la clave del
+    # fallo nombra la etapa en que estaba, y por eso se reasigna al empezar cada una.
+    etapa = corridas.DESTINO_VOLCADO
     octetos: int | None = None
     copia_local = publicada = False
     lineas: list[str] = []
@@ -210,21 +220,21 @@ def publicar(conn: psycopg.Connection, *, corrida_id: int, dsn: str, dsn_copia: 
         volcado = volcados.volcar(dsn, nuevo, excluir=EXCLUIDAS_DEL_VOLCADO,
                                   sin_privilegios=True, herramientas=herramientas)
         octetos = volcado.octetos
-        destino = corridas.DESTINO_COPIA_LOCAL
+        etapa = corridas.DESTINO_COPIA_LOCAL  # empieza la copia local
         if not _copia_parada(dsn_copia):
             _rehacer_la_copia(conn, dsn_copia, nuevo, base=base, herramientas=herramientas)
-            corridas.registrar_publicacion(conn, corrida_id=corrida_id, destino=destino,
+            corridas.registrar_publicacion(conn, corrida_id=corrida_id, destino=etapa,
                                            sha256=volcado.sha256, octetos=volcado.octetos)
             copia_local = True
         else:
             lineas.append(LINEA_SIN_COPIA_LOCAL)
-        destino = corridas.DESTINO_VOLCADO
+        etapa = corridas.DESTINO_VOLCADO  # empieza el renombrado del volcado
         os.replace(nuevo, datos / FICHERO_VOLCADO)
         publicada = True
-        corridas.registrar_publicacion(conn, corrida_id=corrida_id, destino=destino,
+        corridas.registrar_publicacion(conn, corrida_id=corrida_id, destino=etapa,
                                        sha256=volcado.sha256, octetos=volcado.octetos)
     except Exception as exc:
-        fallo = avisos_de_corrida.publicacion(destino, type(exc).__name__)
+        fallo = avisos_de_corrida.publicacion(etapa, type(exc).__name__)
     finally:
         nuevo.unlink(missing_ok=True)
     return Publicacion(publicada, copia_local, fallo, tuple(lineas), _desde(empieza), octetos)

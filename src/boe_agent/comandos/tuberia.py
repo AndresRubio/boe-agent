@@ -334,8 +334,8 @@ class _Corrida:
     """Lo que la corrida lleva de una fase a la siguiente: su principio en el
     reloj de la base, `hoy` en Madrid, el estado de cada fuente, los segundos
     de cada paso, las cuentas que van a `corrida.cuentas`, el fichero de la
-    copia de seguridad, la clase del fallo de la reparación y las líneas del
-    informe que no son de una fuente ni un aviso."""
+    copia de seguridad, la clase del fallo de la reparación, si 5434 estaba
+    parada y las líneas del informe que no son de una fuente ni un aviso."""
 
     empezada_en: datetime
     hoy: date
@@ -345,6 +345,7 @@ class _Corrida:
     cuentas: dict[str, object] = field(default_factory=dict)
     copia_de_seguridad: str | None = None
     fallo_de_reparacion: str | None = None
+    copia_parada: bool = False
     lineas: list[str] = field(default_factory=list)
 
     @property
@@ -652,11 +653,12 @@ def _resultado(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *,
 
 def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_en: datetime,
             fallo_de_taxonomias: str | None, fallo_de_reparacion: str | None,
-            menguadas: list[str]) -> tuple[Aviso, ...]:
+            copia_parada: bool, menguadas: list[str]) -> tuple[Aviso, ...]:
     """Los avisos de la corrida, ordenados por clave (diseño T2 §2.6, la tabla
-    de avisos, y §11, puntos 7 y 31). Lee la base y deshace cada lectura; las
-    claves y cuáles son nuevas las decide `avisos_de_corrida`. Un fallo de la
-    reparación es siempre nuevo (`avisos_de_corrida.con_nuevos`).
+    de avisos, y §11, puntos 7, 31 y 40). Lee la base y deshace cada lectura;
+    las claves y cuáles son nuevas las decide `avisos_de_corrida`. Un fallo de
+    la reparación es siempre nuevo (`avisos_de_corrida.con_nuevos`); una copia
+    local parada lo es sólo si la corrida anterior no lo tenía.
 
     Una fuente cuyo recomputo de órganos o convocantes no corrió repite los
     incoherentes de la corrida anterior, que no son nuevos: sin eso un aviso
@@ -691,6 +693,8 @@ def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_e
     if fallo_de_taxonomias is not None:
         otras.add(avisos_de_corrida.taxonomias(fallo_de_taxonomias))
     otras.update(avisos_de_corrida.menguada(libro) for libro in menguadas)
+    if copia_parada:
+        otras.add(avisos_de_corrida.copia_local_parada())
     return _con_la_reparacion(avisos_de_corrida.componer(cuarentenas, otras, anteriores),
                               fallo_de_reparacion)
 
@@ -750,6 +754,7 @@ def _reparar_la_copia(corrida: _Corrida, dsn_copia: str, *, base: str) -> None:
     hecha = copias_de_corrida.reparar_la_copia(dsn_copia, base=base)
     corrida.lineas.extend(hecha.lineas)
     corrida.fallo_de_reparacion = hecha.fallo
+    corrida.copia_parada = hecha.parada
     if hecha.corrio:
         _apuntar_paso(corrida.segundos, "reparacion", None, hecha.segundos,
                       deshechos=hecha.deshechos)
@@ -777,12 +782,16 @@ def _registrar_sin_copia(conn: psycopg.Connection, corrida: _Corrida,
                          configuracion: Configuracion, clase: str) -> Informe:
     """Escribe la fila `fallida` de una corrida cuya copia de seguridad falló:
     sin filas de fuente, sin `copia_de_seguridad` y con el aviso
-    `copia:<Clase>` (más el de la reparación si también falló).
+    `copia:<Clase>` (más el de la reparación si también falló y el de la
+    copia local parada si lo estaba).
 
     Transacción: la lectura de los avisos anteriores se deshace; `registrar`
     confirma la suya. No sale a la red."""
     anteriores = leer(conn, lambda: corridas.avisos_anteriores(conn))
-    avisos = avisos_de_corrida.componer({}, {avisos_de_corrida.copia(clase)}, anteriores)
+    otras = {avisos_de_corrida.copia(clase)}
+    if corrida.copia_parada:
+        otras.add(avisos_de_corrida.copia_local_parada())
+    avisos = avisos_de_corrida.componer({}, otras, anteriores)
     return _registrar(conn, corrida, configuracion, semanal=False, resultado=corridas.FALLIDA,
                       avisos=_con_la_reparacion(avisos, corrida.fallo_de_reparacion), fuentes=())
 
@@ -1092,7 +1101,7 @@ def correr(
     fabrica: Callable[[str], Cliente] = cliente_de_corrida,
     cargar_taxonomias: Callable[[psycopg.Connection, Cliente], object] = taxonomias.cargar_todas,
     herramientas: volcados.Herramientas = volcados.EN_LA_IMAGEN,
-    base_copia: str = "boe",
+    base_copia: str = volcados.BASE_SERVIDA,
 ) -> Informe:
     """Una corrida entera sobre `conn`, que quien llama abrió con el cerrojo de
     corrida tomado y cierra él: comprueba el esquema, repara la copia local,
@@ -1135,26 +1144,32 @@ def correr(
                                             semanal_debida=semanal.debida, semanal=semanal_hecha)
     avisos = _avisos(conn, corrida.fuentes, empezada_en=corrida.empezada_en,
                      fallo_de_taxonomias=semanal.fallo_de_taxonomias,
-                     fallo_de_reparacion=corrida.fallo_de_reparacion, menguadas=menguadas)
+                     fallo_de_reparacion=corrida.fallo_de_reparacion,
+                     copia_parada=corrida.copia_parada, menguadas=menguadas)
     informe = _registrar(conn, corrida, configuracion, semanal=semanal_hecha,
                          resultado=resultado, avisos=avisos, fuentes=corrida.fuentes.values())
     informe = _publicar(conn, corrida, configuracion, informe, herramientas=herramientas,
                         base=base_copia)
-    _cerrar(informe, configuracion, corrida, fuentes=corrida.fuentes)
+    _cerrar(informe, configuracion, corrida, con_fuentes=True)
     return informe
 
 
 def _cerrar(informe: Informe, configuracion: Configuracion, corrida: _Corrida, *,
-            fuentes: dict[str, _Fuente] | None = None) -> None:
+            con_fuentes: bool = False) -> None:
     """Imprime el informe por stdout (la cabeza, una línea por fuente, las de
     la copia local, los avisos y los días que quedan por proyectar, con su
     motivo), reescribe `aviso.txt` y emite `tuberia.fin`. No toca la base.
+
+    `con_fuentes` dice si el informe lleva las líneas de las fuentes de
+    `corrida.fuentes`: una corrida que acaba antes de mirarlas (el esquema
+    rechazado, la copia de seguridad fallida) no las tiene.
 
     Por qué `aviso.txt` se reescribe siempre, vacío incluido: el envoltorio lo
     publica tal cual, y uno viejo repetiría el aviso de otra corrida."""
     numero = "sin fila" if informe.corrida_id is None else str(informe.corrida_id)
     print(f"corrida {numero}: {informe.resultado}")
-    for fuente in (fuentes or {}).values():
+    fuentes = corrida.fuentes.values() if con_fuentes else ()
+    for fuente in fuentes:
         print(_linea_de(fuente))
     for linea in corrida.lineas:
         print(linea)
@@ -1162,7 +1177,7 @@ def _cerrar(informe: Informe, configuracion: Configuracion, corrida: _Corrida, *
     print(f"avisos ({len(informe.avisos)}, {nuevos} nuevos):")
     for aviso in informe.avisos:
         print(f"  * nuevo: {aviso.clave}" if aviso.nuevo else f"  * {aviso.clave}")
-    for fuente in (fuentes or {}).values():
+    for fuente in fuentes:
         for dia in sorted(fuente.sin_proyectar):
             print(f"sin proyectar: {fuente.nombre} {dia}: {fuente.sin_proyectar[dia]}")
     _escribir_aviso(configuracion.datos,

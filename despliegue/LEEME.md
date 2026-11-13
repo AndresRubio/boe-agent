@@ -231,7 +231,10 @@ La copia de 5434 necesita su base `boe`, que el compose de la demo crea en su pr
 (*La demo empaquetada*). Sin ella cada corrida falla el cambio de base con
 `publicacion:copia_local:OperationalError` y no publica nada. 5434 "no contesta" sólo si nada escucha
 en su host y su puerto (la parada que hace el dueño a propósito): entonces la corrida publica el
-volcado solo, deja una línea en el informe y no cambia su código de salida. Una clave equivocada, un
+volcado solo, deja una línea en el informe y no cambia su código de salida. Además añade el aviso
+`copia_local_parada`, nuevo sólo cuando la corrida anterior no lo tenía: avisa una vez por parada.
+Así un DSN con `localhost:5434` (dentro del contenedor no llega) o un puerto mal escrito no se queda
+callado para siempre. Una clave equivocada, un
 nombre de host que no se resuelve o una base que falta no son una parada: son un fallo con su aviso
 y salida 1.
 
