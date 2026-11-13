@@ -34,6 +34,7 @@ from boe_agent.db.cola import (
     completar,
     devolver,
     encolar,
+    extremos,
     fallar,
     reclamar,
     reparto,
@@ -99,8 +100,9 @@ def test_constantes_del_diseno():
         lambda c: devolver(c, Trabajo("bdns", "2025-01-01", 0)),
         lambda c: reparto(c, fuente="bdns", ventanas=["2025-01-01"]),
         lambda c: sin_cerrar(c, fuente="bdns"),
+        lambda c: extremos(c, fuente="bdns"),
     ],
-    ids=["encolar", "reclamar", "completar", "fallar", "devolver", "reparto", "sin_cerrar"],
+    ids=["encolar", "reclamar", "completar", "fallar", "devolver", "reparto", "sin_cerrar", "extremos"],
 )
 def test_toda_funcion_rechaza_autocommit(conn, llamada):
     conn.autocommit = True
@@ -705,3 +707,18 @@ def test_reclamar_rechaza_media_ventana_o_una_al_reves(conn, desde, hasta):
     que hacer"."""
     with pytest.raises(ValueError, match="ventana"):
         reclamar(conn, fuente="bdns", ahora=T0, desde=desde, hasta=hasta)
+
+
+def test_extremos_ve_el_dia_mas_nuevo_aunque_este_pendiente(conn):
+    """Diseño T2 §2.4: el primer día nuevo de la pasada diaria es el siguiente
+    al más nuevo encolado. Un día re-armado por `rebarrer` ya no es `hecho`, y
+    el más nuevo `hecho` retrocedería con cada re-barrido."""
+    _encolar_y_confirmar(conn, ["2026-11-01", "2026-11-02", "2026-11-03"])
+    for trabajo in reclamar(conn, fuente="bdns", n=3):
+        completar(conn, trabajo)
+    encolar(conn, fuente="bdns", ventanas=["2026-11-03"], rebarrer=True)
+    conn.commit()
+
+    assert _fila(conn, "bdns", "2026-11-03")["estado"] == "pendiente"
+    assert extremos(conn, fuente="bdns") == ("2026-11-01", "2026-11-03")
+    assert extremos(conn, fuente="boe") is None
