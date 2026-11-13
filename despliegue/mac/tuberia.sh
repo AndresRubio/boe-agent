@@ -1,0 +1,120 @@
+#!/bin/bash
+# Envoltorio de la tubería programada en el Mac: espera a Docker y a la base 5433,
+# corre el contenedor `boe-tuberia:fijada`, deja su salida en un registro del día y
+# publica en el Centro de notificaciones el `aviso.txt` que el contenedor escribe.
+#
+# Salida: el código del contenedor (0 al día, 1 incompleta o fallida, 2 rechazo por
+# esquema o variable ausente, 3 otra orden tenía el cerrojo), o 69 si el propio
+# envoltorio se niega a correr (falta el fichero de entorno, tiene un modo distinto
+# de 600, o Docker o la base 5433 no estuvieron listos a tiempo).
+#
+# Por qué `bash` y `set -u` sin `set -e`: macOS trae bash 3.2, y el código del
+# contenedor se lee después de la corrida, así que un fallo no puede cortar el script.
+#
+# Variables, con su valor por omisión:
+#   BOE_TUBERIA_FICHERO_ENTORNO  $HOME/.config/boe-agent/tuberia.env
+#   BOE_TUBERIA_REGISTROS        $HOME/Library/Logs/boe-agent
+#   BOE_TUBERIA_ESPERA           300 (segundos)
+
+set -u
+
+REPOSITORIO=$(cd "$(dirname "$0")/../.." && pwd -P)
+FICHERO_ENTORNO=${BOE_TUBERIA_FICHERO_ENTORNO:-$HOME/.config/boe-agent/tuberia.env}
+REGISTROS=${BOE_TUBERIA_REGISTROS:-$HOME/Library/Logs/boe-agent}
+ESPERA=${BOE_TUBERIA_ESPERA:-300}
+DATOS=$REPOSITORIO/despliegue/datos
+CONTENEDOR_BASE=boe-agent-db-1
+REGISTRO=$REGISTROS/tuberia-$(date +%Y-%m-%d).log
+
+mkdir -p "$REGISTROS" "$DATOS"
+
+# Escribe una línea en el registro del día.
+registrar() {
+    printf '%s\n' "$1" >> "$REGISTRO"
+}
+
+# Publica un texto en el Centro de notificaciones.
+# Por qué el texto va por el entorno: AppleScript lo lee con `system attribute`, así
+# que ninguna comilla ni barra del texto puede salirse del literal y ejecutar nada.
+# Un fallo al publicar no cambia el código de salida.
+avisar() {
+    BOE_TUBERIA_TEXTO=$1 osascript -e \
+        'display notification (system attribute "BOE_TUBERIA_TEXTO") with title "boe-agent"' \
+        > /dev/null 2>&1 || true
+}
+
+# Anota el motivo, avisa y sale con 69 sin haber corrido el contenedor.
+negarse() {
+    registrar "$1"
+    avisar "$1"
+    exit 69
+}
+
+# El modo del fichero en octal. Por qué dos formas: `stat -c %a` es la de Linux (y la de
+# GNU stat) y `stat -f %Lp` la de macOS; se prueba la primera y, si falla, la segunda.
+modo_de() {
+    stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1" 2> /dev/null
+}
+
+# Dice si Docker contesta y la base 5433 está sana; si no, deja el motivo en `causa`.
+causa=""
+listo() {
+    if ! docker info > /dev/null 2>&1; then
+        causa="Docker no contestó"
+        return 1
+    fi
+    estado=$(docker inspect -f '{{.State.Health.Status}}' "$CONTENEDOR_BASE" 2> /dev/null)
+    if [ "$estado" != "healthy" ]; then
+        causa="$CONTENEDOR_BASE no estaba healthy"
+        return 1
+    fi
+    return 0
+}
+
+registrar "== $(date '+%Y-%m-%d %H:%M:%S') tubería: inicio"
+
+# Marcador de inicio, en el directorio temporal y borrado al salir.
+marca=$(mktemp "${TMPDIR:-/tmp}/boe-tuberia-marca.XXXXXX") || negarse "La tubería no corrió: no se pudo crear el marcador de inicio."
+trap 'rm -f "$marca"' EXIT
+
+if [ ! -f "$FICHERO_ENTORNO" ]; then
+    negarse "La tubería no corrió: no existe el fichero de entorno $FICHERO_ENTORNO."
+fi
+modo=$(modo_de "$FICHERO_ENTORNO")
+if [ "$modo" != "600" ]; then
+    negarse "La tubería no corrió: el fichero de entorno $FICHERO_ENTORNO debe tener modo 600 y tiene ${modo:-desconocido}."
+fi
+
+# Espera a Docker y a la base, con una sonda cada 5 s hasta agotar `ESPERA`.
+inicio=$SECONDS
+while ! listo; do
+    restante=$((ESPERA - (SECONDS - inicio)))
+    if [ "$restante" -le 0 ]; then
+        negarse "La tubería no corrió: $causa tras ${ESPERA} s."
+    fi
+    paso=5
+    if [ "$restante" -lt "$paso" ]; then
+        paso=$restante
+    fi
+    sleep "$paso"
+done
+
+caffeinate -is docker run --rm --name boe-tuberia --env-file "$FICHERO_ENTORNO" \
+    -v "$DATOS:/datos" boe-tuberia:fijada >> "$REGISTRO" 2>&1
+codigo=$?
+registrar "== $(date '+%Y-%m-%d %H:%M:%S') tubería: fin con código $codigo"
+
+# Publica el aviso del contenedor si lo escribió en esta corrida (no es más viejo que el
+# marcador) y no está vacío. Por qué `! -ot` y no `-nt`: bash 3.2 compara las fechas en
+# segundos enteros, y un aviso escrito en el mismo segundo que el marcador no sería
+# "más nuevo"; uno de una corrida anterior es más viejo por mucho más que un segundo.
+aviso=$DATOS/aviso.txt
+if [ -s "$aviso" ] && [ ! "$aviso" -ot "$marca" ]; then
+    avisar "$(cat "$aviso")"
+elif [ "$codigo" -eq 3 ]; then
+    avisar "La tubería no corrió: otra orden tenía el cerrojo de la ejecución (código 3)."
+elif [ "$codigo" -ne 0 ]; then
+    avisar "La tubería terminó con el código $codigo sin dejar aviso: Docker o el contenedor fallaron, mira el registro $REGISTRO."
+fi
+
+exit "$codigo"

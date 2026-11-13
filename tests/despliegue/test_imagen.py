@@ -24,10 +24,6 @@ def _docker_alcanzable() -> bool:
         return False
 
 
-if not _docker_alcanzable():
-    pytest.skip("docker no está al alcance", allow_module_level=True)
-
-
 def _construir(etiqueta: str, objetivo: str | None) -> None:
     """Construye la imagen desde `git archive HEAD` por la entrada estándar."""
     archivo = subprocess.run(
@@ -47,6 +43,8 @@ def _borrar(etiqueta: str) -> None:
 
 @pytest.fixture(scope="module")
 def etiqueta_tuberia() -> Iterator[str]:
+    if not _docker_alcanzable():
+        pytest.skip("docker no está al alcance")
     etiqueta = f"boe-tuberia-prueba:{uuid.uuid4().hex[:12]}"
     try:
         _construir(etiqueta, "tuberia")
