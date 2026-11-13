@@ -22,9 +22,9 @@ el re-armado profundo, cada pasada del llenado, cada día de la proyección y
 cada recomputo atrapan su excepción, la deshacen y la apuntan como paso
 fallido de su fuente (`paso_fallido:<fuente>:<paso>:<Clase>`), y la corrida
 queda `fallida` con su fila. Lo que no es un paso (una lectura entre pasos,
-`registrar`) acaba la corrida sin fila, con la salida 1 de `registro.correr`,
-y `_main` deja en `aviso.txt` la clase para que no se publique el aviso de
-ayer.
+`registrar`) acaba la corrida, normalmente sin fila, con la salida 1 de
+`registro.correr`, y `_main` deja en `aviso.txt` la clase para que no se
+publique el aviso de ayer.
 
 Dos relojes, cada uno para lo suyo: todo instante que se escribe en la base es
 el reloj de la base (`empezada_en` es su `now()`, y `acabada_en` lo pone el
@@ -247,6 +247,7 @@ class _Fuente:
     proyeccion_terminada: bool = False
     sin_proyectar: dict[str, str] = field(default_factory=dict)
     cerradas_a_proposito: int = 0
+    incoherentes: frozenset[str] | None = None
 
     @property
     def llena(self) -> bool:
@@ -572,7 +573,8 @@ def _sumar(cuentas: dict[str, int], resumen: dict | None) -> None:
 def _proyectar(conn: psycopg.Connection, fuente: _Fuente, empezada_en: datetime,
                cuentas: dict[str, int]) -> None:
     """Proyecta los días de `fuente` que L0 movió desde el corte de su última
-    proyección terminada (o desde `empezada_en`, si no hubo ninguna), junto
+    proyección terminada (si no hubo ninguna, desde el principio de la primera
+    corrida, o de ésta si es la primera), junto
     con los que la fila anterior dejó por proyectar, uno por llamada (diseño
     T2 §2.6, paso 8, y DT2-5). Suma los recuentos del resumen en `cuentas`.
 
@@ -592,9 +594,11 @@ def _proyectar(conn: psycopg.Connection, fuente: _Fuente, empezada_en: datetime,
     nombre = fuente.nombre
     anteriores = _sin_proyectar_antes(conn, nombre)
     fuente.corte = _reloj_de_la_base(conn)
-    desde = _leer(
-        conn, lambda: corridas.ultima_proyeccion_terminada(conn, fuente=nombre)
-    ) or empezada_en
+    desde = (
+        _leer(conn, lambda: corridas.ultima_proyeccion_terminada(conn, fuente=nombre))
+        or _leer(conn, lambda: corridas.primera_empezada_en(conn))
+        or empezada_en
+    )
     dias = sorted(set(_tocadas(conn, nombre, desde)) | set(anteriores))
     for indice, dia in enumerate(dias):
         un_dia = date.fromisoformat(dia)
@@ -646,12 +650,13 @@ def _recomputos(nombre: str) -> tuple[tuple[str, Callable[[psycopg.Connection], 
 
 
 def _recomputar(conn: psycopg.Connection, fuente: _Fuente, segundos: dict[str, float],
-                cuentas: dict[str, dict[str, int]], claves: set[str]) -> None:
+                cuentas: dict[str, dict[str, int]]) -> None:
     """Recomputa las dimensiones del libro de `fuente`, cada una seguida de su
     `commit` (diseño T2 §2.6, paso 9). Una `ParadaDura` acaba la fuente; otra
     excepción es un paso fallido; las dos se deshacen y paran los recomputos
-    que quedan. Apunta los recuentos de cada uno en `cuentas` y los
-    incoherentes de órganos y convocantes en `claves`. No sale a la red."""
+    que quedan. Apunta los recuentos de cada uno en `cuentas`, y en
+    `fuente.incoherentes` las claves de los órganos o convocantes incoherentes
+    cuando su recomputo corrió. No sale a la red."""
     for paso, recomputo in _recomputos(fuente.nombre):
         empieza = time.monotonic()
         try:
@@ -667,9 +672,11 @@ def _recomputar(conn: psycopg.Connection, fuente: _Fuente, segundos: dict[str, f
         finally:
             _paso(segundos, paso, fuente.nombre, empieza)
         if isinstance(resultado, db_organos.ResultadoOrganos):
-            claves |= avisos_de_corrida.organos_incoherentes(resultado.incoherentes)
+            fuente.incoherentes = frozenset(
+                avisos_de_corrida.organos_incoherentes(resultado.incoherentes))
         elif isinstance(resultado, db_convocantes.ResultadoConvocantes):
-            claves |= avisos_de_corrida.convocantes_incoherentes(resultado.incoherentes)
+            fuente.incoherentes = frozenset(
+                avisos_de_corrida.convocantes_incoherentes(resultado.incoherentes))
         cuentas[paso] = {}
         _sumar(cuentas[paso], resultado._asdict())
 
@@ -724,18 +731,21 @@ def _resultado(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *,
 
 
 def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_en: datetime,
-            fallo_de_taxonomias: str | None, menguadas: list[str],
-            de_los_recomputos: set[str]) -> tuple[Aviso, ...]:
+            fallo_de_taxonomias: str | None, menguadas: list[str]) -> tuple[Aviso, ...]:
     """Los avisos de la corrida, ordenados por clave (diseño T2 §2.6, la tabla
     de avisos, y §11, punto 7). Lee la base y deshace cada lectura; las
-    claves y cuáles son nuevas las decide `avisos_de_corrida`. No sale a la
+    claves y cuáles son nuevas las decide `avisos_de_corrida`.
+
+    Una fuente cuyo recomputo de órganos o convocantes no corrió repite los
+    incoherentes de la corrida anterior, que no son nuevos: sin eso un aviso
+    desaparecería un día y volvería al siguiente como nuevo. No sale a la
     red."""
+    anteriores = _leer(conn, lambda: corridas.avisos_anteriores(conn))
     cuarentenas = avisos_de_corrida.cuarentenas_bdns(_leer(
         conn, lambda: concesiones_versionadas.causas_abiertas(conn, desde=empezada_en)))
     cuarentenas.update(avisos_de_corrida.cuarentenas_boe(_leer(
         conn, lambda: contratos.causas_abiertas(conn, desde=empezada_en))))
-    otras = set(de_los_recomputos)
-    otras |= avisos_de_corrida.q_sin_clasificar(
+    otras = avisos_de_corrida.q_sin_clasificar(
         _leer(conn, lambda: db_entidades.organismos_q_sin_clasificar(conn)), organismos_fuera())
     previas = avisos_de_corrida.CORRIDAS_DE_UNA_PARADA_REPETIDA - 1
     for fuente in fuentes.values():
@@ -752,10 +762,13 @@ def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_e
         otras |= avisos_de_corrida.parada_repetida(
             nombre, fuente.dia_parado, _paradas_antes(conn, nombre, previas))
         otras |= avisos_de_corrida.sin_proyectar(nombre, fuente.sin_proyectar)
+        if fuente.incoherentes is None:
+            otras |= avisos_de_corrida.incoherentes_anteriores(nombre, anteriores)
+        else:
+            otras |= fuente.incoherentes
     if fallo_de_taxonomias is not None:
         otras.add(avisos_de_corrida.taxonomias(fallo_de_taxonomias))
     otras.update(avisos_de_corrida.menguada(libro) for libro in menguadas)
-    anteriores = _leer(conn, lambda: corridas.avisos_anteriores(conn))
     return avisos_de_corrida.componer(cuarentenas, otras, anteriores)
 
 
@@ -959,12 +972,11 @@ def correr(
               terminada=fuente.proyeccion_terminada, parada_dura=fuente.parada_dura)
     cuentas["proyeccion"] = de_la_proyeccion
 
-    de_los_recomputos: set[str] = set()
     recomputos: dict[str, dict[str, dict[str, int]]] = {}
     for nombre in FUENTES:
         if fuentes[nombre].proyeccion_terminada:
             recomputos[nombre] = {}
-            _recomputar(conn, fuentes[nombre], segundos, recomputos[nombre], de_los_recomputos)
+            _recomputar(conn, fuentes[nombre], segundos, recomputos[nombre])
     cuentas["recomputo"] = recomputos
 
     vigentes_despues = _vigentes(conn)
@@ -977,8 +989,7 @@ def correr(
     resultado = _resultado(conn, fuentes, semanal_debida=semanal_debida, semanal=semanal,
                            menguadas=menguadas)
     avisos = _avisos(conn, fuentes, empezada_en=empezada_en,
-                     fallo_de_taxonomias=fallo_de_taxonomias, menguadas=menguadas,
-                     de_los_recomputos=de_los_recomputos)
+                     fallo_de_taxonomias=fallo_de_taxonomias, menguadas=menguadas)
     cuentas["segundos"] = segundos
     corrida = corridas.Corrida(
         maquina=configuracion.maquina,
@@ -1048,8 +1059,8 @@ def _main() -> None:
     `CorridaEnCurso`, salida 3 por `registro.correr`), corre y cierra siempre
     la conexión. Sale con `Informe.salida` cuando no es 0.
 
-    Una excepción que acaba la corrida sin fila (la conexión, una lectura
-    entre pasos, `registrar`) deja su clase en `aviso.txt` y sigue subiendo
+    Una excepción que acaba la corrida (la conexión, una lectura entre pasos,
+    `registrar`, el informe) deja su clase en `aviso.txt` y sigue subiendo
     hasta `registro.correr`, que sale con 1. `CorridaEnCurso` no lo toca: el
     aviso es de la corrida que tiene el cerrojo."""
     if sys.argv[1:]:
@@ -1065,7 +1076,7 @@ def _main() -> None:
     except CorridaEnCurso:
         raise
     except Exception as exc:
-        _escribir_aviso(leida.datos, avisos_de_corrida.texto_sin_fila(_motivo(exc)))
+        _escribir_aviso(leida.datos, avisos_de_corrida.texto_sin_terminar(_motivo(exc)))
         raise
     if informe.salida != 0:
         raise SystemExit(informe.salida)

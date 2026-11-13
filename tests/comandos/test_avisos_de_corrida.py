@@ -41,12 +41,41 @@ def test_las_cuarentenas_llevan_su_nueva_y_el_boe_no_lleva_detalle():
     assert boe == {"cuarentena:boe:sin_adjudicatarios": True}
 
 
+def test_un_detalle_que_no_es_un_campo_va_como_huella():
+    """Revisión de Task 7, 1: el rechazo del almacén pone el mensaje de
+    PostgreSQL en `detalle`. La clave lleva su huella, estable, y no el
+    texto."""
+    detalle = 'duplicate key value violates unique constraint "concesion_pkey" marca-777'
+    causa = concesiones_versionadas.CausaAbierta("rechazo_del_almacen", detalle, 1, INSTANTE, True)
+
+    [clave] = avisos.cuarentenas_bdns([causa])
+    [otra] = avisos.cuarentenas_bdns([causa._replace(abiertas=4)])
+
+    assert "marca-777" not in clave and " " not in clave
+    assert clave == otra
+    assert clave.startswith("cuarentena:bdns:rechazo_del_almacen:")
+    assert len(clave.rsplit(":", 1)[1]) == avisos.LARGO_DE_LA_HUELLA
+    assert avisos.detalle_de_la_clave("fechaConcesion") == "fechaConcesion"
+    assert avisos.detalle_de_la_clave("id_persona vale 5") != "id_persona vale 5"
+
+
 def test_incoherentes_por_nif_y_por_niveles():
     assert avisos.organos_incoherentes([("S2800001A", ("E1", "L2"))]) == {
         "organo_incoherente:S2800001A"
     }
     assert avisos.convocantes_incoherentes([("ESTADO / MINISTERIO / (ausente)", ("E1", "E2"))]) == {
         "convocante_incoherente:ESTADO / MINISTERIO / (ausente)"
+    }
+
+
+def test_los_incoherentes_de_la_corrida_anterior_por_fuente():
+    anteriores = frozenset({
+        "organo_incoherente:S2800001A", "convocante_incoherente:A / B / C",
+        "dead_letter:boe:2026-11-01",
+    })
+    assert avisos.incoherentes_anteriores("boe", anteriores) == {"organo_incoherente:S2800001A"}
+    assert avisos.incoherentes_anteriores("bdns", anteriores) == {
+        "convocante_incoherente:A / B / C"
     }
 
 
@@ -86,6 +115,11 @@ def test_fallos_en_serie_desde_dos_dias_de_la_misma_clase():
     assert avisos.fallos_en_serie("bdns", errores) == {"fallos_en_serie:bdns:ConnectError"}
     assert avisos.fallos_en_serie("boe", ["ReadTimeout: a"]) == set()
     assert avisos.fallos_en_serie("boe", [None, None]) == set()
+
+
+def test_fallos_en_serie_de_psycopg_por_la_clase_sin_el_sqlstate():
+    errores = ["CheckViolation (sqlstate 23514)", "CheckViolation (sqlstate 23514)"]
+    assert avisos.fallos_en_serie("bdns", errores) == {"fallos_en_serie:bdns:CheckViolation"}
 
 
 def test_las_claves_de_un_paso():
@@ -151,6 +185,12 @@ def test_el_aviso_no_pasa_de_400_caracteres_y_dice_cuantos_quedan():
     mostradas = texto.split("nuevos: ", 1)[1].split(" y ")[0].split(", ")
     assert texto.endswith(f" y {84 - len(mostradas)} más.")
     assert mostradas == [a.clave for a in nuevos[: len(mostradas)]]
+
+
+def test_el_aviso_de_una_corrida_sin_terminar_no_dice_si_tiene_fila():
+    texto = avisos.texto_sin_terminar("CheckViolation (sqlstate 23514)")
+    assert texto.startswith("boe-agent: una corrida no terminó, acabó por CheckViolation")
+    assert len(texto) <= avisos.LARGO_DEL_AVISO
 
 
 def test_una_clave_que_no_cabe_remite_al_informe():

@@ -117,6 +117,16 @@ def test_ultima_proyeccion_terminada_salta_la_que_no_acabo(conexion_migrada):
     assert corridas.ultima_proyeccion_terminada(conn, fuente="boe") is None
 
 
+def test_primera_empezada_en_es_la_mas_vieja_sea_cual_sea_su_resultado(conexion_migrada):
+    conn = conexion_migrada
+    assert corridas.primera_empezada_en(conn) is None
+    _registrar(conn, _corrida(empezada_en=EMPEZADA))
+    _registrar(conn, _corrida(empezada_en=EMPEZADA - timedelta(hours=2),
+                              resultado=corridas.RECHAZADA))
+    _registrar(conn, _corrida(empezada_en=EMPEZADA + timedelta(hours=2)))
+    assert corridas.primera_empezada_en(conn) == EMPEZADA - timedelta(hours=2)
+
+
 def test_sin_proyectar_es_el_de_la_fila_mas_nueva(conexion_migrada):
     conn = conexion_migrada
     _registrar(conn, _corrida(), _fuente("bdns", sin_proyectar=("2026-11-01",)))

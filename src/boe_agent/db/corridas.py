@@ -185,6 +185,19 @@ def ultima_proyeccion_terminada(conn: psycopg.Connection, *, fuente: str) -> dat
     return fila[0] if fila else None
 
 
+def primera_empezada_en(conn: psycopg.Connection) -> datetime | None:
+    """`empezada_en` de la corrida más vieja, sea cual sea su resultado, o
+    `None` si no hay ninguna.
+
+    Por qué: mientras ninguna proyección de una fuente terminó, lo que las
+    primeras corridas trajeron a L0 sólo se encuentra leyendo desde la primera
+    de ellas; leer desde la corrida de hoy perdería los días que una corrida
+    anterior trajo y no llegó a proyectar."""
+    fila = conn.execute("SELECT min(empezada_en) FROM corrida").fetchone()
+    assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+    return fila[0]
+
+
 def sin_proyectar(conn: psycopg.Connection, *, fuente: str) -> tuple[str, ...]:
     """Los días por proyectar de la fila más nueva de la fuente; `()` si no hay
     ninguna. Cada fila lleva la lista entera hacia delante, así que la más

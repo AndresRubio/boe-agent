@@ -16,9 +16,10 @@ rechazada (`corridas.avisos_anteriores`).
 
 Invariantes:
 - Una clave no lleva datos de una persona: nombra un día, una clase, una
-  causa de cuarentena (BDNS con su `detalle`, que nombra un campo; el BOE sin
-  él, que puede llevar un NIF), el NIF de un órgano o de un organismo `Q`, o
-  los niveles de un convocante (diseño T2 §2.1).
+  causa de cuarentena (BDNS con su `detalle` cuando es el nombre de un campo,
+  y si no con una huella del `detalle`; el BOE sin él, que puede llevar un
+  NIF), el NIF de un órgano o de un organismo `Q`, o los niveles de un
+  convocante (diseño T2 §2.1).
 - Ni las claves ni el texto de `aviso.txt` llevan el mensaje de una excepción:
   sólo su clase.
 
@@ -26,6 +27,8 @@ Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
 (§2.6, la tabla de avisos y el paso 13; §11, puntos 7, 8 y 13).
 """
 
+import hashlib
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -49,6 +52,17 @@ CORRIDAS_DE_UNA_PARADA_REPETIDA = 3
 #: Los días cerrados con la misma clase que hacen unos fallos en serie.
 MINIMO_DE_FALLOS_EN_SERIE = 2
 
+#: Un `detalle` de cuarentena de BDNS que es el nombre de un campo
+#: (`codConcesion`, `instrumento`) y puede ir tal cual en una clave.
+_DETALLE_QUE_ES_UN_CAMPO = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,59}")
+
+#: Los caracteres de la huella de un `detalle` que no es un campo.
+LARGO_DE_LA_HUELLA = 8
+
+#: El prefijo de los incoherentes que recomputa cada fuente: convocantes con
+#: BDNS, órganos con el BOE.
+_PREFIJO_DE_INCOHERENTES = {"bdns": "convocante_incoherente:", "boe": "organo_incoherente:"}
+
 
 @dataclass(frozen=True)
 class Aviso:
@@ -59,10 +73,26 @@ class Aviso:
     nuevo: bool
 
 
+def detalle_de_la_clave(detalle: str) -> str:
+    """`detalle` tal cual si es el nombre de un campo; si no, los
+    `LARGO_DE_LA_HUELLA` primeros caracteres hexadecimales de su sha256.
+
+    Por qué: la mayoría de los `detalle` de BDNS nombran un campo, pero alguno
+    lleva un valor (`id_persona vale N`) o, en el rechazo del almacén, el
+    mensaje de PostgreSQL. La huella es estable: el mismo `detalle` da la misma
+    clave en cada corrida, así que la regla de lo nuevo sigue valiendo."""
+    if _DETALLE_QUE_ES_UN_CAMPO.fullmatch(detalle):
+        return detalle
+    return hashlib.sha256(detalle.encode("utf-8")).hexdigest()[:LARGO_DE_LA_HUELLA]
+
+
 def cuarentenas_bdns(causas: Iterable[concesiones_versionadas.CausaAbierta]) -> dict[str, bool]:
     """`cuarentena:bdns:<invariante>:<detalle>` de cada causa abierta, con su
-    `nueva`."""
-    return {f"cuarentena:bdns:{c.invariante}:{c.detalle}": c.nueva for c in causas}
+    `nueva`; el `detalle` pasa por `detalle_de_la_clave`."""
+    return {
+        f"cuarentena:bdns:{c.invariante}:{detalle_de_la_clave(c.detalle)}": c.nueva
+        for c in causas
+    }
 
 
 def cuarentenas_boe(causas: Iterable[contratos.CausaAbierta]) -> dict[str, bool]:
@@ -82,6 +112,15 @@ def convocantes_incoherentes(incoherentes: Iterable[tuple[str, tuple[str, ...]]]
     """`convocante_incoherente:<niveles>` de cada convocante de
     `ResultadoConvocantes.incoherentes`."""
     return {f"convocante_incoherente:{niveles}" for niveles, _codigos in incoherentes}
+
+
+def incoherentes_anteriores(fuente: str, anteriores: Iterable[str]) -> set[str]:
+    """Las claves de incoherentes de `fuente` (convocantes de BDNS, órganos del
+    BOE) que estaban en `anteriores`. Las repite una corrida cuyo recomputo de
+    esa dimensión no corrió: no sabe nada nuevo de ellas, y callarlas las haría
+    volver como nuevas el día siguiente."""
+    prefijo = _PREFIJO_DE_INCOHERENTES[fuente]
+    return {clave for clave in anteriores if clave.startswith(prefijo)}
 
 
 def q_sin_clasificar(organismos: Iterable[OrganismoSinTipo], fuera: frozenset[str]) -> set[str]:
@@ -121,8 +160,10 @@ def fallos_en_serie(fuente: str, errores: Iterable[str | None]) -> set[str]:
     """`fallos_en_serie:<fuente>:<Clase>` de cada clase que cerró al menos
     `MINIMO_DE_FALLOS_EN_SERIE` días `fallido` o `dead_letter` en las pasadas
     de esta corrida. `errores` son los `ultimo_error` de esos días; de cada uno
-    sólo cuenta la clase (`cola.nombre_de_la_causa`)."""
-    clases = Counter(cola.nombre_de_la_causa(error) for error in errores)
+    sólo cuenta la clase (`cola.nombre_de_la_causa`, cortada también antes de
+    ` (`, que es como `cola.texto_del_fallo` añade el SQLSTATE de psycopg)."""
+    clases = Counter(
+        cola.nombre_de_la_causa(error).split(" (", 1)[0] for error in errores)
     return {
         f"fallos_en_serie:{fuente}:{clase}"
         for clase, dias in clases.items()
@@ -193,11 +234,17 @@ def texto(corrida_id: int | None, resultado: str, avisos: Sequence[Aviso]) -> st
     return f"{cabeza}; la lista está en el informe de la corrida."
 
 
-def texto_sin_fila(motivo: str) -> str:
-    """El texto de `aviso.txt` de una corrida que acabó sin escribir su fila,
-    por `motivo` (la clase de la excepción, o la clase y el SQLSTATE de un
-    `psycopg.Error`).
+def texto_sin_terminar(motivo: str) -> str:
+    """El texto de `aviso.txt` de una corrida que no terminó, por `motivo` (la
+    clase de la excepción, o la clase y el SQLSTATE de un `psycopg.Error`).
+
+    No dice si la corrida llegó a escribir su fila: una excepción después de
+    `registrar` (al escribir el informe, por ejemplo) la deja escrita, y una
+    anterior no. La tabla `corrida` lo dice.
 
     Por qué existe: sin él el envoltorio publicaría el aviso de la corrida
     anterior, vacío si aquélla quedó al día, y el dueño no sabría nada."""
-    return f"boe-agent: corrida sin fila; acabó por {motivo}. El registro de la corrida dice dónde."
+    return (
+        f"boe-agent: una corrida no terminó, acabó por {motivo}; la tabla corrida "
+        f"dice si llegó a escribir su fila y el registro, dónde."
+    )
