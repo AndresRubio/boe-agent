@@ -83,7 +83,8 @@ Every command applies pending migrations first, **except `--completitud`,
 exit 3. Read-only means *the database*:
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
-names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff and mypy in one
+names its code and says why, as `# noqa: B023 -- why` or `# type: ignore[arg-type]  # why`
+(mypy rejects other text after the bracket; `tests/guardas/test_supresiones.py` checks both). CI (`.github/workflows/comprobaciones.yml`) runs ruff and mypy in one
 job, the offline suite split across parallel jobs and the AWS suite in another, on every push and
 pull request.
 

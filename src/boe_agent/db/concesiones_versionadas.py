@@ -1972,7 +1972,7 @@ def _entero(valor: object) -> int | None:
     try:
         # `valor` es lo que venga de la fila; si `int` no lo acepta lanza
         # `TypeError`, que es justo lo que se atrapa abajo.
-        return int(valor)  # type: ignore[call-overload]
+        return int(valor)  # type: ignore[call-overload]  # `int` no tipa un `object`; lo que no convierte lanza y se atrapa abajo
     except (TypeError, ValueError):
         return None
 

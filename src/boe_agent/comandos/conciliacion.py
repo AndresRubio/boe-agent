@@ -48,7 +48,7 @@ import psycopg
 from boe_agent.db import concesiones_versionadas
 # CeldaRetenida, TotalL1 y nombre_de_la_poblacion_retenida se reexportan: los tests
 # de la conciliación las importan de aquí.
-from boe_agent.db.concesiones_versionadas import (  # noqa: F401
+from boe_agent.db.concesiones_versionadas import (  # noqa: F401 -- tres se reexportan, como dice el comentario de arriba
     CeldaRetenida,
     RetencionCuarentena,
     TotalL1,

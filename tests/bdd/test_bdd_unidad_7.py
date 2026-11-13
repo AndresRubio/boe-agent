@@ -596,7 +596,7 @@ def _cuando_se_corre_el_mandato(contexto, conexion_bd, monkeypatch, capsys, marc
     except SystemExit as salida:
         contexto["codigo"] = salida.code
         contexto["excepcion"] = None
-    except Exception as exc:  # noqa: BLE001 -- el escenario juzga cuál llegó
+    except Exception as exc:  # el escenario juzga cuál llegó
         contexto["codigo"] = None
         contexto["excepcion"] = exc
     else:

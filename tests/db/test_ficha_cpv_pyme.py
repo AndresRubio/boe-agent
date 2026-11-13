@@ -14,7 +14,7 @@ import pytest
 from boe_agent.comandos import ficha as comando
 from boe_agent.db.ficha import leer_ficha
 # `conn` y `sembrada` son fixtures: importarlas las registra en este módulo.
-from tests.db.test_cpv_pyme_paginas import (  # noqa: F401
+from tests.db.test_cpv_pyme_paginas import (  # noqa: F401 -- `conn` y `sembrada` son fixtures
     A,
     B,
     C,

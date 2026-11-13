@@ -3032,7 +3032,7 @@ class TestElParteDeUnaCorridaParada:
         with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
             # `object()` y no una conexión: `_plan_de_ventanas` sustituye
             # todo lo que tocaría la base, así que nunca se usa.
-            proyectar(object(), self.DESDE, self.HASTA)  # type: ignore[arg-type]
+            proyectar(object(), self.DESDE, self.HASTA)  # type: ignore[arg-type]  # `object()` hace de conexión y nunca se usa
         return excinfo.value
 
     def test_el_mensaje_nombra_la_ventana_en_la_que_se_paro_y_no_otra(self, monkeypatch):

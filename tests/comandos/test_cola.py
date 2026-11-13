@@ -817,6 +817,32 @@ class TestPararTrasFallidos:
         ]
         assert pasada.cortada is False
 
+    def test_un_dia_devuelto_no_cuenta_en_la_racha(self, conexion_bd):
+        """Dos días cortados y un bloqueo en el tercero: el tercero vuelve a
+        `pendiente` y no completa la racha de tres. Que tampoco la reinicie no
+        se ve desde fuera: un día sólo se devuelve con el cliente parado o con
+        una parada dura subiendo, y las dos acaban la pasada."""
+        _encolar_cinco_dias(conexion_bd)
+        cortar = _cortar(ENERO_30.isoformat(), ENERO_31.isoformat())
+
+        def alterar(peticion, cuerpo):
+            if peticion.ventana == FEBRERO_1.isoformat():
+                return httpx.Response(200, content=b"<html>Rechazada</html>")
+            return cortar(peticion, cuerpo)
+
+        fuente = fuente_con(CINCO_DIAS)
+        fuente.alterar = alterar
+        with _cliente_de(fuente) as cliente:
+            pasada = cola.procesar(
+                conexion_bd, cliente, fuente="bdns", maximo=None, parar_tras_fallidos=3
+            )
+
+        assert pasada.cerradas == (("2026-01-30", "fallido"), ("2026-01-31", "fallido"))
+        assert pasada.devueltas == ("2026-02-01",)
+        assert pasada.parada is not None
+        assert pasada.parada.motivo == PARADA_POR_BLOQUEO
+        assert pasada.cortada is False
+
     def test_sin_parar_tras_fallidos_nada_cambia(self, conexion_bd):
         _encolar_cinco_dias(conexion_bd)
         fuente = fuente_con(CINCO_DIAS)

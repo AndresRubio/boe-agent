@@ -20,7 +20,7 @@ from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 # `conn` y `sembrada` son fixtures: importarlas las registra en este módulo.
-from tests.db.test_ficha import (  # noqa: F401
+from tests.db.test_ficha import (  # noqa: F401 -- `conn` y `sembrada` son fixtures
     NIF_AMBOS,
     NIF_SOLO_BOE,
     _concesion,
@@ -32,7 +32,7 @@ from tests.db.test_ficha import (  # noqa: F401
 from tests.db.test_cpv_pyme_paginas import A as ALFA
 from tests.db.test_cpv_pyme_paginas import B as BETA
 from tests.db.test_cpv_pyme_paginas import C as CE
-from tests.db.test_cpv_pyme_paginas import sembrada as sembrada_cpv  # noqa: F401
+from tests.db.test_cpv_pyme_paginas import sembrada as sembrada_cpv  # noqa: F401 -- una fixture, registrada al importarla
 from tests.db.test_vistas import (
     _sembrar_concesiones,
     _sembrar_contratos,
