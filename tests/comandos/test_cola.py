@@ -1074,6 +1074,17 @@ class TestRegistroDeEventos:
     def test_un_error_de_psycopg_sin_sqlstate_lleva_solo_la_clase(self):
         assert cola.texto_del_fallo(psycopg.OperationalError("host=db password=x")) == "OperationalError"
 
+    @pytest.mark.parametrize(("ultimo_error", "clase"), [
+        ("CheckViolation (sqlstate 23514)", "CheckViolation"),
+        ("KeyError: 'nombre (x)'", "KeyError"),
+        ("OperationalError", "OperationalError"),
+        (None, ""),
+    ])
+    def test_la_clase_del_error_quita_el_mensaje_y_el_sqlstate(self, ultimo_error, clase):
+        """Revisión final de T2a, 7: la clase sola, tanto de `describir` como
+        de `texto_del_fallo`."""
+        assert cola.clase_del_error(ultimo_error) == clase
+
     def test_un_dia_del_boe_lleva_su_fuente(self, correr, conexion_bd):
         fuente = BoeFalso()
         fuente.publica(EL_2, 2)

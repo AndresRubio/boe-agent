@@ -17,7 +17,7 @@ Invariantes:
 - Ningún motivo, recuento ni evento lleva el mensaje de una excepción: un
   `psycopg.Error` va como su clase y su SQLSTATE (`cola.texto_del_fallo`) y
   cualquier otra como su clase.
-- No importa `db/escritura` ni `migraciones.aplicar`.
+- No llama a `db/escritura` ni a `migraciones.aplicar`.
 
 Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
 (§1.9, §2.6 pasos 8 a 10, §4 DT2-5 y DT2-10).
@@ -27,41 +27,24 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, Protocol
+from typing import Any
 
 import psycopg
 from psycopg import sql
 
-# Un módulo de `comandos/` importa aquí a tres comandos hermanos, como `cola`
-# importa a los barridos: `AGENTS.md` prohíbe que alguien de DEBAJO importe
-# `comandos/`. `proyeccion` y `proyeccion_boe` proyectan un día de cada libro;
-# `cola` aporta el texto de un fallo y la clase al principio de un motivo;
-# `avisos_de_corrida`, las claves de los incoherentes.
-from boe_agent.comandos import avisos_de_corrida, cola, proyeccion, proyeccion_boe
-from boe_agent.db import (
-    concesiones_versionadas,
-    contratos,
-    corridas,
-    documentos_integros,
-    paginas_redactadas,
-)
+# Un módulo de `comandos/` importa aquí a cuatro comandos hermanos, como
+# `cola` importa a los barridos: `AGENTS.md` prohíbe que alguien de DEBAJO
+# importe `comandos/`. `fuentes_de_corrida` dice qué proyecta, qué recomputa y
+# qué cuenta cada fuente; `proyeccion_boe` aporta la excepción de un día entero
+# en cuarentena; `cola`, el texto de un fallo y la clase al principio de un
+# motivo; `avisos_de_corrida`, las claves de los incoherentes.
+from boe_agent.comandos import avisos_de_corrida, cola, proyeccion_boe
+from boe_agent.comandos.fuentes_de_corrida import POR_NOMBRE, FuenteDeCorrida
 from boe_agent.db import convocantes as db_convocantes
-from boe_agent.db import entidades as db_entidades
+from boe_agent.db import corridas
 from boe_agent.db import organos as db_organos
-from boe_agent.db import rutas as db_rutas
 from boe_agent.dominio.errores import ParadaDura
 from boe_agent.parseo.concesiones import TaxonomiaInstrumentosVacia
-
-#: El libro de cada fuente, como lo nombra el aviso `menguada:<libro>`.
-LIBROS = {"bdns": "concesiones", "boe": "contratos"}
-
-#: La tabla versionada de cada libro, cuyas filas vigentes cuenta la puerta.
-_TABLAS_VIGENTES = {"bdns": concesiones_versionadas.TABLA, "boe": contratos.TABLA}
-
-#: El campo del resumen de cada proyección con las filas vigentes que cerró a
-#: propósito: lápidas de BDNS y contratos retirados del BOE. La puerta las
-#: descuenta (diseño T2 §2.6, paso 10).
-_CERRADAS_DEL_RESUMEN = {"bdns": "lapidas", "boe": "retirados"}
 
 #: Por qué sigue un día en `sin_proyectar` cuando su fuente no proyectó.
 MOTIVO_SIN_PROYECCION = "la fuente no proyectó en esta corrida"
@@ -135,17 +118,10 @@ class Recomputo:
     incoherentes: frozenset[str] | None
 
 
-def _proyector(nombre: str) -> Callable[[psycopg.Connection, date, date], dict]:
-    """El `proyectar` del libro de `nombre`, leído al llamar (las pruebas lo
-    sustituyen en su módulo)."""
-    return proyeccion.proyectar if nombre == "bdns" else proyeccion_boe.proyectar
-
-
-def _tocadas(conn: psycopg.Connection, nombre: str, desde: datetime) -> list[str]:
-    """Las ventanas de L0 de `nombre` con algo guardado desde `desde`. Deshace
+def _tocadas(conn: psycopg.Connection, fuente: FuenteDeCorrida, desde: datetime) -> list[str]:
+    """Las ventanas del L0 de `fuente` con algo guardado desde `desde`. Deshace
     la lectura. No sale a la red."""
-    almacen = paginas_redactadas if nombre == "bdns" else documentos_integros
-    return leer(conn, lambda: almacen.ventanas_tocadas(conn, desde=desde))
+    return leer(conn, lambda: fuente.ventanas_tocadas(conn, desde))
 
 
 def _sumar(cuentas: dict[str, int], resumen: Mapping[str, Any] | None) -> None:
@@ -176,6 +152,7 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
 
     Transacción: cada día confirma la suya; las lecturas se deshacen. No sale
     a la red."""
+    fuente = POR_NOMBRE[nombre]
     anteriores = sin_proyectar_antes(conn, nombre)
     corte = reloj_de_la_base(conn)
     desde = (
@@ -183,9 +160,16 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
         or leer(conn, lambda: corridas.primera_empezada_en(conn))
         or empezada_en
     )
-    dias = sorted(set(_tocadas(conn, nombre, desde)) | set(anteriores))
+    dias = sorted(set(_tocadas(conn, fuente, desde)) | set(anteriores))
     sin_proyectar: dict[str, str] = {}
     cuentas: dict[str, int] = {}
+
+    def no_alcanzados(desde_el: int, exc: Exception) -> None:
+        """Deshace el día que acabó la proyección y deja por proyectar ése y
+        los que no alcanzó, con la clase de `exc`."""
+        conn.rollback()
+        sin_proyectar.update(
+            (resto, f"no alcanzado: {type(exc).__name__}") for resto in dias[desde_el:])
 
     def acabada(*, parada_dura: str | None = None,
                 paso_fallido: tuple[str, str] | None = None) -> Proyeccion:
@@ -193,7 +177,7 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
             corte=corte,
             terminada=parada_dura is None and paso_fallido is None,
             sin_proyectar=sin_proyectar,
-            cerradas=cuentas.get(_CERRADAS_DEL_RESUMEN[nombre], 0),
+            cerradas=cuentas.get(fuente.cerradas_del_resumen, 0),
             parada_dura=parada_dura,
             paso_fallido=paso_fallido,
             cuentas=cuentas,
@@ -202,16 +186,12 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
     for indice, dia in enumerate(dias):
         un_dia = date.fromisoformat(dia)
         try:
-            resumen = _proyector(nombre)(conn, un_dia, un_dia)
+            resumen = fuente.proyectar(conn, un_dia, un_dia)
         except ParadaDura as exc:
-            conn.rollback()
-            sin_proyectar.update(
-                (resto, f"no alcanzado: {type(exc).__name__}") for resto in dias[indice:])
+            no_alcanzados(indice, exc)
             return acabada(parada_dura=type(exc).__name__)
         except TaxonomiaInstrumentosVacia as exc:
-            conn.rollback()
-            sin_proyectar.update(
-                (resto, f"no alcanzado: {type(exc).__name__}") for resto in dias[indice:])
+            no_alcanzados(indice, exc)
             return acabada(paso_fallido=("proyeccion", type(exc).__name__))
         except proyeccion_boe.DiaEnteroEnCuarentena as exc:
             # El día se confirmó antes de que saltara la guarda: lo que retiró
@@ -230,23 +210,6 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
     return acabada()
 
 
-class _Reparto(Protocol):
-    """Lo que devuelve un recomputo: un `NamedTuple` con sus recuentos."""
-
-    def _asdict(self) -> dict[str, Any]: ...
-
-
-def _recomputos(nombre: str) -> tuple[tuple[str, Callable[[psycopg.Connection], _Reparto]], ...]:
-    """Los recomputos de las dimensiones del libro de `nombre`, en orden, cada
-    uno con el nombre de su paso. Se leen al llamar (las pruebas los
-    sustituyen en su módulo)."""
-    if nombre == "bdns":
-        return (("entidades", db_entidades.proyectar_entidades),
-                ("convocantes", db_convocantes.proyectar_convocantes),
-                ("rutas", db_rutas.clasificar_rutas))
-    return (("organos", db_organos.proyectar_organos),)
-
-
 def recomputar_fuente(conn: psycopg.Connection, nombre: str) -> Recomputo:
     """Recomputa las dimensiones del libro de `nombre`, cada una seguida de su
     `commit` (diseño T2 §2.6, paso 9). Una `ParadaDura` acaba la fuente; otra
@@ -259,7 +222,7 @@ def recomputar_fuente(conn: psycopg.Connection, nombre: str) -> Recomputo:
     incoherentes: frozenset[str] | None = None
     parada_dura: str | None = None
     paso_fallido: tuple[str, str] | None = None
-    for paso, recomputo in _recomputos(nombre):
+    for paso, recomputo in POR_NOMBRE[nombre].recomputos:
         empieza = time.monotonic()
         try:
             resultado = recomputo(conn)
@@ -296,7 +259,7 @@ def _contar_vigentes(conn: psycopg.Connection, tabla: str) -> int:
 
 def vigentes(conn: psycopg.Connection) -> dict[str, int]:
     """Las filas vigentes de cada libro, por fuente. No sale a la red."""
-    return {nombre: _contar_vigentes(conn, tabla) for nombre, tabla in _TABLAS_VIGENTES.items()}
+    return {nombre: _contar_vigentes(conn, f.tabla_vigente) for nombre, f in POR_NOMBRE.items()}
 
 
 def menguadas(cerradas: Mapping[str, int], antes: Mapping[str, int],
@@ -305,6 +268,6 @@ def menguadas(cerradas: Mapping[str, int], antes: Mapping[str, int],
     sus proyecciones cerraron a propósito (`cerradas`, por fuente; diseño T2
     §2.6, paso 10). No toca la base."""
     return [
-        libro for nombre, libro in LIBROS.items()
+        f.libro for nombre, f in POR_NOMBRE.items()
         if despues[nombre] < antes[nombre] - cerradas.get(nombre, 0)
     ]

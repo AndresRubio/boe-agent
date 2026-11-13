@@ -3,8 +3,11 @@
 son nuevos y el texto de `aviso.txt`. Sin base ni red: las filas se construyen
 aquí con los tipos que devuelven los lectores de `db/`."""
 
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
+
+import pytest
 
 from boe_agent.comandos import avisos_de_corrida as avisos
 from boe_agent.comandos.avisos_de_corrida import Aviso
@@ -57,6 +60,32 @@ def test_un_detalle_que_no_es_un_campo_va_como_huella():
     assert len(clave.rsplit(":", 1)[1]) == avisos.LARGO_DE_LA_HUELLA
     assert avisos.detalle_de_la_clave("fechaConcesion") == "fechaConcesion"
     assert avisos.detalle_de_la_clave("id_persona vale 5") != "id_persona vale 5"
+
+
+@pytest.mark.parametrize("detalle", [
+    "_interno",                 # empieza por un guion bajo
+    "beneficiario.nif",         # lleva un punto
+    "c" * 60,                   # sesenta caracteres, el máximo
+    "anualidad2024",            # cuatro cifras seguidas no son un identificador
+])
+def test_un_campo_va_tal_cual(detalle):
+    """Revisión final, 1: cada rama de la regla de un campo, del lado que
+    deja pasar."""
+    assert avisos.detalle_de_la_clave(detalle) == detalle
+
+
+@pytest.mark.parametrize("detalle", [
+    "2024anualidad",            # empieza por una cifra
+    "c" * 61,                   # uno más que el máximo
+    "X1234567L",                # un NIE
+    "campo12345",               # cinco cifras seguidas
+])
+def test_lo_que_no_es_un_campo_va_como_huella(detalle):
+    """Revisión final, 1: cada rama de la regla de un campo, del lado que
+    pide huella. Un NIE tiene forma de campo y no puede ir en una clave."""
+    huella = avisos.detalle_de_la_clave(detalle)
+    assert huella != detalle
+    assert len(huella) == avisos.LARGO_DE_LA_HUELLA
 
 
 def test_incoherentes_por_nif_y_por_niveles():
@@ -188,8 +217,13 @@ def test_el_aviso_no_pasa_de_400_caracteres_y_dice_cuantos_quedan():
 
 
 def test_el_aviso_de_una_corrida_sin_terminar_no_dice_si_tiene_fila():
+    """No sabe si `registrar` llegó a confirmar: no da número de corrida ni
+    dice "sin fila", y remite a la tabla."""
     texto = avisos.texto_sin_terminar("CheckViolation (sqlstate 23514)")
     assert texto.startswith("boe-agent: una corrida no terminó, acabó por CheckViolation")
+    assert "sin fila" not in texto
+    assert re.search(r"corrida \d", texto) is None
+    assert "la tabla corrida dice si llegó a escribir su fila" in texto
     assert len(texto) <= avisos.LARGO_DEL_AVISO
 
 

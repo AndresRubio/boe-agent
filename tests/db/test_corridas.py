@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from psycopg import errors
 
+from boe_agent.comandos.fuentes_de_corrida import FUENTES
 from boe_agent.db import corridas
 from boe_agent.db.conexion import conectar
 from boe_agent.db.corridas import Corrida, CorridaFuente
@@ -184,3 +185,6 @@ def test_las_constantes_son_los_check_de_0042(conexion_migrada):
         corridas.AL_DIA, corridas.INCOMPLETA, corridas.FALLIDA,
         corridas.PARADA_DURA, corridas.RECHAZADA,
     )
+    assert literales(definicion("corrida_fuente_fuente_en_el_conjunto")) == set(FUENTES)
+    # `aws` es de T3; la tubería de T2 sólo escribe `mac`.
+    assert corridas.MAQUINA_MAC in literales(definicion("corrida_maquina_en_el_conjunto"))

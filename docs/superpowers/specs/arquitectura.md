@@ -53,9 +53,10 @@ that bakes the chat prompt, DW-19),
 arguments, reading `BOE_AGENT_DSN`, `BOE_TUBERIA_IMAGEN` and `BOE_TUBERIA_DATOS`. It plans each
 source's window, fills L0 under a request cap, projects what L0 moved, recomputes the
 dimensions, writes one `corrida` row and one per source, and refuses with exit 2 on a schema
-`migraciones.estado` does not expect). Two modules without a `__main__` serve it, as
+`migraciones.estado` does not expect). Three modules without a `__main__` serve it, as
 `comandos.registro` serves the others: `comandos/proyeccion_de_corrida` (the projection and
-the recomputes of a run) and `comandos/avisos_de_corrida` (the warning keys and `aviso.txt`).
+the recomputes of a run), `comandos/avisos_de_corrida` (the warning keys and `aviso.txt`) and
+`comandos/fuentes_de_corrida` (one frozen record per source with what the run knows of it).
 
 > *Until 2026-09-23 this paragraph read "**fifteen of them**" and the list stopped at
 > `comandos.metricas` (15). Unit O1 added `comandos.cola` (16) the same day and never

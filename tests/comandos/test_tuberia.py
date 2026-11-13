@@ -676,6 +676,30 @@ def test_un_paso_que_falla_al_planear_es_paso_fallido_con_su_fila(conn, correr, 
     assert "marca-del-plan" not in json.dumps(_corrida(conn, informe.corrida_id), default=str)
 
 
+def test_un_plan_de_bdns_que_falla_no_da_la_semanal_por_hecha(conn, correr, monkeypatch):
+    """Revisión final de T2a, P3: si `extremos` falla al planear BDNS, la
+    pasada profunda se queda sin rango, y la semanal no cuenta como hecha
+    aunque la reapertura y las taxonomías salieran bien."""
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
+    real = db_cola.extremos
+
+    def extremos(conn_, *, fuente):
+        if fuente == "bdns":
+            raise RuntimeError("marca-de-extremos")
+        return real(conn_, fuente=fuente)
+
+    monkeypatch.setattr(db_cola, "extremos", extremos)
+    taxos = Taxonomias()
+
+    informe = correr(Fabrica(FuenteFalsa(), _boe_tranquilo("2026-11-10", "2026-11-12")),
+                     taxonomias_=taxos)
+
+    assert "paso_fallido:bdns:plan:RuntimeError" in _claves(informe)
+    assert taxos.llamadas == 1
+    assert _corrida(conn, informe.corrida_id)["semanal"] is False
+
+
 # --- La proyección ---------------------------------------------------------
 
 

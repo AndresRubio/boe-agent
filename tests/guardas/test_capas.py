@@ -309,7 +309,11 @@ class TestLaTuberiaNoAplicaMigraciones:
     `migraciones.estado` y no aplica nada, así que no importa `db/escritura`
     (que aplica al abrir) ni el nombre `migraciones.aplicar`. Es más estrecha
     que prohibir `escritura` a medio `src/`: los doce comandos que escriben la
-    importan en su `_main`."""
+    importan arriba del módulo, y la tubería la carga a través de ellos.
+
+    Una llamada como atributo, `migraciones.aplicar(...)`, no pasa por un
+    import del nombre: la marca `_quien_llama_a_aplicar`, en
+    `TestSoloEscrituraAplicaMigraciones`."""
 
     PROHIBIDOS = ("boe_agent.db.escritura", "boe_agent.db.migraciones.aplicar")
 

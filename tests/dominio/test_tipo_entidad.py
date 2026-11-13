@@ -335,7 +335,7 @@ class TestLosQueQuedanFuera:
             "nif,nombre_observado,nota\nQ1111111A,UNO,porque\nQ2222222B,DOS,porque\n",
             encoding="utf-8",
         )
-        assert organismos_fuera(ruta) == frozenset({"Q1111111A", "Q2222222B"})
+        assert organismos_fuera(ruta=ruta) == frozenset({"Q1111111A", "Q2222222B"})
 
     def test_cada_fila_es_un_q_con_su_motivo(self):
         for fila in _filas_fuera():

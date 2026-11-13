@@ -2168,10 +2168,10 @@ since the most recent Sunday, it reopens temporary dead letters, loads the taxon
 the queue's first day to 120 days before yesterday. A re-sweep cut short resumes on the next run without
 re-arming its range.
 
-Projection, recompute and the gate. Each source that met no hard stop projects, one day per call, the days L0
-touched since the cutoff of the last finished projection, plus the days the previous run could not project.
-Days it cannot project now are carried in `corrida_fuente.sin_proyectar`. The dimensions are recomputed on
-every run whose projection ran. A run may publish (T2b) when no step failed, no hard stop rose, and current
+Projection, recompute and the gate. Each source whose fill ran without a hard stop projects, one day per call,
+the days L0 touched since the cutoff of the last finished projection, plus the days the previous run could not
+project. Days it cannot project now are carried in `corrida_fuente.sin_proyectar`. A source's dimensions are
+recomputed after every projection that reached its last day. A run may publish (T2b) when no step failed, no hard stop rose, and current
 grants and contracts did not fall by more than the tombstones and withdrawals the projections reported. The
 result is `al_dia` (exit 0), `incompleta`, `fallida` or `parada_dura` (exit 1), or `rechazada` (exit 2).
 Another command holding the lock is exit 3.
@@ -2184,8 +2184,9 @@ with one class, days left unprojected, failed steps, hard stops, a book that shr
 load. `aviso.txt` holds one short paragraph when the run is not `al_dia` or something is new, and is empty
 otherwise. A BDNS quarantine key keeps its `detalle` only when that is a field name; any other detail goes in
 as 8 hex characters of its sha256, because the store's fallback puts PostgreSQL's message in `detalle`.
-`comandos/tuberia.py` is about 900 lines. Projection and recompute live in `comandos/proyeccion_de_corrida.py`
-and the items in `comandos/avisos_de_corrida.py`, two helpers without `__main__`.
+`comandos/tuberia.py` is about 900 lines. Projection and recompute live in `comandos/proyeccion_de_corrida.py`,
+the items in `comandos/avisos_de_corrida.py` and one frozen record per source in `comandos/fuentes_de_corrida.py`,
+three helpers without `__main__`.
 
 The role. `despliegue/rol_tuberia.sql` creates `boe_tuberia`. It reads, inserts and updates rows, executes the
 functions of `public` and the two advisory-lock functions, and cannot create, alter, delete, truncate or
@@ -2194,8 +2195,8 @@ if the role could still create in `public`, write `migracion`, or delete or trun
 `tests/db/test_rol_tuberia.py` runs, as the role, a BDNS queue pass and its projection, a BOE queue pass and
 its projection, the four recomputes and a run row, and checks each refusal.
 
-Departures. Writing the plan changed the design in fifteen places, and building it in six more, all listed in
-the design's new §11. The ones a reader of §2 would miss: `db/cola.extremos` in place of `ultima_ventana`; the
+Departures. Writing the plan changed the design in fifteen places, building it in six more and its final
+review in one, all listed in the design's new §11. The ones a reader of §2 would miss: `db/cola.extremos` in place of `ultima_ventana`; the
 weekly check compares Madrid dates, since tests cannot move the database clock; the deep pass needs the
 taxonomies loaded in the same run; the projection falls back to the oldest run's start when no projection has
 finished; and the role executes `public`'s functions, which PUBLIC loses on the demo copies.
@@ -2205,7 +2206,10 @@ each, and a fix round for tasks 4, 6, 7 and 8. The reviews found that the role r
 named no owner for its default privileges; that no test covered a taxonomy load meeting a block; that a
 quarantine key could carry a psycopg message; that the branches keeping projection days had no tests; and that
 the LEEME gave the first deep pass 678 probes where the code gives about 560. Every mutation the plan names was
-caught (exit 0), and each task's report lists its commands.
+caught (exit 0), and each task's report lists its commands. The final review, on coding standards and on the
+spec, found no blocker. Its fix wave moved each source's knowledge into one record, hashed a field-like
+`detalle` with five digits in a row (a NIE), kept a failed BDNS plan from counting as the week's deep pass,
+and added a step to the LEEME for a first run that dies before writing its row.
 
 Checked on a clone. 5433 was copied into a throwaway `postgres:16` on port 55433 (the verify skill's recipe). On
 it, before `0042`, the command refused with exit 2 and wrote nothing. `abrir()` then applied `0042`,
@@ -2216,7 +2220,7 @@ transports were checked to route there first, so no request left the Mac. The fi
 `fallos_seguidos`, the taxonomies failed so no deep pass, `incompleta`, exit 1, 100 s, of which the `entidades`
 recompute took 74 s. The second run reported the same items and none new.
 
-The offline suite: 5,330 passed (`uv run pytest -n auto`, 137 s, at `0470259` with this section's documents
+The offline suite: 5,343 passed (`uv run pytest -n auto`, 85 s, on `7a2192e` with the final fix wave
 uncommitted). Its warnings come from the BDD tests and FastAPI, as before.
 
 What waits for the owner: the word to merge; then, in `despliegue/LEEME.md` (*La tubería a mano*), a backup

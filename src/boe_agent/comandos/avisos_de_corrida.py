@@ -16,10 +16,10 @@ rechazada (`corridas.avisos_anteriores`).
 
 Invariantes:
 - Una clave no lleva datos de una persona: nombra un día, una clase, una
-  causa de cuarentena (BDNS con su `detalle` cuando es el nombre de un campo,
-  y si no con una huella del `detalle`; el BOE sin él, que puede llevar un
-  NIF), el NIF de un órgano o de un organismo `Q`, o los niveles de un
-  convocante (diseño T2 §2.1).
+  causa de cuarentena (BDNS con su `detalle` cuando es el nombre de un campo
+  sin cinco cifras seguidas, y si no con una huella del `detalle`; el BOE sin
+  él, que puede llevar un NIF), el NIF de un órgano o de un organismo `Q`, o
+  los niveles de un convocante (diseño T2 §2.1).
 - Ni las claves ni el texto de `aviso.txt` llevan el mensaje de una excepción:
   sólo su clase.
 
@@ -33,11 +33,13 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-# Un módulo de `comandos/` importa aquí a un comando hermano, como `tuberia`
-# importa a `cola`: `AGENTS.md` prohíbe que alguien de DEBAJO importe
-# `comandos/`. `cola` aporta `nombre_de_la_causa`, la única lectura de la clase
-# al principio de `ultimo_error`.
+# Un módulo de `comandos/` importa aquí a dos comandos hermanos, como
+# `tuberia` importa a `cola`: `AGENTS.md` prohíbe que alguien de DEBAJO importe
+# `comandos/`. `cola` aporta `clase_del_error`, la única lectura de la clase de
+# un `ultimo_error`; `fuentes_de_corrida`, el prefijo de los incoherentes de
+# cada fuente.
 from boe_agent.comandos import cola
+from boe_agent.comandos.fuentes_de_corrida import BDNS, BOE, POR_NOMBRE
 from boe_agent.db import cola as db_cola
 from boe_agent.db import concesiones_versionadas, contratos, corridas
 from boe_agent.db.entidades import OrganismoSinTipo
@@ -56,12 +58,12 @@ MINIMO_DE_FALLOS_EN_SERIE = 2
 #: (`codConcesion`, `instrumento`) y puede ir tal cual en una clave.
 _DETALLE_QUE_ES_UN_CAMPO = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,59}")
 
+#: Cinco cifras seguidas: con ellas un `detalle` que parece un campo puede ser
+#: un identificador, como el NIE `X1234567L`, y va como huella.
+_CIFRAS_DE_UN_IDENTIFICADOR = re.compile(r"[0-9]{5}")
+
 #: Los caracteres de la huella de un `detalle` que no es un campo.
 LARGO_DE_LA_HUELLA = 8
-
-#: El prefijo de los incoherentes que recomputa cada fuente: convocantes con
-#: BDNS, órganos con el BOE.
-_PREFIJO_DE_INCOHERENTES = {"bdns": "convocante_incoherente:", "boe": "organo_incoherente:"}
 
 
 @dataclass(frozen=True)
@@ -74,14 +76,16 @@ class Aviso:
 
 
 def detalle_de_la_clave(detalle: str) -> str:
-    """`detalle` tal cual si es el nombre de un campo; si no, los
-    `LARGO_DE_LA_HUELLA` primeros caracteres hexadecimales de su sha256.
+    """`detalle` tal cual si es el nombre de un campo sin cinco cifras
+    seguidas; si no, los `LARGO_DE_LA_HUELLA` primeros caracteres
+    hexadecimales de su sha256.
 
     Por qué: la mayoría de los `detalle` de BDNS nombran un campo, pero alguno
     lleva un valor (`id_persona vale N`) o, en el rechazo del almacén, el
     mensaje de PostgreSQL. La huella es estable: el mismo `detalle` da la misma
     clave en cada corrida, así que la regla de lo nuevo sigue valiendo."""
-    if _DETALLE_QUE_ES_UN_CAMPO.fullmatch(detalle):
+    if (_DETALLE_QUE_ES_UN_CAMPO.fullmatch(detalle)
+            and not _CIFRAS_DE_UN_IDENTIFICADOR.search(detalle)):
         return detalle
     return hashlib.sha256(detalle.encode("utf-8")).hexdigest()[:LARGO_DE_LA_HUELLA]
 
@@ -105,13 +109,13 @@ def cuarentenas_boe(causas: Iterable[contratos.CausaAbierta]) -> dict[str, bool]
 
 def organos_incoherentes(incoherentes: Iterable[tuple[str, tuple[str, ...]]]) -> set[str]:
     """`organo_incoherente:<nif>` de cada órgano de `ResultadoOrganos.incoherentes`."""
-    return {f"organo_incoherente:{nif}" for nif, _codigos in incoherentes}
+    return {f"{BOE.prefijo_de_incoherentes}{nif}" for nif, _codigos in incoherentes}
 
 
 def convocantes_incoherentes(incoherentes: Iterable[tuple[str, tuple[str, ...]]]) -> set[str]:
     """`convocante_incoherente:<niveles>` de cada convocante de
     `ResultadoConvocantes.incoherentes`."""
-    return {f"convocante_incoherente:{niveles}" for niveles, _codigos in incoherentes}
+    return {f"{BDNS.prefijo_de_incoherentes}{niveles}" for niveles, _codigos in incoherentes}
 
 
 def incoherentes_anteriores(fuente: str, anteriores: Iterable[str]) -> set[str]:
@@ -119,7 +123,7 @@ def incoherentes_anteriores(fuente: str, anteriores: Iterable[str]) -> set[str]:
     BOE) que estaban en `anteriores`. Las repite una corrida cuyo recomputo de
     esa dimensión no corrió: no sabe nada nuevo de ellas, y callarlas las haría
     volver como nuevas el día siguiente."""
-    prefijo = _PREFIJO_DE_INCOHERENTES[fuente]
+    prefijo = POR_NOMBRE[fuente].prefijo_de_incoherentes
     return {clave for clave in anteriores if clave.startswith(prefijo)}
 
 
@@ -160,10 +164,8 @@ def fallos_en_serie(fuente: str, errores: Iterable[str | None]) -> set[str]:
     """`fallos_en_serie:<fuente>:<Clase>` de cada clase que cerró al menos
     `MINIMO_DE_FALLOS_EN_SERIE` días `fallido` o `dead_letter` en las pasadas
     de esta corrida. `errores` son los `ultimo_error` de esos días; de cada uno
-    sólo cuenta la clase (`cola.nombre_de_la_causa`, cortada también antes de
-    ` (`, que es como `cola.texto_del_fallo` añade el SQLSTATE de psycopg)."""
-    clases = Counter(
-        cola.nombre_de_la_causa(error).split(" (", 1)[0] for error in errores)
+    sólo cuenta la clase (`cola.clase_del_error`)."""
+    clases = Counter(cola.clase_del_error(error) for error in errores)
     return {
         f"fallos_en_serie:{fuente}:{clase}"
         for clase, dias in clases.items()

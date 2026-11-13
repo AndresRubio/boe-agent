@@ -323,6 +323,17 @@ def nombre_de_la_causa(ultimo_error: str | None) -> str:
     return "" if ultimo_error is None else ultimo_error.split(":", 1)[0]
 
 
+def clase_del_error(ultimo_error: str | None) -> str:
+    """La clase sola de `ultimo_error`, o `""`: lo que hay antes de los dos
+    puntos de `describir` y antes del ` (` con que `texto_del_fallo` añade el
+    SQLSTATE de un `psycopg.Error`. No toca la base.
+
+    Por qué aparte de `nombre_de_la_causa`: sus llamadores la usan tal cual
+    (`reabrir_temporales`, el motivo de un día sin proyectar), y agrupar los
+    fallos por clase pide además quitar el SQLSTATE."""
+    return nombre_de_la_causa(ultimo_error).split(" (", 1)[0]
+
+
 def reabrir_temporales(conn: psycopg.Connection, *, fuente: str) -> Reapertura:
     """Reabre los días `dead_letter` de `fuente` cuyo `ultimo_error` empieza
     por un nombre de `CAUSAS_TEMPORALES` (vuelven a `pendiente` con

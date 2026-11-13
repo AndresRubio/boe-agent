@@ -727,7 +727,8 @@ charged before the backup.
 
 The plan ([`2026-11-12-unidad-t2a.md`](../plans/2026-11-12-unidad-t2a.md)) departs from this
 document in fifteen places, each written here in the same commit. None changes `0042`. Building
-it added six more, items 16 to 21, written when T2a was finished.
+it added six more, items 16 to 21, written when T2a was finished, and its final review one more,
+item 22.
 
 1. `db/cola.extremos` returns the oldest and the newest queued day in one query, in place of
    `ultima_ventana`: the weekly deep range needs both.
@@ -772,16 +773,25 @@ it added six more, items 16 to 21, written when T2a was finished.
     of the oldest run in the table (`corridas.primera_empezada_en`, refused runs included), or else
     since this run's start. Without the middle step, days a first run fetched and then lost to a hard
     stop would never be projected. Reading from an old refused run only projects more days, which costs
-    time.
+    time. A first run that dies before writing its row (killed, or an exception escaping before
+    `registrar`) leaves `corrida` empty, so the next run reads L0 only from its own start and never
+    projects the days the dead run fetched; the code leaves that case to the owner, who watches the
+    first run, and `despliegue/LEEME.md` (*La tubería a mano*) says to project those days by hand.
 19. A failure in a step that writes outside a fill pass (`huerfanas`, `plan`, `reapertura`, the deep
     pass's re-arm) is a failed step, `paso_fallido:<fuente>:<paso>:<Clase>`, and the run is recorded
     `fallida`. An exception that still escapes (a read between steps, `registrar` itself) leaves a
     short text in `aviso.txt`, so the wrapper never posts the previous run's notice, and exits 1.
-20. The items live in `comandos/avisos_de_corrida.py` and the run's projection and recompute in
-    `comandos/proyeccion_de_corrida.py`, two helpers without `__main__`, which keeps
+20. The items live in `comandos/avisos_de_corrida.py`, the run's projection and recompute in
+    `comandos/proyeccion_de_corrida.py`, and what the run knows of each source (its book, projector,
+    L0 store, recomputes, closed-rows field and conflict prefix) in one frozen record per source in
+    `comandos/fuentes_de_corrida.py`: three helpers without `__main__`, which keep
     `comandos/tuberia.py` near 900 lines. `organo_incoherente` and `convocante_incoherente` are carried
     from the previous run, not new, when this run's recompute did not run, and `fallos_en_serie` cuts a
     psycopg class at its ` (sqlstate` suffix.
 21. The weekly taxonomy load is skipped when BDNS was blocked earlier the same day (DT2-6), and a
     failed taxonomy load makes the run `incompleta`, not `fallida`: the data the run touched is
     consistent and the next run tries again.
+22. A source's dimensions are recomputed only after a projection that reached its last day
+    (`proyeccion_terminada`), so not after a `TaxonomiaInstrumentosVacia` or a hard stop. Nothing is
+    lost: that run is `fallida` or `parada_dura`, the days it did not reach stay in `sin_proyectar`, and
+    the next run projects them and recomputes.

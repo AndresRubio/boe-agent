@@ -18,10 +18,13 @@ corrida puede publicar (T2b publica), escribe la fila de la corrida y una por
 fuente, el informe por stdout y `aviso.txt` (DT2-11).
 
 Un paso que falla no tumba la corrida: el plan, los huérfanos, la reapertura,
-el re-armado profundo, cada pasada del llenado, cada día de la proyección y
-cada recomputo atrapan su excepción, la deshacen y la apuntan como paso
-fallido de su fuente (`paso_fallido:<fuente>:<paso>:<Clase>`), y la corrida
-queda `fallida` con su fila. Lo que no es un paso (una lectura entre pasos,
+el re-armado profundo, cada pasada del llenado y cada recomputo atrapan su
+excepción, la deshacen y la apuntan como paso fallido de su fuente
+(`paso_fallido:<fuente>:<paso>:<Clase>`), y la corrida queda `fallida` con su
+fila. Un día de la proyección que lanza se deshace y se queda en
+`sin_proyectar` con su clase, que deja la corrida `incompleta` si nada más
+falló (diseño T2 §2.3); sólo una `TaxonomiaInstrumentosVacia` acaba la
+proyección como paso fallido. Lo que no es un paso (una lectura entre pasos,
 `registrar`) acaba la corrida, normalmente sin fila, con la salida 1 de
 `registro.correr`, y `_main` deja en `aviso.txt` la clase para que no se
 publique el aviso de ayer.
@@ -32,14 +35,17 @@ el reloj de la base (`empezada_en` es su `now()`, y `acabada_en` lo pone el
 pruebas o del reloj.
 
 Invariantes:
-- No importa `db/escritura` ni `migraciones.aplicar`: quien aplica `0042` y
-  las que vengan es el dueño.
+- No llama a `db/escritura` ni a `migraciones.aplicar`, ni importa sus
+  nombres: quien aplica `0042` y las que vengan es el dueño. Importarla sí
+  carga `escritura`, a través de `cola`, `taxonomias` y las proyecciones.
 - Una fuente parada no frena a la otra: un bloqueo, el tope, tres días
   fallidos seguidos o una `ParadaDura` acaban el llenado de su fuente, y la
   otra sigue.
-- Ni la salida, ni los eventos, ni las filas, ni `aviso.txt` llevan el
-  mensaje de una excepción: sólo su clase, y un `psycopg.Error` su clase y su
-  SQLSTATE (`cola.texto_del_fallo`).
+- Ni las líneas del informe, ni los eventos, ni las filas, ni `aviso.txt`
+  llevan el mensaje de una excepción: sólo su clase, y un `psycopg.Error` su
+  clase y su SQLSTATE (`cola.texto_del_fallo`). Las líneas que `cola.procesar`
+  imprime en cada pasada son las de T1: una pasada sin nada reclamable enseña
+  el `ultimo_error` de sus días sin cerrar.
 - Una fuente que no proyecta escribe la lista `sin_proyectar` de la fila
   anterior sin tocarla; una que proyecta la escribe entera: lo que no salió
   limpio y lo que no alcanzó (diseño T2 §2.3).
@@ -65,9 +71,11 @@ import psycopg
 # pasada y el cierre de huérfanos; `taxonomias`, la carga de las ocho;
 # `avisos_de_corrida`, las claves de los avisos y `aviso.txt`;
 # `proyeccion_de_corrida`, la proyección, los recomputos y las filas vigentes
-# que cuenta la puerta.
+# que cuenta la puerta; `fuentes_de_corrida`, las fuentes y lo que sabe de
+# cada una.
 from boe_agent.comandos import avisos_de_corrida, cola, proyeccion_de_corrida, taxonomias
 from boe_agent.comandos.avisos_de_corrida import Aviso
+from boe_agent.comandos.fuentes_de_corrida import FUENTES, POR_NOMBRE
 from boe_agent.comandos.proyeccion_de_corrida import leer, motivo, reloj_de_la_base
 from boe_agent.db import (
     cerrojo,
@@ -105,9 +113,6 @@ DIAS_DEL_REBARRIDO = 120
 #: Los días seguidos `fallido` o `dead_letter` que paran una fuente en la
 #: corrida (diseño T2 §9, respuesta 3).
 PARAR_TRAS_FALLIDOS = 3
-
-#: Las fuentes, en el orden en que la corrida las planea y las llena.
-FUENTES = ("bdns", "boe")
 
 #: Por qué una fuente no corrió (`corrida_fuente.omitida`).
 OMITIDA_POR_BLOQUEO = "bloqueo de hoy"
@@ -343,11 +348,12 @@ def _planear(conn: psycopg.Connection, fuente: _Fuente, *, hoy: date, ayer: date
       está vacía, se omite (DT2-6, DT2-7);
     - los días nuevos, del siguiente al más nuevo encolado hasta `ayer`, se
       encolan;
-    - BDNS re-arma `[max(ayer - 119, primera), ayer]` (departure 3);
+    - una fuente con re-barrido diario (BDNS) re-arma
+      `[max(ayer - 119, primera), ayer]` (diseño T2 §11, punto 3);
     - la ventana acaba en `ayer` y empieza en lo más antiguo de: el primer día
-      nuevo, el inicio del re-barrido de BDNS y, para el BOE, su día abierto
-      más antiguo que no está en `dead_letter`. Un BOE sin ninguno de los tres
-      no tiene nada que reclamar: sin ventana y sin omitir.
+      nuevo, el inicio del re-barrido y, para una fuente sin él (el BOE), su
+      día abierto más antiguo que no está en `dead_letter`. Un BOE sin ninguno
+      de los tres no tiene nada que reclamar: sin ventana y sin omitir.
 
     Transacción: las lecturas se deshacen; `encolar` y `rebarrer` confirman la
     suya. No sale a la red."""
@@ -365,7 +371,7 @@ def _planear(conn: psycopg.Connection, fuente: _Fuente, *, hoy: date, ayer: date
     if ultima < ayer:
         cola.encolar(conn, fuente=nombre, desde=ultima + timedelta(days=1), hasta=ayer, hoy=hoy)
         inicios.append(ultima + timedelta(days=1))
-    if nombre == "bdns":
+    if POR_NOMBRE[nombre].rebarrido_diario:
         inicio = max(ayer - timedelta(days=DIAS_DEL_REBARRIDO - 1), primera)
         cola.rebarrer(conn, fuente=nombre, desde=inicio, hasta=ayer, hoy=hoy)
         inicios.append(inicio)
@@ -387,7 +393,7 @@ def _rango_profundo(conn: psycopg.Connection, bdns: _Fuente, ayer: date) -> _Pro
     Por qué se mira al planear, antes de reabrir y de llenar: tras semanas
     apagado, los días nuevos caen dentro del rango y el llenado diario los
     cierra; mirado después, el rango parecería limpio y se re-armaría entero
-    (Review Focus 1). Una reapertura semanal dentro del rango tampoco debe
+    (diseño T2 §4, DT2-16). Una reapertura semanal dentro del rango tampoco debe
     frenar el re-armado."""
     if bdns.primera is None:
         return None
@@ -405,7 +411,8 @@ def _cargar_las_taxonomias(
 ) -> tuple[str | None, int]:
     """Carga las taxonomías con un cliente de BDNS propio. Devuelve la clase de
     la excepción si falló (o `None`) y las peticiones del cliente. Si el cliente
-    se paró por un bloqueo, BDNS queda bloqueada para la corrida (departure 6).
+    se paró por un bloqueo, BDNS queda bloqueada para la corrida (diseño T2
+    §11, punto 6).
 
     Transacción: `cargar` confirma por tabla; ante una excepción se deshace lo
     que quedara a medias. Sale a la red."""
@@ -728,9 +735,10 @@ def correr(
 
     profunda_corrida = False
     if profunda is not None:
-        # Sólo si BDNS llenó sus días recientes sin tropiezo (departure 14) y
-        # las taxonomías cargaron: con ellas falladas la semanal vuelve mañana,
-        # y un rango re-armado cada día volvería a pedir dos años cada día.
+        # Sólo si BDNS llenó sus días recientes sin tropiezo (diseño T2 §11,
+        # punto 14) y las taxonomías cargaron (punto 16): con ellas falladas
+        # la semanal vuelve mañana, y un rango re-armado cada día volvería a
+        # pedir dos años cada día.
         if taxonomias_cargadas and bdns.sin_tropiezos:
             empieza = time.monotonic()
             if not profunda.abierta:
@@ -749,8 +757,11 @@ def correr(
                                "rearmada": profunda_corrida and not profunda.abierta,
                                "corrida": profunda_corrida}
 
+    # Un plan de BDNS que falló deja `primera` sin leer y la pasada profunda
+    # sin rango, no limpia: dar la semanal por hecha saltaría la de la semana.
     semanal = (
-        reabiertas_todas
+        not any(paso == "plan" for paso, _ in bdns.pasos_fallidos)
+        and reabiertas_todas
         and taxonomias_cargadas
         and (profunda is None or (
             profunda_corrida and not _hay_abiertas(conn, "bdns", profunda.desde, profunda.hasta)

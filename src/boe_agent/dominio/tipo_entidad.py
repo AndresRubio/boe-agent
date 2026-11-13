@@ -150,7 +150,7 @@ def cargar_excepciones(*, ruta: Path | None = None) -> dict[str, str]:
     return mapa
 
 
-def organismos_fuera(ruta: Path | None = None) -> frozenset[str]:
+def organismos_fuera(*, ruta: Path | None = None) -> frozenset[str]:
     """Los `nif` de los organismos que quedan fuera de la lista curada a
     propósito, leídos del CSV publicado (o de `ruta`, para los tests).
 
