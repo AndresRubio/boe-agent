@@ -83,8 +83,10 @@ exit 3. Read-only means *the database*:
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
 names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff and mypy in one
-job, the offline suite split across parallel jobs and the AWS suite in another, on every push and
-pull request.
+job, the offline suite split across parallel jobs and the AWS suite in another, on every pull
+request and every push to `main`. A branch without a pull request runs it by hand:
+`gh workflow run comprobaciones --ref <branch>`. Its actions are pinned to commits with a
+`# vX.Y.Z` comment, and Dependabot (`.github/dependabot.yml`) proposes new versions each week.
 
 While developing, run the tests the change implies: the changed module's mirror file
 (`tests/<paquete>/test_<modulo>*.py`), its package before moving on, the smoke layer

@@ -2148,57 +2148,111 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 100. CI's two actions move to Node 24 (T-node20). Built 2026-11-13, branch `claude/t-node20` (cut from `main` `2fd551e`)
+## 100. CI's actions run on Node 24, pinned to commits and kept current by Dependabot (T-node20). Built 2026-11-13, branch `claude/t-node20` (cut from `main` `2fd551e`), pull request 6
 
-The owner pasted the warning every CI run prints: `actions/checkout@v4` and `astral-sh/setup-uv@v6` target
-Node 20, and GitHub forces them onto Node 24. The workflow now uses `actions/checkout@v7` and
-`astral-sh/setup-uv@v10.3.3`. The `action.yml` of each, read at those tags on 2026-11-13, says
-`using: node24`. This closes T-node20 in `pendientes.md`. §99 is T2a, on branch `claude/t2`, which was not
-merged when this section was written.
+The owner pasted the warning every CI run printed: `actions/checkout@v4` and `astral-sh/setup-uv@v6` target
+Node 20, and GitHub forces them onto Node 24. The workflow now uses checkout v7.0.1 and setup-uv v10.3.3, and
+the `action.yml` of each says `using: node24`. This closes T-node20 in `pendientes.md`. §99 is T2a, on branch
+`claude/t2` (pull request 5), which was not merged when this section was written.
 
-setup-uv has tagged no major version since its v8.0.0. From that release on, its releases are immutable and
-carry only the full version, so `@v8` or `@v10` does not resolve. Its old `v7` tag runs on Node 24 too, and
-it stopped at v7.6.0 (both are commit `37802ad`), so it would miss what v8 to v10 changed. The line pins
-`v10.3.3`, the latest release on 2026-11-13, and a newer one has to be bumped by hand. checkout still moves
-its `v7` tag, so its line keeps the major version. A comment above the jobs says so.
+The first commit, `b01b617`, pinned `actions/checkout@v7` and `astral-sh/setup-uv@v10.3.3`. Both CI runs it
+started on pull request 6 (43440814367 on push, 43440946389 on the pull request) passed, and no job carried
+the Node 20 annotation, which the last run on `main` still had. A `/code-review` at xhigh effort then found
+eleven things. The owner said to fix all eleven, and the rest of this section describes the result.
 
-The release notes between the old and new versions, read on 2026-11-13, change one thing this workflow uses:
-where uv is downloaded from. The workflow runs on `push` and `pull_request`, passes neither action an input,
-and keeps setup-uv's default cache:
+The pins. Each action is pinned to a commit, with its version in a comment at the end of the line:
+checkout `3d3c42e` (v7.0.1) and setup-uv `68559e9` (v10.3.3). A tag can move. GitHub reports checkout's
+v7.0.1 release as not immutable, and checkout's `v7` tag points at the same commit today. setup-uv stopped
+publishing major and minor tags at its v8.0.0, so `@v10` does not resolve, and its old `v7` tag stopped at
+v7.6.0 (commit `37802ad`). `.github/dependabot.yml` is new: each week Dependabot proposes the
+newer versions of both actions in one pull request, commit and comment together, and CI checks it like any
+other.
+
+The uv version. CI used to install the latest uv published (0.13.8 in pull request 6's logs), so uv could
+change under the repository with no commit. setup-uv now takes `version: latest-known`, the newest uv whose
+checksum ships with the pinned setup-uv. For v10.3.3 that is 0.13.6, by its `known-checksums.json`, so uv
+moves only when setup-uv does. Both lock files pass `uv lock --check` under uv 0.13.6. Local uv (0.11.15 on
+the owner's Mac) is not touched.
+
+The triggers. `push` now runs only on `main`, next to `pull_request` and the new `workflow_dispatch`. Before,
+every commit on a pull request branch ran the workflow twice, once per event: the concurrency group keys on
+`github.ref`, which differs between the two, so neither run cancelled the other, and pull request 6 ran twelve
+jobs per commit. A branch without a pull request runs CI by hand with
+`gh workflow run comprobaciones --ref <branch>`, once this change is on `main`: GitHub reads
+`workflow_dispatch` from the default branch. `AGENTS.md` and `pruebas.md` say so, and the price of
+`pendientes.md`'s O-17 now names the new triggers.
+
+The cache. All six jobs computed one cache key, and `estaticas` saved it first, so the `aws` job restored the
+root project's packages and never cached its own 25. Its setup-uv now takes
+`cache-dependency-glob: despliegue/aws/uv.lock`, so its key comes from its own lock file.
+
+The release notes between the old and new versions, read on 2026-11-13, change two things this workflow
+uses: where uv is downloaded from, and what the cache keeps.
 
 - checkout v5 to v7: Node 24, which needs runner 2.327.1 or newer (GitHub's hosted runners qualify). In v6 the
   persisted credentials moved to a separate file. In v7 a fork's pull request is no longer checked out on
-  `pull_request_target` or `workflow_run`.
+  `pull_request_target` or `workflow_run`. No dependency of either project comes from git, so the moved
+  credentials reach nothing.
 - setup-uv v7 to v10: Node 24 and the `server-url` input removed (v7.0.0). uv comes from Astral's mirror by
-  default instead of GitHub Releases (v7.6.0), and the GitHub token is no longer sent to that mirror (v8.2.0),
-  whose new input `download-from-astral-mirror: false` goes straight to GitHub. The old `manifest-file` format
-  is gone (v8.0.0), and `prune-cache` is false by default, so the saved cache keeps the wheels uv built
-  (v9.0.0). From v10.0.0 the default cache is off for releases, tag pushes, `pull_request_target` and
-  `workflow_run`: its release notes leave tag pushes out, and its `action.yml` names them. Branch pushes and
-  pull requests keep the cache. How much bigger it gets without pruning is not measured; the first runs will
-  show it.
+  default instead of GitHub Releases (v7.6.0). In v8.2.0 the GitHub token stopped going to that mirror, and
+  the new input `download-from-astral-mirror: false` goes straight to GitHub. The old `manifest-file` format
+  is gone (v8.0.0). `prune-cache` is false by default (v9.0.0), so the saved cache keeps the wheels: on pull
+  request 6 it went from about 0.1 MiB (`setup-uv-1-…-pruned` on `main`) to 35.8 MiB per ref. From v10.0.0 the
+  default cache is off for releases, tag pushes, `pull_request_target` and `workflow_run`: its release notes
+  leave tag pushes out, and its `action.yml` names them. The repository has no tags.
 
-The guard. `test_el_flujo_fija_las_acciones_a_una_version_mayor` in `tests/guardas/test_comprobaciones.py`
-is now `test_el_flujo_fija_cada_accion_a_una_version`. It compares the set of actions named after every
-`uses:`, whether the line opens the step or sits under a `- name:`, with the two expected ones. The old test
-only asked that each expected line appear in some job, so a job left on an old version, or a third action
-nobody had accepted, passed it. The new test was red against the old workflow. On the new one, `mutar` caught
-5 of 5: the third job's checkout back to `@v4`, the second job's setup-uv back to `@v6`, the first job's
-setup-uv on the `@v10` tag that does not exist, the third job's setup-uv back to `@v6` under a `- name:`
-line, and an `actions/setup-node@v6` step added to the first job. The fourth comes from the fresh review: the
-first version of the test read only the lines that start with `- uses:`, and that mutation survived it.
+The guards, in `tests/guardas/test_comprobaciones.py`. `usos_de` reads every `uses:` key with `\b` instead
+of an anchor at the start of the line, so the key counts after `- `, under a `- name:`, inside braces, after
+extra spaces, before a space and a colon, or in quotes. Every line that names the word `uses` has to yield an
+`action@ref`, or the guard stops, since it cannot vouch for what it cannot read: the value on the next line, a
+local action, an explicit `? uses` key, or the word in a step's name. `pasos_de_setup_uv_sin_latest_known`
+splits the lines into steps at each `- `, so the `version: latest-known` line (quoted or not) must sit in the
+setup-uv step itself. Two parametrized tests hold the parser's forms (15 that read, two of them with `uses` glued to another
+word, and 5 that stop) and one holds
+the step rule (5 cases). Against the real workflow, four tests replace
+`test_el_flujo_fija_las_acciones_a_una_version_mayor`: only the two accepted actions and one version of each
+across the jobs, every ref a 40-character commit with a `# v…` comment, `latest-known` in every setup-uv step,
+and Dependabot's whole file, one ecosystem on a weekly schedule in a single group. The trigger test wants the `on:` block to be
+exactly `push` on `main`, `pull_request` and `workflow_dispatch`, and the `aws` test wants its cache glob.
+Nothing ties a commit to its comment; Dependabot changes both at once. The module docstring says the `uses:`
+keys are the one place the file parses instead of matching whole lines.
 
-A fresh Opus agent reviewed the diff with this section in it and found six things, none blocking: the
-`- name:` gap in the guard, the date of the tag-push change (this section first gave it to v10.3.3), the
-mirror change missing from the notes, the pendientes row's wording, one line left unwrapped, and setup-uv's
-`v7` tag as an option that needs no bumping by hand. The first five are fixed, and the sixth is answered
-above.
+Each version of the guard missed something. The first read only lines starting with `- uses:`, and the first
+fresh review found that a step under a `- name:` got past it. The second read `- uses:` with exactly one
+space, and the code review found that `-  uses:` and `- {uses: …}` got past it, while a correct pin with a
+trailing comment turned it red. The third was tested only through the workflow, and the second fresh review
+found three regex alternatives no test held, a `latest-known` that counted in any step, and triggers that
+could grow (`tags`, `pull_request_target`). Five of the six tests first written against the real workflow
+failed against `b01b617`'s; the sixth, one version of each action, passed there because the jobs already
+agreed. One `mutar --lote` on the final tree caught 49 of 49: 25 on the parser's, the comment's and the step
+rule's own alternatives, five trigger edits, six forms of `uses:` with an old or unreadable value, a second
+setup-uv commit in one job, a third action, all checkout pins back to a tag, every setup-uv comment removed,
+three ways of losing `latest-known` (one of them moving it into checkout's step), the `aws` cache glob
+removed, and five Dependabot edits (a second group and a second `updates` entry among them).
 
-`uv run pytest -n auto` passed 5,207 tests in 1:50 after the review's fixes, and
-`uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 171, rerun on the final text.
-ruff and mypy are clean. PyYAML, run through `uv run --with pyyaml` because the project does not depend on
-it, reads the workflow as three jobs, each with `actions/checkout@v7` and `astral-sh/setup-uv@v10.3.3`. No
-CI run has used the new versions yet: the first push shows whether the warning is gone.
+Reviews. A fresh Opus agent read the first commit with this section in it and found six things, none
+blocking: the `- name:` gap, the date of the tag-push change, the mirror change missing from the notes, the
+pendientes row's wording, one unwrapped line, and setup-uv's `v7` tag as an option (answered above). All were
+fixed in `b01b617` except the last. The code review's eleven are all fixed here: the two guard gaps and the
+false red, checkout on a movable tag, an unpinned uv, no update path, the shared cache key, the double runs,
+two stale claims in this section, the wrong count of lines in the workflow comment, and the module docstring.
+A second fresh Opus agent read the whole branch and found two things to fix and six nits. Fixed: the regex
+alternatives with no test of their own, the stale price in O-17, the guard holes above, the quoted
+`latest-known` the guard wrongly refused, the Dependabot group the test did not hold, a comment format
+Dependabot might write (`# v8`, now accepted), the cache figures (35.7 to 35.8 MiB, 0 to about 0.1 MiB), and
+setup-uv's tags (its API now reports every release as immutable, so the text says it stopped publishing major
+tags). The manual run's need for `main` is in the triggers paragraph. The commit-to-comment tie stays
+untested, as said above. A fresh Sonnet agent then re-read those fixes and found two more: no case held either
+`\b`, since none had `uses` glued to another word, and the Dependabot test checked that lines were present,
+so a second group still passed. Both are fixed: two reading cases (`reuses:`, `usestamp`) and the whole
+Dependabot file pinned. It also noted that `LATEST_KNOWN` accepts mismatched quotes, which is harmless.
+
+`uv run pytest -n auto` passed 5,235 tests in 1:32 on the final tree, and
+`uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 199, rerun on the final text. ruff
+and mypy are clean. PyYAML, run through `uv run --with pyyaml` because the project does not depend on it, reads
+the triggers as `push` on `main`, `pull_request` and `workflow_dispatch`, and each of the three jobs with the
+two commit pins and `version: latest-known`, plus the `aws` job's cache glob. The CI runs of `b01b617` show the
+warning gone. This tree's own CI run waits for the next push.
 
 ---
 

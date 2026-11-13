@@ -179,7 +179,8 @@ running the loader or anything else that talks to this database.
 
 Run only the tests the change implies, and the whole suite once at the end. "The change"
 is the diff against the merge-base with `main` plus the working tree: what CI will judge
-when the branch lands. CI runs the full offline suite on every push either way. The
+when the branch lands. CI runs the full offline suite on every pull request and every push to
+`main` either way. The
 ladder, measured 2026-10-29 on the 10-core Mac with Docker warm:
 
 | Rung | When | Command | Measured cost |
@@ -223,7 +224,8 @@ since its 1.4 (not tried here); what rules it out is the price of a dev dependen
 its per-clone state against a full run of about two minutes. The blind spot, accepted:
 between smoke runs, a regression in a `db`-marked test, or in a reverse dependency the
 mirror cannot see (a change in `comandos/` breaking `tests/web/`), stays invisible until
-the finish-line run, and CI repeats the full suite on every push. The longest wait left
+the finish-line run, and CI repeats the full suite on every pull request and every push to
+`main`. The longest wait left
 is each worker's container start and template migration (~6–9 s, measured 2026-10-16 in
 the xdist paragraph above), with no known fix. A test that needs a statement cut short
 sets a 200 ms limit on its own session instead of sleeping past the chat role's 10 s
