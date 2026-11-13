@@ -13,14 +13,22 @@ importan en vez de copiarse, como hace `tests/comandos/test_cola.py`.
 Todo se comprueba contra efectos observables: las filas de `corrida`, de
 `corrida_fuente` y de la cola leídas de la base, y las peticiones que llegaron
 a cada fuente falsa.
+
+La copia de seguridad y el volcado de la demo corren `pg_dump` y `pg_restore`
+de verdad, dentro del contenedor de la sesión (`tests/apoyo/herramientas_pg.py`).
+Salvo donde la prueba dice otra cosa, la copia local (5434) está parada: su DSN
+apunta a un puerto donde no escucha nadie. Las pruebas de la copia local usan
+como 5434 el propio contenedor, con una base de nombre único.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
 import sys
+import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -30,19 +38,35 @@ import httpx
 import psycopg
 import pytest
 
+from psycopg.conninfo import make_conninfo
+
 from tests.apoyo import servidor_concesiones
+from tests.apoyo.base_demo import ROLES_SQL
 from tests.apoyo.conexiones import dsn_de_la_base, no_abre
+from tests.apoyo.herramientas_pg import herramientas_del_contenedor
 from tests.apoyo.registro import capturado
 from tests.comandos.test_barrido import FuenteFalsa, registros
 from tests.comandos.test_barrido_boe import BoeFalso
 from tests.comandos.test_proyeccion import _cargar_dia_pequeno_en_l0
 from tests.db.test_entidades import F_UTE, _concesiones, _fila, _sembrar
 from tests.db.test_vistas import _sembrar_contratos
+from tests.db.test_volcados import (
+    VIEJAS,
+    _bases,
+    _borrar,
+    _cerrar_conexiones,
+    _direccion_en_su_red,
+    _filas,
+    _listar,
+    _renombrar,
+    _servir_la_vieja,
+)
 
 from boe_agent.comandos import cola, proyeccion, proyeccion_boe, registro, tuberia
-from boe_agent.db import cerrojo, corridas
+from boe_agent.db import cerrojo, corridas, volcados
 from boe_agent.db import cola as db_cola
 from boe_agent.db import convocantes as db_convocantes
+from boe_agent.db import documentos_integros, paginas_redactadas
 from boe_agent.db import entidades as db_entidades
 from boe_agent.db import organos as db_organos
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, EstadoDelEsquema, aplicar
@@ -65,6 +89,9 @@ DOMINGO = datetime(2026, 11, 15, 9, 0, tzinfo=MADRID)
 LUNES = datetime(2026, 11, 16, 9, 0, tzinfo=MADRID)
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
+
+#: Una copia local parada: en el puerto 1 no escucha nadie.
+DSN_COPIA_PARADA = "postgresql://nadie@127.0.0.1:1/postgres"
 
 
 def _d(iso: str) -> date:
@@ -173,18 +200,52 @@ class Taxonomias:
 
 
 @pytest.fixture
-def correr(conn, tmp_path):
+def herramientas(id_contenedor) -> volcados.Herramientas:
+    """`pg_dump` y `pg_restore` dentro del contenedor de la sesión."""
+    return herramientas_del_contenedor(id_contenedor)
+
+
+@pytest.fixture
+def roles_de_la_demo(monkeypatch):
+    """`roles_demo.sql` del repositorio en vez del de la imagen."""
+    monkeypatch.setattr(tuberia, "ROLES_DEMO", ROLES_SQL)
+
+
+@pytest.fixture
+def copia(dsn_contenedor, roles_de_la_demo):
+    """La copia local de la prueba: el DSN de la base `postgres` del contenedor,
+    que hace de 5434, y un nombre de base único. Al acabar borra `<base>`,
+    `<base>_nueva` y `<base>_vieja`."""
+    base = f"demo_{uuid.uuid4().hex[:12]}"
+    try:
+        yield dsn_de_la_base(dsn_contenedor, "postgres"), base
+    finally:
+        _borrar(dsn_contenedor, base, f"{base}_nueva", f"{base}_vieja")
+
+
+@pytest.fixture
+def correr(conn, tmp_path, dsn_contenedor, herramientas):
     """Corre `tuberia.correr` sobre `conn` con `ahora`, la fábrica y el doble de
-    las taxonomías que se le den."""
+    las taxonomías que se le den. La copia de seguridad y el volcado salen de la
+    base de `conn`; `copia` es `(dsn_copia, base)`, y sin ella 5434 está
+    parada."""
 
     def _correr(fabrica: Fabrica, *, ahora: datetime = VIERNES,
-                taxonomias_: Taxonomias | None = None) -> tuberia.Informe:
+                taxonomias_: Taxonomias | None = None,
+                copia: tuple[str, str] | None = None,
+                herramientas_: volcados.Herramientas | None = None) -> tuberia.Informe:
+        dsn_copia, base = copia if copia is not None else (DSN_COPIA_PARADA, "boe")
         return tuberia.correr(
             conn,
-            configuracion=tuberia.Configuracion(imagen="abc1234", datos=tmp_path),
+            configuracion=tuberia.Configuracion(
+                imagen="abc1234", datos=tmp_path,
+                dsn=dsn_de_la_base(dsn_contenedor, conn.info.dbname), dsn_copia=dsn_copia,
+            ),
             ahora=ahora,
             fabrica=fabrica,
             cargar_taxonomias=taxonomias_ if taxonomias_ is not None else Taxonomias(),
+            herramientas=herramientas_ if herramientas_ is not None else herramientas,
+            base_copia=base,
         )
 
     return _correr
@@ -276,7 +337,10 @@ def test_con_0042_pendiente_se_niega_sin_escribir(conexion_bd, tmp_path, capsys)
 
     informe = tuberia.correr(
         conexion_bd,
-        configuracion=tuberia.Configuracion(imagen="abc1234", datos=tmp_path),
+        configuracion=tuberia.Configuracion(
+            imagen="abc1234", datos=tmp_path, dsn="postgresql://nadie@127.0.0.1:1/nada",
+            dsn_copia=DSN_COPIA_PARADA,
+        ),
         ahora=VIERNES,
         fabrica=Fabrica(FuenteFalsa(), BoeFalso(), limite=0),
         cargar_taxonomias=Taxonomias(AssertionError("no se cargan")),
@@ -1096,6 +1160,338 @@ def test_el_mismo_dia_parado_tres_corridas_es_parada_repetida(conn, correr):
     assert tuberia.Aviso(clave, nuevo=True) in informes[2].avisos
 
 
+# --- La copia de seguridad, la reparación y la publicación (T2b) ----------
+
+
+def _sembrar_al_dia(conn) -> Fabrica:
+    """Las dos colas hechas hasta el 9 y unas fuentes tranquilas: la corrida
+    del viernes queda `al_dia`."""
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
+    return Fabrica(FuenteFalsa(), _boe_tranquilo("2026-11-10", "2026-11-12"))
+
+
+def _publicaciones(conn, corrida_id: int) -> dict[str, dict]:
+    filas = _consultar(
+        conn, "SELECT destino, sha256, bytes FROM publicacion WHERE corrida_id = %s", (corrida_id,)
+    )
+    return {fila["destino"]: fila for fila in filas}
+
+
+def _corridas_en(dsn_contenedor: str, base: str) -> list[int]:
+    """Los `id` de `corrida` en la base `base` del contenedor."""
+    otra = psycopg.connect(dsn_de_la_base(dsn_contenedor, base))
+    try:
+        return [fila[0] for fila in otra.execute("SELECT id FROM corrida ORDER BY id").fetchall()]
+    finally:
+        otra.close()
+
+
+def _con_clave_mala(herramientas: volcados.Herramientas, id_contenedor: str,
+                    clave: str) -> volcados.Herramientas:
+    """Las herramientas del contenedor con `clave` en el DSN que ven. Entran por
+    la dirección del contenedor en su red: desde 127.0.0.1 el servidor de la
+    imagen da por buena cualquier clave (`trust`)."""
+    host = _direccion_en_su_red(id_contenedor)
+    return volcados.Herramientas(
+        prefijo=herramientas.prefijo,
+        traducir_dsn=lambda dsn: make_conninfo(herramientas.traducir_dsn(dsn), host=host,
+                                               password=clave),
+    )
+
+
+def test_una_puerta_que_no_pasa_no_toca_el_volcado(conn, correr, monkeypatch, tmp_path):
+    """Diseño T2 §2.6, paso 12: sólo publica una corrida cuya puerta pasó."""
+    fabrica = _sembrar_al_dia(conn)
+    publicado = tmp_path / tuberia.FICHERO_VOLCADO
+    publicado.write_bytes(b"el volcado de ayer")
+
+    def roto(*args, **kwargs):
+        raise RuntimeError("marca-del-plan")
+
+    monkeypatch.setattr(cola, "rebarrer", roto)
+
+    informe = correr(fabrica)
+
+    assert (informe.resultado, informe.publicada) == ("fallida", False)
+    assert publicado.read_bytes() == b"el volcado de ayer"
+    assert not (tmp_path / tuberia.FICHERO_VOLCADO_NUEVO).exists()
+    assert _publicaciones(conn, informe.corrida_id) == {}
+
+
+def test_una_copia_de_seguridad_que_falla_deja_al_huerfano_como_estaba(
+    conn, correr, herramientas, id_contenedor, tmp_path, capsys
+):
+    """Diseño T2 §2.6, pasos 3 y 4, y Review Focus 1: una copia que falla acaba
+    la corrida `fallida` con su fila y sin filas de fuente, antes de cobrar un
+    intento a un huérfano y antes de pedir nada a las fuentes."""
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    db_cola.encolar(conn, fuente="bdns", ventanas=["2026-11-05"], rebarrer=True)
+    conn.commit()
+    db_cola.reclamar(conn, fuente="bdns", desde="2026-11-05", hasta="2026-11-05")
+    antes = _cola(conn, "bdns")["2026-11-05"]
+    clave = "clave-equivocada-3141"
+    fuente, boe = FuenteFalsa(), BoeFalso()
+
+    informe = correr(Fabrica(fuente, boe, limite=0),
+                     herramientas_=_con_clave_mala(herramientas, id_contenedor, clave))
+
+    assert (informe.resultado, informe.salida) == ("fallida", 1)
+    assert _claves(informe) == {"copia:VolcadoIlegible"}
+    fila = _corrida(conn, informe.corrida_id)
+    assert (fila["copia_de_seguridad"], fila["avisos"]) == (None, ["copia:VolcadoIlegible"])
+    assert _consultar(conn, "SELECT * FROM corrida_fuente") == []
+    despues = _cola(conn, "bdns")["2026-11-05"]
+    assert (despues["estado"], despues["intentos"]) == ("en_curso", antes["intentos"])
+    assert fuente.peticiones == [] and boe.peticiones == []
+    assert list((tmp_path / tuberia.DIRECTORIO_DE_COPIAS).iterdir()) == []
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert "copia:VolcadoIlegible" in texto
+    assert clave not in texto + capsys.readouterr().out
+
+
+def test_una_corrida_al_dia_publica_el_volcado_y_rehace_la_copia(
+    conn, correr, copia, plantilla_migrada, dsn_contenedor, herramientas, tmp_path
+):
+    """Diseño T2 §2.6, pasos 3 y 12, y DT2-2: el volcado lleva la fila de su
+    corrida, la copia local pasa a ser él y cada destino deja su fila. La copia
+    de seguridad es entera y con privilegios; el volcado de la demo, sin
+    `chunk` y sin ellos (§1.5)."""
+    fabrica = _sembrar_al_dia(conn)
+    dsn_copia, base = copia
+    _servir_la_vieja(dsn_contenedor, plantilla_migrada, base)
+    conn.execute("CREATE TABLE chunk (id int PRIMARY KEY)")
+    conn.execute("INSERT INTO chunk VALUES (1)")
+    conn.execute("GRANT SELECT ON cola_de_trabajo TO PUBLIC")
+    conn.commit()
+
+    with capturado() as eventos:
+        informe = correr(fabrica, copia=copia)
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 0, True)
+    publicado = tmp_path / tuberia.FICHERO_VOLCADO
+    volcados.comprobar(publicado, herramientas=herramientas)
+    contenido = publicado.read_bytes()
+    esperada = {"sha256": hashlib.sha256(contenido).hexdigest(), "bytes": len(contenido)}
+    assert _publicaciones(conn, informe.corrida_id) == {
+        destino: {"destino": destino, **esperada} for destino in ("volcado", "copia_local")
+    }
+    assert _bases(dsn_contenedor, base) == {base: True}
+    assert _corridas_en(dsn_contenedor, base) == [informe.corrida_id]
+    assert _filas(dsn_contenedor, base) == [
+        (f["fuente"], f["ventana"]) for f in _toda_la_cola(conn)
+    ]
+    assert sorted(ruta.name for ruta in tmp_path.iterdir()) == [
+        tuberia.FICHERO_AVISO, tuberia.FICHERO_VOLCADO, tuberia.DIRECTORIO_DE_COPIAS,
+    ]
+    [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "publicacion"]
+    assert (paso["copia_local"], paso["octetos"]) == (True, len(contenido))
+    assert eventos.de("tuberia.fin")[0]["publicada"] is True
+    assert dsn_copia not in eventos.texto
+    dsn = dsn_de_la_base(dsn_contenedor, conn.info.dbname)
+    de_la_demo = _listar(publicado, dsn, herramientas)
+    assert " ACL " not in de_la_demo and "TABLE DATA public chunk" not in de_la_demo
+    [respaldo] = (tmp_path / tuberia.DIRECTORIO_DE_COPIAS).iterdir()
+    del_respaldo = _listar(respaldo, dsn, herramientas)
+    assert " ACL " in del_respaldo and "TABLE DATA public chunk" in del_respaldo
+
+
+def test_con_5434_parada_se_publica_solo_el_volcado(conn, correr, herramientas, tmp_path, capsys):
+    """Diseño T2 §9, respuesta 5: sin copia local el volcado se publica tras su
+    lectura entera, y la línea del informe lo dice sin hacer de ello un aviso."""
+    fabrica = _sembrar_al_dia(conn)
+
+    with capturado() as eventos:
+        informe = correr(fabrica)
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 0, True)
+    assert set(_publicaciones(conn, informe.corrida_id)) == {"volcado"}
+    assert tuberia.LINEA_SIN_COPIA_LOCAL in capsys.readouterr().out.splitlines()
+    volcados.comprobar(tmp_path / tuberia.FICHERO_VOLCADO, herramientas=herramientas)
+    assert (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8") == ""
+    [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "publicacion"]
+    assert paso["copia_local"] is False
+
+
+def test_una_copia_que_falla_no_toca_el_volcado_publicado(
+    conn, correr, copia, plantilla_migrada, dsn_contenedor, monkeypatch, tmp_path
+):
+    """Review Focus 4: la copia local no pasa la comparación. `boe_demo.dump`
+    se queda como estaba, `<base>` sigue sirviendo lo de antes y el fallo es
+    un aviso nuevo con la salida 1, aunque la corrida quede `al_dia`."""
+    fabrica = _sembrar_al_dia(conn)
+    _, base = copia
+    _servir_la_vieja(dsn_contenedor, plantilla_migrada, base)
+    publicado = tmp_path / tuberia.FICHERO_VOLCADO
+    publicado.write_bytes(b"el volcado de ayer")
+
+    def distinta(conn_origen, conn_nueva, directorio):
+        raise volcados.CopiaDistinta("corrida: 1 en el origen y 0 en la copia")
+
+    monkeypatch.setattr(volcados, "comprobar_copia", distinta)
+
+    informe = correr(fabrica, copia=copia)
+
+    clave = "publicacion:copia_local:CopiaDistinta"
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, False)
+    assert publicado.read_bytes() == b"el volcado de ayer"
+    assert not (tmp_path / tuberia.FICHERO_VOLCADO_NUEVO).exists()
+    assert tuberia.Aviso(clave, nuevo=True) in informe.avisos
+    assert clave in (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert clave not in _corrida(conn, informe.corrida_id)["avisos"]
+    assert _publicaciones(conn, informe.corrida_id) == {}
+    assert _filas(dsn_contenedor, base) == VIEJAS
+    assert _bases(dsn_contenedor, base)[base] is True
+
+
+def test_una_corrida_que_no_publica_repara_la_copia(
+    conn, correr, copia, plantilla_migrada, dsn_contenedor, herramientas, id_contenedor, capsys
+):
+    """Review Focus 6: un cambio que se paró entre sus dos renombres dejó la
+    copia sin `<base>`. Una corrida que acaba `fallida` en su copia de
+    seguridad, y no publica, la devuelve igual."""
+    _, base = copia
+    _servir_la_vieja(dsn_contenedor, plantilla_migrada, base)
+    _cerrar_conexiones(dsn_contenedor, base)
+    _renombrar(dsn_contenedor, base, f"{base}_vieja")
+
+    with capturado() as eventos:
+        informe = correr(Fabrica(FuenteFalsa(), BoeFalso(), limite=0), copia=copia,
+                         herramientas_=_con_clave_mala(herramientas, id_contenedor, "otra-clave"))
+
+    assert (informe.resultado, informe.publicada) == ("fallida", False)
+    assert _bases(dsn_contenedor, base) == {base: True}
+    assert _filas(dsn_contenedor, base) == VIEJAS
+    lineas = capsys.readouterr().out.splitlines()
+    assert f"copia local reparada: {base}_vieja vuelve a llamarse {base}" in lineas
+    assert f"copia local reparada: {base} vuelve a aceptar conexiones" in lineas
+    [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "reparacion"]
+    assert paso["deshechos"] == 2
+
+
+def test_un_fallo_al_reparar_avisa_y_la_corrida_sigue(
+    conn, correr, copia, plantilla_migrada, dsn_contenedor, monkeypatch, tmp_path
+):
+    """Diseño T2 §11, punto 31: el trabajo de 5433 no depende de la copia
+    local. El fallo va a la fila de la corrida y como nuevo a `aviso.txt`, y
+    deja la salida 1 en una corrida `al_dia` que sí publica: sólo falla la
+    reparación del principio, no la que repite `restaurar_al_lado`."""
+    fabrica = _sembrar_al_dia(conn)
+    _servir_la_vieja(dsn_contenedor, plantilla_migrada, copia[1])
+    real = volcados.reparar
+    llamadas: list[str] = []
+
+    def rota_la_primera(dsn_admin, *, base="boe"):
+        llamadas.append(base)
+        if len(llamadas) == 1:
+            raise RuntimeError("marca-de-reparar")
+        return real(dsn_admin, base=base)
+
+    monkeypatch.setattr(volcados, "reparar", rota_la_primera)
+
+    with capturado() as eventos:
+        informe = correr(fabrica, copia=copia)
+
+    [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "reparacion"]
+    assert paso["deshechos"] is None
+    assert (informe.resultado, informe.salida) == ("al_dia", 1)
+    assert tuberia.Aviso("reparacion:RuntimeError", nuevo=True) in informe.avisos
+    assert "reparacion:RuntimeError" in _corrida(conn, informe.corrida_id)["avisos"]
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert "reparacion:RuntimeError" in texto and "marca-de-reparar" not in texto
+    assert all(_cola(conn, "boe")[v]["estado"] == "hecho" for v in _isos("2026-11-10", "2026-11-12"))
+    assert _fuente(conn, informe.corrida_id, "bdns")["proyeccion_terminada"] is True
+    assert informe.publicada is True
+    assert len(llamadas) == 2
+
+
+def test_un_dsn_de_la_copia_mal_escrito_es_un_fallo_de_la_demo(conn, correr, tmp_path, capsys):
+    """Un `BOE_TUBERIA_DSN_COPIA` que no se puede leer no es una 5434 parada:
+    es un fallo de la reparación y de la publicación, y la corrida sigue."""
+    fabrica = _sembrar_al_dia(conn)
+    roto = "esto no es un dsn"
+
+    informe = correr(fabrica, copia=(roto, "boe"))
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, False)
+    assert {"reparacion:ProgrammingError", "publicacion:copia_local:ProgrammingError"} <= {
+        a.clave for a in informe.avisos if a.nuevo
+    }
+    assert not (tmp_path / tuberia.FICHERO_VOLCADO).exists()
+    assert roto not in capsys.readouterr().out
+    assert roto not in (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+
+
+def test_un_fallo_al_escribir_la_fila_del_volcado_lo_dice_ya_publicado(
+    conn, correr, monkeypatch, tmp_path
+):
+    """El volcado ya se renombró cuando falla su fila: está publicado, y el
+    aviso dice que le falta la fila, sin el mensaje de psycopg."""
+    fabrica = _sembrar_al_dia(conn)
+    real = corridas.registrar_publicacion
+
+    def sin_fila_del_volcado(conn_, *, destino, **resto):
+        if destino == corridas.DESTINO_VOLCADO:
+            raise psycopg.errors.CheckViolation("marca-de-la-fila-77")
+        real(conn_, destino=destino, **resto)
+
+    monkeypatch.setattr(corridas, "registrar_publicacion", sin_fila_del_volcado)
+
+    with capturado() as eventos:
+        informe = correr(fabrica)
+
+    assert (informe.resultado, informe.salida, informe.publicada) == ("al_dia", 1, True)
+    assert (tmp_path / tuberia.FICHERO_VOLCADO).exists()
+    assert tuberia.Aviso("publicacion:volcado:CheckViolation", nuevo=True) in informe.avisos
+    texto = (tmp_path / tuberia.FICHERO_AVISO).read_text(encoding="utf-8")
+    assert "publicacion:volcado:CheckViolation" in texto and "marca-de-la-fila-77" not in texto
+    assert eventos.de("tuberia.fin")[0]["publicada"] is True
+    assert "marca-de-la-fila-77" not in eventos.texto
+
+
+def test_la_rotacion_corre_tras_la_copia_nueva(conn, correr, tmp_path):
+    """Diseño T2 §2.6, paso 3: siete copias, la de la corrida entre ellas."""
+    copias = tmp_path / tuberia.DIRECTORIO_DE_COPIAS
+    copias.mkdir()
+    viejas = [copias / f"boe-5433-2020010{dia}T030000Z.dump" for dia in range(1, 9)]
+    for vieja in viejas:
+        vieja.write_bytes(b"una copia vieja")
+
+    with capturado() as eventos:
+        informe = correr(Fabrica(FuenteFalsa(), BoeFalso()))
+
+    propia = _corrida(conn, informe.corrida_id)["copia_de_seguridad"]
+    assert re.fullmatch(r"boe-5433-\d{8}T\d{6}Z\.dump", propia)
+    [paso] = [e for e in eventos.de("tuberia.paso") if e["paso"] == "copia"]
+    assert paso["octetos"] == (copias / propia).stat().st_size
+    assert sorted(ruta.name for ruta in copias.iterdir()) == sorted(
+        [vieja.name for vieja in viejas[2:]] + [propia]
+    )
+
+
+def test_dias_repaginados_cuenta_las_ventanas_de_bdns(conn, correr):
+    """Revisión de Task 3: `dias_repaginados` de BDNS son las ventanas de su L0
+    que la corrida tocó, no las del BOE, que también tocó las suyas. Un día de
+    BDNS sin concesiones no guarda página, así que dos días traen las suyas."""
+    _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
+    _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
+    fuente = FuenteFalsa({
+        "2026-11-05": _organizaciones("2026-11-05", 0, 5),
+        "2026-11-12": _organizaciones("2026-11-12", 5, 5),
+    })
+
+    informe = correr(Fabrica(fuente, _boe_tranquilo("2026-11-10", "2026-11-12")))
+
+    empezada = _corrida(conn, informe.corrida_id)["empezada_en"]
+    bdns_tocadas = paginas_redactadas.ventanas_tocadas(conn, desde=empezada)
+    boe_tocadas = documentos_integros.ventanas_tocadas(conn, desde=empezada)
+    conn.rollback()
+    assert bdns_tocadas == ["2026-11-05", "2026-11-12"]
+    assert boe_tocadas == _isos("2026-11-10", "2026-11-12")
+    assert _fuente(conn, informe.corrida_id, "bdns")["dias_repaginados"] == len(bdns_tocadas)
+    assert _fuente(conn, informe.corrida_id, "boe")["dias_repaginados"] is None
+
+
 # --- aviso.txt -------------------------------------------------------------
 
 
@@ -1141,14 +1537,17 @@ def test_el_informe_acaba_con_los_avisos_y_los_dias_sin_proyectar(conn, correr, 
 
 
 @pytest.mark.parametrize(
-    "falta", ["BOE_AGENT_DSN", tuberia.VARIABLE_IMAGEN, tuberia.VARIABLE_DATOS]
+    "falta",
+    ["BOE_AGENT_DSN", tuberia.VARIABLE_IMAGEN, tuberia.VARIABLE_DATOS, tuberia.VARIABLE_COPIA],
 )
 def test_main_sin_variables_sale_con_2_sin_conectar(falta, monkeypatch, tmp_path, capsys):
-    """Departure 4: cualquiera de las tres que falte es la negativa de salida
-    2, antes de conectar."""
+    """Departure 4: cualquiera de las cuatro que falte es la negativa de salida
+    2, antes de conectar. `BOE_TUBERIA_DSN_COPIA` llega con T2b (diseño T2
+    §11, punto 4)."""
     monkeypatch.setenv("BOE_AGENT_DSN", "postgresql://nadie@127.0.0.1:1/nada")
     monkeypatch.setenv(tuberia.VARIABLE_IMAGEN, "abc1234")
     monkeypatch.setenv(tuberia.VARIABLE_DATOS, str(tmp_path))
+    monkeypatch.setenv(tuberia.VARIABLE_COPIA, DSN_COPIA_PARADA)
     monkeypatch.delenv(falta)
     monkeypatch.setattr(tuberia, "conectar", no_abre("no debía conectar"))
     monkeypatch.setattr(sys, "argv", ["tuberia"])
@@ -1167,6 +1566,7 @@ def test_main_con_el_cerrojo_tomado_sale_con_3(conexion_bd, dsn_contenedor, monk
     monkeypatch.setenv("BOE_AGENT_DSN", dsn_de_la_base(dsn_contenedor, conexion_bd.info.dbname))
     monkeypatch.setenv(tuberia.VARIABLE_IMAGEN, "abc1234")
     monkeypatch.setenv(tuberia.VARIABLE_DATOS, str(tmp_path))
+    monkeypatch.setenv(tuberia.VARIABLE_COPIA, DSN_COPIA_PARADA)
     monkeypatch.setattr(sys, "argv", ["tuberia"])
     monkeypatch.setattr(registro.signal, "signal", lambda *a: None)
     monkeypatch.setattr(tuberia, "correr", lambda *a, **k: pytest.fail("corrió sin cerrojo"))
@@ -1190,6 +1590,7 @@ def test_main_cuando_la_corrida_revienta_deja_el_aviso_con_la_clase(
     monkeypatch.setenv("BOE_AGENT_DSN", dsn_de_la_base(dsn_contenedor, conexion_bd.info.dbname))
     monkeypatch.setenv(tuberia.VARIABLE_IMAGEN, "abc1234")
     monkeypatch.setenv(tuberia.VARIABLE_DATOS, str(tmp_path))
+    monkeypatch.setenv(tuberia.VARIABLE_COPIA, DSN_COPIA_PARADA)
     monkeypatch.setattr(sys, "argv", ["tuberia"])
     (tmp_path / tuberia.FICHERO_AVISO).write_text("", encoding="utf-8")
 
@@ -1226,22 +1627,28 @@ def test_domingo_de():
 
 def test_configuracion_rechaza_un_directorio_de_datos_que_no_existe(tmp_path):
     entorno = {
-        "BOE_AGENT_DSN": "postgresql://x@127.0.0.1:1/x",
+        "BOE_AGENT_DSN": "postgresql://x:clave-de-5433@127.0.0.1:1/x",
         tuberia.VARIABLE_IMAGEN: "abc1234",
         tuberia.VARIABLE_DATOS: str(tmp_path / "no_existe"),
+        tuberia.VARIABLE_COPIA: "postgresql://y:clave-de-5434@127.0.0.1:2/postgres",
     }
     with pytest.raises(tuberia.ConfiguracionIncompleta, match=tuberia.VARIABLE_DATOS):
         tuberia.configuracion(entorno)
     entorno[tuberia.VARIABLE_DATOS] = str(tmp_path)
-    assert tuberia.configuracion(entorno) == tuberia.Configuracion(
-        imagen="abc1234", datos=tmp_path, maquina=corridas.MAQUINA_MAC
+    leida = tuberia.configuracion(entorno)
+    assert leida == tuberia.Configuracion(
+        imagen="abc1234", datos=tmp_path, dsn="postgresql://x:clave-de-5433@127.0.0.1:1/x",
+        dsn_copia="postgresql://y:clave-de-5434@127.0.0.1:2/postgres",
+        maquina=corridas.MAQUINA_MAC,
     )
+    assert "clave-de-5433" not in repr(leida) and "clave-de-5434" not in repr(leida)
     with pytest.raises(tuberia.ConfiguracionIncompleta, match="BOE_AGENT_DSN"):
         tuberia.configuracion({**entorno, "BOE_AGENT_DSN": "  "})
 
 
 def test_informe_salida():
     assert tuberia.Informe(1, "al_dia", ()).salida == 0
+    assert tuberia.Informe(1, "al_dia", (), fallo_en_la_demo=True).salida == 1
     assert tuberia.Informe(None, "rechazada", ()).salida == 2
     for resultado in ("incompleta", "fallida", "parada_dura"):
         assert tuberia.Informe(1, resultado, ()).salida == 1

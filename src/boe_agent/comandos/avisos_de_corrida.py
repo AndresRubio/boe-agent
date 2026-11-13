@@ -201,6 +201,37 @@ def taxonomias(clase: str) -> str:
     return f"taxonomias:{clase}"
 
 
+def copia(clase: str) -> str:
+    """`copia:<Clase>`: la copia de seguridad de 5433 falló y la corrida acabó
+    antes de escribir nada más (diseño T2 §2.6, paso 3)."""
+    return f"copia:{clase}"
+
+
+def reparacion(clase: str) -> str:
+    """`reparacion:<Clase>`: deshacer en la copia local un cambio a medias
+    falló (diseño T2 §11, punto 31)."""
+    return f"reparacion:{clase}"
+
+
+def publicacion(destino: str, clase: str) -> str:
+    """`publicacion:<destino>:<Clase>`: publicar en `destino` (`volcado` o
+    `copia_local`) falló (diseño T2 §11, punto 27)."""
+    return f"publicacion:{destino}:{clase}"
+
+
+def con_nuevos(avisos: Iterable[Aviso], claves: Iterable[str]) -> tuple[Aviso, ...]:
+    """`avisos` más cada una de `claves` como nueva, ordenados por clave.
+
+    Por qué siempre nuevas: son los fallos de la copia local y del volcado de
+    la demo, que dejan la salida en 1 cada día que se repiten; un aviso que
+    callara al segundo día con la salida aún en 1 escondería que la demo sigue
+    sin publicarse. El diseño lo pide para la publicación (T2 §11, punto 27);
+    la reparación sigue la misma regla por el mismo motivo."""
+    todos = {aviso.clave: aviso.nuevo for aviso in avisos}
+    todos.update(dict.fromkeys(claves, True))
+    return tuple(Aviso(clave, todos[clave]) for clave in sorted(todos))
+
+
 def componer(cuarentenas: Mapping[str, bool], otras: Iterable[str],
              anteriores: frozenset[str]) -> tuple[Aviso, ...]:
     """Los avisos de la corrida, ordenados por clave. Una de `cuarentenas` es

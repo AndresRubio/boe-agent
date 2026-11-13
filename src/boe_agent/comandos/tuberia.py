@@ -5,17 +5,21 @@ nadie mirando.
 
 Capa `comandos/`. Es el vigesimotercer punto de entrada, `[live, writes]`, y
 no lleva argumentos: lee `BOE_AGENT_DSN`, `BOE_TUBERIA_IMAGEN` (el commit del
-que salió la imagen) y `BOE_TUBERIA_DATOS` (un directorio que existe), y una
-que falte la rechaza con 2 antes de conectar. Toma el cerrojo de corrida
-(otra corrida: salida 3), comprueba el esquema con `migraciones.estado` y
-**no aplica ninguna migración**: un esquema que no es el que el código espera
-la rechaza con 2, y si la tabla `corrida` existe deja su fila `rechazada`
-(F3). Después cobra los días huérfanos, planea la ventana de cada fuente,
-corre la fase semanal cuando toca, llena L0 de las dos fuentes bajo el tope de
-peticiones de cada cliente, proyecta los días que L0 movió y los que quedaban
-por proyectar, recomputa las dimensiones, pasa la puerta que decide si la
-corrida puede publicar (T2b publica), escribe la fila de la corrida y una por
-fuente, el informe por stdout y `aviso.txt` (DT2-11).
+que salió la imagen), `BOE_TUBERIA_DATOS` (un directorio que existe) y
+`BOE_TUBERIA_DSN_COPIA` (el administrador de la copia local, 5434, en su base
+`postgres`), y una que falte la rechaza con 2 antes de conectar. Toma el
+cerrojo de corrida (otra corrida: salida 3), comprueba el esquema con
+`migraciones.estado` y **no aplica ninguna migración**: un esquema que no es el
+que el código espera la rechaza con 2, y si la tabla `corrida` existe deja su
+fila `rechazada` (F3). Después repara la copia local si un cambio la dejó a
+medias, hace la copia de seguridad de 5433 (si falla, la corrida acaba
+`fallida` con su fila y nada más corre), cobra los días huérfanos, planea la
+ventana de cada fuente, corre la fase semanal cuando toca, llena L0 de las dos
+fuentes bajo el tope de peticiones de cada cliente, proyecta los días que L0
+movió y los que quedaban por proyectar, recomputa las dimensiones, pasa la
+puerta que decide si la corrida puede publicar, escribe la fila de la corrida y
+una por fuente, publica `boe_demo.dump` y rehace la copia local si la puerta lo
+dejó, y escribe el informe por stdout y `aviso.txt` (DT2-11).
 
 Un paso que falla no tumba la corrida: el plan, los huérfanos, la reapertura,
 el re-armado profundo, cada pasada del llenado y cada recomputo atrapan su
@@ -28,7 +32,10 @@ proyección como paso fallido, y una `ParadaDura` acaba la fuente como
 `parada_dura`. Lo que no es un paso (una lectura entre pasos,
 `registrar`) acaba la corrida, normalmente sin fila, con la salida 1 de
 `registro.correr`, y `_main` deja en `aviso.txt` la clase para que no se
-publique el aviso de ayer.
+publique el aviso de ayer. Un fallo de la reparación o de la publicación
+tampoco tumba la corrida: es un aviso nuevo (`reparacion:<Clase>`,
+`publicacion:<destino>:<Clase>`) y la salida 1 aunque la corrida quede
+`al_dia`; una publicación que falla deja el volcado y la copia de antes.
 
 Dos relojes, cada uno para lo suyo: todo instante que se escribe en la base es
 el reloj de la base (`empezada_en` es su `now()`, y `acabada_en` lo pone el
@@ -52,16 +59,16 @@ Invariantes:
   limpio y lo que no alcanzó (diseño T2 §2.3).
 
 Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
-(§1.9, §2.6, §4 DT2-4 a DT2-11 y DT2-16, §9 respuestas 2, 3, 4 y 6, §11).
+(§1.9, §2.6, §4 DT2-2, DT2-4 a DT2-11 y DT2-16, §9 respuestas 2 a 6, §11).
 """
 
 import logging
 import os
 import sys
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
@@ -84,7 +91,14 @@ from boe_agent.comandos.lecturas_de_corrida import (
     sin_proyectar_antes,
     tocadas,
 )
-from boe_agent.db import cerrojo, concesiones_versionadas, contratos, corridas, migraciones
+from boe_agent.db import (
+    cerrojo,
+    concesiones_versionadas,
+    contratos,
+    corridas,
+    migraciones,
+    volcados,
+)
 from boe_agent.db import cola as db_cola
 from boe_agent.db import entidades as db_entidades
 from boe_agent.db.conexion import VARIABLE_DSN, conectar
@@ -100,11 +114,36 @@ log = logging.getLogger("boe_agent.comandos.tuberia")  # no `__name__`: bajo `py
 #: El commit del que salió la imagen; va a `corrida.imagen`.
 VARIABLE_IMAGEN = "BOE_TUBERIA_IMAGEN"
 
-#: El directorio de la corrida en la máquina: el aviso, y en T2b las copias.
+#: El directorio de la corrida en la máquina: el aviso, las copias y el volcado.
 VARIABLE_DATOS = "BOE_TUBERIA_DATOS"
+
+#: El administrador de la copia local de la demo (5434), en su base `postgres`.
+VARIABLE_COPIA = "BOE_TUBERIA_DSN_COPIA"
 
 #: El fichero de `VARIABLE_DATOS` que el envoltorio publica como notificación.
 FICHERO_AVISO = "aviso.txt"
+
+#: El directorio de `VARIABLE_DATOS` con las copias de seguridad de 5433.
+DIRECTORIO_DE_COPIAS = "copias"
+
+#: El volcado de la demo que `pulumi up` lleva a AWS, y el que lo sustituye
+#: cuando pasa todo lo de antes del cambio.
+FICHERO_VOLCADO = "boe_demo.dump"
+FICHERO_VOLCADO_NUEVO = "boe_demo.dump.nuevo"
+
+#: Las tablas que el volcado de la demo deja fuera, como `despliegue/LEEME.md`.
+EXCLUIDAS_DEL_VOLCADO = ("chunk",)
+
+#: Los roles de la demo, que la copia restaurada corre dentro (diseño T2 §1.8).
+#: El Dockerfile copia aquí `despliegue/roles_demo.sql`; las pruebas lo cambian.
+ROLES_DEMO = Path("/app/despliegue/roles_demo.sql")
+
+#: La línea del informe cuando 5434 no contesta (diseño T2 §9, respuesta 5):
+#: el dueño la para a propósito, y por eso no es un aviso.
+LINEA_SIN_COPIA_LOCAL = "copia local: 5434 no contesta; se publica sólo el volcado"
+
+#: Los resultados que dejan publicar: la puerta pasó (diseño T2 §2.6, paso 10).
+_PUBLICAN = frozenset({corridas.AL_DIA, corridas.INCOMPLETA})
 
 #: Los días que el re-barrido diario de BDNS vuelve a pedir, ayer incluido
 #: (diseño T1 §2.3): BDNS registra concesiones con meses de retraso.
@@ -130,18 +169,22 @@ _PARADA_DE_LA_CORRIDA = {
 
 _USO = (
     "uso: python -m boe_agent.comandos.tuberia\n"
-    f"  (sin argumentos; lee {VARIABLE_DSN}, {VARIABLE_IMAGEN} y {VARIABLE_DATOS}, "
-    "no aplica migraciones y sale a la red: BDNS y BOE)"
+    f"  (sin argumentos; lee {VARIABLE_DSN}, {VARIABLE_IMAGEN}, {VARIABLE_DATOS} y "
+    f"{VARIABLE_COPIA}, no aplica migraciones y sale a la red: BDNS y BOE)"
 )
 
 
 @dataclass(frozen=True)
 class Configuracion:
     """Lo que la corrida lee del entorno: el commit de la imagen, el directorio
-    de datos y la máquina (`mac` en T2; T3 dice cómo la fija AWS)."""
+    de datos, el DSN de 5433, el de la copia local y la máquina (`mac` en T2;
+    T3 dice cómo la fija AWS). Los dos DSN no salen en su `repr`: llevan la
+    clave."""
 
     imagen: str
     datos: Path
+    dsn: str = field(repr=False)
+    dsn_copia: str = field(repr=False)
     maquina: str = corridas.MAQUINA_MAC
 
 
@@ -159,14 +202,20 @@ def configuracion(entorno: Mapping[str, str]) -> Configuracion:
 
     Por qué `BOE_AGENT_DSN` también: sin ella `conectar` lanzaría `DsnAusente`
     con la salida 1 de cualquier excepción, y una variable que falta es la
-    negativa de salida 2 como las otras. Su valor no se repite en el texto."""
-    for variable in (VARIABLE_DSN, VARIABLE_IMAGEN, VARIABLE_DATOS):
+    negativa de salida 2 como las otras. El valor de un DSN no se repite en el
+    texto."""
+    for variable in (VARIABLE_DSN, VARIABLE_IMAGEN, VARIABLE_DATOS, VARIABLE_COPIA):
         if not entorno.get(variable, "").strip():
             raise ConfiguracionIncompleta(f"{variable} no está definida o está vacía")
     datos = Path(entorno[VARIABLE_DATOS])
     if not datos.is_dir():
         raise ConfiguracionIncompleta(f"{VARIABLE_DATOS}={datos} no es un directorio que exista")
-    return Configuracion(imagen=entorno[VARIABLE_IMAGEN].strip(), datos=datos)
+    return Configuracion(
+        imagen=entorno[VARIABLE_IMAGEN].strip(),
+        datos=datos,
+        dsn=entorno[VARIABLE_DSN].strip(),
+        dsn_copia=entorno[VARIABLE_COPIA].strip(),
+    )
 
 
 def cliente_de_corrida(fuente: str) -> Cliente:
@@ -183,19 +232,23 @@ def domingo_de(hoy: date) -> date:
 @dataclass(frozen=True)
 class Informe:
     """Lo que deja una corrida: su `id` (`None` si no pudo escribir su fila),
-    su resultado y sus avisos, ordenados por clave."""
+    su resultado, sus avisos ordenados por clave, si sustituyó `boe_demo.dump`
+    y si falló la reparación de la copia local o la publicación."""
 
     corrida_id: int | None
     resultado: str
     avisos: tuple[Aviso, ...]
+    publicada: bool = False
+    fallo_en_la_demo: bool = False
 
     @property
     def salida(self) -> int:
-        """0 para `al_dia`, 2 para `rechazada`, 1 para lo demás."""
-        if self.resultado == corridas.AL_DIA:
-            return 0
+        """0 para `al_dia` sin fallo en la demo, 2 para `rechazada`, 1 para lo
+        demás: un fallo en la demo deja 1 aunque la corrida quede `al_dia`."""
         if self.resultado == corridas.RECHAZADA:
             return 2
+        if self.resultado == corridas.AL_DIA and not self.fallo_en_la_demo:
+            return 0
         return 1
 
 
@@ -294,7 +347,9 @@ class _Semanal:
 class _Corrida:
     """Lo que la corrida lleva de una fase a la siguiente: su principio en el
     reloj de la base, `hoy` en Madrid, el estado de cada fuente, los segundos
-    de cada paso y las cuentas que van a `corrida.cuentas`."""
+    de cada paso, las cuentas que van a `corrida.cuentas`, el fichero de la
+    copia de seguridad, la clase del fallo de la reparación y las líneas del
+    informe que no son de una fuente ni un aviso."""
 
     empezada_en: datetime
     hoy: date
@@ -302,6 +357,9 @@ class _Corrida:
         default_factory=lambda: {nombre: _Fuente(nombre) for nombre in FUENTES})
     segundos: dict[str, float] = field(default_factory=dict)
     cuentas: dict[str, object] = field(default_factory=dict)
+    copia_de_seguridad: str | None = None
+    fallo_de_reparacion: str | None = None
+    lineas: list[str] = field(default_factory=list)
 
     @property
     def ayer(self) -> date:
@@ -607,10 +665,12 @@ def _resultado(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *,
 
 
 def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_en: datetime,
-            fallo_de_taxonomias: str | None, menguadas: list[str]) -> tuple[Aviso, ...]:
+            fallo_de_taxonomias: str | None, fallo_de_reparacion: str | None,
+            menguadas: list[str]) -> tuple[Aviso, ...]:
     """Los avisos de la corrida, ordenados por clave (diseño T2 §2.6, la tabla
-    de avisos, y §11, punto 7). Lee la base y deshace cada lectura; las
-    claves y cuáles son nuevas las decide `avisos_de_corrida`.
+    de avisos, y §11, puntos 7 y 31). Lee la base y deshace cada lectura; las
+    claves y cuáles son nuevas las decide `avisos_de_corrida`. Un fallo de la
+    reparación es siempre nuevo (`avisos_de_corrida.con_nuevos`).
 
     Una fuente cuyo recomputo de órganos o convocantes no corrió repite los
     incoherentes de la corrida anterior, que no son nuevos: sin eso un aviso
@@ -645,7 +705,17 @@ def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_e
     if fallo_de_taxonomias is not None:
         otras.add(avisos_de_corrida.taxonomias(fallo_de_taxonomias))
     otras.update(avisos_de_corrida.menguada(libro) for libro in menguadas)
-    return avisos_de_corrida.componer(cuarentenas, otras, anteriores)
+    return _con_la_reparacion(avisos_de_corrida.componer(cuarentenas, otras, anteriores),
+                              fallo_de_reparacion)
+
+
+def _con_la_reparacion(avisos: tuple[Aviso, ...],
+                       fallo_de_reparacion: str | None) -> tuple[Aviso, ...]:
+    """`avisos` con `reparacion:<Clase>` como nuevo si la reparación falló. No
+    toca la base."""
+    if fallo_de_reparacion is None:
+        return avisos
+    return avisos_de_corrida.con_nuevos(avisos, [avisos_de_corrida.reparacion(fallo_de_reparacion)])
 
 
 def _linea_de(fuente: _Fuente) -> str:
@@ -683,6 +753,90 @@ def _comprobar_esquema(conn: psycopg.Connection,
     _paso(corrida.segundos, "esquema", None, empieza, pendientes=len(esquema.pendientes),
           sobrantes=len(esquema.sobrantes), alteradas=len(esquema.alteradas))
     return esquema
+
+
+def _copia_contesta(dsn_copia: str) -> bool:
+    """Si se abre una conexión a `dsn_copia`: la abre y la cierra. Un
+    `OperationalError` quiere decir que 5434 no contesta.
+
+    Por qué sólo esa clase: es la de un servidor parado o inalcanzable; otra
+    (un DSN mal escrito) es un fallo de quien llama, no una copia apagada."""
+    try:
+        with conectar(dsn_copia):
+            pass
+    except psycopg.OperationalError:
+        return False
+    return True
+
+
+def _reparar_la_copia(corrida: _Corrida, dsn_copia: str, *, base: str) -> None:
+    """Deshace en la copia local lo que dejó un cambio parado a medias, si 5434
+    contesta (diseño T2 §11, punto 31). Cada cosa deshecha es una línea del
+    informe; un fallo deja su clase en `corrida.fallo_de_reparacion` y la
+    corrida sigue: el trabajo de 5433 no depende de la copia.
+
+    Por qué en cada corrida y no sólo en la que publica: una corrida que no
+    pasa la puerta no restaura nada, y la demo no puede quedarse sin base hasta
+    la próxima que pase. Sin 5434 no hace nada; el paso 12 lo dice si llega.
+
+    Transacción: ninguna en la conexión de la corrida. Sale a la red: a 5434."""
+    empieza = time.monotonic()
+    try:
+        if not _copia_contesta(dsn_copia):
+            return
+        deshecho = volcados.reparar(dsn_copia, base=base)
+    except Exception as exc:
+        corrida.fallo_de_reparacion = type(exc).__name__
+        _paso(corrida.segundos, "reparacion", None, empieza, deshechos=None)
+        return
+    corrida.lineas.extend(f"copia local reparada: {linea}" for linea in deshecho)
+    _paso(corrida.segundos, "reparacion", None, empieza, deshechos=len(deshecho))
+
+
+def _instante(empezada_en: datetime) -> str:
+    """`empezada_en` en UTC como `AAAAMMDDTHHMMSSZ`, el de `volcados.PATRON_DE_COPIA`."""
+    return empezada_en.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _copiar_la_base(corrida: _Corrida, configuracion: Configuracion,
+                    herramientas: volcados.Herramientas) -> str | None:
+    """Vuelca 5433 entera y con sus privilegios en
+    `copias/boe-5433-<instante>.dump`, ya leída entera, y rota las copias
+    (diseño T2 §2.6, paso 3, F10). Deja el nombre del fichero en
+    `corrida.copia_de_seguridad` y devuelve `None`, o la clase del fallo.
+
+    Por qué antes de cobrar los huérfanos: una corrida cuya copia falló no
+    escribe nada salvo su fila, así que no cobra un intento a nadie.
+
+    Subprocesos: `pg_dump` y `pg_restore -f /dev/null`. No toca la conexión de
+    la corrida ni sale a otra red."""
+    empieza = time.monotonic()
+    copias = configuracion.datos / DIRECTORIO_DE_COPIAS
+    destino = copias / f"boe-5433-{_instante(corrida.empezada_en)}.dump"
+    try:
+        copias.mkdir(exist_ok=True)
+        volcado = volcados.volcar(configuracion.dsn, destino, herramientas=herramientas)
+        volcados.rotar(copias)
+    except Exception as exc:
+        _paso(corrida.segundos, "copia", None, empieza, octetos=None)
+        return type(exc).__name__
+    corrida.copia_de_seguridad = destino.name
+    _paso(corrida.segundos, "copia", None, empieza, octetos=volcado.octetos)
+    return None
+
+
+def _registrar_sin_copia(conn: psycopg.Connection, corrida: _Corrida,
+                         configuracion: Configuracion, clase: str) -> Informe:
+    """Escribe la fila `fallida` de una corrida cuya copia de seguridad falló:
+    sin filas de fuente, sin `copia_de_seguridad` y con el aviso
+    `copia:<Clase>` (más el de la reparación si también falló).
+
+    Transacción: la lectura de los avisos anteriores se deshace; `registrar`
+    confirma la suya. No sale a la red."""
+    anteriores = leer(conn, lambda: corridas.avisos_anteriores(conn))
+    avisos = avisos_de_corrida.componer({}, {avisos_de_corrida.copia(clase)}, anteriores)
+    return _registrar(conn, corrida, configuracion, semanal=False, resultado=corridas.FALLIDA,
+                      avisos=_con_la_reparacion(avisos, corrida.fallo_de_reparacion), fuentes=())
 
 
 def _cobrar_huerfanas(conn: psycopg.Connection, corrida: _Corrida) -> None:
@@ -932,9 +1086,10 @@ def _pasar_la_puerta(conn: psycopg.Connection, corrida: _Corrida,
 
 
 def _registrar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Configuracion, *,
-               semanal: bool, resultado: str, avisos: tuple[Aviso, ...]) -> Informe:
-    """Escribe la fila de la corrida y una por fuente con `corridas.registrar`
-    (diseño T2 §2.6, paso 11) y devuelve el `Informe`.
+               semanal: bool, resultado: str, avisos: tuple[Aviso, ...],
+               fuentes: Iterable[_Fuente]) -> Informe:
+    """Escribe la fila de la corrida y una por cada una de `fuentes` con
+    `corridas.registrar` (diseño T2 §2.6, paso 11) y devuelve el `Informe`.
 
     Transacción: la de `registrar`, que confirma. No sale a la red."""
     corrida.cuentas["segundos"] = corrida.segundos
@@ -945,12 +1100,87 @@ def _registrar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Confi
         hoy=corrida.hoy,
         semanal=semanal,
         resultado=resultado,
-        copia_de_seguridad=None,
+        copia_de_seguridad=corrida.copia_de_seguridad,
         avisos=tuple(a.clave for a in avisos),
         cuentas=corrida.cuentas,
     )
-    corrida_id = corridas.registrar(conn, fila, [corrida.fuentes[n].fila() for n in FUENTES])
-    return Informe(corrida_id, resultado, avisos)
+    corrida_id = corridas.registrar(conn, fila, [fuente.fila() for fuente in fuentes])
+    return Informe(corrida_id, resultado, avisos,
+                   fallo_en_la_demo=corrida.fallo_de_reparacion is not None)
+
+
+def _rehacer_la_copia(conn: psycopg.Connection, dsn_copia: str, volcado: Path, *,
+                      base: str, herramientas: volcados.Herramientas) -> None:
+    """Restaura `volcado` al lado de la copia local, la compara con 5433 y la
+    pone en su lugar (diseño T2 §2.5). Cierra la conexión a `<base>_nueva`
+    antes del cambio. Un fallo se propaga y deja `<base>` sirviendo lo de
+    antes (`volcados` lo deshace).
+
+    Subprocesos: `pg_restore`. Transacción: `comprobar_copia` deshace sus
+    lecturas en `conn`. Sale a la red: a 5434."""
+    volcados.restaurar_al_lado(dsn_copia, volcado, roles=ROLES_DEMO, base=base,
+                               herramientas=herramientas)
+    with conectar(volcados.dsn_de_la_nueva(dsn_copia, base=base)) as nueva:
+        volcados.comprobar_copia(conn, nueva, migraciones.DIRECTORIO_POR_DEFECTO)
+    volcados.cambiar(dsn_copia, base=base)
+
+
+def _publicar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Configuracion,
+              informe: Informe, *, herramientas: volcados.Herramientas, base: str) -> Informe:
+    """Publica la corrida cuando la puerta pasó (diseño T2 §2.6, paso 12, y
+    §9, respuesta 5): vuelca 5433 sin `chunk` y sin privilegios en
+    `boe_demo.dump.nuevo`; si 5434 contesta, rehace la copia local y escribe su
+    `publicacion`, y si no, lo dice una línea del informe; luego renombra el
+    volcado sobre `boe_demo.dump` y escribe la `publicacion` del volcado.
+    Devuelve el `Informe` con `publicada`.
+
+    Un fallo deja `boe_demo.dump` y la copia de antes, borra el `.nuevo` y es
+    el aviso nuevo `publicacion:<destino>:<Clase>` con la salida 1 (§11, punto
+    27): no va a `corrida.avisos`, que ya está escrita. Las dos excepciones
+    son los fallos al escribir una fila de `publicacion` tras su cambio: el de
+    la fila de la copia local llega con la copia ya cambiada (y el volcado sin
+    publicar), y el de la fila del volcado, con el volcado ya renombrado; en
+    los dos el aviso dice que falta la fila.
+
+    Subprocesos: `pg_dump` y `pg_restore`. Transacción: `registrar_publicacion`
+    confirma la suya. Sale a la red: a 5434."""
+    if informe.resultado not in _PUBLICAN:
+        return informe
+    assert informe.corrida_id is not None  # `registrar` devuelve siempre su id
+    empieza = time.monotonic()
+    nuevo = configuracion.datos / FICHERO_VOLCADO_NUEVO
+    destino = corridas.DESTINO_VOLCADO
+    octetos: int | None = None
+    copia_local = publicada = False
+    fallo: str | None = None
+    try:
+        volcado = volcados.volcar(configuracion.dsn, nuevo, excluir=EXCLUIDAS_DEL_VOLCADO,
+                                  sin_privilegios=True, herramientas=herramientas)
+        octetos = volcado.octetos
+        destino = corridas.DESTINO_COPIA_LOCAL
+        if _copia_contesta(configuracion.dsn_copia):
+            _rehacer_la_copia(conn, configuracion.dsn_copia, nuevo, base=base,
+                              herramientas=herramientas)
+            corridas.registrar_publicacion(conn, corrida_id=informe.corrida_id, destino=destino,
+                                           sha256=volcado.sha256, octetos=volcado.octetos)
+            copia_local = True
+        else:
+            corrida.lineas.append(LINEA_SIN_COPIA_LOCAL)
+        destino = corridas.DESTINO_VOLCADO
+        os.replace(nuevo, configuracion.datos / FICHERO_VOLCADO)
+        publicada = True
+        corridas.registrar_publicacion(conn, corrida_id=informe.corrida_id, destino=destino,
+                                       sha256=volcado.sha256, octetos=volcado.octetos)
+    except Exception as exc:
+        fallo = avisos_de_corrida.publicacion(destino, type(exc).__name__)
+    finally:
+        nuevo.unlink(missing_ok=True)
+    _paso(corrida.segundos, "publicacion", None, empieza, octetos=octetos,
+          copia_local=copia_local)
+    if fallo is None:
+        return replace(informe, publicada=True)
+    return replace(informe, avisos=avisos_de_corrida.con_nuevos(informe.avisos, [fallo]),
+                   publicada=publicada, fallo_en_la_demo=True)
 
 
 def correr(
@@ -960,28 +1190,36 @@ def correr(
     ahora: datetime | None = None,
     fabrica: Callable[[str], Cliente] = cliente_de_corrida,
     cargar_taxonomias: Callable[[psycopg.Connection, Cliente], object] = taxonomias.cargar_todas,
+    herramientas: volcados.Herramientas = volcados.EN_LA_IMAGEN,
+    base_copia: str = "boe",
 ) -> Informe:
     """Una corrida entera sobre `conn`, que quien llama abrió con el cerrojo de
-    corrida tomado y cierra él: comprueba el esquema, cobra los huérfanos,
-    planea, corre la fase semanal si toca, llena L0, proyecta, recomputa, pasa
-    la puerta, escribe la fila, el informe y `aviso.txt`. Devuelve el
-    `Informe`. Cada fase es una función con su transacción y su red.
+    corrida tomado y cierra él: comprueba el esquema, repara la copia local,
+    hace la copia de seguridad, cobra los huérfanos, planea, corre la fase
+    semanal si toca, llena L0, proyecta, recomputa, pasa la puerta, escribe la
+    fila, publica, y escribe el informe y `aviso.txt`. Devuelve el `Informe`.
+    Cada fase es una función con su transacción y su red.
 
     `ahora` sólo da `hoy` (`hoy_en_madrid`); todo instante escrito es el reloj
     de la base. `fabrica` da un cliente nuevo por pasada y por carga de
-    taxonomías; `cargar_taxonomias` las carga. Las dos se inyectan en las
-    pruebas.
+    taxonomías; `cargar_taxonomias` las carga. `herramientas` dice cómo se
+    llega a `pg_dump` y `pg_restore`, y `base_copia` es el nombre de la base
+    de la copia local. Las cuatro se inyectan en las pruebas.
 
     Transacción: cada paso confirma la suya y las lecturas se deshacen; nada
-    queda abierto mientras sale a la red. Sale a la red: BDNS y BOE."""
+    queda abierto mientras sale a la red. Sale a la red: BDNS, BOE y 5434."""
     corrida = _Corrida(empezada_en=reloj_de_la_base(conn), hoy=hoy_en_madrid(ahora))
     esquema = _comprobar_esquema(conn, corrida)
     if any(esquema):
         informe = _rechazar(conn, configuracion, corrida.empezada_en, corrida.hoy, esquema)
-        _cerrar(informe, configuracion, fuentes=None)
+        _cerrar(informe, configuracion, corrida)
         return informe
-    # El paso 3 del diseño, la copia de seguridad (T2b), va aquí: tras el
-    # esquema y antes de cobrar un intento a los huérfanos.
+    _reparar_la_copia(corrida, configuracion.dsn_copia, base=base_copia)
+    fallo_de_copia = _copiar_la_base(corrida, configuracion, herramientas)
+    if fallo_de_copia is not None:
+        informe = _registrar_sin_copia(conn, corrida, configuracion, fallo_de_copia)
+        _cerrar(informe, configuracion, corrida)
+        return informe
     vigentes_antes = proyeccion_de_corrida.vigentes(conn)
     _cobrar_huerfanas(conn, corrida)
     _planear_fuentes(conn, corrida)
@@ -995,20 +1233,21 @@ def correr(
     resultado, menguadas = _pasar_la_puerta(conn, corrida, vigentes_antes,
                                             semanal_debida=semanal.debida, semanal=semanal_hecha)
     avisos = _avisos(conn, corrida.fuentes, empezada_en=corrida.empezada_en,
-                     fallo_de_taxonomias=semanal.fallo_de_taxonomias, menguadas=menguadas)
+                     fallo_de_taxonomias=semanal.fallo_de_taxonomias,
+                     fallo_de_reparacion=corrida.fallo_de_reparacion, menguadas=menguadas)
     informe = _registrar(conn, corrida, configuracion, semanal=semanal_hecha,
-                         resultado=resultado, avisos=avisos)
-    # El paso 12 del diseño, la publicación (T2b), va aquí: tras la fila, que
-    # el volcado lleva, y antes del informe y de `aviso.txt`.
-    _cerrar(informe, configuracion, fuentes=corrida.fuentes)
+                         resultado=resultado, avisos=avisos, fuentes=corrida.fuentes.values())
+    informe = _publicar(conn, corrida, configuracion, informe, herramientas=herramientas,
+                        base=base_copia)
+    _cerrar(informe, configuracion, corrida, fuentes=corrida.fuentes)
     return informe
 
 
-def _cerrar(informe: Informe, configuracion: Configuracion, *,
-            fuentes: dict[str, _Fuente] | None) -> None:
-    """Imprime el informe por stdout (la cabeza, una línea por fuente, los
-    avisos y los días que quedan por proyectar, con su motivo), reescribe
-    `aviso.txt` y emite `tuberia.fin`. No toca la base.
+def _cerrar(informe: Informe, configuracion: Configuracion, corrida: _Corrida, *,
+            fuentes: dict[str, _Fuente] | None = None) -> None:
+    """Imprime el informe por stdout (la cabeza, una línea por fuente, las de
+    la copia local, los avisos y los días que quedan por proyectar, con su
+    motivo), reescribe `aviso.txt` y emite `tuberia.fin`. No toca la base.
 
     Por qué `aviso.txt` se reescribe siempre, vacío incluido: el envoltorio lo
     publica tal cual, y uno viejo repetiría el aviso de otra corrida."""
@@ -1016,6 +1255,8 @@ def _cerrar(informe: Informe, configuracion: Configuracion, *,
     print(f"corrida {numero}: {informe.resultado}")
     for fuente in (fuentes or {}).values():
         print(_linea_de(fuente))
+    for linea in corrida.lineas:
+        print(linea)
     nuevos = sum(1 for a in informe.avisos if a.nuevo)
     print(f"avisos ({len(informe.avisos)}, {nuevos} nuevos):")
     for aviso in informe.avisos:
@@ -1027,7 +1268,7 @@ def _cerrar(informe: Informe, configuracion: Configuracion, *,
                     avisos_de_corrida.texto(informe.corrida_id, informe.resultado, informe.avisos))
     log.info("tuberia.fin", extra={"campos": {
         "resultado": informe.resultado,
-        "publicada": False,
+        "publicada": informe.publicada,
         "avisos_nuevos": nuevos,
     }})
 
@@ -1039,7 +1280,7 @@ def _escribir_aviso(datos: Path, texto: str) -> None:
 
 def _correr_con_cerrojo(leida: Configuracion) -> Informe:
     """Conecta, toma el cerrojo de corrida, corre y cierra siempre la conexión."""
-    conn = conectar()
+    conn = conectar(leida.dsn)
     try:
         cerrojo.tomar(conn)
         return correr(conn, configuracion=leida)

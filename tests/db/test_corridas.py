@@ -146,6 +146,42 @@ def test_avisos_anteriores_salta_las_rechazadas(conexion_migrada):
     assert corridas.avisos_anteriores(conn) == frozenset({"dead_letter:bdns:2026-10-03"})
 
 
+def test_avisos_anteriores_salta_una_corrida_sin_fuentes(conexion_migrada):
+    """Una corrida cuya copia de seguridad falló no miró las fuentes (T2b):
+    sus avisos no borran los de la anterior."""
+    conn = conexion_migrada
+    _registrar(conn, _corrida(resultado=corridas.INCOMPLETA, avisos=("dead_letter:bdns:2026-10-03",)))
+    corridas.registrar(conn, _corrida(resultado=corridas.FALLIDA, avisos=("copia:VolcadoIlegible",)), ())
+    assert corridas.avisos_anteriores(conn) == frozenset({"dead_letter:bdns:2026-10-03"})
+
+
+def test_registrar_publicacion_escribe_y_confirma(conexion_migrada, dsn_contenedor):
+    conn = conexion_migrada
+    corrida_id = _registrar(conn, _corrida())
+    suma = "ab" * 32
+
+    corridas.registrar_publicacion(
+        conn, corrida_id=corrida_id, destino=corridas.DESTINO_VOLCADO, sha256=suma, octetos=4096
+    )
+
+    otra = conectar(dsn_de_la_base(dsn_contenedor, conn.info.dbname))
+    try:
+        filas = otra.execute("SELECT corrida_id, destino, sha256, bytes FROM publicacion").fetchall()
+    finally:
+        otra.close()
+    assert filas == [(corrida_id, "volcado", suma, 4096)]
+
+
+def test_registrar_publicacion_que_falla_no_deja_nada_abierto(conexion_migrada):
+    conn = conexion_migrada
+    corrida_id = _registrar(conn, _corrida())
+    with pytest.raises(errors.CheckViolation):
+        corridas.registrar_publicacion(
+            conn, corrida_id=corrida_id, destino="aws", sha256="ab" * 32, octetos=1
+        )
+    assert conn.execute("SELECT count(*) FROM publicacion").fetchone() == (0,)
+
+
 def test_paradas_recientes_de_la_mas_nueva_a_la_mas_vieja(conexion_migrada):
     conn = conexion_migrada
     for dia in ("2026-11-01", None, "2026-11-03"):
@@ -186,5 +222,7 @@ def test_las_constantes_son_los_check_de_0042(conexion_migrada):
         corridas.PARADA_DURA, corridas.RECHAZADA,
     )
     assert literales(definicion("corrida_fuente_fuente_en_el_conjunto")) == set(FUENTES)
+    assert literales(definicion("publicacion_destino_en_el_conjunto")) == set(corridas.DESTINOS)
+    assert corridas.DESTINOS == (corridas.DESTINO_VOLCADO, corridas.DESTINO_COPIA_LOCAL)
     # `aws` es de T3; la tubería de T2 sólo escribe `mac`.
     assert corridas.MAQUINA_MAC in literales(definicion("corrida_maquina_en_el_conjunto"))

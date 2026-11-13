@@ -460,6 +460,12 @@ def _contar(conn: psycopg.Connection, consulta: LiteralString) -> int:
     return int(fila[0])
 
 
+def dsn_de_la_nueva(dsn_admin: str, *, base: str = "boe") -> str:
+    """`dsn_admin` apuntando a `<base>_nueva`: la copia que deja `restaurar_al_lado` y lee
+    `comprobar_copia`. Por qué aquí: el nombre de la nueva es cosa de este módulo."""
+    return _en(dsn_admin, _nueva(base))
+
+
 def comprobar_copia(
     conn_origen: psycopg.Connection, conn_nueva: psycopg.Connection, directorio_migraciones: Path
 ) -> None:
