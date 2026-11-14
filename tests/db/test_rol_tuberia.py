@@ -23,7 +23,7 @@ from boe_agent.comandos import cola
 from boe_agent.comandos.convocantes import proyectar_convocantes
 from boe_agent.comandos import proyeccion_boe
 from boe_agent.comandos.proyeccion import proyectar
-from boe_agent.db import cerrojo, corridas, migraciones
+from boe_agent.db import cerrojo, corridas, migraciones, volcados
 from boe_agent.db import cola as db_cola
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import proyectar_entidades
@@ -33,12 +33,14 @@ from boe_agent.db.rutas import clasificar_rutas
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.red.cliente import Cliente
 from tests.apoyo.base_demo import CLAVE, dsn_de_rol
+from tests.apoyo.herramientas_pg import herramientas_del_contenedor
 from tests.apoyo import servidor_concesiones
 from tests.comandos.test_barrido import ENERO_30, FuenteFalsa
 from tests.comandos.test_proyeccion import _cargar_taxonomia_instrumentos
 from tests.db.test_corridas import _corrida, _fuente
 from tests.comandos.test_proyeccion_boe import VENTANA as VENTANA_BOE
 from tests.db.test_organos import COMPRADORES_MEDIDOS, _sembrar_contratos
+from tests.db.test_volcados import _listar
 
 pytestmark = pytest.mark.db
 
@@ -189,6 +191,22 @@ def test_los_cuatro_recomputos(base):
         ("organo", organos.organos_nuevos),
     ):
         assert dueno.execute(f"SELECT count(*) FROM {tabla}").fetchone() == (esperadas,), tabla
+
+
+def test_vuelca_la_base_entera_con_sus_privilegios(base, dsn_contenedor, id_contenedor, tmp_path):
+    """La corrida hace la copia de seguridad de 5433 con este rol (diseño T2
+    §2.6, paso 3): `pg_dump` lee cada tabla y cada secuencia, y el volcado
+    lleva los privilegios (sus entradas `ACL`)."""
+    dueno, _ = base
+    _una_pasada_del_boe_con_su_proyeccion(dueno)
+    dsn = dsn_de_rol(dsn_contenedor, dueno.info.dbname, ROL)
+    herramientas = herramientas_del_contenedor(id_contenedor)
+    destino = tmp_path / "boe-5433-20261113T030000Z.dump"
+
+    volcado = volcados.volcar(dsn, destino, herramientas=herramientas)
+
+    assert volcado.octetos == destino.stat().st_size > 0
+    assert " ACL " in _listar(destino, dsn, herramientas)
 
 
 def test_registra_una_corrida(base):

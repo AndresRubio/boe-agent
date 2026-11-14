@@ -5,12 +5,12 @@ diagram and the one-line rules, and this file keeps the reasoning.
 
 ```
 dominio/         errores · canonico · mascara · nif -- one definition each, stdlib only
-red/             http: Cliente, fetch + validate. Knows no source.
+red/             http: Cliente, fetch + validate · sonda: a TCP connect that says whether a port listens. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · cerrojo · escritura · corridas · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
-                 concesiones_versionadas · entidades · contratos
+                 concesiones_versionadas · entidades · contratos · volcados
 comandos/        the `python -m` entry points. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
@@ -50,13 +50,24 @@ on the demo questions against a local Ollama),
 `comandos.modelfile` (22, read-only, applies no migration: prints the Modelfile
 that bakes the chat prompt, DW-19),
 `comandos.tuberia` (23, `[live, writes]`, applies no migration: the scheduled run, with no
-arguments, reading `BOE_AGENT_DSN`, `BOE_TUBERIA_IMAGEN` and `BOE_TUBERIA_DATOS`. It plans each
-source's window, fills L0 under a request cap, projects what L0 moved, recomputes the
-dimensions, writes one `corrida` row and one per source, and refuses with exit 2 on a schema
-`migraciones.estado` does not expect). Three modules without a `__main__` serve it, as
-`comandos.registro` serves the others: `comandos/proyeccion_de_corrida` (the projection and
-the recomputes of a run), `comandos/avisos_de_corrida` (the warning keys and `aviso.txt`) and
-`comandos/fuentes_de_corrida` (one frozen record per source with what the run knows of it).
+arguments, reading `BOE_AGENT_DSN`, `BOE_TUBERIA_IMAGEN`, `BOE_TUBERIA_DATOS` and
+`BOE_TUBERIA_DSN_COPIA`. It backs up 5433 first, plans each source's window, fills L0 under a
+request cap, projects what L0 moved, recomputes the dimensions, writes one `corrida` row and one
+per source, publishes `boe_demo.dump` and rebuilds the copy on 5434 when its gate holds, and refuses
+with exit 2 on a schema `migraciones.estado` does not expect). Five modules without a `__main__`
+serve it, as `comandos.registro` serves the others: `comandos/proyeccion_de_corrida` (the
+projection and the recomputes of a run), `comandos/avisos_de_corrida` (the warning keys and
+`aviso.txt`), `comandos/fuentes_de_corrida` (one frozen record per source with what the run knows
+of it), `comandos/lecturas_de_corrida` (the reads the run and its projection share: the database
+clock, the days the previous row left unprojected, the windows L0 touched, a failure's reason
+without its message) and
+`comandos/copias_de_corrida` (the repair of the local copy, the backup of 5433 and the publication,
+each returning a frozen value the run folds in). Below them, `db/volcados` runs `pg_dump` and
+`pg_restore` as child processes, reads a dump whole before it takes its name, rotates the backups
+and switches the copy on 5434 with two renames. It opens connections, to `postgres`, `<base>` and
+`<base>_nueva`, which is why `db/__init__.py` no longer says no store does. `red/sonda` opens a
+socket itself, in the one layer that may (`tests/apoyo/test_escaner_red.py`): it says whether anything accepts a TCP connection on a host and
+port, and the run uses it to tell a stopped 5434 from a failing one.
 
 > *Until 2026-09-23 this paragraph read "**fifteen of them**" and the list stopped at
 > `comandos.metricas` (15). Unit O1 added `comandos.cola` (16) the same day and never

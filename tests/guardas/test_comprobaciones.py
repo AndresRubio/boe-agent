@@ -266,13 +266,13 @@ def test_la_capa_de_humo_excluye_lo_de_addopts_mas_db() -> None:
             assert expresion == esperada, f"{doc.name}: {expresion!r} != {esperada!r}"
 
 
-def test_los_tests_red_y_modelo_siguen_deseleccionados() -> None:
+def test_los_tests_red_modelo_e_imagen_siguen_deseleccionados() -> None:
     """La confesión del 2026-10-28: `pytest -n auto -q` no imprime la cuenta de
     deseleccionados, así que si alguien quitara el `addopts` los tests `red`
     (BDNS y BOE en vivo) correrían sin que la salida lo delatara."""
     config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]
     addopts = config["pytest"]["ini_options"]["addopts"]
-    assert "not red" in addopts and "not modelo" in addopts
+    assert "not red" in addopts and "not modelo" in addopts and "not imagen" in addopts
 
 
 def test_el_flujo_corre_tambien_la_suite_de_aws_con_su_bloqueo() -> None:

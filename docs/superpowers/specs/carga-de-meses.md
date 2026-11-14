@@ -12,6 +12,14 @@ Step 2 is `[live]` (it sends requests to BDNS and BOE) and steps 2 to 9 write 54
 only on the owner's explicit word for this range. A refusal from the session's permission
 policy is a stop: ask the owner and wait for their word on that same command.
 
+Since T2b the scheduled run (`es.boe-agent.tuberia`, 09:00 on the Mac, `despliegue/LEEME.md`) also
+writes 5433, so a load by hand can meet it. Both take the run lock: while a command of this
+runbook holds it, the 09:00 run exits 3 and posts a notice, and while the run holds it, the next
+command here exits 3. The run waits for nobody and does not retry that day, so a load planned
+across 09:00 is better done with the job booted out (`launchctl bootout gui/$UID/es.boe-agent.tuberia`)
+and installed again afterwards. The run's own backups sit in `despliegue/datos/copias/` and its
+rotation never touches the hand-named dump of step 1.
+
 ## Setup
 
 ```bash
@@ -195,7 +203,7 @@ then run `entidades` again. Done when every NIF the list returns is in `tipo_ent
 
 Follow `despliegue/LEEME.md` (*Hacer el volcado*, *Rehacerla desde cero*). First keep the old
 dump under another name (`mv despliegue/datos/boe_demo.dump despliegue/datos/boe_demo-<months>.dump`),
-then dump, `down -v`, `up -d db`, and wait for `healthy` (about 220 s in §81, `ANALYZE` included). Done when 5434
+then dump without privileges, `down -v`, `up -d db`, and wait for `healthy` (about 220 s in §81, `ANALYZE` included). Done when 5434
 answers the step 7 counts with the same figures as 5433 (`docker exec boe-demo-db-1 psql -U boe -d boe ...`).
 
 ### 10. Check the web

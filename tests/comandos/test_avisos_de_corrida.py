@@ -159,9 +159,29 @@ def test_las_claves_de_un_paso():
     )
     assert avisos.menguada("concesiones") == "menguada:concesiones"
     assert avisos.taxonomias("BloqueoWAF") == "taxonomias:BloqueoWAF"
+    assert avisos.copia("VolcadoIlegible") == "copia:VolcadoIlegible"
+    assert avisos.reparacion("OperationalError") == "reparacion:OperationalError"
+    assert avisos.publicacion("copia_local", "CopiaDistinta") == (
+        "publicacion:copia_local:CopiaDistinta"
+    )
 
 
 # --- Cuáles son nuevos -----------------------------------------------------
+
+
+def test_con_nuevos_marca_nuevas_sus_claves_aunque_ya_estuvieran():
+    """Los fallos de la demo son nuevos cada día que se repiten (diseño T2
+    §11, punto 27, y la reparación por la misma regla); los demás avisos se
+    quedan como venían."""
+    previos = (Aviso("reparacion:OperationalError", False), Aviso("dead_letter:bdns:2026-10-03", False))
+
+    juntos = avisos.con_nuevos(previos, ["reparacion:OperationalError", "publicacion:volcado:X"])
+
+    assert juntos == (
+        Aviso("dead_letter:bdns:2026-10-03", False),
+        Aviso("publicacion:volcado:X", True),
+        Aviso("reparacion:OperationalError", True),
+    )
 
 
 def test_una_cuarentena_es_nueva_por_su_nueva_y_las_demas_por_la_corrida_anterior():

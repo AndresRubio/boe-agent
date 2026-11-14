@@ -24,7 +24,7 @@ Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
 """
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -32,14 +32,22 @@ from typing import Any
 import psycopg
 from psycopg import sql
 
-# Un módulo de `comandos/` importa aquí a cuatro comandos hermanos, como
+# Un módulo de `comandos/` importa aquí a cinco comandos hermanos, como
 # `cola` importa a los barridos: `AGENTS.md` prohíbe que alguien de DEBAJO
 # importe `comandos/`. `fuentes_de_corrida` dice qué proyecta, qué recomputa y
-# qué cuenta cada fuente; `proyeccion_boe` aporta la excepción de un día entero
-# en cuarentena; `cola`, el texto de un fallo y la clase al principio de un
-# motivo; `avisos_de_corrida`, las claves de los incoherentes.
+# qué cuenta cada fuente; `lecturas_de_corrida`, las lecturas que comparte con
+# `tuberia`; `proyeccion_boe` aporta la excepción de un día entero en
+# cuarentena; `cola`, la clase al principio de un motivo; `avisos_de_corrida`,
+# las claves de los incoherentes.
 from boe_agent.comandos import avisos_de_corrida, cola, proyeccion_boe
-from boe_agent.comandos.fuentes_de_corrida import POR_NOMBRE, FuenteDeCorrida
+from boe_agent.comandos.fuentes_de_corrida import POR_NOMBRE
+from boe_agent.comandos.lecturas_de_corrida import (
+    leer,
+    motivo,
+    reloj_de_la_base,
+    sin_proyectar_antes,
+    tocadas,
+)
 from boe_agent.db import convocantes as db_convocantes
 from boe_agent.db import corridas
 from boe_agent.db import organos as db_organos
@@ -48,44 +56,6 @@ from boe_agent.parseo.concesiones import TaxonomiaInstrumentosVacia
 
 #: Por qué sigue un día en `sin_proyectar` cuando su fuente no proyectó.
 MOTIVO_SIN_PROYECCION = "la fuente no proyectó en esta corrida"
-
-
-def leer[T](conn: psycopg.Connection, lectura: Callable[[], T]) -> T:
-    """Corre `lectura` y deshace la transacción que abre. No sale a la red.
-
-    Por qué: los lectores de `db/` dejan la transacción al llamante, y una
-    corrida que la dejara abierta mientras sale a la red fijaría el `xmin`
-    durante horas."""
-    try:
-        return lectura()
-    finally:
-        conn.rollback()
-
-
-def reloj_de_la_base(conn: psycopg.Connection) -> datetime:
-    """`now()` de la base, en una transacción suya que deshace."""
-    fila = leer(conn, lambda: conn.execute("SELECT now()").fetchone())
-    assert fila is not None  # un SELECT sin FROM devuelve siempre una fila
-    return fila[0]
-
-
-def motivo(exc: Exception) -> str:
-    """Por qué un día o una corrida no acabó bien: un `psycopg.Error` como su
-    clase y su SQLSTATE (`cola.texto_del_fallo`), cualquier otra excepción
-    como su clase. No toca la base.
-
-    Por qué sin mensaje: el de psycopg puede citar una fila, y el de una
-    proyección no le dice al dueño nada que no diga su clase; rehacer el día a
-    mano con `proyeccion` enseña el resto."""
-    if isinstance(exc, psycopg.Error):
-        return cola.texto_del_fallo(exc)
-    return type(exc).__name__
-
-
-def sin_proyectar_antes(conn: psycopg.Connection, nombre: str) -> tuple[str, ...]:
-    """Los días que la fila anterior de `nombre` dejó por proyectar. Deshace la
-    lectura. No sale a la red."""
-    return leer(conn, lambda: corridas.sin_proyectar(conn, fuente=nombre))
 
 
 @dataclass(frozen=True)
@@ -116,12 +86,6 @@ class Recomputo:
     cuentas: Mapping[str, Mapping[str, int]]
     segundos: Mapping[str, float]
     incoherentes: frozenset[str] | None
-
-
-def _tocadas(conn: psycopg.Connection, fuente: FuenteDeCorrida, desde: datetime) -> list[str]:
-    """Las ventanas del L0 de `fuente` con algo guardado desde `desde`. Deshace
-    la lectura. No sale a la red."""
-    return leer(conn, lambda: fuente.ventanas_tocadas(conn, desde))
 
 
 def _sumar(cuentas: dict[str, int], resumen: Mapping[str, Any] | None) -> None:
@@ -160,7 +124,7 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
         or leer(conn, lambda: corridas.primera_empezada_en(conn))
         or empezada_en
     )
-    dias = sorted(set(_tocadas(conn, fuente, desde)) | set(anteriores))
+    dias = sorted(set(tocadas(conn, fuente, desde)) | set(anteriores))
     sin_proyectar: dict[str, str] = {}
     cuentas: dict[str, int] = {}
 

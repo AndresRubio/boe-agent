@@ -31,11 +31,15 @@ change is verified on a clone (`.claude/skills/verify/SKILL.md`; `.agents/skills
 is a symlink to it, for agents that read skills from there). **`[read-only]`** applies nothing
 and writes nothing to the database.
 
+*(Exception, 2026-11-13, unit T2b: the installed launchd job `es.boe-agent.tuberia` is the owner's standing yes
+for the pipeline's `[live, writes]` run on 5433, and that run writes the demo copy on 5434 too. By hand every
+rule above stands: only the owner launches `tuberia`.)*
+
 ```bash
 uv sync --extra dev                                                              # Python 3.12 (.python-version), uv only, never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
 uv run pytest -n auto                                                            # the same suite, one worker per core (pytest-xdist); never with -m red
-uv run pytest -n auto -m "not db and not red and not modelo"                     # the smoke layer: the offline tests that need no Docker
+uv run pytest -n auto -m "not db and not red and not modelo and not imagen"      # the smoke layer: the offline tests that need no Docker
 uv run pytest -m red                                                             # [live] the live-API tests
 uv --directory despliegue/aws run pytest                                         # the AWS deploy suite, its own uv project (Pulumi); its boot tests need Docker and ubuntu:latest
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
@@ -71,7 +75,7 @@ uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      
 uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03      # [writes] a person reopens a dead_letter day
 uv run python -m boe_agent.comandos.evaluar_ruta                                 # [read-only] P5: the award-route regex scored, held-out first (no database)
 uv run python -m boe_agent.comandos.rutas                                        # [writes] P5b: classify every convocatoria's title into ruta_convocatoria
-uv run python -m boe_agent.comandos.tuberia                                      # [live, writes] the scheduled run: daily window, weekly phases, projection, recompute, the runs table; applies no migration and refuses (exit 2) on a schema it does not expect
+uv run python -m boe_agent.comandos.tuberia                                      # [live, writes] the scheduled run (on the Mac it goes through the image, `despliegue/LEEME.md`): backs up 5433 first, then daily window, weekly phases, projection, recompute, the runs table, and, when its gate holds, publishes `boe_demo.dump` and rebuilds the copy on 5434; applies no migration and refuses (exit 2) on a schema it does not expect
 BOE_DEMO_DSN_PAGINAS=… BOE_DEMO_DSN_CHAT=… BOE_DEMO_MODELO=… uv run python -m boe_agent.comandos.web  # [read-only] the demo on 127.0.0.1:8000 (despliegue/LEEME.md)
 BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.evaluar_preguntas gemma4:latest desarrollo  # [read-only] score a model on the demo questions
 BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:latest > "$TMPDIR/Modelfile" && ollama create boe-demo-gemma4:<huella> -f "$TMPDIR/Modelfile"  # [read-only] bake the prompt into a model (DW-19)
@@ -108,12 +112,12 @@ Loading or re-sweeping months: follow [`carga-de-meses.md`](docs/superpowers/spe
 
 ```
 dominio/         errores · canonico · mascara · nif · calendario: one definition each, stdlib only
-red/             http: Cliente, fetch + validate. Knows no source.
+red/             http: Cliente, fetch + validate · sonda: a TCP connect that says whether a port listens. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · cerrojo · escritura · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
-                 observaciones_boe · concesiones_versionadas · entidades · contratos · corridas
+                 observaciones_boe · concesiones_versionadas · entidades · contratos · corridas · volcados
 pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client; imports only db/ and dominio/
 web/             the demo's FastAPI app; only comandos/web.py imports it
 comandos/        the `python -m` entry points, one per unit. Nothing below them imports them; `web/` uses their readers and line-builders.
@@ -219,8 +223,8 @@ table takes a new migration; editing a frozen one would break its checksum.
   one. YAGNI is enforced in review: no ORM, no CLI framework, no async (FastAPI
   endpoints are plain `def`), no caching layer, no config system.
 - `tests/` is a package mirroring `src/boe_agent/`, plus `tests/apoyo/`
-  (shared helpers), `tests/bdd/` (Gherkin gates), `tests/guardas/` and
-  `tests/fixtures/`. Tests marked `db` need Docker (testcontainers); the dev
+  (shared helpers), `tests/bdd/` (Gherkin gates), `tests/guardas/`,
+  `tests/fixtures/` and `tests/despliegue/` (the image and the Mac wrapper). Tests marked `db` need Docker (testcontainers); the dev
   database is on port **5433** and `BOE_AGENT_DSN` is required (no default since T1b; a command without it raises `DsnAusente`):
   [`pruebas.md`](docs/superpowers/specs/pruebas.md).
 - **Never reuse a measured number from memory.** Look it up in

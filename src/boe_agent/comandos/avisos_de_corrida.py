@@ -201,6 +201,49 @@ def taxonomias(clase: str) -> str:
     return f"taxonomias:{clase}"
 
 
+def copia(clase: str) -> str:
+    """`copia:<Clase>`: la copia de seguridad de 5433 falló y la corrida acabó
+    antes de escribir nada más (diseño T2 §2.6, paso 3)."""
+    return f"copia:{clase}"
+
+
+def reparacion(clase: str) -> str:
+    """`reparacion:<Clase>`: deshacer en la copia local un cambio a medias
+    falló (diseño T2 §11, punto 31)."""
+    return f"reparacion:{clase}"
+
+
+def copia_local_parada() -> str:
+    """`copia_local_parada`: nada aceptó la conexión TCP en el host y el puerto
+    de la copia local (5434) en el paso 2b (diseño T2 §11, punto 40).
+
+    Por qué un aviso y no sólo una línea: un DSN con `localhost:5434` dentro del
+    contenedor, o un puerto mal escrito, se lee igual que una copia que el dueño
+    paró, y sin aviso la copia no se refrescaría nunca y nadie lo sabría. Es
+    nuevo sólo cuando la corrida anterior no lo tenía: una parada avisa una
+    vez, no cada día."""
+    return "copia_local_parada"
+
+
+def publicacion(destino: str, clase: str) -> str:
+    """`publicacion:<destino>:<Clase>`: publicar en `destino` (`volcado` o
+    `copia_local`) falló (diseño T2 §11, punto 27)."""
+    return f"publicacion:{destino}:{clase}"
+
+
+def con_nuevos(avisos: Iterable[Aviso], claves: Iterable[str]) -> tuple[Aviso, ...]:
+    """`avisos` más cada una de `claves` como nueva, ordenados por clave.
+
+    Por qué siempre nuevas: son los fallos de la copia local y del volcado de
+    la demo, que dejan la salida en 1 cada día que se repiten; un aviso que
+    callara al segundo día con la salida aún en 1 escondería que la demo sigue
+    sin publicarse. El diseño lo pide para la publicación (T2 §11, punto 27);
+    la reparación sigue la misma regla por el mismo motivo."""
+    todos = {aviso.clave: aviso.nuevo for aviso in avisos}
+    todos.update(dict.fromkeys(claves, True))
+    return tuple(Aviso(clave, todos[clave]) for clave in sorted(todos))
+
+
 def componer(cuarentenas: Mapping[str, bool], otras: Iterable[str],
              anteriores: frozenset[str]) -> tuple[Aviso, ...]:
     """Los avisos de la corrida, ordenados por clave. Una de `cuarentenas` es

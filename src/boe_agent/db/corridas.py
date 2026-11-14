@@ -1,8 +1,9 @@
 """Las corridas de la tubería programada: `corrida`, `corrida_fuente` y
 `publicacion` de `0042`.
 
-Capa `db/`. `registrar` escribe una corrida con una fila por fuente que tocó, y
-los lectores devuelven lo que la corrida siguiente necesita: el bloqueo de hoy,
+Capa `db/`. `registrar` escribe una corrida con una fila por fuente que tocó,
+`registrar_publicacion` una fila por destino al que se publicó el volcado de la
+demo, y los lectores devuelven lo que la corrida siguiente necesita: el bloqueo de hoy,
 el corte de la última proyección terminada, los días por proyectar, los avisos
 de la vez anterior, los días en que paró cada fuente y si la fase semanal ya
 corrió.
@@ -20,9 +21,9 @@ Invariantes:
   fuentes, o no deja ninguna fila.
 - Los conjuntos cerrados de abajo son los `CHECK` de `0042`; una prueba los
   ata a `pg_constraint`.
-- Transacción: `registrar` confirma la suya (y con ella lo que el llamante
-  tuviera pendiente en la conexión) y la deshace si lanza; los lectores son del
-  llamante y no escriben nada.
+- Transacción: `registrar` y `registrar_publicacion` confirman la suya (y con
+  ella lo que el llamante tuviera pendiente en la conexión) y la deshacen si
+  lanzan; los lectores son del llamante y no escriben nada.
 
 Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
 (§2.1, §2.3 y §11).
@@ -51,6 +52,13 @@ RESULTADOS = (AL_DIA, INCOMPLETA, FALLIDA, PARADA_DURA, RECHAZADA)
 PARADA_BLOQUEO = "bloqueo"
 PARADA_TOPE = "tope"
 PARADA_FALLOS_SEGUIDOS = "fallos_seguidos"
+
+#: El conjunto cerrado de `publicacion.destino`: `boe_demo.dump` y la copia local
+#: de 5434 (diseño de T2 §2.6, paso 12).
+DESTINO_VOLCADO = "volcado"
+DESTINO_COPIA_LOCAL = "copia_local"
+
+DESTINOS = (DESTINO_VOLCADO, DESTINO_COPIA_LOCAL)
 
 
 @dataclass(frozen=True)
@@ -162,6 +170,27 @@ def registrar(
     return corrida_id
 
 
+def registrar_publicacion(
+    conn: psycopg.Connection, *, corrida_id: int, destino: str, sha256: str, octetos: int
+) -> None:
+    """Escribe la fila de `publicacion` de `destino` para la corrida `corrida_id`
+    con la suma y los octetos del volcado publicado, y la confirma.
+
+    Cualquier excepción la deshace y se relanza, como en `registrar`. Por qué
+    una fila aparte y después de la corrida: el volcado lleva la fila de la
+    corrida que lo produjo, así que ésta se escribe antes de publicar (DT2-2).
+    `octetos` va a la columna `bytes`, nombre que en Python taparía al tipo."""
+    try:
+        conn.execute(
+            "INSERT INTO publicacion (corrida_id, destino, sha256, bytes) VALUES (%s, %s, %s, %s)",
+            (corrida_id, destino, sha256, octetos),
+        )
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+
+
 def bloqueadas_hoy(conn: psycopg.Connection, *, hoy: date) -> frozenset[str]:
     """Las fuentes en las que alguna corrida de `hoy` paró por un bloqueo."""
     filas = conn.execute(
@@ -211,11 +240,17 @@ def sin_proyectar(conn: psycopg.Connection, *, fuente: str) -> tuple[str, ...]:
 
 
 def avisos_anteriores(conn: psycopg.Connection) -> frozenset[str]:
-    """Los `avisos` de la corrida más nueva que no fue rechazada; vacío si no
-    hay ninguna. Una corrida rechazada no llegó a mirar nada, así que sus
-    avisos vacíos no deben borrar los de la anterior."""
+    """Los `avisos` de la corrida más nueva que miró las fuentes: no fue
+    rechazada y tiene alguna fila en `corrida_fuente`. Vacío si no hay ninguna.
+
+    Por qué: una corrida rechazada, o una cuya copia de seguridad falló, acabó
+    antes de mirar nada, así que sus avisos (ninguno, o sólo el de la copia) no
+    deben borrar los de la anterior; si los borraran, la siguiente daría por
+    nuevo cada aviso que seguía abierto."""
     fila = conn.execute(
-        "SELECT avisos FROM corrida WHERE resultado <> %s ORDER BY id DESC LIMIT 1",
+        "SELECT c.avisos FROM corrida c WHERE c.resultado <> %s"
+        " AND EXISTS (SELECT 1 FROM corrida_fuente f WHERE f.corrida_id = c.id)"
+        " ORDER BY c.id DESC LIMIT 1",
         (RECHAZADA,),
     ).fetchone()
     return frozenset(fila[0]) if fila else frozenset()

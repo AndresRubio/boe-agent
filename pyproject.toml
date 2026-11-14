@@ -49,14 +49,17 @@ markers = [
     "red: hits the live API",
     "db: needs postgres",
     "modelo: talks to a real local Ollama",
+    "imagen: builds the container image (network for its base and apt)",
 ]
 # Un `pytest` pelado -- el botón "run all" de un IDE, un CI por defecto, un
 # contribuidor nuevo -- no debe disparar contra una API pública de la
 # administración que además está tras un WAF que bloquea de verdad. Los
 # tests `red` se piden explícitamente: `-m red` en la línea de órdenes gana
 # sobre este addopts. Los tests `modelo` se deseleccionan por lo mismo que los
-# `red`: necesitan un servicio que un `pytest` pelado no tiene.
-addopts = "-m 'not red and not modelo'"
+# `red`: necesitan un servicio que un `pytest` pelado no tiene. Los `imagen`
+# construyen una imagen de contenedor: piden Docker y red hacia los registros
+# y los espejos de apt, y tardan minutos.
+addopts = "-m 'not red and not modelo and not imagen'"
 
 # `uv run ruff check` y `uv run mypy`. Sin formateador: ruff sólo busca
 # defectos, no impone estilo (ni E501 ni el orden de los imports).

@@ -3,8 +3,8 @@ congelado por fuente: su libro, cómo se proyecta un día, dónde mira L0, qué
 tabla cuenta la puerta, qué recomputa y cómo empiezan sus incoherentes.
 
 Capa `comandos/`. No es un punto de entrada: lo leen `comandos/tuberia.py`,
-`comandos/proyeccion_de_corrida.py` y `comandos/avisos_de_corrida.py`, y no
-importa a ninguno de los tres.
+`comandos/proyeccion_de_corrida.py`, `comandos/avisos_de_corrida.py` y
+`comandos/lecturas_de_corrida.py`, y no importa a ninguno de los cuatro.
 
 Por qué un registro: sin él, cada paso de la corrida repetía su propio
 `if nombre == "bdns"` o su propio mapa por fuente, y una fuente nueva habría

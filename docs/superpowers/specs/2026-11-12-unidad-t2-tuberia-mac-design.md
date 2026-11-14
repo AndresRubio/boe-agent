@@ -785,11 +785,14 @@ item 22.
     short text in `aviso.txt`, so the wrapper never posts the previous run's notice, and exits 1.
 20. The items live in `comandos/avisos_de_corrida.py`, the run's projection and recompute in
     `comandos/proyeccion_de_corrida.py`, and what the run knows of each source (its book, projector,
-    L0 store, recomputes, closed-rows field and conflict prefix) in one frozen record per source in
+    L0 store, recomputes, closed-rows field and incoherent prefix) in one frozen record per source in
     `comandos/fuentes_de_corrida.py`: three helpers without `__main__`, which keep
     `comandos/tuberia.py` near 900 lines. `organo_incoherente` and `convocante_incoherente` are carried
     from the previous run, not new, when this run's recompute did not run, and `fallos_en_serie` cuts a
     psycopg class at its ` (sqlstate` suffix.
+    2026-11-13, T2b: it added `comandos/lecturas_de_corrida.py` and `comandos/copias_de_corrida.py`, so
+    there are five helpers without `__main__`, and `comandos/tuberia.py` is 1,241 lines
+    by `wc -l`.
 21. The weekly taxonomy load is skipped when BDNS was blocked earlier the same day (DT2-6), and a
     failed taxonomy load makes the run `incompleta`, not `fallida`: the data the run touched is
     consistent and the next run tries again.
@@ -817,7 +820,7 @@ The T2b plan ([`2026-11-13-unidad-t2b.md`](../plans/2026-11-13-unidad-t2b.md)) d
 27. A publication happens after the run's row is written (DT2-2), so its failures cannot go into
     `corrida.avisos`: each is printed and written into `aviso.txt` as new, with the key
     `publicacion:<destino>:<Clase>`. A stopped 5434 (§9, answer 5) is a report line, not an item, since
-    the owner stops the copy on purpose.
+    the owner stops the copy on purpose (item 40 adds one notice per stop).
 28. The image sets `BOE_TUBERIA_DATOS=/datos` and `BOE_TUBERIA_IMAGEN` from its build argument; the env
     file on the Mac holds the two DSNs.
 29. The wrapper reads its paths from `BOE_TUBERIA_FICHERO_ENTORNO`, `BOE_TUBERIA_REGISTROS` and
@@ -833,3 +836,46 @@ The T2b plan ([`2026-11-13-unidad-t2b.md`](../plans/2026-11-13-unidad-t2b.md)) d
     failures at once, between the renames and after them. It also ends the sessions of `boe_nueva`:
     one left open there (the run's own `comprobar_copia` connection, for instance) fails the second
     rename after the first has already taken `boe` away.
+
+What building T2b changed, 2026-11-13. Eight more departures from §2.5 to §2.8 and the plan, found
+while building and checked against the code.
+
+32. `PATRON_DE_COPIA` is `boe-5433-????????T??????Z.dump`, the shape the run writes, so `rotar` never
+    matches a backup the owner named by hand (`boe-5433-antes-de-x.dump`).
+33. `tuberia.correr` takes the copy's database name as `base_copia` (default `boe`) beside
+    `herramientas`, both test seams with the image's value as default. It goes to `reparar`,
+    `restaurar_al_lado` and `cambiar`.
+34. "5434 does not answer" (§9, answer 5) means a TCP connect to its host and port is refused, times out
+    or finds the host or the network unreachable (`red/sonda.py`, the only layer the network guard lets
+    open a socket). A name that does not resolve, or any connect error once something listens, is a
+    failure: `reparacion:<Clase>` or `publicacion:copia_local:<Clase>`, exit 1. A DSN with no TCP host is
+    not probed and does not count as stopped.
+35. Steps 2b, 3 and 12 live in `comandos/copias_de_corrida.py`, which returns frozen values
+    (`Reparacion`, `CopiaDeSeguridad`, `Publicacion`) that `comandos/tuberia.py` folds into its state.
+36. `avisos_anteriores` skips a run with no `corrida_fuente` rows, as it skips a refused one. A run whose
+    backup failed looked at no source, so the next run would otherwise announce every standing item as
+    new.
+37. `reparacion:<Clase>` is new in every run it repeats, like `publicacion:*`: the exit stays 1 and a
+    notice that went quiet on the second day would hide that the copy is still broken.
+38. Every tool failure, a missing program included, is a `VolcadoIlegible` that names the program, so a
+    run never reports a bare `FileNotFoundError`.
+39. The wrapper passes the notice to `osascript` as an `on run argv` argument (`system attribute` reads
+    the environment as MacRoman and garbles accents), appends Docker's directories to launchd's `PATH`
+    (`BOE_TUBERIA_RUTAS_DOCKER`), judges the notice's freshness with `! aviso -ot marca` in whole
+    seconds, and exits 69 on its own refusals (environment file missing or not mode 600, Docker or 5433
+    not ready within `BOE_TUBERIA_ESPERA`).
+40. A stopped 5434 is also the item `copia_local_parada`, which step 2b adds to `corrida.avisos` (it runs
+    before `registrar`). It is new only when the previous run's items lack it, so a stop gives one
+    notice and not one per day. This amends item 27 and departure 5 of the plan: a DSN with
+    `localhost:5434` (refused inside the container) or a mistyped port reads as a stopped copy, and
+    without a notice the copy would never refresh and nobody would hear. The item changes neither
+    `resultado` nor the exit code; the report line of step 12 stays.
+41. A failure after `cambiar` put the new copy in place no longer reads as "nothing changed". The drop of
+    `<base>_vieja` is left to `reparar` with the report line `LINEA_VIEJA_SIN_BORRAR` (`cambiar` returns
+    `False`), a failed `publicacion` row of the copy is an item, and the dump is still published so it
+    matches the copy that 5434 serves. `Publicacion` carries `fallos`, a tuple of keys, in place of one
+    `fallo`. This amends step 12's "A failure keeps the old dump and the old copy", which now holds for
+    failures before the switch.
+42. Each backup first removes the `.parcial` files a killed run left (the run holds the lock, so no other run
+    writes one), and `rotar` never deletes the backup this run just wrote: its name carries 5433's clock,
+    and a clock behind the names of seven older backups would have sorted the new one first.
