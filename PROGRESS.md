@@ -2254,8 +2254,8 @@ What stays, with the reason:
   reload from the database behind the test (DT2c-10).
 - `COLUMNAS_PAGINAS` is a mapping with one entry, beside `RELACIONES_PAGINAS`, so a second table needs no new code.
 
-The full offline suite on `3f61a0f`: 5,583 passed and 133 warnings in 145 s (`uv run pytest -n auto`).
-The smoke layer: 2,586 passed in 39 s.
+The full offline suite on `3f61a0f`: 5,583 passed and 133 warnings in 145 s (`uv run pytest -n auto`). After the
+lead's review, on `904644a`: 5,587 passed in 139 s, and the smoke layer 2,589 passed in 39 s.
 
 ## 101. T2b: the Mac around the run, with a checked backup, the publication, the image and launchd. Built 2026-11-13, branch `claude/quizzical-swartz-62a5b8` (cut from `main` `490b4f9`)
 
