@@ -1097,8 +1097,8 @@ class TestLeerVentana:
         nueva (diseño B6 §2.1) la página 2 queda fuera por aritmética y la
         ventana cuadra. Lo que sigue sin cuadrar, un recorrido interrumpido
         dentro del nuevo rango, lo cubre el test de `cobertura` homólogo.
-        Cubre el paso 2 de la reconciliación sólo en ese caso; la suma la
-        ejercita el test siguiente."""
+        La comprobación de la suma contra el total la ejercita el test
+        siguiente."""
         with cliente_con(servidor_concesiones.servidor()) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
 
@@ -1126,7 +1126,8 @@ class TestLeerVentana:
         lectura es la única que lo detecta.
 
         Encontrado por mutación: el test que había aquí antes (el día que
-        encoge de 600 a 380) dispara `totalElements distintos` antes de
+        encoge de 600 a 380; así era antes de diseño B6 §2.1, que hoy lo
+        deja cuadrar) disparaba `totalElements distintos` antes de
         llegar a la comprobación de la suma -- comprobado quitando esa
         comprobación por completo (`if recibidos != total_max:` ->
         `if False:`) y viendo que la tanda de `TestLeerVentana` seguía
@@ -1616,14 +1617,64 @@ class TestUnDiaMultipaginaQueCambiaDeTamano:
 
         Por qué no cuadra: una página de `page_size=200` que empieza en el
         registro 200 no cabe en un día de 2, así que la fuente se contradice.
-        El recorte la deja fuera (200 >= 2), la página 0 suma su 3, y ese 3
-        no es el 2 que declara la observación más nueva (diseño B6 §2.1)."""
+        Lo rechaza la guarda sobre la propia observación más nueva
+        (`pagina * page_size < total_elements`), antes de mirar el recorte
+        (diseño B6 §2.1)."""
         tres = [
             UNA_ORGANIZACION,
             OTRA_ORGANIZACION,
             {"id": 4, "beneficiario": "C28000002 ORG TRES", "importe": 1.0},
         ]
         _guardar(conn, tres, pagina=0)
+        _guardar(
+            conn,
+            [{"id": 5, "beneficiario": "D28000003 ORG CUATRO", "importe": 2.0}],
+            pagina=1,
+            total_elements=2,
+        )
+
+        with pytest.raises(
+            CoberturaIrreconciliable, match="más allá de su propio final"
+        ):
+            cobertura(conn, ventana=VENTANA)
+
+    def test_una_unica_pagina_mas_alla_de_su_propio_final_no_declara_cobertura(
+        self, conn
+    ):
+        """La única observación de la ventana es la página 1 a `page_size=200`
+        declarando un total de 2: empieza en el registro 200, más allá de su
+        propio final. `cobertura` se niega y `observaciones_de` no sostiene
+        nada.
+
+        Por qué: es el caso en que el recorte quedaría vacío. Lo para la
+        guarda sobre la observación más nueva, antes de la consulta del
+        recorte, así que lo que se comprueba es su mensaje (diseño B6 §2.1)."""
+        _guardar(
+            conn,
+            [UNA_ORGANIZACION],
+            pagina=1,
+            total_elements=2,
+        )
+
+        with pytest.raises(
+            CoberturaIrreconciliable, match="más allá de su propio final"
+        ):
+            cobertura(conn, ventana=VENTANA)
+        assert observaciones_de(conn, ventana=VENTANA, ids={1}) == {}
+
+    def test_una_pagina_mas_nueva_fuera_de_su_final_no_cuadra_por_coincidencia(
+        self, conn
+    ):
+        """La página 0 declara 2 con 2 registros, y después llega la página 1
+        a `page_size=200` declarando también 2: el recorte (página 0) sumaría
+        2 de 2 y cuadraría, ignorando una observación más nueva que se
+        contradice.
+
+        Por qué se rechaza igual: que el total coincida no hace creíble una
+        página que empieza en el registro 200 de un día de 2. La guarda mira
+        la observación más nueva por sí misma, no a través del recorte
+        (diseño B6 §2.1)."""
+        _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], pagina=0)
         _guardar(
             conn,
             [{"id": 5, "beneficiario": "D28000003 ORG CUATRO", "importe": 2.0}],

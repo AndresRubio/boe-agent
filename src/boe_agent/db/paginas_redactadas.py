@@ -127,9 +127,9 @@ class CoberturaIrreconciliable(ErrorIngesta):
     3. **La suma de las páginas no llega (o se pasa) al `total_elements`
        declarado**, que es lo que deja un día a medias: se pidieron unas
        páginas y las demás no.
-    4. **Una página de la observación más nueva queda más allá del final que
-       ella misma declara**: la fuente se contradice, y el recorte, que acaba
-       donde esa observación dice que acaba el día, no la contiene.
+    4. **La observación más nueva queda más allá del final que ella misma
+       declara** (`pagina * page_size >= total_elements`): la fuente se
+       contradice, y se rechaza aunque el recorte, ignorándola, cuadrase.
 
     Qué se cura re-paginando: un día que **crece** vuelve a cuadrar, porque
     `guardar_pagina` compara también el total declarado. Un día que **encoge
@@ -648,8 +648,11 @@ def _recorte_vigente(
        `DISTINCT ON`: L0 es append-only y sumarlas todas cuenta de más.
     3. **Cuadrar contra `total_elements`**, no publicar la suma. Si no cuadra,
        `CoberturaIrreconciliable`. Esto incluye que el total del recorte sea el
-       que declara la observación más nueva: si esa página quedó más allá de su
-       propio final, el recorte no la contiene y no cuadra.
+       que declara la observación más nueva. Antes de nada, esa observación
+       tiene que caber en su propio final (`pagina * page_size <
+       total_elements`): una página más allá de lo que ella misma declara es
+       una contradicción de la fuente, y se rechaza aunque el recorte,
+       ignorándola, cuadrase por coincidencia.
 
     `con_contenido` decide qué `SELECT` se ejecuta y **de qué tipo son las
     filas**: no hay ninguna fila con `contenido=None` circulando. Por defecto no
@@ -672,7 +675,7 @@ def _recorte_vigente(
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
-                "SELECT page_size, total_elements FROM {t} "
+                "SELECT page_size, total_elements, pagina FROM {t} "
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                 "ORDER BY fetched_at DESC, id DESC LIMIT 1"
             ).format(t=sql.Identifier(TABLA)),
@@ -681,7 +684,20 @@ def _recorte_vigente(
         fila = cur.fetchone()
         if fila is None:
             return None
-        page_size, total_declarado = fila
+        page_size, total_declarado, pagina_nueva = fila
+        # La observación más nueva tiene que caber en su propio final. Se mira
+        # aquí y no a través del recorte: una página más allá de lo que ella
+        # declara se contradice aunque otra más vieja declare el mismo total y
+        # la ventana cuadrase por coincidencia (diseño B6 §2.1).
+        if pagina_nueva * page_size >= total_declarado:
+            raise CoberturaIrreconciliable(
+                f"la ventana {ventana!r} a pageSize={page_size}: su "
+                f"observación más nueva es la página {pagina_nueva} y declara "
+                f"un total de {total_declarado}, así que empieza en el "
+                f"registro {pagina_nueva * page_size}, más allá de su propio "
+                f"final: la fuente se contradice y no hay una cobertura que "
+                f"declarar"
+            )
 
         if con_contenido:
             fila_cls: type[_FilaVigenteConContenido] | type[_FilaVigenteSinContenido] = (
@@ -707,16 +723,15 @@ def _recorte_vigente(
         filas = [fila_cls(*f) for f in cur.fetchall()]
 
     if not filas:
-        # Sólo es alcanzable si la observación más nueva es una página más
-        # allá de su propio final (`pagina * page_size >= total_elements`),
-        # que el corte deja fuera. Se comprueba antes de `min()`: sobre una
-        # lista vacía degradaría a `ValueError`, fuera de `ErrorIngesta`, y se
-        # llevaría el barrido entero en vez de anotar un día.
+        # Defensivo: la guarda de arriba ya garantiza que la observación más
+        # nueva está en el recorte. Se comprueba igual antes de `min()`: sobre
+        # una lista vacía degradaría a `ValueError`, fuera de `ErrorIngesta`,
+        # y se llevaría el barrido entero en vez de anotar un día.
         raise CoberturaIrreconciliable(
             f"la ventana {ventana!r} a pageSize={page_size} no tiene "
-            f"ninguna fila vigente: su observación más nueva declara un total "
-            f"de {total_declarado} y queda más allá de su propio final, así "
-            f"que el recorte no la contiene"
+            f"ninguna fila vigente: no debería ser alcanzable, porque la "
+            f"observación más nueva tendría que aparecer también en este "
+            f"recorte"
         )
 
     total_min = min(f.total_elements for f in filas)
@@ -743,6 +758,8 @@ def _recorte_vigente(
             f"deja un recorrido interrumpido: re-paginar el día lo completa"
         )
 
+    # Defensivo: la observación más nueva está en el recorte (ver la guarda de
+    # arriba), así que si todas declaran lo mismo ese total es el suyo.
     if total_max != total_declarado:
         raise CoberturaIrreconciliable(
             f"la ventana {ventana!r} a pageSize={page_size} declara un total "
@@ -955,7 +972,10 @@ def observaciones_de(
 
     Una ventana sin observaciones, o cuyo recorte no cuadra, no guarda ninguno
     de ellos y devuelve `{}`. Lee **una sola ventana**: quien compare dos días
-    llama una vez por cada uno.
+    llama una vez por cada uno. Si un `id` está en dos páginas del recorte
+    gana la posterior, que se recorre después. Un registro sin `id` lanza
+    `KeyError`: no puede darse en las concesiones, que siempre lo traen, y
+    callarlo escondería un L0 que no es el que se cree.
 
     Transacción: del llamante. No sale a la red.
 
