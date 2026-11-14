@@ -252,8 +252,9 @@ def _volcar_en(
 
         temporizador = threading.Timer(plazo, pasar_el_plazo)
         temporizador.daemon = True
-        temporizador.start()
         try:
+            # Por qué dentro del `try`: si el hilo no arranca, el `finally` mata y recoge al hijo.
+            temporizador.start()
             assert hijo.stdout is not None
             while trozo := hijo.stdout.read(_TROZO):
                 fichero.write(trozo)

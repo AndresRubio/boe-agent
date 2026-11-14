@@ -6,12 +6,14 @@ Sin base: sólo lee DSN y los devuelve.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 
 from boe_agent.comandos import tuberia
+from boe_agent.db import volcados
 
 DSN_5433 = "postgresql://x:clave-de-5433@127.0.0.1:1/x"
 DSN_COPIA = "postgresql://y:clave-de-5434@127.0.0.1:2/postgres"
@@ -87,3 +89,19 @@ def test_un_dsn_que_no_se_lee_se_rechaza_sin_repetir_su_texto(tmp_path: Path):
 
     assert "BOE_AGENT_DSN" in str(fallo.value)
     assert "clave-torcida" not in str(fallo.value)
+
+
+def test_las_bases_de_la_copia_heredan_los_plazos(tmp_path: Path):
+    """`volcados` abre `postgres`, `<base>` y `<base>_nueva` desde el DSN de la copia: cada una
+    lleva los dos plazos, y el entorno de las herramientas no lleva ninguno."""
+    leida = tuberia.configuracion(_entorno(tmp_path))
+
+    copia = leida.dsn_copia
+    for dsn in (volcados._en(copia, "postgres"), volcados._en(copia, volcados.BASE_SERVIDA),
+                volcados.dsn_de_la_nueva(copia)):
+        partes = conninfo_to_dict(dsn)
+        assert partes["options"] == "-c lock_timeout=5min"
+        assert str(partes["connect_timeout"]) == "10"
+    hijo = volcados.entorno(copia)
+    assert hijo.get("PGOPTIONS") == os.environ.get("PGOPTIONS")
+    assert hijo.get("PGCONNECT_TIMEOUT") == os.environ.get("PGCONNECT_TIMEOUT")
