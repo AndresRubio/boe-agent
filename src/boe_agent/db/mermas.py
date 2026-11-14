@@ -259,6 +259,42 @@ def _fuente_volvio_con_registros(
     )
 
 
+def ventanas_con_cero_caducado(
+    conn: psycopg.Connection,
+    *,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> list[str]:
+    """Las ventanas cuya anotación más nueva en `recorte_proyectado` es la de un
+    0 aceptado (total 0: sólo un 0 aceptado la escribe, porque L0 no guarda un
+    recorte vacío) y cuyo 0 ya no vale (`aceptacion_vigente` da `None`), en orden.
+
+    Transacción: del llamante. No escribe nada.
+
+    Por qué: un 0 aceptado caduca cuando el libro trae una observación completa
+    con registros, y si la fuente volvió con el mismo total la barrida anota
+    `sin_cambios` sin escribir ninguna página. L0 no se mueve, así que la tubería,
+    que proyecta los días cuyo L0 se movió, no volvería a proyectar el día y sus
+    concesiones seguirían enterradas. Con esta lista lo proyecta (diseño B6 §2.3).
+    Una vez proyectado, el ancla pasa a ser el recorte leído y el día sale de ella."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT ventana FROM (SELECT DISTINCT ON (ventana) ventana, total_elements "
+                "FROM {t} WHERE fuente = %s AND endpoint = %s "
+                "ORDER BY ventana, id DESC) AS ultimas WHERE total_elements = 0 "
+                "ORDER BY ventana"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint),
+        )
+        ceros = [fila[0] for fila in cur.fetchall()]
+    return [
+        ventana
+        for ventana in ceros
+        if aceptacion_vigente(conn, ventana=ventana, fuente=fuente, endpoint=endpoint) is None
+    ]
+
+
 def aceptacion_vigente(
     conn: psycopg.Connection,
     *,

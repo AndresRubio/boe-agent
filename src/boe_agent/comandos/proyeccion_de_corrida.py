@@ -101,7 +101,9 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
     """Proyecta los días de `nombre` que L0 movió desde el corte de su última
     proyección terminada (si no hubo ninguna, desde el principio de la primera
     corrida, o de ésta si es la primera), junto con los que la fila anterior
-    dejó por proyectar, uno por llamada (diseño T2 §2.6, paso 8, y DT2-5).
+    dejó por proyectar y los que la fuente pide volver a proyectar aunque su L0
+    no se moviera (`ventanas_por_reproyectar`), uno por llamada (diseño T2 §2.6,
+    paso 8, y DT2-5; diseño B6 §2.3).
 
     - un día limpio sale de la lista;
     - un día en `ventanas_con_fallo`, un `DiaEnteroEnCuarentena` del BOE o
@@ -124,7 +126,10 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
         or leer(conn, lambda: corridas.primera_empezada_en(conn))
         or empezada_en
     )
-    dias = sorted(set(tocadas(conn, fuente, desde)) | set(anteriores))
+    # Más los que hay que volver a proyectar aunque su L0 no se moviera: en BDNS,
+    # un 0 aceptado que caducó (diseño B6 §2.3).
+    por_reproyectar = leer(conn, lambda: fuente.ventanas_por_reproyectar(conn))
+    dias = sorted(set(tocadas(conn, fuente, desde)) | set(anteriores) | set(por_reproyectar))
     sin_proyectar: dict[str, str] = {}
     cuentas: dict[str, int] = {}
 

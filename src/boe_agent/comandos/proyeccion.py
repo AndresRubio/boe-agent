@@ -549,8 +549,9 @@ def merma_confirmada(
 ) -> bool:
     """Si alguna fila del libro es una observación completa (`accion` en
     `ACCIONES_QUE_CONFIRMAN`) que declara el total del recorte y se observó a
-    `declaracion.observada_en + ESPERA_PARA_CONFIRMAR` o más tarde. `False` sin
-    declaración. Pura: no lee nada.
+    `declaracion.observada_en + ESPERA_PARA_CONFIRMAR` o más tarde, y además la
+    fila más nueva con total, sea cual sea su `accion`, declara ese mismo total.
+    `False` sin declaración. Pura: no lee nada.
 
     `declaracion` es la del recorte vigente (`declaracion_vigente`) y `filas` las
     del libro posteriores a `declaracion.observada_en`, tal cual las da
@@ -562,8 +563,17 @@ def merma_confirmada(
     Por qué el recorrido propio es la primera observación y la fila posterior la
     segunda: el barrido que dejó ese recorte ya vio el total, y que otra
     observación completa lo vea igual doce horas después es lo que un momento
-    malo de la fuente no suele dar."""
+    malo de la fuente no suele dar. Y por qué la última palabra tiene que ser
+    ésa: una sonda posterior que vio otro total, aunque su recorrido fallara, es
+    lo último que dijo la fuente; con ella la merma no se aplica hasta que otra
+    observación lo aclare, igual que una aceptación a mano se rechaza
+    (`_exigir_que_la_fuente_no_lo_desmienta`). Un `fallo` sigue sin confirmar
+    nada por sí solo, y deja de frenar en cuanto llega una fila más nueva con el
+    total del recorte (diseño B6 §2.2)."""
     if declaracion is None:
+        return False
+    con_total = [fila for fila in filas if fila.total_elements is not None]
+    if not con_total or con_total[-1].total_elements != declaracion.total_elements:
         return False
     plazo = declaracion.observada_en + ESPERA_PARA_CONFIRMAR
     return any(

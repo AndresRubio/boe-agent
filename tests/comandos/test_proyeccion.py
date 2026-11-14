@@ -44,7 +44,7 @@ from tests.apoyo import servidor_concesiones
 from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.registro import capturado
 
-from boe_agent.comandos import proyeccion
+from boe_agent.comandos import proyeccion, proyeccion_de_corrida
 from boe_agent.db import conteos, mermas, paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.concesiones_versionadas import ProcedenciaL0
 from boe_agent.db.conteos import TotalObservado
@@ -880,6 +880,30 @@ class TestVentanaMenguada:
 
         assert resultado.lapidas == 9
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 1
+
+    def test_una_sonda_posterior_con_otro_total_frena_la_confirmacion(self, conn):
+        """Revisión de puerta de B6, SF-1: 10 a 4. Una sonda 13 h después confirma
+        el 4, pero a las 20 h la fuente vuelve a declarar 10 y su recorrido falla,
+        así que L0 no cambia y el libro guarda un `fallo` con 10. Lo último que dijo
+        la fuente es 10: la merma no se aplica (diseño B6 §2.2). Cuando una
+        observación completa más nueva vuelve a decir 4, sí."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=4)
+        visto = self._ultima_pagina_vista(conn)
+        self._sondar(conn, visto=visto, despues=timedelta(hours=13), total=4)
+        self._sondar(
+            conn, visto=visto, despues=timedelta(hours=20), total=10,
+            accion=conteos.ACCION_FALLO, error_accion="ClienteParado: tope",
+        )
+
+        with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+
+        self._sondar(conn, visto=visto, despues=timedelta(hours=37), total=4)
+        assert proyectar_ventana(conn, ventana=VENTANA_PEQUENA).lapidas == 6
 
     def test_una_merma_que_se_recupera_en_parte_antes_de_confirmar_pone_sus_lapidas(
         self, conn
@@ -3288,6 +3312,62 @@ class TestAceptarMerma:
             )
 
         assert _filas_de(conn, "merma_aceptada") == 0
+
+    def test_la_tuberia_vuelve_a_proyectar_un_cero_que_caduco(self, conn):
+        """Revisión de puerta de B6, SF-2: la fuente dice 0, una persona lo acepta y
+        el día se entierra. La fuente vuelve con los mismos diez: la sonda coincide
+        con el recorte viejo de L0 y anota `sin_cambios` sin recorrer, así que L0
+        no se mueve y el 0 caduca por el libro. La proyección de la tubería tiene
+        que elegir el día igualmente (`mermas.ventanas_con_cero_caducado`) y las
+        diez vuelven como `nuevas` (diseño B6 §2.3)."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        conteos.registrar_observacion(
+            conn, ventana=VENTANA_PEQUENA, accion=conteos.ACCION_FALLO,
+            error="VentanaVacia: la fuente declara 0 registros",
+            observado_en=_ultima_pagina_de(conn, VENTANA_PEQUENA) + timedelta(hours=1),
+        )
+        conn.commit()
+        proyeccion.aceptar_merma_y_proyectar(
+            conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="la web lo da vacío"
+        )
+        assert concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA) == []
+        aceptada = mermas.ultima_merma_aceptada(conn, ventana=VENTANA_PEQUENA)
+        conteos.registrar_observacion(
+            conn, ventana=VENTANA_PEQUENA, accion=conteos.ACCION_SIN_CAMBIOS,
+            total_elements=10, observado_en=aceptada.aceptada_en + timedelta(hours=24),
+        )
+        conn.commit()
+        assert mermas.ventanas_con_cero_caducado(conn) == [VENTANA_PEQUENA]
+        conn.rollback()
+
+        hecha = proyeccion_de_corrida.proyectar_fuente(
+            conn, "bdns", empezada_en=aceptada.aceptada_en + timedelta(hours=25)
+        )
+
+        assert VENTANA_PEQUENA not in hecha.sin_proyectar
+        assert hecha.cuentas.get("nuevas") == 10
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+        # Y sale de la lista: el ancla ya es el recorte que se leyó.
+        assert mermas.ventanas_con_cero_caducado(conn) == []
+
+    def test_un_cero_que_sigue_valiendo_no_se_vuelve_a_proyectar(self, conn):
+        """Mientras el 0 vale, la tubería no lo elige por esta vía."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        conteos.registrar_observacion(
+            conn, ventana=VENTANA_PEQUENA, accion=conteos.ACCION_VACIA,
+            error="VentanaVacia: la fuente declara 0 registros",
+            observado_en=_ultima_pagina_de(conn, VENTANA_PEQUENA) + timedelta(hours=1),
+        )
+        conn.commit()
+        proyeccion.aceptar_merma_y_proyectar(
+            conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="la web lo da vacío"
+        )
+
+        assert mermas.ventanas_con_cero_caducado(conn) == []
 
     def test_proyectar_lee_la_aceptacion_y_nunca_la_escribe(self, conn):
         """Una proyección corriente después del comando sigue sin escribir nada y
