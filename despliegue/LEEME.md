@@ -126,6 +126,17 @@ copia anterior no toma los roles nuevos, y el modelo de la huella anterior ya no
 reescrita, una descripción y un ejemplo, no los roles ni las vistas: la misma copia sirve, y basta
 hornear el modelo nuevo.
 
+*2026-11-14, T2c:* la web ya no necesita reiniciarse cuando una corrida o una restauración cambian la
+copia. Cada petición le deja mirar, como mucho una vez por minuto y en un hilo aparte, el sello de la
+copia (el arranque de su servidor, el oid de su base y la corrida más nueva); si cambió, vuelve a leer
+el bloque del periodo, las listas cerradas y los NIF de los órganos, y el registro dice `web.recarga`.
+Sigue haciendo falta reiniciarla cuando una migración llega a la copia: el texto del esquema va en el
+prompt horneado y no se recarga. `/` y `/cobertura` dicen cuándo acabó la última corrida, con qué
+resultado y hasta qué día están al día los datos. La copia ha de restaurarse con un `roles_demo.sql` de
+T2c o posterior, que da al rol de las páginas cuatro columnas de `corrida`; una imagen `tuberia` más
+vieja que la web deja la copia sin ese permiso, y la línea lo dice («Esta copia no deja a la web leer
+sus corridas»). Construir las dos del mismo commit lo evita.
+
 Para parar: `docker compose -f despliegue/docker-compose.demo.yml down` (sin `-v`) quita los
 contenedores y guarda la copia; `stop web` sólo para la web. Para descargar el modelo del
 Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:27f0f04ff1fd","keep_alive":0}'`.

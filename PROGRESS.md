@@ -2148,6 +2148,76 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 102. T2c: the web sees the runs, with a freshness line and a reload when the copy changes. Built 2026-11-14, branch `claude/t2c` (cut from `main` `345d66b`)
+
+T2c is the last of the three units the owner split T2 into
+([design](docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md), §9, answer 1, and §12, written for
+this unit). It adds no migration, and `0042` is still unapplied on 5433, so neither 5433 nor 5434 has `corrida`
+today.
+
+What a visitor sees. `/` and `/cobertura` carry one line under their title. With a run it reads
+`Última corrida de la tubería: 2026-11-14 13:59 (hora de Madrid), al día. Datos al día hasta el 2026-11-13.`: the
+newest run's end and result, and the day before `hoy` of the newest `al_dia` run, since every window of such a run
+ended at its `ayer` with nothing open. A copy without `corrida`, or with an empty one, says it records no run and was
+loaded by hand; a copy whose `corrida` the pages role cannot read says so. The line is a `<p class="frescura">`
+outside the command's lines, so `cobertura` prints what it printed before and each page's `ln` lines are still
+exactly its command's. Each view reads the newest run by primary key on the page's own connection.
+
+What the web reloads. Before T2c the web kept until its restart what it read at startup. T2c keeps the period block
+of the chat's cards, the closed lists of the SQL review and the `organo` NIFs the pages leave unlinked in a
+`web/recarga.py` `Recarga`. Every request calls `tocar` through a global FastAPI dependency. At most once a minute,
+and never twice at once, `tocar` starts a daemon thread that reads the copy's `sello` (the server's start, the
+database's oid and the newest run's id). When the `sello` differs, the thread reads the three again and swaps them
+in with one assignment, and the log says `web.recarga`. A failure keeps the old data, logs `web.recarga_fallida` with
+the step and the class only, and the next minute tries again. The three parts of the `sello` cover a run (a new id),
+a restore beside and switch (a new oid) and a copy rebuilt through initdb, which keeps oid 16384 (a new start). The
+schema text stays as read at startup, since the baked model's prompt must match it: a migration that reaches the copy
+still needs a restart. `web/app.py`'s `leer_cargado` is the one sequence that reads the reloadable data, `sello`
+first, at startup and on every reload.
+
+The grant. The pages role gets `SELECT` on `id`, `hoy`, `acabada_en` and `resultado` of `corrida` from the block
+`pregunta/esquema.py` generates into `roles_demo.sql`, inside a `DO` that grants only when the table exists, so the
+file still runs on today's copies. The readers in `db/corridas.py` (`sello`, `ultima_corrida`) ask
+`has_column_privilege` before they select, so a copy restored by an older `tuberia` image, which gets no grant, is
+a state on the page and never a 500.
+
+Decisions. The design's §12.3 holds eleven, DT2c-1 to DT2c-11, each with the alternative it rejects; the owner asked
+for the most logical choice wherever the designs left one open, and can overturn any of them. The two a reader of the
+overall design would miss: there is no view and no `0043` (a column grant does the job), and the web reloads when the
+`sello` differs, which is broader than "a newer run" (overall design §5).
+
+How it was built. One implementer and one reviewer per task, on the global table's models: Sonnet at `medium` for
+tasks 1 and 2, Sonnet at `high` for task 3, Sonnet at `medium` for the three reviews. The reviews found no blocker
+and six things the lead fixed. Task 1's privilege check had no test for a role holding some of the four columns, so
+`bool_and` could have become `bool_or` unseen, and its throwaway test roles could outlive a failing test. Task 2's
+thread could let an exception escape after the read, and a thread that failed to start turned the visitor's request
+into a 500 and left the running mark set, which would have stopped every later check; `tocar` now logs it with the
+step `hilo`. Task 3 had no test that a reload in the middle of a question leaves the card on the snapshot the
+question took, nor that a failed reload closes the connections it opened (a leak of one per minute), and a parameter
+shadowed the `frescura` module. Every mutation check the tasks and the fixes ran caught its mutation (exit 0); the
+task reports list them. One equivalent mutant stays: the `rollback` after `ultima_corrida` on `/` and `/cobertura`,
+which closing the connection makes redundant.
+
+Checked on a throwaway `postgres:16-alpine` (127.0.0.1:55499, never 5433 or 5434): migrations and `roles_demo.sql`,
+then the app under real uvicorn with the real thread and interval. With no run the two pages showed the "a mano" line;
+a run registered as admin showed up on the next view; about a minute later a request triggered `web.recarga` with
+`cambio: ["corrida"]` (0.126 s, the lists 0.013 s). After dropping `corrida` and re-running `roles_demo.sql`, the file
+ran, `/`, `/cobertura` and `/retrasos` answered 200 with the "a mano" line, and a restart of the container gave
+`web.recarga` with `cambio: ["arranque"]` a minute later. No traceback in either log.
+
+What stays, with the reason:
+- A hung or stopped schedule shows as an old date on the line, and nothing judges its age or ends the run; T2b's
+  parked hang (`pendientes.md`) stays open.
+- `sin_enlace` reads the current `sello` on its own, apart from the snapshot a chat request took: at worst one extra
+  read of `organo`.
+- `has_column_privilege` raises if a column of `COLUMNAS_DE_LA_WEB` is missing from `corrida`; `0042` defines all
+  four and the roles tests pin them.
+- The reload takes one of the chat role's four connections for as long as the lists take (2.64 s warm, 8.87 s cold
+  on 5434, about three minutes throttled), once per change of the copy.
+
+The full offline suite on `3f61a0f`: 5,583 passed and 133 warnings in 145 s (`uv run pytest -n auto`).
+The smoke layer: 2,586 passed in 39 s.
+
 ## 101. T2b: the Mac around the run, with a checked backup, the publication, the image and launchd. Built 2026-11-13, branch `claude/quizzical-swartz-62a5b8` (cut from `main` `490b4f9`)
 
 T2b is the second of the three units the owner split T2 into
