@@ -2169,11 +2169,12 @@ What changed, by shape (design §1.1):
   beyond its own declared end is refused. The stale page stays in L0 as history. The two tests that pinned the old
   limit now pin the version that reconciles, as their docstrings asked.
 - A shrink past a fifth of a window (`VentanaMenguada`), or to an empty batch (`LoteVacio`), is applied once it is
-  confirmed, and only up to the records fewer that the source declared. Three conditions confirm it. The observation
+  confirmed, and only when its tombstones are no more than the records fewer that the source declared against the
+  biggest day it declared before (all or nothing). Three conditions confirm it. The observation
   before the cut declared a bigger day (`Declaracion.total_anterior`). Every later ledger row that carries a total
   declares the same one. One of those rows was observed at least 12 h after the cut's newest page
   (`conteos.totales_desde`, `proyeccion.merma_confirmada`, `ESPERA_PARA_CONFIRMAR`). The conductor then passes
-  `guardar_concesiones` a bound, `lapidas_consentidas = total_anterior - total` (0 when not confirmed), and the
+  `guardar_concesiones` a bound, `lapidas_consentidas = total_maximo_anterior - total` (0 when not confirmed), and the
   guards give way only for that many tombstones, or for an empty batch over at most that many current versions. A
   shrink mixed with additions, or a later parser fault burying more, still raises and waits for a person. Under the
   pipeline the day sits one run in `sin_proyectar`, and the next run's re-sweep confirms it. Tombstones below the
@@ -2223,7 +2224,10 @@ equal case, and a second mutation of the `None` branch was caught. What the revi
   the window, so a later parser fault burying many versions would have passed: `merma_confirmada` became the bound
   `lapidas_consentidas`. A desplazada copy's pending quarantine row written by the current parser on the current
   observation stayed open: the closing pass now closes rows at desplazada coordinates explicitly. The unreachable
-  total check at the end of `_recorte_vigente` was removed.
+  total check at the end of `_recorte_vigente` was removed. A scoped re-review of those fixes found that a bound of
+  `total_anterior - total` left a day stuck for good when it shrank twice before the first shrink was confirmed (100,
+  10, then 8: a bound of 2 against 92 tombstones). The bound now starts from the biggest total declared before the
+  cut (`Declaracion.total_maximo_anterior`), with a test of that sequence through the conductor.
 
 Two implementers were stopped by the harness before committing their review fixes. The lead finished and committed
 both rounds from the work they left in the tree (`ee8a4e4`, `f693cfe`), and told the stale task-2 implementer to
@@ -2243,7 +2247,8 @@ What stays, with the reason:
   measure it.
 
 The full offline suite on `4afa5e1` plus the state pages: 5,666 passed and 133 warnings in 137 s
-(`uv run pytest -n auto`).
+(`uv run pytest -n auto`). On the final tree, after the final review's fixes and the bound from the biggest earlier
+day: 5,678 passed and 133 warnings in 133 s.
 
 ## 102. T2c: the web sees the runs, with a freshness line and a reload when the copy changes. Built 2026-11-14, branch `claude/t2c` (cut from `main` `345d66b`)
 

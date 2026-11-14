@@ -102,8 +102,9 @@ losing 4,105 in two days, it will happen.
 > day closes again. A day that loses a whole page reconciles, because the current cut ends
 > where the newest observation's declared total ends (§2.1). A shrink that would bury more than
 > a fifth of what L1 holds, or leave an empty batch, waits one run: it is applied once a later
-> probe, at least 12 h after the walk, finds the same smaller total, and then only for as many
-> tombstones as the records fewer it declared (§2.2). A day that drops to
+> probe, at least 12 h after the walk, finds the same smaller total, and then only if its
+> tombstones are no more than the records fewer it declared against its biggest earlier day
+> (§2.2). A day that drops to
 > `totalElements: 0` stays a dead letter for a person (§2.3). A re-dated grant is held by the
 > newer of its two L0 copies (§2.4).*
 

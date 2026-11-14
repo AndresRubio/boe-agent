@@ -37,7 +37,8 @@ Distinguishing a genuine withdrawal from a correction that changed the record's 
 > (`VentanaMenguada`), or an empty batch over a window L1 holds (`LoteVacio`), is applied once
 > the shrink is confirmed: the observation before the cut declared a bigger day, and a ledger
 > row at least 12 h after the cut's newest page declares the same smaller total. Even then it
-> is applied only up to the records fewer that the source declared (`lapidas_consentidas`). A grant whose
+> is applied, all or nothing, only if its tombstones are no more than the records fewer that the
+> source declared against its biggest earlier day (`lapidas_consentidas`). A grant whose
 > `fechaConcesion` moved sits in the current cuts of two days; the newer L0 observation (by
 > `fetched_at`) speaks for it, and the older copy counts as a fifth outcome, `desplazada`,
 > which writes nothing. A hand projection over unchanged L0 therefore writes no version.*

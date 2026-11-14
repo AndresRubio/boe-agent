@@ -1379,6 +1379,19 @@ class TestDeclaracionVigente:
         assert declaracion.total_elements == 250
         assert declaracion.total_anterior == 350
 
+    def test_el_total_maximo_anterior_es_el_mayor_dia_declarado_antes(self, conn):
+        """Un día que encoge en dos pasos, 600, 350 y 250: el anterior es 350
+        y el máximo anterior, 600 (diseño B6 §2.2)."""
+        self._recorrer(conn, servidor_concesiones.TOTAL)
+        self._recorrer(conn, 350)
+        self._recorrer(conn, 250)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_anterior == 350
+        assert declaracion.total_maximo_anterior == servidor_concesiones.TOTAL
+
     def test_un_dia_recorrido_una_sola_vez_no_tiene_total_anterior(self, conn):
         self._recorrer(conn, servidor_concesiones.TOTAL)
 

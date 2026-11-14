@@ -644,7 +644,7 @@ class TestMermaConfirmada:
     mismo total en dos observaciones con `ESPERA_PARA_CONFIRMAR` de por medio."""
 
     T0 = datetime(2026, 11, 14, 8, 0, tzinfo=timezone.utc)
-    DECLARACION = Declaracion(total_elements=1, observada_en=T0, total_anterior=10)
+    DECLARACION = Declaracion(total_elements=1, observada_en=T0, total_anterior=10, total_maximo_anterior=10)
 
     def test_la_espera_son_doce_horas(self):
         """La cifra del diseño (DB6-3): 24 h perdería a un re-barrido diario que
@@ -658,10 +658,10 @@ class TestMermaConfirmada:
         sonda = [(self.T0 + timedelta(hours=13), 1)]
         for anterior in (None, 1, 0):
             declaracion = Declaracion(
-                total_elements=1, observada_en=self.T0, total_anterior=anterior
+                total_elements=1, observada_en=self.T0, total_anterior=anterior, total_maximo_anterior=anterior
             )
             assert not merma_confirmada(declaracion, sonda), anterior
-        mayor = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=2)
+        mayor = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=2, total_maximo_anterior=2)
         assert merma_confirmada(mayor, sonda)
 
     def test_una_sonda_con_el_mismo_total_doce_horas_despues_confirma(self):
@@ -705,13 +705,22 @@ class TestLapidasConsentidas:
     SONDA = [(T0 + timedelta(hours=13), 1)]
 
     def test_confirmada_es_lo_que_la_fuente_declaro_de_menos(self):
-        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10)
+        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10, total_maximo_anterior=10)
         assert lapidas_consentidas(declaracion, self.SONDA) == 9
-        una_menos = Declaracion(total_elements=9, observada_en=self.T0, total_anterior=10)
+        una_menos = Declaracion(total_elements=9, observada_en=self.T0, total_anterior=10, total_maximo_anterior=10)
         assert lapidas_consentidas(una_menos, [(self.T0 + timedelta(hours=13), 9)]) == 1
 
+    def test_la_cota_sale_del_mayor_dia_declarado_antes(self):
+        """Dos pasos, 100, 10 y 8: la anterior dice 10, el máximo 100, y la cota
+        es 92, no 2."""
+        dos_pasos = Declaracion(
+            total_elements=8, observada_en=self.T0, total_anterior=10,
+            total_maximo_anterior=100,
+        )
+        assert lapidas_consentidas(dos_pasos, [(self.T0 + timedelta(hours=13), 8)]) == 92
+
     def test_sin_confirmar_es_cero(self):
-        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10)
+        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10, total_maximo_anterior=10)
         assert lapidas_consentidas(declaracion, []) == 0
         assert lapidas_consentidas(declaracion, [(self.T0 + timedelta(minutes=1), 1)]) == 0
         assert lapidas_consentidas(declaracion, [(self.T0 + timedelta(hours=13), 5)]) == 0
@@ -720,7 +729,7 @@ class TestLapidasConsentidas:
         assert lapidas_consentidas(None, self.SONDA) == 0
         for anterior in (None, 1, 0):
             declaracion = Declaracion(
-                total_elements=1, observada_en=self.T0, total_anterior=anterior
+                total_elements=1, observada_en=self.T0, total_anterior=anterior, total_maximo_anterior=anterior
             )
             assert lapidas_consentidas(declaracion, self.SONDA) == 0, anterior
 
@@ -778,6 +787,29 @@ class TestVentanaMenguada:
         visto = self._ultima_pagina_vista(conn)
         self._sondar(conn, visto=visto, despues=timedelta(minutes=1), total=1)
         self._sondar(conn, visto=visto, despues=timedelta(hours=13), total=1)
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert resultado.lapidas == 9
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 1
+
+    def test_un_dia_que_encoge_en_dos_pasos_antes_de_confirmar_pone_sus_lapidas(
+        self, conn
+    ):
+        """La revisión de la revisión final de B6: 10, luego 3 sin confirmar,
+        luego 1 antes de que se confirmase el 3. La observación anterior sólo
+        dice 3, pero la cota sale del mayor día declarado antes (10), así que las
+        nueve lápidas que L1 necesita entran y el día no se queda atascado."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=3)
+        with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
+        self._sondar(
+            conn, visto=self._ultima_pagina_vista(conn), despues=timedelta(hours=13), total=1
+        )
 
         resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
 

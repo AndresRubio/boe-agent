@@ -730,7 +730,7 @@ def _verificar_ventana_no_menguada(
     `lapidas_consentidas` es la respuesta del conductor a "¿cuántos registros
     menos ha declarado la fuente para este día, dos veces y 12 h aparte?" (diseño
     B6 §2.2), o 0 si no lo ha declarado. Por qué una cota y no un sí o un no: la
-    fuente declaró `total_anterior - total` registros menos (personas físicas
+    fuente declaró `total_maximo_anterior - total` registros menos (personas físicas
     incluidas), así que más lápidas de organizaciones que esas no pueden venir
     de la merma declarada, y un fallo nuestro posterior (un parser que entierra
     mil versiones de una ventana que encogió en una) no puede colarse tras una
@@ -1250,7 +1250,7 @@ def guardar_concesiones(
 
     **`lapidas_consentidas` es lo que deja pasar un día que mengua**, y también
     obligatorio, no negativo (`ValueError` si lo es): una cota, no un sí o un
-    no. El conductor da `total_anterior - total` cuando la fuente ha declarado
+    no. El conductor da `total_maximo_anterior - total` cuando la fuente ha declarado
     el día más pequeño en dos observaciones separadas por 12 h (diseño B6 §2.2),
     y 0 si no. `VentanaMenguada` no se lanza si las lápidas a poner no pasan de
     la cota, y un lote vacío pasa al paso de lápidas sólo si las versiones

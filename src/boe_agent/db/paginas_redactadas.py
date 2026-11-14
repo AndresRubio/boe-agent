@@ -917,16 +917,21 @@ class Declaracion(NamedTuple):
 
     `total_anterior` es el `total_elements` de una sola observación de esta
     misma ventana: la más nueva de las que se hicieron antes que la página más
-    vieja del recorte. `None` si no hay ninguna.
+    vieja del recorte. `None` si no hay ninguna. `total_maximo_anterior` es el
+    mayor `total_elements` de todas esas observaciones anteriores, o `None`.
 
-    Por qué las tres cifras juntas: la proyección confirma una merma cuando la
+    Por qué las cuatro cifras juntas: la proyección confirma una merma cuando la
     fuente declara el mismo total en dos observaciones separadas por un tiempo
     y su último cambio fue a menos, y necesita saber cuál es ese total, desde
-    cuándo y de cuánto venía (diseño B6 §2.2)."""
+    cuándo y de cuánto venía (diseño B6 §2.2). Y por qué el máximo aparte: un día
+    que encoge en dos pasos (100, 10, 8) antes de confirmar la primera merma
+    tiene que poder enterrar lo que L1 aún sostiene de los 100, y la observación
+    inmediatamente anterior sólo dice 10."""
 
     total_elements: int
     observada_en: datetime
     total_anterior: int | None
+    total_maximo_anterior: int | None
 
 
 def declaracion_vigente(
@@ -971,10 +976,21 @@ def declaracion_vigente(
             (fuente, endpoint, ventana, min(f.fetched_at for f in recorte.filas)),
         )
         anterior = cur.fetchone()
+        cur.execute(
+            sql.SQL(
+                "SELECT max(total_elements) FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "AND fetched_at < %s"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana, min(f.fetched_at for f in recorte.filas)),
+        )
+        maximo = cur.fetchone()
+    assert maximo is not None  # un agregado sin GROUP BY devuelve siempre una fila
     return Declaracion(
         recorte.total_elements,
         max(f.fetched_at for f in recorte.filas),
         None if anterior is None else anterior[0],
+        maximo[0],
     )
 
 

@@ -121,7 +121,8 @@ touching the database.
 exception. A projection of a day that came out empty, over a window L1 holds,
 is applied only when the source has declared the smaller day twice, at least 12
 h apart, its last change being a shrink, and only when the versions it would
-bury do not exceed the records fewer than the source declared. Over more
+bury do not exceed the records fewer than the source declared against the
+biggest day it had declared before. Over more
 versions, or without the second declaration, it is still refused. The other
 guards of this section are unchanged.
 

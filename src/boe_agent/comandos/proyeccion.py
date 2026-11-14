@@ -556,23 +556,30 @@ def lapidas_consentidas(
     totales: Sequence[tuple[datetime, int | None]],
 ) -> int:
     """Cuántas lápidas consiente la merma que la fuente ha declarado: 0 si
-    `merma_confirmada` es `False`, y si no `declaracion.total_anterior -
-    declaracion.total_elements`, los registros menos que declaró. Es la cota que
+    `merma_confirmada` es `False`, y si no `declaracion.total_maximo_anterior -
+    declaracion.total_elements`: los registros menos que declaró frente al mayor
+    día que había declarado antes. Es la cota que
     recibe `guardar_concesiones` (`lapidas_consentidas`, diseño B6 §2.2). Pura:
     no lee nada.
 
     Por qué una cota y no el sí o no de `merma_confirmada`: con un sí, una
     ventana que encogió en un registro y confirmó la merma tendría las dos
     guardas apagadas para siempre, y un fallo nuestro posterior que enterrase
-    mil versiones pasaría. La fuente declaró `total_anterior - total` registros
+    mil versiones pasaría. La fuente declaró `total_maximo_anterior - total` registros
     menos (personas físicas incluidas), así que no puede haber más lápidas de
     organizaciones que esas por su causa. Una merma mezclada con altas queda por
-    encima de la cota y espera a una persona: el lado conservador."""
-    if declaracion is None or declaracion.total_anterior is None:
+    encima de la cota y espera a una persona: el lado conservador.
+
+    Por qué el mayor día anterior y no el inmediatamente anterior: un día que
+    encoge en dos pasos antes de que se confirme el primero (100, luego 10, luego
+    8) quedaría con una cota de 2 frente a las 92 lápidas que L1 necesita, y
+    atascado para siempre. Hueco declarado: tras una merma aplicada, mientras L0
+    no cambie, un fallo nuestro que enterrase hasta esa diferencia pasaría."""
+    if declaracion is None or declaracion.total_maximo_anterior is None:
         return 0
     if not merma_confirmada(declaracion, totales):
         return 0
-    return declaracion.total_anterior - declaracion.total_elements
+    return declaracion.total_maximo_anterior - declaracion.total_elements
 
 
 def _proyectar_sin_transaccion(

@@ -125,8 +125,8 @@ The owner asked for the most logical answer to each so the loop would not wait. 
 overturned before anything runs on 5433; the design's §9 gives the alternatives.
 
 - B6-Q1. A shrink past the threshold, or to an empty batch, is applied once the source declared
-  the smaller total twice at least 12 h apart, after declaring a bigger day, and only up to the records
-  fewer it declared. Alternative: a command a person runs after checking the source.
+  the smaller total twice at least 12 h apart, after declaring a bigger day, and only when its tombstones
+  are no more than the records fewer it declared against its biggest earlier day (all or nothing). Alternative: a command a person runs after checking the source.
 - B6-Q2. A stale copy of a re-dated grant writes nothing and counts as `desplazada`; the newer
   `fetched_at` speaks. Alternative: the later award date wins.
 - B6-Q3. When the old day is re-swept and projected first, its tombstone of a moved grant stays
