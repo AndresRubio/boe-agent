@@ -1936,14 +1936,17 @@ def test_configuracion_rechaza_un_directorio_de_datos_que_no_existe(tmp_path):
         assert conninfo_to_dict(salido) == conninfo_to_dict(make_conninfo(
             original,
             connect_timeout=tuberia.PLAZO_DE_CONEXION,
-            options=f"-c lock_timeout={tuberia.PLAZO_DE_BLOQUEO}",
+            options=(
+                f"-c lock_timeout={tuberia.PLAZO_DE_BLOQUEO} "
+                f"-c client_connection_check_interval={tuberia.INTERVALO_DE_COMPROBACION}"
+            ),
         ))
     assert "clave-de-5433" not in repr(leida) and "clave-de-5434" not in repr(leida)
     with pytest.raises(tuberia.ConfiguracionIncompleta, match="BOE_AGENT_DSN"):
         tuberia.configuracion({**entorno, "BOE_AGENT_DSN": "  "})
 
 
-def test_una_conexion_de_la_corrida_arranca_con_lock_timeout_y_sin_jit(dsn_contenedor, tmp_path):
+def test_una_conexion_de_la_corrida_arranca_con_sus_plazos_y_sin_jit(dsn_contenedor, tmp_path):
     # El DSN que sale de `configuracion` lo abre `conectar`, como cada sesión de la corrida:
     # las `options` de uno y las del otro llegan juntas al servidor.
     leida = tuberia.configuracion({
@@ -1957,6 +1960,7 @@ def test_una_conexion_de_la_corrida_arranca_con_lock_timeout_y_sin_jit(dsn_conte
         conn = conectar(dsn)
         try:
             assert conn.execute("SHOW lock_timeout").fetchone() == ("5min",)
+            assert conn.execute("SHOW client_connection_check_interval").fetchone() == ("10s",)
             assert conn.execute("SHOW jit").fetchone() == ("off",)
         finally:
             conn.close()

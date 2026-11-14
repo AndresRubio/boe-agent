@@ -148,6 +148,19 @@ PLAZO_DE_CONEXION = 10
 #: tope habría que reajustarlo (DT2d-9).
 PLAZO_DE_BLOQUEO = "5min"
 
+#: Cada cuánto mira el servidor si el cliente de una sesión sigue ahí mientras ejecuta una
+#: sentencia (`client_connection_check_interval`). Por qué: si el envoltorio mata al cliente
+#: en mitad de una sentencia, el proceso del servidor la sigue ejecutando y su sesión conserva
+#: el cerrojo de corrida (`db/cerrojo.py`) hasta que acabe, así que cada corrida siguiente
+#: saldría con 3. Con este intervalo el servidor ve que el cliente se fue, cancela la sentencia
+#: y suelta el cerrojo: diez segundos lo liberan mucho antes de la corrida del día siguiente o
+#: de que una persona repita la suya. El coste es una comprobación por intervalo mientras una
+#: sentencia corre. Existe desde Postgres 14, y 5433, 5434, la imagen de pruebas
+#: `postgres:16-alpine` y la RDS (`MOTOR_BASE = "16"`) son 16. Sólo actúa si el cliente se
+#: fue: una sesión ajena al protocolo que tiene un bloqueo sigue siendo el caso del
+#: `PLAZO_DE_BLOQUEO`.
+INTERVALO_DE_COMPROBACION = "10s"
+
 #: Los días que el re-barrido diario de BDNS vuelve a pedir, ayer incluido
 #: (diseño T1 §2.3): BDNS registra concesiones con meses de retraso.
 DIAS_DEL_REBARRIDO = 120
@@ -199,10 +212,12 @@ class ConfiguracionIncompleta(Exception):
 
 
 def _con_plazos_de_sesion(variable: str, dsn: str, entorno: Mapping[str, str]) -> str:
-    """`dsn` con `PLAZO_DE_CONEXION` y `PLAZO_DE_BLOQUEO` puestos, para que los herede cada sesión.
+    """`dsn` con `PLAZO_DE_CONEXION`, `PLAZO_DE_BLOQUEO` e `INTERVALO_DE_COMPROBACION` puestos,
+    para que los herede cada sesión.
 
     El `connect_timeout` que el DSN ya traiga se queda: el dueño lo escribió a propósito.
-    El `lock_timeout` va como opción de sesión (`-c lock_timeout=...`) detrás de las
+    El `lock_timeout` y el `client_connection_check_interval` van como opciones de sesión
+    (`-c lock_timeout=... -c client_connection_check_interval=...`) detrás de las
     `options` del DSN, o de `PGOPTIONS` si el DSN no trae ninguna: `conectar` lee `PGOPTIONS`
     sólo cuando el DSN no trae `options`, y al ponérselas aquí taparía las de la variable.
     Postgres aplica la última de un mismo ajuste, así que el nuestro gana al de las
@@ -218,7 +233,10 @@ def _con_plazos_de_sesion(variable: str, dsn: str, entorno: Mapping[str, str]) -
     except psycopg.ProgrammingError:
         raise ConfiguracionIncompleta(f"{variable} no es un DSN que se pueda leer") from None
     propias = partes.get("options") or entorno.get("PGOPTIONS", "")
-    nuestra = f"-c lock_timeout={PLAZO_DE_BLOQUEO}"
+    nuestra = (
+        f"-c lock_timeout={PLAZO_DE_BLOQUEO} "
+        f"-c client_connection_check_interval={INTERVALO_DE_COMPROBACION}"
+    )
     ajustes: dict[str, str | int] = {"options": f"{propias} {nuestra}" if propias else nuestra}
     if "connect_timeout" not in partes:
         ajustes["connect_timeout"] = PLAZO_DE_CONEXION
