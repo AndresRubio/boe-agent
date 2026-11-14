@@ -1145,7 +1145,8 @@ Code read at `7474829`. Zero live requests and no SQL against 5433 or 5434.
    `pg_dump` and each `pg_restore` that runs past it is killed and raises `VolcadoIlegible` naming the
    program and the bound. The run already records that class: a backup that times out ends the run `fallida`
    with `copia:VolcadoIlegible`, and a publication's own keys say which stage.
-3. The run's sessions: `tuberia.configuracion` adds `connect_timeout=10` and `-c lock_timeout=5min` to both DSNs.
+3. The run's sessions: `tuberia.configuracion` adds `connect_timeout=10`, `-c lock_timeout=5min` and
+   `-c client_connection_check_interval=10s` (added in review, §13.6 point 12) to both DSNs.
    Every connection the run opens inherits them: `conectar` keeps the DSN's `options` and appends its own, and
    `volcados` builds its DSNs from the one it receives. `pg_dump` and `pg_restore` get the process's
    environment with the five `PG*` variables of the DSN (`volcados.entorno`), and neither `options` nor
@@ -1163,9 +1164,11 @@ Code read at `7474829`. Zero live requests and no SQL against 5433 or 5434.
 - DT2d-1. The end-to-end bound lives in the wrapper, the one process outside Docker. Rejected: a deadline
   inside the container, which cannot act when Docker itself hangs; a launchd key, which does not exist; GNU
   `timeout` from Homebrew's coreutils, a new dependency on the Mac.
-- DT2d-2. The bound is 21,600 one-second steps, about 6 h. A legitimate weekly run today takes about 1 h 20 min
-  at worst: the deep re-sweep's 3,853 requests at one a second, the daily windows, and under 10 min of backup,
-  recomputes and publication. That leaves room for the queue to grow and for one or two maintenance breaks.
+- DT2d-2. The bound is 21,600 one-second steps, about 6 h. A weekly run today takes about 1 h 20 min if each
+  request costs the one second that `red/cliente.py` leaves between starts (`_ritmo`): the deep re-sweep's
+  3,853 requests, the daily windows, and under 10 min of backup, recomputes and publication. That figure is a
+  floor, because BDNS's latency per page is not measured. Six hours still covers about 5.6 s per request on
+  average across the 3,853 requests. That leaves room for the queue to grow and for one or two maintenance breaks.
   Watch the step seconds in `corrida.cuentas`: when a weekly run passes 3 h, raise the bound or shorten the
   run. Rejected: 2 h, which a catch-up after weeks off could reach; 24 h or more, which would let a hang
   swallow the next day's run.
@@ -1193,13 +1196,23 @@ Code read at `7474829`. Zero live requests and no SQL against 5433 or 5434.
   slowest whole publication measured. A tool that hangs becomes a failure the run records in its row, where
   the wrapper's bound would leave none. Rejected: `pg_dump --lock-wait-timeout` alone, which bounds the lock
   wait but not a stalled stream or a restore.
-- DT2d-9. The run's sessions get `lock_timeout` 5 min and `connect_timeout` 10 s. Under the run lock no writer
-  competes, so a wait for a lock means a session outside the protocol, an open `psql` transaction for
-  instance. It becomes a failed step (`LockNotAvailable (sqlstate 55P03)` in the report) instead of a run
-  stopped by the wrapper with no row. The lock timeout also frees the run lock: a killed client's backend
-  keeps its session, and the lock, until its statement ends. Rejected: `statement_timeout`, since a
-  legitimate statement grows with the data (`entidades` went from 74 to 99.2 s) and any cap would need
-  tuning; the wrapper's bound ends a statement that never returns.
+- DT2d-9. The run's sessions get `lock_timeout` 5 min, `client_connection_check_interval` 10 s and
+  `connect_timeout` 10 s. Under the run lock no writer competes, so a wait for a lock means a session outside
+  the protocol, an open `psql` transaction for instance. The lock timeout turns it into a failed step
+  (`LockNotAvailable (sqlstate 55P03)` in the report) instead of a run stopped by the wrapper with no row.
+  The lock timeout does not free the run lock, and neither does the wrapper's bound by itself: killing a
+  client leaves its server backend running the statement, and that session keeps the advisory run lock
+  (`db/cerrojo.py`) until the statement ends, so every later run would exit 3. A reviewer reproduced it on a
+  throwaway Postgres 16: a client took the lock, ran `pg_sleep(20)` and died to `SIGTERM` in 0.12 s, and a new
+  session could not take the lock until the sleep ended. The client check interval is what frees it: while
+  a statement runs, the server polls the client's socket every 10 s, sees that the client is gone, cancels
+  the statement and ends the session. `tests/comandos/test_tuberia_cliente_muerto.py` kills a real client
+  inside `pg_sleep` and shows the lock free within 30 s; without the option it stays held. The poll costs one
+  check per interval. The setting exists since Postgres 14, and 5433, 5434, the test image and RDS are all 16.
+  It needs an operating system that reports a closed socket (Linux, which the Docker VM and RDS are). Its
+  limit: it acts only when the client has gone. A live session outside the protocol that holds a lock is
+  still the `lock_timeout` case. Rejected: `statement_timeout`, since a legitimate statement grows with the
+  data (`entidades` went from 74 to 99.2 s) and any cap would need tuning.
 - DT2d-10. The container gets no deadline of its own. Rejected: a time cap in `Cliente` that stops a pass as
   the request cap does. `corrida_fuente.parada` accepts only `bloqueo`, `tope` and `fallos_seguidos` (`0042`'s
   `CHECK`), so it needs `0045` or a false `tope`.
@@ -1231,14 +1244,15 @@ corrida ha quedado al día todavía.`
 |---|---|---|---|
 | `tests/despliegue/test_mac.py` | no | a `docker info` that hangs ends the wait within `BOE_TUBERIA_ESPERA` (exit 69); a `docker run` that hangs is stopped with `docker stop --time` after `BOE_TUBERIA_PLAZO` steps, exit 124, a log line and a notification; a `docker stop` that hangs too still ends the wrapper; a `TERM` to the wrapper stops the container, exit 143; a bad `PLAZO` or `GRACIA` is refused | drop the `docker stop`; `-ge` to `-gt` on the steps |
 | `tests/db/test_volcados*.py` | no | a fake `pg_dump` or `pg_restore` that sleeps past `plazo` is killed and raises `VolcadoIlegible` naming the bound, leaving no `.parcial` | drop the kill |
-| `tests/comandos/test_tuberia.py` | no and yes | `configuracion` adds the two bounds to both DSNs and keeps what they carry; a connection opened from it shows `lock_timeout` 5 min and `jit` off | drop the option |
+| `tests/comandos/test_tuberia.py` | no and yes | `configuracion` adds the three session settings to both DSNs and keeps what they carry; a connection opened from it shows `lock_timeout` 5 min, `client_connection_check_interval` 10 s and `jit` off | drop the option |
+| `tests/comandos/test_tuberia_cliente_muerto.py` | yes | a client run with the DSN from `configuracion` takes the run lock and sleeps inside a statement; killed with `SIGKILL`, the lock is free within 30 s; with a plain DSN it is still held | drop the interval |
 | `tests/web/test_frescura.py` | no | two days behind is not late, three is; the day is Madrid's, across midnight | `>` to `>=` |
 | `tests/db/test_corridas.py` | yes | `ultima_corrida` returns `leida_en` from the database | return the run's end |
 | `tests/comandos/test_proyeccion*.py` | yes | `proyeccion.ventana_fallida` has no `error`; `proyeccion.rango` and `proyeccion.parada` have no `motivos_de_fallo`, which the returned summary keeps | put `error` back |
 
 ### 13.6 What building T2d changed, 2026-11-14
 
-Eleven departures from §13.2 and §13.3, found while building and reviewing, each checked against the code.
+Twelve departures from §13.2 and §13.3, found while building and reviewing, each checked against the code.
 
 1. `con_plazo` makes five uncounted polls a tenth of a second apart before its counted steps, so a quick
    `docker info` does not cost a whole second. The bound is the counted steps plus about half a second.
@@ -1247,7 +1261,7 @@ Eleven departures from §13.2 and §13.3, found while building and reviewing, ea
    69 under `-n 10`. A probe can therefore overrun `ESPERA` by five steps plus its `TERM` and `KILL`.
 3. The stop is `docker stop -t GRACIA`. `--time` works but Docker now prints that it is deprecated.
 4. The plist sets `ExitTimeOut` to 300. A slow stop spends about four times `GRACIA` (the stop, its bound, the
-   wait for the client and the notice), 240 s at the default, and launchd kills the job's process group that
+   wait for the client and the notice) and a few seconds more, about 243 s at the default, and launchd kills the job's process group that
    many seconds after its `TERM`. Without the key, a `bootout` or a `kickstart -k` could cut the stop short.
    This replaces DT2d-7's "a `bootout` that kills the wrapper after launchd's `ExitTimeOut` still leaves the
    daemon's stop running", which nobody measured.
@@ -1272,3 +1286,9 @@ Eleven departures from §13.2 and §13.3, found while building and reviewing, ea
     container nine seconds into the run and exited 124 after 11 s in all; with a `TERM` to the wrapper it
     exited 143 one second later. Both times the container was gone, `--rm` removed it, the marker was deleted
     and the notice was recorded.
+12. The lead's review before the merge found that DT2d-9 was wrong in two places and fixed it. A session whose
+    client was killed keeps the run lock until its statement ends, so neither `lock_timeout` nor the wrapper's
+    bound frees it, and the next 09:00 run would exit 3. The run's sessions now also carry
+    `client_connection_check_interval` 10 s, and a test kills a client inside a statement and checks the lock.
+    The review also corrected DT2d-2: 1 h 20 min assumes one second per request, which is a floor, not a
+    measurement of BDNS.

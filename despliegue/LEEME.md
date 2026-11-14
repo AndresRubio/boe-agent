@@ -320,12 +320,15 @@ todas las siguientes sin decir nada. El envoltorio pone plazo a todo lo que llam
   y al menos cinco segundos: un Docker que no contesta acaba en la negativa 69 con su aviso.
 - La corrida lleva `BOE_TUBERIA_PLAZO` pasos de un segundo, 21.600 por defecto, unas 6 horas con el Mac
   despierto: el envoltorio cuenta pasos y no la hora, así que una noche con la tapa cerrada no gasta el
-  plazo. Una corrida semanal hoy tarda poco más de una hora en el peor caso. Si `corrida.cuentas` enseña
-  una semanal de más de 3 horas, conviene subir el plazo.
+  plazo. Una corrida semanal hoy tarda unas 1 h 20 min si cada petición cuesta el segundo que `red/cliente.py`
+  deja entre dos arranques; es un suelo, porque la latencia de BDNS por página no está medida. Seis horas
+  cubren unos 5,6 s por petición de media. Si `corrida.cuentas` enseña una semanal de más de 3 horas,
+  conviene subir el plazo.
 - Cuando el plazo se agota, el envoltorio anota la línea en el registro del día, corre
   `docker stop -t 60 boe-tuberia` (la corrida recibe TERM y cierra su conexión; una sesión que estaba a mitad
-  de una sentencia guarda el cerrojo hasta que la sentencia acaba, como mucho los 5 minutos del
-  `lock_timeout` si esperaba un bloqueo; a los 60 s Docker la mata), mata su propio cliente si sigue vivo, publica un aviso y sale con 124.
+  de una sentencia guarda el cerrojo hasta que el servidor ve que su cliente se fue, como mucho unos 10 s
+  después, por `client_connection_check_interval`; a los 60 s Docker la mata), mata su propio cliente si sigue
+  vivo, publica un aviso y sale con 124.
   `BOE_TUBERIA_GRACIA` cambia esos 60 s; el plist pone `ExitTimeOut` en 300 para que un `bootout` o un
   `kickstart -k` dejen terminar esa parada, y una `GRACIA` mayor pide subirlo también.
 - Si Docker tampoco contesta al `docker stop`, el aviso dice que `boe-tuberia` puede seguir corriendo. La
@@ -335,7 +338,8 @@ todas las siguientes sin decir nada. El envoltorio pone plazo a todo lo que llam
 
 Una corrida parada así no deja su fila en `corrida` si se paró antes de escribirla (la escribe justo antes
 de publicar; una parada durante la publicación la deja escrita). En los dos casos no hace falta nada a mano: la siguiente cobra un
-intento al día que quedó `en_curso`, el cerrojo cae con la sesión, `reparar` deshace un cambio de base de
+intento al día que quedó `en_curso`, el cerrojo cae con la sesión (aunque el cliente muriera a mitad de una
+sentencia, como mucho unos 10 s después, por `client_connection_check_interval`), `reparar` deshace un cambio de base de
 5434 a medias, y la proyección lee L0 desde el corte de la última proyección terminada, así que proyecta lo
 que la corrida parada trajo. Sólo la primera corrida de todas no tiene ese corte (paso 5 de *La tubería a
 mano*). Mientras tanto la línea de `/` y `/cobertura` enseña la corrida anterior y, si los datos se quedan
@@ -346,6 +350,13 @@ Dentro del contenedor hay otros dos plazos, para que la corrida misma anote el f
 `copia:VolcadoIlegible` si es la copia de seguridad, o un aviso `publicacion:...` si es la publicación), y
 las sesiones de la corrida esperan un bloqueo como mucho 5 minutos (`lock_timeout`): un `psql` olvidado con
 una transacción abierta acaba en un paso fallido con `LockNotAvailable`, no en una corrida colgada.
+
+Las sesiones llevan además `client_connection_check_interval` de 10 s. Matar al cliente de una sentencia
+larga no para la sentencia: el servidor la sigue ejecutando, y su sesión guarda el cerrojo de corrida hasta
+que acaba, con lo que cada corrida siguiente saldría con 3. Con esa opción el servidor mira el cliente cada
+10 s durante una sentencia, ve que se fue, la cancela y suelta el cerrojo. Sólo actúa cuando el cliente se
+fue: una sesión ajena a la corrida que tiene un bloqueo (el `psql` olvidado) sigue siendo el caso del
+`lock_timeout`.
 
 `BOE_TUBERIA_RUTAS_DOCKER` es la lista, separada por `:`, donde el envoltorio busca `docker` además
 del `PATH` de launchd (`/usr/bin:/bin:/usr/sbin:/sbin`). Por defecto
