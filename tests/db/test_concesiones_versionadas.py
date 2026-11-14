@@ -55,6 +55,7 @@ from boe_agent.db.concesiones_versionadas import (
     CUARENTENA_REABIERTA,
     CUARENTENA_REPLAY,
     CausaAbierta,
+    DiaAjenoIlegible,
     MINIMO_PARA_JUZGAR_MERMA,
     ProcedenciaL0,
     UMBRAL_MERMA,
@@ -1131,38 +1132,91 @@ class TestDesplazadas:
         assert reparto["corregidas"] == 0
         assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
 
-    def test_un_dia_ajeno_cuyo_recorte_no_cuadra_deja_L1_como_esta(self, conn, monkeypatch):
+    def test_un_dia_ajeno_cuyo_recorte_no_cuadra_no_deja_proyectar_la_ventana(
+        self, conn, monkeypatch
+    ):
         """B guarda X más nuevo que A, pero una observación posterior de su única
         página declara un total que no suma: `observaciones_de` devuelve `None`.
-        La vigente bajo B se escribió desde una copia que entonces se leía, y la
-        de A, más vieja, no la devuelve atrás desde un L0 que no ha cambiado:
-        `desplazada` y ni una escritura (diseño B6 §2.4)."""
+        No se sabe qué copia es más nueva, así que la ventana no se confirma:
+        `DiaAjenoIlegible` antes de escribir nada, con L1 como estaba (diseño B6
+        §2.4). Dar la copia por `desplazada` perdía la concesión si B se enterraba
+        después y nadie volvía a proyectarlo."""
         id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.B)
         self._proyectar(conn, self.B)
         self._l0(conn, self.B, [self._x(self.B)], total=5)
         antes = _filas(conn, id_x)
 
         espia = EspiaSQL(monkeypatch)
-        reparto = self._proyectar(conn, self.A)
+        with pytest.raises(DiaAjenoIlegible) as excinfo:
+            self._proyectar(conn, self.A)
+        conn.rollback()
 
-        assert reparto["desplazadas"] == 1
-        assert reparto["corregidas"] == 0
         assert espia.de_tipo("INSERT") + espia.de_tipo("UPDATE") == []
         assert _filas(conn, id_x) == antes
         assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
+        mensaje = str(excinfo.value)
+        assert self.A in mensaje and self.B in mensaje and "1 id(s)" in mensaje
 
-    def test_un_dia_ajeno_sin_observaciones_tampoco_mueve_la_concesion(self, conn):
+    def test_un_dia_ajeno_sin_observaciones_tampoco_deja_proyectar_la_ventana(self, conn):
         """La vigente de X está fechada en B y L0 no tiene ni una observación de
-        B: tampoco se sabe qué copia es más nueva, y L1 se queda como está."""
+        B: tampoco se sabe qué copia es más nueva, y la ventana espera."""
         (x,) = _parsear([self._x(self.B)])
         _guardar(conn, [x], ventana=self.B)
         conn.commit()
         self._l0(conn, self.A, [self._x(self.A)])
 
+        with pytest.raises(DiaAjenoIlegible):
+            self._proyectar(conn, self.A)
+        conn.rollback()
+
+        assert self._fecha_vigente(conn, x.id) == date.fromisoformat(self.B)
+
+    def test_el_error_es_transitorio_y_no_escribe_lo_demas_del_lote(self, conn):
+        """Ni siquiera lo que no depende del día ajeno: la ventana entera espera.
+        Y es un `ErrorIngesta`, así que el conductor lo anota como fallo de esa
+        ventana y sigue."""
+        assert issubclass(DiaAjenoIlegible, ErrorIngesta)
+        (x,) = _parsear([self._x(self.B)])
+        _guardar(conn, [x], ventana=self.B)
+        conn.commit()
+        self._l0(conn, self.A, [self._x(self.A), self._otro(self.A, 7_000_001)])
+
+        with pytest.raises(DiaAjenoIlegible):
+            self._proyectar(conn, self.A)
+        conn.rollback()
+
+        assert concesiones_versionadas.vigentes(conn, ventana=self.A) == []
+
+    def test_el_mensaje_nombra_cada_dia_ajeno_ilegible_con_sus_ids(self, conn):
+        """B (dos ids) y C (uno), los dos sin observaciones: el mensaje dice
+        cuántos ids espera de cada uno."""
+        registros_b = [self._x(self.B), self._otro(self.B, 7_000_001)]
+        _guardar(conn, _parsear(registros_b), ventana=self.B)
+        _guardar(conn, _parsear([self._otro(self.C, 7_000_002)]), ventana=self.C)
+        conn.commit()
+        self._l0(
+            conn,
+            self.A,
+            [self._x(self.A), self._otro(self.A, 7_000_001), self._otro(self.A, 7_000_002)],
+        )
+
+        with pytest.raises(DiaAjenoIlegible) as excinfo:
+            self._proyectar(conn, self.A)
+        conn.rollback()
+
+        mensaje = str(excinfo.value)
+        assert f"{self.B} (2 id(s))" in mensaje and f"{self.C} (1 id(s))" in mensaje
+
+    def test_un_dia_ajeno_legible_no_se_ve_afectado(self, conn):
+        """El error es sólo del día que no se puede leer: con B legible, A se
+        proyecta como siempre."""
+        id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.B)
+        self._proyectar(conn, self.B)
+
         reparto = self._proyectar(conn, self.A)
 
-        assert (reparto["desplazadas"], reparto["corregidas"]) == (1, 0)
-        assert self._fecha_vigente(conn, x.id) == date.fromisoformat(self.B)
+        assert reparto["desplazadas"] == 1
+        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
 
     def test_proyectar_los_dos_dias_una_y_otra_vez_deja_de_escribir_a_la_segunda_pasada(
         self, conn

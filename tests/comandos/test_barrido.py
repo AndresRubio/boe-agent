@@ -770,6 +770,34 @@ class TestSondaQueFalla:
         assert observacion["accion"] == conteos.ACCION_FALLO
         assert resumen["fallos"] == 1
 
+    def test_un_cero_tras_una_observacion_completa_con_registros_vuelve_a_ser_un_fallo(
+        self, conn
+    ):
+        """La persona aceptó el vacío, la fuente se recuperó con los mismos registros
+        (`sin_cambios`, sin escribir páginas) y después vuelve a declarar 0: la
+        aceptación caducó con la observación completa, y el 0 contradice otra vez a
+        L0 (diseño B6 §2.3)."""
+        ingerir(conn, fuente_con([ENERO_30]), [ENERO_30], page_size=10)
+        mermas.aceptar_merma(
+            conn, ventana=ENERO_30.isoformat(), total_elements=0, motivo="la web lo da vacío"
+        )
+        conn.commit()
+        conteos.registrar_observacion(
+            conn,
+            ventana=ENERO_30.isoformat(),
+            accion=conteos.ACCION_SIN_CAMBIOS,
+            total_elements=5,
+            observado_en=datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+        conn.commit()
+
+        vacia = FuenteFalsa({})
+        with cliente_con(vacia.handler) as cliente:
+            resumen = barrer(conn, cliente, desde=ENERO_30, hasta=ENERO_30)
+
+        assert resumen["fallos"] == 1
+        assert resumen["vacias"] == 0
+
     def test_un_cero_con_una_aceptacion_de_otro_total_sigue_siendo_un_fallo(self, conn):
         """Sólo la aceptación de 0 dice que el día está vacío."""
         ingerir(conn, fuente_con([ENERO_30]), [ENERO_30], page_size=10)

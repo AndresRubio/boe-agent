@@ -43,6 +43,14 @@ ACCIONES = frozenset(
     {ACCION_INGERIDA, ACCION_REPAGINADA, ACCION_SIN_CAMBIOS, ACCION_VACIA, ACCION_FALLO}
 )
 
+#: Las acciones que cuentan como una observación COMPLETA del día: la sonda
+#: coincidió con un recorte de L0 que cuadra (`sin_cambios`) o un recorrido lo dejó
+#: cuadrado (`repaginada`, `ingerida`). Un `fallo` no escribió nada o no terminó y
+#: `vacia` no trae total. La única definición: de ella salen lo que confirma una
+#: merma (`comandos/proyeccion.py`) y lo que caduca el 0 que aceptó una persona
+#: (`db/mermas.py`, diseño B6 §2.2 y §2.3).
+ACCIONES_COMPLETAS = frozenset({ACCION_INGERIDA, ACCION_REPAGINADA, ACCION_SIN_CAMBIOS})
+
 #: Lo que cuenta como VERIFICACIÓN para `ventanas_no_verificadas_desde`:
 #: todo salvo `ACCION_FALLO`. `ACCION_VACIA` cuenta -- un día confirmado
 #: vacío es un hecho comprobado, no una comprobación pendiente.

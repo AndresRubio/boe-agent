@@ -1036,8 +1036,8 @@ def observaciones_de(
 
     Por qué `None` y no la excepción ni un diccionario vacío: quien pregunta
     tiene que distinguir "este día no guarda la concesión" de "este día no se
-    puede leer". En el segundo caso la proyección deja L1 como está (diseño B6
-    §2.4). Y por qué sólo el recorte: una página vieja más allá del final no
+    puede leer". En el segundo caso la proyección no escribe la ventana que
+    pregunta (`DiaAjenoIlegible`, diseño B6 §2.4). Y por qué sólo el recorte: una página vieja más allá del final no
     sostiene nada, así que sus `id` no cuentan (diseño B6 §2.1)."""
     try:
         recorte = _recorte_vigente(

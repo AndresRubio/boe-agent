@@ -163,8 +163,9 @@ def _hay_observaciones(conn: psycopg.Connection, *, ventana: str) -> bool:
 
 def _cero_aceptado(conn: psycopg.Connection, *, ventana: str) -> bool:
     """¿Aceptó una persona que `ventana` está vacía, y sigue valiendo? Es la
-    aceptación vigente de `db/mermas.py` (más nueva que la página más nueva de L0)
-    con total 0. No sale a la red; no escribe nada.
+    aceptación vigente de `db/mermas.py` (más nueva que la página más nueva de L0,
+    y sin una observación completa del libro con registros después) con total 0. No
+    sale a la red; no escribe nada.
 
     Por qué: sólo entonces el 0 de la sonda deja de contradecir a L0, que sigue
     guardando el día viejo porque no puede representar uno vacío."""
@@ -216,8 +217,9 @@ def _barrer_dia(
         # contradictorio seguirá dando `fallo` mientras dure la contradicción,
         # porque cerrarlo es decidir qué se hace con lo que L0 ya tiene y eso no
         # es una decisión de un barrido automático. Lo decide una persona, y
-        # cuando lo ha hecho (y L0 no se ha movido desde) el 0 es un hecho
-        # comprobado: `vacia`, y la cola cierra el día (diseño B6 §2.3).
+        # cuando lo ha hecho (y ni L0 ni el libro han vuelto a traer registros
+        # desde) el 0 es un hecho comprobado: `vacia`, y la cola cierra el día
+        # (diseño B6 §2.3).
         if _hay_observaciones(conn, ventana=ventana) and not _cero_aceptado(
             conn, ventana=ventana
         ):

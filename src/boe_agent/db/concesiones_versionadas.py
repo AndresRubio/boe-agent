@@ -16,7 +16,8 @@ Invariantes:
 - Una concesión que L0 sostiene bajo dos días vive en L1 bajo el de su
   observación **más nueva**: la copia más vieja se cuenta como `desplazada` y
   no se escribe, así que proyectar el día viejo no la mueve hacia atrás. Si el
-  otro día no se puede leer, L1 también se queda como está (diseño B6 §2.4).
+  otro día no se puede leer, no se sabe cuál manda y la ventana no se escribe:
+  `DiaAjenoIlegible` (diseño B6 §2.4).
 - Transacción: del llamante, también cuando se lanza.
 
 Spec: `docs/superpowers/specs/storage/05-versionado.md`.
@@ -105,8 +106,8 @@ ESTADO_SIN_CAMBIOS = "sin_cambios"
 ESTADO_CORREGIDA = "corregida"
 ESTADO_REPARSEADA = "reparseada"
 #: Lo decide L0, con los hashes sin mirar: la copia de esta ventana es más vieja
-#: que la que L1 guarda bajo otro día, o ese otro día no se puede leer, y no se
-#: escribe (diseño B6 §2.4).
+#: que la que L1 guarda bajo otro día, y no se escribe (diseño B6 §2.4). Un otro
+#: día que L0 no puede leer no es `desplazada`: la ventana lanza `DiaAjenoIlegible`.
 ESTADO_DESPLAZADA = "desplazada"
 ESTADO_LAPIDA = "lapida"
 
@@ -382,6 +383,21 @@ class VentanaMenguada(ErrorIngesta):
     si hay una puerta más al mismo daño: pregunta por el cuánto, no por el por
     qué, así que no depende de conocer el mecanismo.
     """
+
+
+class DiaAjenoIlegible(ErrorIngesta):
+    """Una concesión de la ventana tiene su versión vigente fechada en otro día y
+    L0 no puede leer ese otro día (sin observaciones, o su recorte no cuadra), así
+    que no se sabe qué copia es más nueva. No se escribe nada.
+
+    **Es transitorio**: el conductor lo anota como fallo de la ventana y la tubería
+    la deja en `sin_proyectar` hasta que el otro día se lea otra vez, y entonces la
+    proyecta con una respuesta (diseño B6 §2.4).
+
+    Por qué no cuenta la copia como `desplazada`: si el otro día se proyecta después
+    sin la concesión, su versión vigente recibe la lápida y esta ventana, cuya L0 no
+    se mueve, no se reproyecta: la concesión se pierde de L1 mientras el recorte de
+    L0 la guarda."""
 
 
 class IdRepetido(ErrorIngesta):
@@ -1004,8 +1020,13 @@ def _separar_desplazadas(
     """Parte las escribibles en `(las que se planifican, los ids
     desplazados)`. Una concesión es **desplazada** cuando L1 la guarda bajo
     otro día y ese otro día habla por ella: L0 lo sostiene con una observación
-    igual de nueva o más que la copia de esta ventana, o su recorte no se puede
-    leer (sin observaciones, o no cuadra). La copia de `dia` no se escribe.
+    igual de nueva o más que la copia de esta ventana. La copia de `dia` no se
+    escribe.
+
+    Lanza `DiaAjenoIlegible` si alguna vigente está fechada en un día que L0 no
+    puede leer (sin observaciones, o su recorte no cuadra), con todos esos días y
+    cuántos ids esperan de cada uno. Antes de que nadie escriba: el llamante no ha
+    tocado la tabla todavía.
 
     Una consulta a L0 por cada día ajeno distinto, y **ninguna** si ninguna
     vigente está fechada en otro día --el camino ordinario--. Con el mismo
@@ -1015,10 +1036,11 @@ def _separar_desplazadas(
 
     Por qué por `fetched_at`: es el orden en que la fuente habló, y el único que
     converge sea cual sea el orden en que se proyecten las ventanas (diseño B6
-    §2.4, decisión DB6-5). Y por qué un día ajeno ilegible también desplaza: su
-    vigente se escribió desde una copia que entonces se leía, y la de esta
-    ventana, de la que no se sabe si es más nueva, no puede devolverla atrás desde
-    un L0 que no ha cambiado (diseño B6 §2.4)."""
+    §2.4, decisión DB6-5). Y por qué un día ajeno ilegible no desplaza sino que
+    espera: sin saber qué copia es más nueva no se puede escribir ni dejar de
+    escribir, y dar la copia por desplazada perdía la concesión cuando ese otro
+    día se proyectaba después sin ella y esta ventana, cuya L0 no se mueve, no se
+    reproyectaba (diseño B6 §2.4)."""
     ids_por_dia_ajeno: dict[date, list[int]] = {}
     for concesion in escribibles:
         anterior = vigente_por_id.get(concesion.id)
@@ -1028,18 +1050,27 @@ def _separar_desplazadas(
         return escribibles, set()
 
     desplazadas: set[int] = set()
+    ilegibles: dict[date, int] = {}
     for dia_ajeno, ids in sorted(ids_por_dia_ajeno.items()):
         del_otro_dia = paginas_redactadas.observaciones_de(
             conn, ventana=dia_ajeno.isoformat(), ids=ids
         )
         if del_otro_dia is None:
-            desplazadas.update(ids)
+            ilegibles[dia_ajeno] = len(ids)
             continue
         desplazadas.update(
             id_
             for id_ in ids
             if id_ in del_otro_dia
             and del_otro_dia[id_] >= procedencia_por_id[id_].observado_en
+        )
+    if ilegibles:
+        esperados = ", ".join(f"{d.isoformat()} ({n} id(s))" for d, n in sorted(ilegibles.items()))
+        raise DiaAjenoIlegible(
+            f"la ventana {dia.isoformat()} trae concesiones cuya versión vigente es de "
+            f"otro día que L0 no puede leer ahora (sin observaciones o con un recorte que "
+            f"no cuadra): {esperados}. No se sabe qué copia es la más nueva, así que no se "
+            f"escribe nada; la ventana se proyecta cuando ese día vuelva a leerse"
         )
     return [c for c in escribibles if c.id not in desplazadas], desplazadas
 
@@ -1205,10 +1236,10 @@ def guardar_concesiones(
     - `content_hash` coincide y `fila_hash` difiere -> **`reparseada`**: mismo
       cierre e inserción. La fuente no cambió; cambiamos nosotros.
     - la vigente es de **otro día** y L0 sostiene ese día con una observación
-      igual de nueva o más que la de esta copia, o no lo puede leer ->
-      **`desplazada`**: cero SQL, y L1 se queda como está (diseño B6 §2.4). Se
-      cuenta aparte de `sin_cambios` porque dice que L0 guarda la concesión bajo
-      dos días.
+      igual de nueva o más que la de esta copia -> **`desplazada`**: cero SQL, y
+      L1 se queda como está (diseño B6 §2.4). Se cuenta aparte de `sin_cambios`
+      porque dice que L0 guarda la concesión bajo dos días. Si no puede leer ese
+      otro día lanza `DiaAjenoIlegible`, antes de escribir nada: la ventana espera.
 
     Y al final las **lápidas**: todo `id` con versión vigente de esta ventana
     que no viene en `concesiones` se cierra con `valid_to = now()`, nunca un
@@ -1257,7 +1288,8 @@ def guardar_concesiones(
     se sabe hasta tener el lote escrito, así que salta con filas ya insertadas y
     **exige el `rollback` del llamante**. Una quinta comprobación es de fila y
     no de lote, `_revisar_escribible`: puede lanzar `PersonaFisicaEnL1` o
-    apartar la fila como `Rechazo`.
+    apartar la fila como `Rechazo`. Y una más, de lote, que lee L0 y no escribe:
+    `DiaAjenoIlegible`, antes de planificar nada (diseño B6 §2.4).
 
     **Cero SQL en el camino sin cambios**, y eso incluye el paso de lápidas: la
     sentencia de cierre sólo se emite si hay algo que cerrar. Un

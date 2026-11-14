@@ -16,7 +16,9 @@ Invariantes:
   se corrige ni se borra una (`tests/db/test_mermas.py::test_el_modulo_solo_inserta_y_lee`).
 - Una aceptación vale mientras sea más nueva que la página más nueva de L0 de su
   ventana (`aceptacion_vigente`): en cuanto un recorrido escribe otra, el recorte
-  vuelve a hablar y la decisión de la persona no se aplica a lo que no vio.
+  vuelve a hablar y la decisión de la persona no se aplica a lo que no vio. Un 0
+  caduca también con una observación completa del libro con registros, posterior a
+  la aceptación: la sonda que coincide con L0 no escribe páginas (diseño B6 §2.3).
 - Proyectar otra vez el mismo recorte no escribe nada: `anotar_recorte_proyectado`
   compara con la fila más nueva antes de insertar.
 - "Más nueva" es el `id` mayor: la proyección escribe bajo el cerrojo de corrida,
@@ -25,7 +27,7 @@ Invariantes:
   (o que la proyección que aplica la aceptación), para que el ancla o la
   aceptación y lo escrito en L1 entren juntos o no entre ninguno.
 
-Spec: `docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md` §2.2.
+Spec: `docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md` §2.2 y §2.3.
 """
 
 from datetime import datetime
@@ -34,7 +36,7 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
-from boe_agent.db import paginas_redactadas
+from boe_agent.db import conteos, paginas_redactadas
 from boe_agent.db.paginas_redactadas import FUENTE_BDNS
 from boe_agent.fuentes import bdns
 
@@ -234,6 +236,29 @@ def ultima_merma_aceptada(
     return None if fila is None else MermaAceptada(*fila)
 
 
+def _fuente_volvio_con_registros(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    desde: datetime,
+    fuente: str,
+    endpoint: str,
+) -> bool:
+    """Si el libro tiene una observación completa de `ventana` (`accion` en
+    `conteos.ACCIONES_COMPLETAS`) con un total positivo observada después de
+    `desde`.
+
+    Transacción: del llamante. No escribe nada."""
+    return any(
+        fila.accion in conteos.ACCIONES_COMPLETAS
+        and fila.total_elements is not None
+        and fila.total_elements > 0
+        for fila in conteos.totales_desde(
+            conn, ventana=ventana, desde=desde, fuente=fuente, endpoint=endpoint
+        )
+    )
+
+
 def aceptacion_vigente(
     conn: psycopg.Connection,
     *,
@@ -241,17 +266,25 @@ def aceptacion_vigente(
     fuente: str = FUENTE_BDNS,
     endpoint: str = bdns.ENDPOINT_CONCESIONES,
 ) -> MermaAceptada | None:
-    """La aceptación más nueva de `ventana` si sigue valiendo: es más nueva que la
-    página más nueva de L0 de la ventana (cualquier página, cualquier `page_size`).
-    `None` si no hay aceptación o L0 se movió después de ella. Una ventana sin
-    ninguna página en L0 no tiene nada que la desmienta, y la aceptación vale.
+    """La aceptación más nueva de `ventana` si sigue valiendo. Vale mientras es más
+    nueva que la página más nueva de L0 de la ventana (cualquier página, cualquier
+    `page_size`), y una aceptación de **0** vale además mientras el libro no traiga
+    una observación completa con registros posterior a ella
+    (`_fuente_volvio_con_registros`). `None` si no hay aceptación o ya no vale. Una
+    ventana sin ninguna página en L0 no tiene nada que la desmienta, y la aceptación
+    vale.
 
     Transacción: del llamante. No escribe nada, no sale a la red.
 
     Por qué la más nueva y no cualquiera: una persona que acepta un total distinto
-    desmiente la anterior. Y por qué contra L0 y no contra el reloj: lo que
-    caduca una aceptación es que la fuente haya vuelto a hablar, no el tiempo
-    (diseño B6 §2.3)."""
+    desmiente la anterior. Por qué contra L0 y no contra el reloj: lo que caduca una
+    aceptación es que la fuente haya vuelto a hablar, no el tiempo. Y por qué el 0
+    mira también el libro: una sonda que coincide con el recorte viejo de L0 (la
+    fuente se recuperó con los mismos registros) anota `sin_cambios` y no escribe
+    ninguna página, así que L0 no se mueve y sin esta comprobación el 0 enterraría el
+    día para siempre (diseño B6 §2.3). Al caducar, el día se vuelve a proyectar desde
+    L0 y sus concesiones vuelven como `nuevas`: el historial dice que la fuente las
+    retiró y las devolvió."""
     aceptada = ultima_merma_aceptada(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
     if aceptada is None:
         return None
@@ -259,5 +292,9 @@ def aceptacion_vigente(
         conn, ventana=ventana, fuente=fuente, endpoint=endpoint
     )
     if ultima_pagina is not None and aceptada.aceptada_en <= ultima_pagina:
+        return None
+    if aceptada.total_elements == 0 and _fuente_volvio_con_registros(
+        conn, ventana=ventana, desde=aceptada.aceptada_en, fuente=fuente, endpoint=endpoint
+    ):
         return None
     return aceptada

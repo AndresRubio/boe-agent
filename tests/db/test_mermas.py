@@ -4,13 +4,13 @@ DB6-12). Todas necesitan Docker salvo la guarda de texto del final, que lee el
 módulo."""
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from psycopg import errors
 
-from boe_agent.db import mermas, paginas_redactadas
+from boe_agent.db import conteos, mermas, paginas_redactadas
 from boe_agent.db.mermas import MermaAceptada, RecorteProyectado
 from boe_agent.fuentes import bdns
 
@@ -243,6 +243,96 @@ def test_la_pagina_de_otra_ventana_no_desmiente_la_aceptacion(conn):
     mermas.aceptar_merma(conn, ventana=VENTANA, total_elements=0, motivo="visto")
     conn.commit()
     _una_pagina_de_l0(conn, ventana="2026-09-05")
+
+    assert mermas.aceptacion_vigente(conn, ventana=VENTANA) is not None
+
+
+def _el_libro_dice(conn, *, accion: str, total: int | None = None, error: str | None = None,
+                   error_accion: str | None = None, horas: int = 1) -> None:
+    """Una fila del libro de conteos de VENTANA observada `horas` horas respecto de
+    ahora (positivas: después de una aceptación que acaba de escribirse)."""
+    conteos.registrar_observacion(
+        conn,
+        ventana=VENTANA,
+        accion=accion,
+        total_elements=total,
+        error=error,
+        error_accion=error_accion,
+        observado_en=datetime.now(timezone.utc) + timedelta(hours=horas),
+    )
+    conn.commit()
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "accion", sorted(conteos.ACCIONES_COMPLETAS), ids=sorted(conteos.ACCIONES_COMPLETAS)
+)
+def test_un_cero_aceptado_caduca_cuando_la_fuente_vuelve_a_dar_registros(conn, accion):
+    """Diseño B6 §2.3: la persona vio un 0 en la fuente. Si después el libro trae una
+    observación completa con total positivo (la sonda coincidió con el recorte, o un
+    recorrido lo dejó cuadrado), la fuente ya no está vacía y el 0 no vale, aunque
+    L0 no se haya movido (la sonda que coincide no escribe ninguna página)."""
+    mermas.aceptar_merma(conn, ventana=VENTANA, total_elements=0, motivo="la web lo da vacío")
+    conn.commit()
+    assert mermas.aceptacion_vigente(conn, ventana=VENTANA) is not None
+
+    _el_libro_dice(conn, accion=accion, total=10)
+
+    assert mermas.ultima_merma_aceptada(conn, ventana=VENTANA) is not None
+    assert mermas.aceptacion_vigente(conn, ventana=VENTANA) is None
+
+
+@pytest.mark.db
+def test_un_cero_aceptado_sigue_valiendo_con_lo_que_no_trae_registros(conn):
+    """Una sonda `vacia`, un `fallo` sin total y un `fallo` con total (el recorrido
+    que siguió a la sonda no terminó) no son una observación completa del día: no
+    dicen que la fuente haya vuelto a tener registros (diseño B6 §2.3)."""
+    mermas.aceptar_merma(conn, ventana=VENTANA, total_elements=0, motivo="vacío")
+    conn.commit()
+
+    _el_libro_dice(conn, accion=conteos.ACCION_VACIA, error="VentanaVacia: 0", horas=1)
+    _el_libro_dice(conn, accion=conteos.ACCION_FALLO, error="VentanaVacia: 0", horas=2)
+    _el_libro_dice(
+        conn, accion=conteos.ACCION_FALLO, total=10, error_accion="Timeout: x", horas=3
+    )
+
+    assert mermas.aceptacion_vigente(conn, ventana=VENTANA) is not None
+
+
+@pytest.mark.db
+def test_una_observacion_completa_anterior_a_la_aceptacion_no_la_caduca(conn):
+    _el_libro_dice(conn, accion=conteos.ACCION_SIN_CAMBIOS, total=10, horas=-1)
+    mermas.aceptar_merma(conn, ventana=VENTANA, total_elements=0, motivo="vacío")
+    conn.commit()
+
+    assert mermas.aceptacion_vigente(conn, ventana=VENTANA) is not None
+
+
+@pytest.mark.db
+def test_una_observacion_completa_de_otra_ventana_no_caduca_la_aceptacion(conn):
+    mermas.aceptar_merma(conn, ventana=VENTANA, total_elements=0, motivo="vacío")
+    conn.commit()
+    conteos.registrar_observacion(
+        conn,
+        ventana="2026-09-05",
+        accion=conteos.ACCION_SIN_CAMBIOS,
+        total_elements=10,
+        observado_en=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    conn.commit()
+
+    assert mermas.aceptacion_vigente(conn, ventana=VENTANA) is not None
+
+
+@pytest.mark.db
+def test_una_aceptacion_de_un_total_positivo_no_caduca_por_el_libro(conn):
+    """Sólo el 0 caduca así: la aceptación del total del recorte se gasta en la
+    proyección que la aplica, y una observación posterior del mismo total es
+    justo lo que la persona vio."""
+    mermas.aceptar_merma(conn, ventana=VENTANA, total_elements=4, motivo="visto")
+    conn.commit()
+
+    _el_libro_dice(conn, accion=conteos.ACCION_SIN_CAMBIOS, total=4)
 
     assert mermas.aceptacion_vigente(conn, ventana=VENTANA) is not None
 

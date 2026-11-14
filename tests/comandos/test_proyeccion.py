@@ -679,6 +679,14 @@ class TestMermaConfirmada:
         fallo = self._fila(timedelta(hours=13), 1, conteos.ACCION_FALLO)
         assert not merma_confirmada(self.DECLARACION, [fallo])
 
+    def test_el_conjunto_de_acciones_que_confirman_es_el_del_libro(self):
+        """Una sola definición (`conteos.ACCIONES_COMPLETAS`), también para lo que
+        caduca un 0 aceptado (`db/mermas.py`): no dos conjuntos que puedan divergir."""
+        assert proyeccion.ACCIONES_QUE_CONFIRMAN is conteos.ACCIONES_COMPLETAS
+        assert conteos.ACCIONES_COMPLETAS == {
+            conteos.ACCION_SIN_CAMBIOS, conteos.ACCION_REPAGINADA, conteos.ACCION_INGERIDA
+        }
+
     def test_una_fila_con_otro_total_no_bloquea(self):
         """El parpadeo que la revisión encontró (S-1): una fila con otro total no
         impide que una posterior confirme."""
@@ -1382,6 +1390,73 @@ class TestDesplazadasEnElConductor:
         ]
         (rango,) = eventos.de("proyeccion.rango")
         assert rango["desplazadas"] == 1
+
+    def _pagina_de_l0(self, conn, *, ventana, page_size, pagina, total, registros) -> None:
+        paginas_redactadas.guardar_pagina(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=ventana,
+            page_size=page_size,
+            pagina=pagina,
+            total_elements=total,
+            registros=registros,
+            descartados=0,
+            source_url=SOURCE_URL_BASE.format(pagina=pagina),
+        )
+        conn.commit()
+
+    def _fecha_vigente(self, conn, id_: int) -> date | None:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT fecha_concesion FROM concesion WHERE id = %s AND valid_to IS NULL", (id_,)
+            )
+            fila = cur.fetchone()
+        conn.rollback()
+        return None if fila is None else fila[0]
+
+    @pytest.mark.db
+    def test_una_concesion_que_cambia_de_dia_no_se_pierde_si_el_dia_viejo_se_lee_tarde(
+        self, conn
+    ):
+        """Revisión de B6, r2. G pasa del día A al B. El recorrido de A se queda a medias
+        (su recorte no cuadra) mientras el de B ya trae G. Proyectar B con A ilegible no
+        puede dar G por `desplazada`: A acabaría enterrándola después, B no volvería a
+        tocarse y G se quedaría sin versión vigente mientras el recorte de B la guarda.
+        B espera (`DiaAjenoIlegible`, que el conductor anota como fallo de esa ventana);
+        cuando A se lee y se proyecta, B se proyecta otra vez y G queda bajo B (diseño B6
+        §2.4)."""
+        a, b = self.DIA_VIEJO.isoformat(), self.DIA_NUEVO.isoformat()
+        organizaciones = [
+            r for r in servidor_concesiones.registros_del_dia() if not es_persona_fisica(r)
+        ]
+        de_a = [{**r, "fechaConcesion": a} for r in organizaciones[:6]]
+        de_b = [{**organizaciones[0], "fechaConcesion": b}] + [
+            {**r, "fechaConcesion": b} for r in organizaciones[6:8]
+        ]
+        g = de_a[0]["id"]
+        _cargar_taxonomia_instrumentos(conn)
+
+        self._pagina_de_l0(conn, ventana=a, page_size=3, pagina=0, total=6, registros=de_a[:3])
+        self._pagina_de_l0(conn, ventana=a, page_size=3, pagina=1, total=6, registros=de_a[3:])
+        assert proyectar_ventana(conn, ventana=a).nuevas == 6
+
+        # G se va a B. A pierde a G (total 5) y su recorrido se detiene tras la página 0.
+        self._pagina_de_l0(conn, ventana=a, page_size=3, pagina=0, total=5, registros=de_a[1:4])
+        self._pagina_de_l0(conn, ventana=b, page_size=3, pagina=0, total=3, registros=de_b)
+
+        resumen = proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
+
+        assert resumen["ventanas_con_fallo"] == [a, b]
+        assert resumen["motivos_de_fallo"][b].startswith("DiaAjenoIlegible")
+        assert self._fecha_vigente(conn, g) == self.DIA_VIEJO  # L1 sigue como estaba
+
+        # La fuente termina el recorrido de A: sin G.
+        self._pagina_de_l0(conn, ventana=a, page_size=3, pagina=1, total=5, registros=de_a[4:])
+        resumen = proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
+
+        assert resumen["ventanas_con_fallo"] == []
+        assert self._fecha_vigente(conn, g) == self.DIA_NUEVO
 
     def test_el_resumen_del_rango_suma_las_desplazadas(self, monkeypatch):
         def falso_proyectar_ventana(conn, *, ventana):
@@ -3092,6 +3167,43 @@ class TestAceptarMerma:
         )
         conn.commit()
 
+    def _el_libro_dice(
+        self,
+        conn,
+        *,
+        accion: str,
+        total: int | None = None,
+        error: str | None = None,
+        error_accion: str | None = None,
+        despues_de_la_pagina: timedelta = timedelta(minutes=1),
+    ) -> None:
+        """Una fila del libro de VENTANA_PEQUENA observada `despues_de_la_pagina`
+        de la última página de L0 (en negativo, antes)."""
+        conteos.registrar_observacion(
+            conn,
+            ventana=VENTANA_PEQUENA,
+            accion=accion,
+            total_elements=total,
+            error=error,
+            error_accion=error_accion,
+            observado_en=_ultima_pagina_de(conn, VENTANA_PEQUENA) + despues_de_la_pagina,
+        )
+        conn.commit()
+
+    def _la_fuente_dio_cero(self, conn) -> None:
+        """Lo que anota el barrido cuando la sonda declara 0 sobre un día que L0
+        ya guarda: un `fallo` sin total cuyo error es `VentanaVacia`."""
+        self._el_libro_dice(
+            conn,
+            accion=conteos.ACCION_FALLO,
+            error=f"{bdns.VentanaVacia.__name__}: la fuente declara 0 registros",
+        )
+
+    def _un_dia_de_diez_proyectado(self, conn) -> None:
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
     def test_una_merma_por_encima_de_su_cota_no_se_aplica_sin_aceptacion(self, conn):
         """Hasta una merma confirmada por la regla (cota 6) deja fuera las ocho
         lápidas: mezcla bajas con altas, y espera a una persona."""
@@ -3203,9 +3315,8 @@ class TestAceptarMerma:
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
 
     def test_un_dia_aceptado_vacio_entierra_todo_aunque_l0_guarde_registros(self, conn):
-        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
-        _cargar_taxonomia_instrumentos(conn)
-        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        self._un_dia_de_diez_proyectado(conn)
+        self._la_fuente_dio_cero(conn)
 
         resultado = proyeccion.aceptar_merma_y_proyectar(
             conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="la web lo da vacío"
@@ -3225,9 +3336,8 @@ class TestAceptarMerma:
     def test_un_dia_aceptado_vacio_no_se_vuelve_a_escribir_al_reproyectar(
         self, conn, monkeypatch
     ):
-        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
-        _cargar_taxonomia_instrumentos(conn)
-        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        self._un_dia_de_diez_proyectado(conn)
+        self._la_fuente_dio_cero(conn)
         proyeccion.aceptar_merma_y_proyectar(
             conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="vacío"
         )
@@ -3240,6 +3350,198 @@ class TestAceptarMerma:
         assert espia.escrituras() == []
         assert _filas_de_versiones(conn) == versiones
         assert _filas_de(conn, "recorte_proyectado") == 2  # el 10 de antes y el 0 aceptado
+
+    def test_un_cero_aceptado_caduca_cuando_la_fuente_vuelve_con_los_mismos_registros(
+        self, conn
+    ):
+        """BDNS falla y declara 0 un día que L0 guarda; una persona lo mira durante el
+        fallo y acepta el 0. BDNS se recupera con los mismos diez registros: la sonda
+        coincide con el recorte viejo de L0, el barrido anota `sin_cambios` y no
+        escribe ninguna página. La aceptación tiene que caducar con esa observación:
+        proyectar otra vez trae los diez de vuelta (diseño B6 §2.3)."""
+        self._un_dia_de_diez_proyectado(conn)
+        self._la_fuente_dio_cero(conn)
+        resultado = proyeccion.aceptar_merma_y_proyectar(
+            conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="la web lo da vacío"
+        )
+        assert resultado.lapidas == 10
+        assert concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA) == []
+
+        conteos.registrar_observacion(
+            conn,
+            ventana=VENTANA_PEQUENA,
+            accion=conteos.ACCION_SIN_CAMBIOS,
+            total_elements=10,
+            observado_en=datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+        conn.commit()
+        assert mermas.aceptacion_vigente(conn, ventana=VENTANA_PEQUENA) is None
+        conn.rollback()
+
+        vuelta = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert (vuelta.leidos, vuelta.nuevas) == (10, 10)
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+
+    def test_un_cero_no_se_acepta_en_un_dia_cuya_fuente_nunca_dijo_cero(self, conn):
+        """En un día sano (el libro sólo dice `sin_cambios` con diez) un `0` enterraría
+        el día entero por un error de dedo: se rechaza sin escribir nada."""
+        self._un_dia_de_diez_proyectado(conn)
+        self._el_libro_dice(conn, accion=conteos.ACCION_SIN_CAMBIOS, total=10)
+
+        with pytest.raises(proyeccion.AceptacionInvalida, match="no declaró 0"):
+            proyeccion.aceptar_merma_y_proyectar(
+                conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="me equivoqué de día"
+            )
+
+        assert _filas_de(conn, "merma_aceptada") == 0
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+
+    @pytest.mark.parametrize(
+        "ultima_fila",
+        [
+            pytest.param(None, id="el_libro_no_dice_nada_del_dia"),
+            pytest.param(
+                dict(accion=conteos.ACCION_FALLO, error="PaginacionIncompleta: faltan"),
+                id="un_fallo_que_no_es_un_cero",
+            ),
+            pytest.param(
+                dict(accion=conteos.ACCION_FALLO, total=10, error_accion="Timeout: x"),
+                id="un_fallo_posterior_a_la_sonda_con_total",
+            ),
+            pytest.param(
+                dict(
+                    accion=conteos.ACCION_FALLO,
+                    error=f"{bdns.VentanaVacia.__name__}: 0",
+                    despues_de_la_pagina=-timedelta(hours=1),
+                ),
+                id="un_cero_anterior_a_la_ultima_pagina",
+            ),
+        ],
+    )
+    def test_un_cero_se_rechaza_si_la_ultima_fila_del_libro_no_lo_dice(self, conn, ultima_fila):
+        self._un_dia_de_diez_proyectado(conn)
+        if ultima_fila is not None:
+            self._el_libro_dice(conn, **ultima_fila)
+
+        with pytest.raises(proyeccion.AceptacionInvalida):
+            proyeccion.aceptar_merma_y_proyectar(
+                conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="visto"
+            )
+
+        assert _filas_de(conn, "merma_aceptada") == 0
+
+    def test_manda_la_fila_mas_nueva_del_libro_y_no_un_cero_viejo(self, conn):
+        """Un cero del libro seguido de una observación completa con registros: la
+        fuente ya no dice 0."""
+        self._un_dia_de_diez_proyectado(conn)
+        self._la_fuente_dio_cero(conn)
+        self._el_libro_dice(
+            conn,
+            accion=conteos.ACCION_SIN_CAMBIOS,
+            total=10,
+            despues_de_la_pagina=timedelta(minutes=2),
+        )
+
+        with pytest.raises(proyeccion.AceptacionInvalida):
+            proyeccion.aceptar_merma_y_proyectar(
+                conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="visto"
+            )
+
+    def test_un_cero_se_acepta_con_una_sonda_vacia_del_libro(self, conn):
+        self._un_dia_de_diez_proyectado(conn)
+        self._el_libro_dice(
+            conn, accion=conteos.ACCION_VACIA, error=f"{bdns.VentanaVacia.__name__}: 0"
+        )
+
+        resultado = proyeccion.aceptar_merma_y_proyectar(
+            conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="vacío"
+        )
+
+        assert resultado.lapidas == 10
+
+    def test_un_cero_sin_nada_en_l0_se_acepta_como_hasta_ahora(self, conn):
+        """Sin ninguna página de L0 no hay última página con la que comparar el libro:
+        la aceptación se escribe, como antes de esta comprobación, y no entierra nada
+        porque no hay nada que proyectar."""
+        resultado = proyeccion.aceptar_merma_y_proyectar(
+            conn, ventana=VENTANA_PEQUENA, total_elements=0, motivo="vacío"
+        )
+
+        assert (resultado.leidos, resultado.lapidas) == (0, 0)
+        assert _filas_de(conn, "merma_aceptada") == 1
+
+    def test_no_se_acepta_un_total_que_la_fuente_ya_desmintio(self, conn):
+        """L1 guarda diez y un recorrido deja un recorte de cuatro. La sonda siguiente
+        vuelve a ver diez y su recorrido falla (`fallo` con total diez, después del
+        recorte): la última palabra de la fuente no es cuatro, y aceptarlo enterraría
+        seis concesiones que sigue publicando (diseño B6 §2.3)."""
+        self._un_dia_de_diez_proyectado(conn)
+        _cargar_ids_en_l0(conn, ventana=VENTANA_PEQUENA, posiciones=[0, 1, 2, 3])
+        self._el_libro_dice(
+            conn,
+            accion=conteos.ACCION_FALLO,
+            total=10,
+            error_accion="PaginacionIncompleta: x",
+            despues_de_la_pagina=timedelta(hours=24),
+        )
+
+        with pytest.raises(proyeccion.AceptacionInvalida, match="declara 10"):
+            proyeccion.aceptar_merma_y_proyectar(
+                conn, ventana=VENTANA_PEQUENA, total_elements=4, motivo="ayer"
+            )
+
+        assert _filas_de(conn, "merma_aceptada") == 0
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+
+    def test_un_total_que_la_ultima_observacion_con_total_confirma_se_acepta(self, conn):
+        """La fila con total más nueva coincide con el recorte, aunque una anterior
+        dijera otra cosa; y una posterior sin total (un `fallo` de sonda) no cuenta."""
+        self._un_dia_de_diez_proyectado(conn)
+        _cargar_ids_en_l0(conn, ventana=VENTANA_PEQUENA, posiciones=[0, 1, 2, 3])
+        self._el_libro_dice(
+            conn,
+            accion=conteos.ACCION_FALLO,
+            total=10,
+            error_accion="Timeout: x",
+            despues_de_la_pagina=timedelta(hours=1),
+        )
+        self._el_libro_dice(
+            conn,
+            accion=conteos.ACCION_SIN_CAMBIOS,
+            total=4,
+            despues_de_la_pagina=timedelta(hours=2),
+        )
+        self._el_libro_dice(
+            conn,
+            accion=conteos.ACCION_FALLO,
+            error="ErrorDeRed: x",
+            despues_de_la_pagina=timedelta(hours=3),
+        )
+
+        resultado = proyeccion.aceptar_merma_y_proyectar(
+            conn, ventana=VENTANA_PEQUENA, total_elements=4, motivo="visto"
+        )
+
+        assert resultado.lapidas == 6
+
+    def test_una_fila_con_otro_total_anterior_al_recorte_no_desmiente_la_aceptacion(self, conn):
+        """La sonda que vio diez es anterior al recorrido que dejó el recorte de
+        cuatro: el recorte es lo último que dijo la fuente."""
+        self._un_dia_de_diez_proyectado(conn)
+        self._el_libro_dice(
+            conn,
+            accion=conteos.ACCION_SIN_CAMBIOS,
+            total=10,
+            despues_de_la_pagina=-timedelta(hours=1),
+        )
+        _cargar_ids_en_l0(conn, ventana=VENTANA_PEQUENA, posiciones=[0, 1, 2, 3])
+
+        resultado = proyeccion.aceptar_merma_y_proyectar(
+            conn, ventana=VENTANA_PEQUENA, total_elements=4, motivo="visto"
+        )
+
+        assert resultado.lapidas == 6
 
     def test_un_total_que_no_es_el_del_recorte_ni_cero_se_rechaza_sin_escribir(self, conn):
         self._un_dia_de_diez_que_pierde_seis_y_gana_dos(conn)

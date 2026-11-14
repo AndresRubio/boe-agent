@@ -22,11 +22,15 @@ Invariantes:
   aplica una persona con `--aceptar-merma` (`merma_aceptada`, diseño B6 §2.3): la
   aceptación vale mientras sea más nueva que la página más nueva de L0 del día, cubre
   todas sus versiones vigentes si su total es el del recorte, y si es 0 proyecta el día
-  vacío sin leer L0. La proyección sólo lee las aceptaciones; el comando es quien la escribe.
+  vacío sin leer L0; un 0 caduca también con una observación completa del libro con
+  registros posterior a él. La proyección sólo lee las aceptaciones; el comando es quien
+  la escribe, y rechaza un 0 que la última fila del libro no dice y un total que la
+  última sonda con total desmiente.
 - Cada registro viaja con su procedencia de L0 (`procedencia_por_id`): una concesión que
   L0 guarda bajo dos días queda bajo el de la observación más nueva, y la copia vieja se
-  cuenta `desplazada` sin escribirse; si el otro día no se puede leer, L1 se queda como
-  está (diseño B6 §2.4).
+  cuenta `desplazada` sin escribirse; si el otro día no se puede leer, la ventana no se
+  proyecta (`DiaAjenoIlegible`, que se anota como fallo y espera) y L1 se queda como está
+  (diseño B6 §2.4).
 - La cuarentena de un registro se escribe al descubrirlo, en esa misma transacción.
 - Tras proyectar una ventana, cada registro suyo tiene un solo juicio vivo: lo
   pendiente de otra observación o de otro parser se cierra sustituido (B3).
@@ -51,7 +55,7 @@ from boe_agent.db.mermas import RecorteProyectado
 from boe_agent.db.paginas_redactadas import Declaracion, RegistroL0
 from boe_agent.dominio.calendario import dias_del_rango, describir
 from boe_agent.dominio.errores import ErrorIngesta
-from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
+from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES, VentanaVacia
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
     Concesion,
@@ -87,13 +91,11 @@ UMBRAL_CUARENTENA = 0.995
 #: DB6-3).
 ESPERA_PARA_CONFIRMAR = timedelta(hours=12)
 
-#: Las acciones del libro que cuentan como una observación completa del día: la
-#: sonda coincidió con un recorte que cuadra (`sin_cambios`) o un recorrido lo dejó
-#: cuadrado (`repaginada`, `ingerida`). Un `fallo` no escribió nada o no terminó, y
-#: `vacia` no trae total (diseño B6 §2.2, DB6-13).
-ACCIONES_QUE_CONFIRMAN = frozenset(
-    {conteos.ACCION_SIN_CAMBIOS, conteos.ACCION_REPAGINADA, conteos.ACCION_INGERIDA}
-)
+#: Las acciones del libro que cuentan como una observación completa del día, las
+#: de `conteos.ACCIONES_COMPLETAS` (la única definición, que también usa
+#: `db/mermas.py` para caducar un 0 aceptado). Un `fallo` no escribió nada o no
+#: terminó, y `vacia` no trae total (diseño B6 §2.2, DB6-13).
+ACCIONES_QUE_CONFIRMAN = conteos.ACCIONES_COMPLETAS
 
 #: El nombre de la población de `UMBRAL_CUARENTENA`, literal y en el mensaje: toda
 #: cifra publicada lleva su denominador. No son "los registros del día" -- las
@@ -229,8 +231,9 @@ class ResultadoVentana(NamedTuple):
 
     `desplazadas` (RV-3) son registros leídos que no se escribieron porque L1 los
     guarda bajo otro día, donde L0 los sostiene con una observación igual de
-    nueva o más, o que L0 no puede leer: la copia de esta ventana no mueve una
-    concesión que L0 ve bajo dos días (diseño B6 §2.4). Se cuentan aparte de
+    nueva o más: la copia de esta ventana no mueve una concesión que L0 ve bajo
+    dos días (diseño B6 §2.4). Si ese otro día no se puede leer, no hay
+    desplazadas: la ventana no se proyecta (`DiaAjenoIlegible`). Se cuentan aparte de
     `sin_cambios` porque distinto de cero dice que L0 guarda una concesión dos
     veces, y sin la cifra la reconciliación no cuadraría ni ese hecho se vería.
 
@@ -478,7 +481,7 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
        lo admitido gana;
     2. su coordenada está en `desplazadas`: esta pasada dio ese registro por
        `desplazada` porque otro día habla por él (lo sostiene con una
-       observación igual de nueva o más, o no se puede leer), así que no se
+       observación igual de nueva o más), así que no se
        escribió aquí y su juicio pendiente es el de una copia que no manda; se
        cierra **sustituida** (`marcar_sustituida`) aunque la
        observación y el parser sean los de hoy (diseño B6 §2.4);
@@ -957,7 +960,8 @@ def proyectar_ventana(conn: psycopg.Connection, *, ventana: str) -> ResultadoVen
 
     Lanza lo que lancen `paginas_redactadas.leer_ventana` o
     `concesiones_versionadas.guardar_concesiones` --entre otras `LoteVacio`
-    (ventana vacía sobre L1 poblada) y `VentanaAjena`--, más
+    (ventana vacía sobre L1 poblada), `VentanaAjena` y `DiaAjenoIlegible` (otro día
+    que L0 no puede leer, diseño B6 §2.4)--, más
     `CuarentenaExcesiva` y las de `_BUGS_QUE_NO_SE_ANOTAN`, sin adelantarlas ni
     tragarlas. Precondición: `conn.autocommit` debe ser `False`.
 
@@ -968,20 +972,97 @@ def proyectar_ventana(conn: psycopg.Connection, *, ventana: str) -> ResultadoVen
 
 
 class AceptacionInvalida(ErrorIngesta):
-    """El total que una persona quiere aceptar no es el que declara el recorte
-    vigente de la ventana ni 0. No se escribe nada. Aceptar un total que nadie vio
-    en L0 no tendría efecto (la aceptación sólo cubre el recorte, o el día vacío), y
-    dejaría escrita una decisión que no corresponde a ninguna observación."""
+    """El total que una persona quiere aceptar no se puede aceptar. No se escribe
+    nada. Es uno que nadie vio en L0 (la aceptación sólo cubre el recorte vigente o
+    el día vacío), uno que el libro de conteos desmiente con una sonda posterior al
+    recorte, o un 0 en un día cuya fuente no ha declarado 0 después de la última
+    página de L0. Dejar escrita una decisión así no corresponde a ninguna
+    observación de la fuente y enterraría registros que ésta sigue publicando
+    (diseño B6 §2.3)."""
+
+
+def _el_libro_dice_cero(fila: dict | None, ultima_pagina: datetime) -> bool:
+    """Si `fila`, la observación más nueva del libro (`conteos.ultima_observacion`),
+    dice que la fuente declaró 0 para el día después de `ultima_pagina`: es `vacia`,
+    o es un `fallo` sin total cuyo error es `VentanaVacia` (lo que anota el barrido
+    cuando la sonda da 0 sobre un día que L0 ya guarda). Pura: no lee nada.
+
+    Por qué la clase leída del texto y no `comandos/cola.clase_del_error`: este
+    módulo no carga `red` ni `httpx`, tampoco de forma transitiva, y `cola` sí (diseño
+    B6 §2.3). `describir` pone la clase antes de los dos puntos."""
+    if fila is None or fila["observado_en"] <= ultima_pagina:
+        return False
+    if fila["accion"] == conteos.ACCION_VACIA:
+        return True
+    return (
+        fila["accion"] == conteos.ACCION_FALLO
+        and fila["total_elements"] is None
+        and fila["error"] is not None
+        and fila["error"].split(":", 1)[0] == VentanaVacia.__name__
+    )
+
+
+def _exigir_cero_dicho_por_la_fuente(conn: psycopg.Connection, ventana: str) -> None:
+    """`AceptacionInvalida` si la fila más nueva del libro de `ventana` no dice que
+    la fuente declaró 0 después de la página más nueva de L0. Sin ninguna página en
+    L0 no hay nada con lo que comparar el libro ni nada que enterrar, y se deja pasar
+    como antes de esta comprobación.
+
+    Transacción: del llamante. No escribe nada.
+
+    Por qué: sin ella, un 0 en un día sano (por un error de dedo) entierra el día
+    entero (diseño B6 §2.3)."""
+    ultima_pagina = paginas_redactadas.ultima_pagina_vista(conn, ventana=ventana)
+    if ultima_pagina is None:
+        return
+    if not _el_libro_dice_cero(conteos.ultima_observacion(conn, ventana=ventana), ultima_pagina):
+        raise AceptacionInvalida(
+            f"{ventana}: la última observación del libro de conteos posterior a la página "
+            f"más nueva de L0 no declaró 0 registros para la ventana, así que no hay un día "
+            f"vacío que aceptar. Se acepta un 0 cuando la sonda da 0 y L0 sigue guardando el día"
+        )
+
+
+def _exigir_que_la_fuente_no_lo_desmienta(
+    conn: psycopg.Connection, ventana: str, declaracion: Declaracion, total: int
+) -> None:
+    """`AceptacionInvalida` si la sonda con total más nueva del libro posterior a la
+    página más nueva del recorte declara un total distinto de `total`: la última
+    palabra de la fuente contradice lo que se pide aceptar. Las filas sin total (un
+    `fallo` de sonda, un `vacia`) no cuentan.
+
+    Transacción: del llamante. No escribe nada.
+
+    Por qué cualquier `accion` con total, `fallo` incluido: un recorrido que falla
+    después de la sonda deja el total que la sonda vio, y es lo último que la fuente
+    dijo (diseño B6 §2.3)."""
+    con_total = [
+        fila
+        for fila in conteos.totales_desde(
+            conn, ventana=ventana, desde=declaracion.observada_en
+        )
+        if fila.total_elements is not None
+    ]
+    if con_total and con_total[-1].total_elements != total:
+        ultima = con_total[-1]
+        raise AceptacionInvalida(
+            f"{ventana}: la sonda más reciente ({ultima.observado_en.isoformat()}), posterior "
+            f"al recorte vigente de L0, declara {ultima.total_elements} registros y se pide "
+            f"aceptar {total}: la fuente no confirma ese total"
+        )
 
 
 def _exigir_total_aceptable(conn: psycopg.Connection, ventana: str, total: int) -> None:
-    """`AceptacionInvalida` salvo que `total` sea 0 o el que declara el recorte
-    vigente de la ventana. Con 0 no lee L0: un día vacío se acepta aunque su
-    recorte viejo no cuadre. Un recorte que no cuadra lanza
-    `CoberturaIrreconciliable` (no hay total que comparar).
+    """`AceptacionInvalida` salvo que `total` sea aceptable: 0 con el libro diciendo
+    que la fuente declaró 0 (`_exigir_cero_dicho_por_la_fuente`), o el que declara el
+    recorte vigente de la ventana si la última sonda con total no lo desmiente
+    (`_exigir_que_la_fuente_no_lo_desmienta`) y L1 todavía no lo refleja. Con 0 no lee
+    el recorte: un día vacío se acepta aunque su recorte viejo no cuadre. Un recorte
+    que no cuadra lanza `CoberturaIrreconciliable` (no hay total que comparar).
 
     Transacción: del llamante. No escribe nada."""
     if total == 0:
+        _exigir_cero_dicho_por_la_fuente(conn, ventana)
         return
     declaracion = paginas_redactadas.declaracion_vigente(conn, ventana=ventana)
     if declaracion is None:
@@ -994,6 +1075,7 @@ def _exigir_total_aceptable(conn: psycopg.Connection, ventana: str, total: int) 
             f"{ventana}: el recorte vigente de L0 declara {declaracion.total_elements} "
             f"registros y se pide aceptar {total}; sólo se acepta ese total o 0"
         )
+    _exigir_que_la_fuente_no_lo_desmienta(conn, ventana, declaracion, total)
     # Un recorte que ya es el ancla no tiene merma que aceptar, y la aceptación no
     # se gastaría: la proyección no anotaría nada nuevo (diseño B6 §2.3).
     if mermas.ultimo_recorte_proyectado(conn, ventana=ventana) == RecorteProyectado(
@@ -1011,7 +1093,10 @@ def aceptar_merma_y_proyectar(
     """Una persona que ha mirado la fuente acepta para `ventana` el total
     `total_elements` (el del recorte vigente, o 0 para un día vacío) y la ventana
     se proyecta con esa aceptación: la fila de `merma_aceptada` y la proyección
-    entran en la misma transacción (diseño B6 §2.3, DB6-12).
+    entran en la misma transacción (diseño B6 §2.3, DB6-12). Antes comprueba contra
+    el libro que la fuente no lo desmiente (`_exigir_total_aceptable`): un 0 sólo si
+    la última fila posterior a L0 lo dice, y un total sólo si la última sonda con
+    total posterior al recorte no declara otro.
 
     Transacción: commitea por dentro, una sola vez y al final; si algo sube --
     `AceptacionInvalida` incluida --, deshace y relanza, y no queda escrita ni la
@@ -1325,7 +1410,10 @@ def _main() -> None:
     merma por encima de su cota, o un día que la fuente declara vacío) y que una
     persona ha comprobado en la fuente: escribe la aceptación y proyecta ese día en
     una transacción (`aceptar_merma_y_proyectar`). Sale distinto de cero, sin
-    escribir nada, si TOTAL no es el del recorte vigente ni 0.
+    escribir nada, si TOTAL no es el del recorte vigente ni 0, si el libro de
+    conteos lo desmiente (una sonda posterior al recorte con otro total) o si es un 0
+    y la última fila del libro posterior a L0 no dice que la fuente declaró 0
+    (diseño B6 §2.3).
 
     Sale con código distinto de cero si alguna ventana falló, y también si habló
     la cuota de rango, que tiene **dos** desenlaces y se imprimen distinto:
