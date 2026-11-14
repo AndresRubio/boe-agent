@@ -101,11 +101,14 @@ class Sello:
 @dataclass(frozen=True)
 class UltimaCorrida:
     """La corrida más nueva, como la enseña la web. `al_dia_hasta` es el último
-    día que cubrió la corrida `al_dia` más nueva, o `None` si no hubo ninguna."""
+    día que cubrió la corrida `al_dia` más nueva, o `None` si no hubo ninguna.
+    `leida_en` es el `now()` de la base al leerla: la edad de los datos se juzga
+    con el mismo reloj que escribió `acabada_en`, no con el de la máquina de la web."""
 
     acabada_en: datetime
     resultado: str
     al_dia_hasta: date | None
+    leida_en: datetime
 
 
 @dataclass(frozen=True)
@@ -359,8 +362,9 @@ def sello(conn: psycopg.Connection) -> Sello:
 
 def ultima_corrida(conn: psycopg.Connection) -> UltimaCorrida | SinCorridas:
     """La corrida de `id` mayor, con el último día que cubrió la `al_dia` más
-    nueva, o `SinCorridas` con su motivo. Nunca lanza por falta de tabla o de
-    permiso. La transacción es del llamante.
+    nueva, y el `now()` de la base en esa transacción (`leida_en`), o
+    `SinCorridas` con su motivo. Nunca lanza por falta de tabla o de permiso. La
+    transacción es del llamante.
 
     Por qué `hoy - 1`: las ventanas de una corrida terminan en su `ayer`
     (`comandos/tuberia.py`, `_planear`), así que una corrida al día de `hoy`
@@ -376,8 +380,11 @@ def ultima_corrida(conn: psycopg.Connection) -> UltimaCorrida | SinCorridas:
     al_dia = conn.execute(
         "SELECT hoy FROM corrida WHERE resultado = %s ORDER BY id DESC LIMIT 1", (AL_DIA,)
     ).fetchone()
+    ahora = conn.execute("SELECT now()").fetchone()
+    assert ahora is not None      # un SELECT sin FROM siempre da una fila
     return UltimaCorrida(
         acabada_en=ultima[0],
         resultado=ultima[1],
         al_dia_hasta=al_dia[0] - timedelta(days=1) if al_dia else None,
+        leida_en=ahora[0],
     )
