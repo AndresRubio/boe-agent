@@ -179,6 +179,41 @@ def test_una_excepcion_cualquiera_no_escapa_del_hilo():
     assert eventos.de("web.recarga_fallida")[0]["excepcion"] == "RuntimeError"
 
 
+def test_un_hilo_que_no_arranca_no_rompe_la_peticion_ni_la_siguiente_comprobacion():
+    # Revisión de la tarea 2: sin limpiar la marca, ninguna comprobación volvería a empezar.
+    intentos = []
+
+    def iniciar(tarea):
+        intentos.append(tarea)
+        if len(intentos) == 1:
+            raise RuntimeError("MARCA-SECRETA: can't start new thread")
+        tarea()
+
+    r, leer_sello, _, reloj = _recarga(_cargado(SELLO_A), SELLO_B, iniciar=iniciar)
+    reloj.t += INTERVALO
+    with capturado() as eventos:
+        r.tocar()                                   # no lanza
+    [e] = eventos.de("web.recarga_fallida")
+    assert e["paso"] == "hilo" and e["excepcion"] == "RuntimeError"
+    assert "MARCA-SECRETA" not in eventos.texto and leer_sello.llamadas == 0
+    reloj.t += INTERVALO
+    r.tocar()
+    assert len(intentos) == 2 and r.actual.sello == SELLO_B
+
+
+def test_un_fallo_tras_leer_tampoco_escapa_ni_deja_la_marca():
+    # Una lectura que devuelve algo que no es un `Cargado` falla después de leer.
+    r, _, leer, reloj = _recarga(_cargado(SELLO_A), SELLO_B, lectura=("no es un par",))
+    reloj.t += INTERVALO
+    with capturado() as eventos:
+        r.tocar()
+    assert eventos.de("web.recarga_fallida")[0]["paso"] == "lectura"
+    leer.resultado = (_cargado(SELLO_B), 0.1)
+    reloj.t += INTERVALO
+    r.tocar()
+    assert r.actual.sello == SELLO_B
+
+
 def test_dos_toques_con_una_comprobacion_en_marcha_inician_una_sola():
     pendientes = []
     r, _, _, reloj = _recarga(_cargado(SELLO_A), SELLO_A, iniciar=pendientes.append)

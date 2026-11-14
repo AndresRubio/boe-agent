@@ -15,8 +15,10 @@ Invariantes:
   construcción).
 - Si algo falla, `actual` queda como estaba y la marca de "en marcha" se
   limpia: la siguiente comprobación, un intervalo después, lo intenta otra vez.
-  Un evento de fallo lleva el paso y la clase de la excepción, nunca su texto
-  (el de psycopg puede traer la conexión).
+  Un evento de fallo lleva el paso (`sello`, `lectura`, o `hilo` si el hilo no
+  arrancó) y la clase de la excepción, nunca su texto (el de psycopg puede traer
+  la conexión). Ni la comprobación ni `tocar` lanzan: la petición que tocó no
+  acaba en un 500 por una recarga.
 - Sin sello inicial (`Cargado.sello is None`) no se vigila nada.
 """
 
@@ -87,32 +89,28 @@ class Recarga:
             self._ultima = ahora
         try:
             self._iniciar(self._comprobar)
-        except BaseException:
-            # Por qué: si el hilo no arranca, nadie limpiaría la marca.
+        except Exception as e:
+            # Por qué: si el hilo no arranca, nadie limpiaría la marca y no habría más
+            # comprobaciones; y la petición que tocó no ha de acabar en un 500 por ello.
             with self._candado:
                 self._en_marcha = False
-            raise
+            log.warning("web.recarga_fallida",
+                        extra={"campos": {"paso": "hilo", "excepcion": type(e).__name__}})
 
     def _comprobar(self) -> None:
         """Compara el sello y, si cambió, lee y sustituye; nunca lanza."""
+        paso = "sello"
         try:
             empezada = self._reloj()
-            paso = "sello"
-            try:
-                sello = self._leer_sello()
-                if sello == self.actual.sello:
-                    return
-                paso = "lectura"
-                nuevo, listas_s = self._leer()
-            except Exception as e:
-                # Por qué todo: un hilo que lanza imprime el mensaje de psycopg.
-                log.warning("web.recarga_fallida",
-                            extra={"campos": {"paso": paso, "excepcion": type(e).__name__}})
+            sello = self._leer_sello()
+            if sello == self.actual.sello:
                 return
-            cambio = sorted(
+            paso = "lectura"
+            nuevo, listas_s = self._leer()
+            cambio = [
                 parte for parte in ("arranque", "base", "corrida")
                 if getattr(sello, parte) != getattr(self.actual.sello, parte)
-            )
+            ]
             self.actual = nuevo
             log.info("web.recarga", extra={"campos": {
                 "cambio": cambio,
@@ -120,6 +118,10 @@ class Recarga:
                 "listas_s": listas_s,
                 "segundos": round(self._reloj() - empezada, 3),
             }})
+        except Exception as e:
+            # Por qué todo: un hilo que lanza imprime su traza, con el mensaje de psycopg.
+            log.warning("web.recarga_fallida",
+                        extra={"campos": {"paso": paso, "excepcion": type(e).__name__}})
         finally:
             with self._candado:
                 self._en_marcha = False

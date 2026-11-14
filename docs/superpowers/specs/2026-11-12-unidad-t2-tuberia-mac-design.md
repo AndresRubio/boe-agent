@@ -961,7 +961,9 @@ Code read at `345d66b`.
   `leer_cargado`, and passes the `sello` to the app. Its exit messages and `web.listo` stay as they are.
 - Two events: `web.recarga` (INFO: which parts of the `sello` changed, the period's line count, the
   seconds of the lists and of the whole reload) and `web.recarga_fallida` (WARNING: the step,
-  `sello` or `lectura`, and the exception's class), neither with a row, a DSN or a psycopg message.
+  `sello`, `lectura` or `hilo`, and the exception's class), neither with a row, a DSN or a psycopg
+  message. `hilo` is a thread that would not start; the request that asked for it still answers
+  (Task 2's review).
 
 ### 12.3 Decisions
 
