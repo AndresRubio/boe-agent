@@ -534,6 +534,35 @@ def tiene_observaciones(
     return existe
 
 
+def ultima_pagina_vista(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> datetime | None:
+    """El `fetched_at` más nuevo de cualquier página de esta ventana, de
+    cualquier `page_size`, cuadre o no el recorte; `None` si L0 no guarda
+    ninguna.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué no mira el recorte: una decisión de una persona sobre el día se
+    compara con lo último que L0 recibió de él, y eso no depende de que el
+    recorte cuadre ni de qué `page_size` lo trajo (diseño B6 §2.3)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT max(fetched_at) FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana),
+        )
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+    return fila[0]
+
+
 def ventanas_tocadas(conn: psycopg.Connection, *, desde: datetime) -> list[str]:
     """Las ventanas de BDNS con alguna página guardada en L0 desde `desde`
     (incluido), en orden. `desde` lleva zona: uno sin ella se leería en la

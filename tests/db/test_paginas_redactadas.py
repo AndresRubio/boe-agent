@@ -1333,6 +1333,45 @@ def _paginas_con_sus_ids(conn) -> list[tuple[int, datetime, list[int]]]:
 
 
 @pytest.mark.db
+class TestUltimaPaginaVista:
+    """`ultima_pagina_vista`: el `fetched_at` más nuevo de cualquier página de la
+    ventana, cuadre o no el recorte (diseño B6 §2.3). Es con lo que se compara
+    la aceptación de una persona."""
+
+    def _fetched_at_mas_nuevo(self, conn, ventana: str):
+        with conn.cursor() as cur:
+            cur.execute("SELECT max(fetched_at) FROM l0_paginas WHERE ventana = %s", (ventana,))
+            (visto,) = cur.fetchone()
+        conn.rollback()
+        return visto
+
+    def test_una_ventana_sin_paginas_da_none(self, conn):
+        assert paginas_redactadas.ultima_pagina_vista(conn, ventana=VENTANA) is None
+
+    def test_es_el_fetched_at_mas_nuevo_de_cualquier_page_size(self, conn):
+        """Dos recorridos con `pageSize` distinto: el recorte vigente es el
+        segundo, pero la última página vista es la más nueva de las dos, y una
+        ventana que no cuadra también tiene la suya."""
+        _guardar(conn, [UNA_ORGANIZACION], page_size=200)
+        _guardar(conn, [UNA_ORGANIZACION], page_size=100, descartados=1)
+
+        visto = paginas_redactadas.ultima_pagina_vista(conn, ventana=VENTANA)
+
+        assert visto == self._fetched_at_mas_nuevo(conn, VENTANA)
+        assert visto is not None
+
+    def test_una_ventana_que_no_cuadra_tambien_tiene_ultima_pagina(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], total_elements=5)
+
+        assert paginas_redactadas.ultima_pagina_vista(conn, ventana=VENTANA) is not None
+
+    def test_la_pagina_de_otra_ventana_no_cuenta(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], ventana="2026-09-05")
+
+        assert paginas_redactadas.ultima_pagina_vista(conn, ventana=VENTANA) is None
+
+
+@pytest.mark.db
 class TestDeclaracionVigente:
     """`declaracion_vigente`: el total que declara el recorte y cuándo se
     observó (diseño B6 §2.1). Es lo que lee la proyección para decidir si una

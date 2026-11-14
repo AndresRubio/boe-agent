@@ -2580,6 +2580,42 @@ class TestVigentes:
         assert filas[registros[0]["id"]]["importe"] == Decimal("3.0")
 
 
+@pytest.mark.db
+class TestContarVigentes:
+    """`contar_vigentes`: lo que la aceptación de una persona usa como cota
+    (diseño B6 §2.3), sin traer las filas."""
+
+    def test_una_ventana_sin_nada_cuenta_cero(self, conn):
+        assert concesiones_versionadas.contar_vigentes(conn, ventana=VENTANA) == 0
+
+    def test_cuenta_las_vigentes_de_su_ventana_y_no_las_de_otra(self, conn):
+        _guardar(conn, _parsear(_organizaciones(3)))
+        de_otro_dia = _organizaciones(2)
+        for posicion, r in enumerate(de_otro_dia):
+            r["id"] = 999_000_001 + posicion
+            r["fechaConcesion"] = OTRA_VENTANA
+        _guardar(conn, _parsear(de_otro_dia), ventana=OTRA_VENTANA)
+        conn.commit()
+
+        assert concesiones_versionadas.contar_vigentes(conn, ventana=VENTANA) == 3
+        assert concesiones_versionadas.contar_vigentes(conn, ventana=OTRA_VENTANA) == 2
+
+    def test_una_version_cerrada_no_cuenta_y_agrega_la_nueva_una_sola_vez(self, conn):
+        registros = _organizaciones(2)
+        _guardar(conn, _parsear(registros))
+        conn.commit()
+        corregidos = _organizaciones(2)
+        corregidos[0]["importe"] = 3.0
+        corregidos[0]["ayudaEquivalente"] = 3.0
+        _guardar(conn, _parsear(corregidos))
+        conn.commit()
+
+        assert concesiones_versionadas.contar_vigentes(conn, ventana=VENTANA) == 2
+        assert concesiones_versionadas.contar_vigentes(conn, ventana=VENTANA) == len(
+            vigentes(conn, ventana=VENTANA)
+        )
+
+
 # --- cuarentena --------------------------------------------------------------
 
 

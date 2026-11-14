@@ -1753,6 +1753,28 @@ def vigentes(conn: psycopg.Connection, *, ventana: str) -> list[dict[str, Any]]:
         ]
 
 
+def contar_vigentes(conn: psycopg.Connection, *, ventana: str) -> int:
+    """Cuántas versiones vigentes (`valid_to IS NULL`) tiene la ventana; 0 si no
+    se ha proyectado. `len(vigentes(...))` sin traerlas.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué: una merma que una persona acepta entera cubre todas las versiones
+    vigentes de la ventana, y el conductor necesita sólo ese número como cota
+    (diseño B6 §2.3)."""
+    dia = date.fromisoformat(ventana)
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT count(*) FROM {t} WHERE fecha_concesion = %s AND valid_to IS NULL"
+            ).format(t=sql.Identifier(TABLA)),
+            (dia,),
+        )
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+    return fila[0]
+
+
 class TotalL1(NamedTuple):
     """Lo que L1 sostiene para una clave y un ejercicio.
 

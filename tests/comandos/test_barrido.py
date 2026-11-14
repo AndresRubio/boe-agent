@@ -36,7 +36,7 @@ from tests.db.test_paginas_redactadas import EspiaSQL
 
 from boe_agent.comandos import barrido, ingesta_de_un_dia
 from boe_agent.comandos.barrido import barrer, dias_del_rango
-from boe_agent.db import conteos, paginas_redactadas
+from boe_agent.db import conteos, mermas, paginas_redactadas
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import PARADA_POR_BLOQUEO
@@ -718,6 +718,70 @@ class TestSondaQueFalla:
         assert conteos.ventanas_no_verificadas_desde(
             conn, antes_de=hace_una_hora
         ) == ["2026-01-30"]
+
+    def _barrer_un_cero_sobre_un_dia_que_l0_ya_tiene(self, conn) -> tuple[dict, dict]:
+        """La sonda declara 0 (la fuente falsa no tiene el día) sobre un día que L0
+        sí guarda. Devuelve el resumen y la fila que anotó el libro."""
+        vacia = FuenteFalsa({})
+        with cliente_con(vacia.handler) as cliente:
+            resumen = barrer(conn, cliente, desde=ENERO_30, hasta=ENERO_30)
+        (observacion,) = observaciones(conn)
+        return resumen, observacion
+
+    def test_un_cero_con_una_aceptacion_de_cero_mas_nueva_que_l0_es_vacia(self, conn):
+        """Una persona que ha mirado la fuente aceptó el día vacío
+        (`proyeccion --aceptar-merma AAAA-MM-DD 0`), después de la última página
+        de L0: el 0 de la sonda ya no contradice a nadie, y el libro dice `vacia`
+        (y la cola cierra el día). Diseño B6 §2.3."""
+        ingerir(conn, fuente_con([ENERO_30]), [ENERO_30], page_size=10)
+        mermas.aceptar_merma(
+            conn, ventana=ENERO_30.isoformat(), total_elements=0, motivo="la web lo da vacío"
+        )
+        conn.commit()
+        antes = filas_l0(conn)
+
+        resumen, observacion = self._barrer_un_cero_sobre_un_dia_que_l0_ya_tiene(conn)
+
+        assert observacion["accion"] == conteos.ACCION_VACIA
+        assert observacion["total_elements"] is None
+        assert resumen["vacias"] == 1
+        assert resumen["fallos"] == 0
+        assert filas_l0(conn) == antes
+
+    def test_un_cero_sin_aceptacion_sigue_siendo_un_fallo(self, conn):
+        ingerir(conn, fuente_con([ENERO_30]), [ENERO_30], page_size=10)
+
+        resumen, observacion = self._barrer_un_cero_sobre_un_dia_que_l0_ya_tiene(conn)
+
+        assert observacion["accion"] == conteos.ACCION_FALLO
+        assert resumen["fallos"] == 1
+
+    def test_un_cero_con_una_aceptacion_mas_vieja_que_l0_sigue_siendo_un_fallo(self, conn):
+        """La persona aceptó el vacío y después L0 recibió otra página del día: la
+        decisión no cubre lo que no vio."""
+        mermas.aceptar_merma(
+            conn, ventana=ENERO_30.isoformat(), total_elements=0, motivo="la web lo da vacío"
+        )
+        conn.commit()
+        ingerir(conn, fuente_con([ENERO_30]), [ENERO_30], page_size=10)
+
+        resumen, observacion = self._barrer_un_cero_sobre_un_dia_que_l0_ya_tiene(conn)
+
+        assert observacion["accion"] == conteos.ACCION_FALLO
+        assert resumen["fallos"] == 1
+
+    def test_un_cero_con_una_aceptacion_de_otro_total_sigue_siendo_un_fallo(self, conn):
+        """Sólo la aceptación de 0 dice que el día está vacío."""
+        ingerir(conn, fuente_con([ENERO_30]), [ENERO_30], page_size=10)
+        mermas.aceptar_merma(
+            conn, ventana=ENERO_30.isoformat(), total_elements=5, motivo="visto"
+        )
+        conn.commit()
+
+        resumen, observacion = self._barrer_un_cero_sobre_un_dia_que_l0_ya_tiene(conn)
+
+        assert observacion["accion"] == conteos.ACCION_FALLO
+        assert resumen["fallos"] == 1
 
     def test_un_conteo_negativo_tampoco_es_un_conteo(self, conn):
         """`_leer_sobre` comprueba que `totalElements` sea un entero, no

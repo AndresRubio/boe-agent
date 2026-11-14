@@ -1,21 +1,29 @@
-"""El ancla de la merma de un día de BDNS: `recorte_proyectado` de `0044`.
+"""Las dos tablas de la merma de un día de BDNS, de `0044`: `recorte_proyectado`,
+su ancla, y `merma_aceptada`, lo que una persona acepta.
 
-Capa `db/`. Guarda el recorte de L0 que leyó cada proyección que llegó a
-confirmarse (su `total_elements` y el `fetched_at` de su página más nueva), y
-devuelve el más nuevo de una ventana. Con él el conductor de la proyección
-calcula cuántas lápidas consiente una merma confirmada: los registros menos que
-declara la fuente frente al día que L1 reflejaba (diseño B6 §2.2, DB6-11). Este
-módulo no compara nada; la regla es de `comandos/proyeccion.py`.
+Capa `db/`. `recorte_proyectado` guarda el recorte de L0 que leyó cada proyección
+que llegó a confirmarse (su `total_elements` y el `fetched_at` de su página más
+nueva), y devuelve el más nuevo de una ventana. Con él el conductor de la
+proyección calcula cuántas lápidas consiente una merma confirmada: los registros
+menos que declara la fuente frente al día que L1 reflejaba (diseño B6 §2.2,
+DB6-11). `merma_aceptada` guarda, una fila por aceptación, lo que una persona que
+ha mirado la fuente da por bueno para un día que la regla automática no aplica
+(diseño B6 §2.3, DB6-12), y dice cuál de ellas sigue valiendo. Este módulo no
+compara nada de la proyección; la regla es de `comandos/proyeccion.py`.
 
 Invariantes:
-- Sólo inserta y lee: una fila por recorte distinto, nunca se corrige ni se
-  borra una (`tests/db/test_mermas.py::test_el_modulo_solo_inserta_y_lee`).
+- Sólo inserta y lee: una fila por recorte distinto y una por aceptación, nunca
+  se corrige ni se borra una (`tests/db/test_mermas.py::test_el_modulo_solo_inserta_y_lee`).
+- Una aceptación vale mientras sea más nueva que la página más nueva de L0 de su
+  ventana (`aceptacion_vigente`): en cuanto un recorrido escribe otra, el recorte
+  vuelve a hablar y la decisión de la persona no se aplica a lo que no vio.
 - Proyectar otra vez el mismo recorte no escribe nada: `anotar_recorte_proyectado`
   compara con la fila más nueva antes de insertar.
 - "Más nueva" es el `id` mayor: la proyección escribe bajo el cerrojo de corrida,
   una ventana cada vez.
-- Transacción: del llamante, la misma que la proyección cuyo recorte se anota,
-  para que el ancla y lo escrito en L1 entren juntos o no entre ninguno.
+- Transacción: del llamante, la misma que la proyección cuyo recorte se anota
+  (o que la proyección que aplica la aceptación), para que el ancla o la
+  aceptación y lo escrito en L1 entren juntos o no entre ninguno.
 
 Spec: `docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md` §2.2.
 """
@@ -26,15 +34,18 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
+from boe_agent.db import paginas_redactadas
 from boe_agent.db.paginas_redactadas import FUENTE_BDNS
 from boe_agent.fuentes import bdns
 
 TABLA = "recorte_proyectado"
+TABLA_ACEPTADA = "merma_aceptada"
 
-#: Toda restricción e índice de `recorte_proyectado` sale de este código: la fila
-#: la escribe `anotar_recorte_proyectado` con lo que leyó `declaracion_vigente`, y
-#: nada de lo que dice la fuente llega sin pasar por L0. Una violación es un bug y
-#: sube cruda. `tests/db/test_mermas.py` ata el conjunto a `pg_constraint` y
+#: Toda restricción e índice de las dos tablas sale de este código: la fila de
+#: `recorte_proyectado` la escribe `anotar_recorte_proyectado` con lo que leyó
+#: `declaracion_vigente`, y la de `merma_aceptada` `aceptar_merma` con argumentos
+#: que el comando valida antes de conectar; nada de lo que dice la fuente llega
+#: sin pasar por L0. Una violación es un bug y sube cruda. `tests/db/test_mermas.py` ata el conjunto a `pg_constraint` y
 #: `pg_index`.
 RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
     {
@@ -43,12 +54,20 @@ RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
         "recorte_proyectado_endpoint_no_vacio",
         "recorte_proyectado_ventana_es_iso",
         "recorte_proyectado_total_no_negativo",
+        "merma_aceptada_pkey",
+        "merma_aceptada_fuente_no_vacia",
+        "merma_aceptada_endpoint_no_vacio",
+        "merma_aceptada_ventana_es_iso",
+        "merma_aceptada_total_no_negativo",
+        "merma_aceptada_motivo_no_vacio",
     }
 )
 
-#: El índice que sirve a "la fila más nueva de una ventana". No es único, así que
-#: ninguna escritura puede violarlo.
-INDICES_QUE_NO_RESTRINGEN = frozenset({"recorte_proyectado_por_ventana_idx"})
+#: Los índices que sirven a "la fila más nueva de una ventana". No son únicos, así
+#: que ninguna escritura puede violarlos.
+INDICES_QUE_NO_RESTRINGEN = frozenset(
+    {"recorte_proyectado_por_ventana_idx", "merma_aceptada_por_ventana_idx"}
+)
 
 
 class RecorteProyectado(NamedTuple):
@@ -119,3 +138,97 @@ def anotar_recorte_proyectado(
             (fuente, endpoint, ventana, recorte.total_elements, recorte.observada_en),
         )
     return True
+
+
+class MermaAceptada(NamedTuple):
+    """Lo que una persona aceptó para una ventana: el total que vio en la fuente
+    (el del recorte vigente, o 0 para un día vacío), cuándo y por qué."""
+
+    total_elements: int
+    aceptada_en: datetime
+    motivo: str
+
+
+def aceptar_merma(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    total_elements: int,
+    motivo: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> None:
+    """Inserta una fila de `merma_aceptada`: una persona acepta para `ventana` el
+    total `total_elements` (el del recorte vigente, o 0), por `motivo`. El
+    instante es el de la transacción (`now()`).
+
+    Transacción: del llamante, la misma que la proyección que la aplica.
+    `ValueError` si `conn.autocommit` es True: fuera de una transacción la
+    aceptación quedaría escrita aunque la proyección se deshiciera. No comprueba
+    que el total sea aceptable: eso lo decide el comando, que lee el recorte."""
+    if conn.autocommit:
+        raise ValueError(
+            "aceptar_merma necesita una conexión con autocommit=False: la aceptación "
+            "entra en la transacción de la proyección que la aplica"
+        )
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "INSERT INTO {t} (fuente, endpoint, ventana, total_elements, motivo) "
+                "VALUES (%s, %s, %s, %s, %s)"
+            ).format(t=sql.Identifier(TABLA_ACEPTADA)),
+            (fuente, endpoint, ventana, total_elements, motivo),
+        )
+
+
+def ultima_merma_aceptada(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> MermaAceptada | None:
+    """La aceptación más nueva de `ventana` (el `id` mayor), o `None` si nadie
+    ha aceptado nada para ella. Valga o no todavía: eso es `aceptacion_vigente`.
+
+    Transacción: del llamante. No escribe nada."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT total_elements, aceptada_en, motivo FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "ORDER BY id DESC LIMIT 1"
+            ).format(t=sql.Identifier(TABLA_ACEPTADA)),
+            (fuente, endpoint, ventana),
+        )
+        fila = cur.fetchone()
+    return None if fila is None else MermaAceptada(*fila)
+
+
+def aceptacion_vigente(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> MermaAceptada | None:
+    """La aceptación más nueva de `ventana` si sigue valiendo: es más nueva que la
+    página más nueva de L0 de la ventana (cualquier página, cualquier `page_size`).
+    `None` si no hay aceptación o L0 se movió después de ella. Una ventana sin
+    ninguna página en L0 no tiene nada que la desmienta, y la aceptación vale.
+
+    Transacción: del llamante. No escribe nada, no sale a la red.
+
+    Por qué la más nueva y no cualquiera: una persona que acepta un total distinto
+    desmiente la anterior. Y por qué contra L0 y no contra el reloj: lo que
+    caduca una aceptación es que la fuente haya vuelto a hablar, no el tiempo
+    (diseño B6 §2.3)."""
+    aceptada = ultima_merma_aceptada(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
+    if aceptada is None:
+        return None
+    ultima_pagina = paginas_redactadas.ultima_pagina_vista(
+        conn, ventana=ventana, fuente=fuente, endpoint=endpoint
+    )
+    if ultima_pagina is not None and aceptada.aceptada_en <= ultima_pagina:
+        return None
+    return aceptada

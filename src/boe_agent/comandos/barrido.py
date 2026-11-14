@@ -12,7 +12,10 @@ Invariantes:
   nunca un conteo del libro: compararse con lo que uno mismo anotó dejaría en
   "sin cambios" para siempre el día cuyo re-paginado se cayó a mitad.
 - Un 0 de la sonda no es nunca un conteo: es `vacia` si L0 no tiene nada de
-  ese día y `fallo` si lo tiene, porque entonces es una contradicción.
+  ese día y `fallo` si lo tiene, porque entonces es una contradicción. Una sola
+  excepción: una persona que ha mirado la fuente aceptó el día vacío
+  (`proyeccion --aceptar-merma AAAA-MM-DD 0`) y esa aceptación es más nueva que la
+  página más nueva de L0; entonces el 0 ya no contradice a nadie y es `vacia`.
 - Lo que se anota de cada día, en la `accion` del libro:
       ingerida     la ventana no tenía nada en L0; se trajo entera
       repaginada   L0 tenía algo que no cuadraba con la sonda; se rehízo
@@ -46,7 +49,7 @@ import httpx
 import psycopg
 
 from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
-from boe_agent.db import conteos, paginas_redactadas
+from boe_agent.db import conteos, mermas, paginas_redactadas
 from boe_agent.db.conexion import conectar
 from boe_agent.db.escritura import abrir
 from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
@@ -158,6 +161,17 @@ def _hay_observaciones(conn: psycopg.Connection, *, ventana: str) -> bool:
     )
 
 
+def _cero_aceptado(conn: psycopg.Connection, *, ventana: str) -> bool:
+    """¿Aceptó una persona que `ventana` está vacía, y sigue valiendo? Es la
+    aceptación vigente de `db/mermas.py` (más nueva que la página más nueva de L0)
+    con total 0. No sale a la red; no escribe nada.
+
+    Por qué: sólo entonces el 0 de la sonda deja de contradecir a L0, que sigue
+    guardando el día viejo porque no puede representar uno vacío."""
+    aceptada = mermas.aceptacion_vigente(conn, ventana=ventana)
+    return aceptada is not None and aceptada.total_elements == 0
+
+
 def _barrer_dia(
     conn: psycopg.Connection, cliente: Cliente, dia: date, *, page_size: int
 ) -> ResultadoDia:
@@ -201,8 +215,12 @@ def _barrer_dia(
         # fuente declara vacío sólo puede volver a lanzar `VentanaVacia`. El día
         # contradictorio seguirá dando `fallo` mientras dure la contradicción,
         # porque cerrarlo es decidir qué se hace con lo que L0 ya tiene y eso no
-        # es una decisión de un barrido automático.
-        if _hay_observaciones(conn, ventana=ventana):
+        # es una decisión de un barrido automático. Lo decide una persona, y
+        # cuando lo ha hecho (y L0 no se ha movido desde) el 0 es un hecho
+        # comprobado: `vacia`, y la cola cierra el día (diseño B6 §2.3).
+        if _hay_observaciones(conn, ventana=ventana) and not _cero_aceptado(
+            conn, ventana=ventana
+        ):
             return ResultadoDia(
                 ventana, conteos.ACCION_FALLO, None, error=describir(exc)
             )

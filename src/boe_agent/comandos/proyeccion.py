@@ -18,6 +18,11 @@ Invariantes:
   recorte declara frente al ancla, el recorte que leyó la última proyección confirmada
   (`lapidas_consentidas`, diseño B6 §2.2). Este conductor calcula la cota, el almacén la
   recibe, y cada proyección confirmada anota su recorte en `db/mermas.py`.
+- Lo que la regla no aplica solo -- una merma por encima de su cota, un día vacío -- lo
+  aplica una persona con `--aceptar-merma` (`merma_aceptada`, diseño B6 §2.3): la
+  aceptación vale mientras sea más nueva que la página más nueva de L0 del día, cubre
+  todas sus versiones vigentes si su total es el del recorte, y si es 0 proyecta el día
+  vacío sin leer L0. La proyección sólo lee las aceptaciones; el comando es quien la escribe.
 - Cada registro viaja con su procedencia de L0 (`procedencia_por_id`): una concesión que
   L0 guarda bajo dos días queda bajo el de la observación más nueva, y la copia vieja se
   cuenta `desplazada` sin escribirse; si el otro día no se puede leer, L1 se queda como
@@ -589,6 +594,24 @@ def lapidas_consentidas(
     return ancla - declaracion.total_elements
 
 
+def aceptacion_cubre_el_recorte(
+    aceptada: mermas.MermaAceptada | None, declaracion: Declaracion | None
+) -> bool:
+    """Si la aceptación vigente de la persona (`mermas.aceptacion_vigente`) es la del
+    total que declara el recorte: entonces acepta la merma entera y la cota de esa
+    proyección son todas las versiones vigentes de la ventana. `False` sin
+    aceptación o sin recorte, y con una aceptación de otro total, que no se aplica.
+    Pura: no lee nada.
+
+    Una aceptación de 0 no pasa por aquí: proyecta el día vacío sin leer el recorte
+    (`_proyectar_sin_transaccion`, diseño B6 §2.3)."""
+    return (
+        aceptada is not None
+        and declaracion is not None
+        and aceptada.total_elements == declaracion.total_elements
+    )
+
+
 def _cota_de_la_merma(
     conn: psycopg.Connection, ventana: str, declaracion: Declaracion | None
 ) -> int:
@@ -606,21 +629,25 @@ def _cota_de_la_merma(
     )
 
 
+def _recorte_leido(declaracion: Declaracion | None) -> RecorteProyectado | None:
+    """El recorte que una pasada leyó, tal cual lo anota `_anotar_el_recorte`;
+    `None` si la ventana no tiene observaciones en L0."""
+    if declaracion is None:
+        return None
+    return RecorteProyectado(declaracion.total_elements, declaracion.observada_en)
+
+
 def _anotar_el_recorte(
-    conn: psycopg.Connection, ventana: str, declaracion: Declaracion | None
+    conn: psycopg.Connection, ventana: str, recorte: RecorteProyectado | None
 ) -> None:
     """Anota en `recorte_proyectado` el recorte que esta pasada leyó, si no es el
     de la fila más nueva: el ancla de la próxima merma (diseño B6 §2.2). Nada si
-    la ventana no tiene observaciones en L0.
+    no hay recorte que anotar.
 
     Transacción: del llamante, la de la ventana, así que sólo queda escrita si la
     pasada se confirma."""
-    if declaracion is not None:
-        mermas.anotar_recorte_proyectado(
-            conn,
-            ventana=ventana,
-            recorte=RecorteProyectado(declaracion.total_elements, declaracion.observada_en),
-        )
+    if recorte is not None:
+        mermas.anotar_recorte_proyectado(conn, ventana=ventana, recorte=recorte)
 
 
 class _Pasada(NamedTuple):
@@ -651,6 +678,41 @@ class _Pasada(NamedTuple):
     paginas_vigentes: dict[int, tuple[int, datetime]]
 
 
+def _proyectar_lote_vacio(
+    conn: psycopg.Connection,
+    ventana: str,
+    *,
+    consentidas: int,
+    recorte: RecorteProyectado | None,
+) -> _Pasada:
+    """La pasada de una ventana sin ningún registro que escribir: el recorte
+    vigente no trae organizaciones, o una persona aceptó el día vacío. Entierra
+    las versiones vigentes que la cota `consentidas` cubra (`guardar_concesiones`
+    rechaza el resto con `LoteVacio`), cierra sustituido lo pendiente de otras
+    pasadas y anota `recorte`.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué cierra la cuarentena pendiente: una ventana cuya observación vigente
+    no trae ningún registro también se ha juzgado: lo pendiente de una observación
+    anterior está sustituido -- su registro ya no está en la fuente --, y abierto
+    seguiría contándose."""
+    reparto = concesiones_versionadas.guardar_concesiones(
+        conn,
+        ventana=ventana,
+        concesiones=[],
+        procedencia_por_id={},
+        cuarentenar=_cuarentenar_inalcanzable,
+        ids_cuarentenados=(),
+        lapidas_consentidas=consentidas,
+    )
+    sustituidas = _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
+        conn, ventana=ventana, escritas=set(), desplazadas=set(), paginas_vigentes={}
+    )
+    _anotar_el_recorte(conn, ventana, recorte)
+    return _Pasada(reparto, 0, 0, 0, sustituidas, set(), set(), {})
+
+
 def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasada:
     """El cuerpo de `proyectar_ventana`, sin `commit`/`rollback`: eso es
     responsabilidad de quien llama, para que una ventana a medias nunca
@@ -661,32 +723,38 @@ def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasad
     dos caminos: el de un recorte con registros y el de uno vacío (diseño B6
     §2.2).
 
+    Lee la aceptación vigente de una persona (`mermas.aceptacion_vigente`, diseño
+    B6 §2.3) y la aplica antes que la regla automática: si acepta el total del
+    recorte, la cota son todas las versiones vigentes de la ventana; si acepta 0,
+    la ventana se proyecta vacía sin leer L0 -- el recorte puede no cuadrar o
+    seguir trayendo el día viejo --, con todas sus versiones enterradas. El ancla
+    que anota en ese caso es un recorte de total 0 con el instante de la
+    aceptación, porque es lo que L1 refleja ahora: así la próxima merma se mide
+    desde ahí y un recorrido posterior que traiga registros no parece una bajada
+    desde el día que se enterró.
+
     Transacción: del llamante, que es quien confirma o deshace -- para que una
     ventana a medias nunca quede confirmada. No sale a la red."""
+    aceptada = mermas.aceptacion_vigente(conn, ventana=ventana)
+    if aceptada is not None and aceptada.total_elements == 0:
+        return _proyectar_lote_vacio(
+            conn,
+            ventana,
+            consentidas=concesiones_versionadas.contar_vigentes(conn, ventana=ventana),
+            recorte=RecorteProyectado(0, aceptada.aceptada_en),
+        )
     registros = paginas_redactadas.leer_ventana(conn, ventana=ventana)
     # Después de `leer_ventana`, que ya rechazó un recorte que no cuadra: la
     # declaración no puede lanzar `CoberturaIrreconciliable` aquí.
     declaracion = paginas_redactadas.declaracion_vigente(conn, ventana=ventana)
-    consentidas = _cota_de_la_merma(conn, ventana, declaracion)
+    if aceptacion_cubre_el_recorte(aceptada, declaracion):
+        consentidas = concesiones_versionadas.contar_vigentes(conn, ventana=ventana)
+    else:
+        consentidas = _cota_de_la_merma(conn, ventana, declaracion)
     if not registros:
-        reparto = concesiones_versionadas.guardar_concesiones(
-            conn,
-            ventana=ventana,
-            concesiones=[],
-            procedencia_por_id={},
-            cuarentenar=_cuarentenar_inalcanzable,
-            ids_cuarentenados=(),
-            lapidas_consentidas=consentidas,
+        return _proyectar_lote_vacio(
+            conn, ventana, consentidas=consentidas, recorte=_recorte_leido(declaracion)
         )
-        # Una ventana cuya observación vigente no trae ningún registro también
-        # se ha juzgado: lo pendiente de una observación anterior está
-        # sustituido -- su registro ya no está en la fuente --, y abierto
-        # seguiría contándose.
-        sustituidas = _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
-            conn, ventana=ventana, escritas=set(), desplazadas=set(), paginas_vigentes={}
-        )
-        _anotar_el_recorte(conn, ventana, declaracion)
-        return _Pasada(reparto, 0, 0, 0, sustituidas, set(), set(), {})
 
     instrumentos = indice_de_instrumentos(taxonomias.instrumentos_vigentes(conn))
 
@@ -817,7 +885,7 @@ def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasad
         desplazadas=desplazadas,
         paginas_vigentes=paginas_vigentes,
     )
-    _anotar_el_recorte(conn, ventana, declaracion)
+    _anotar_el_recorte(conn, ventana, _recorte_leido(declaracion))
     return _Pasada(
         reparto, len(registros), cuarentenados, reabiertas, sustituidas, escritas,
         desplazadas, paginas_vigentes,
@@ -825,10 +893,17 @@ def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasad
 
 
 def _proyectar_ventana_con_detalle(
-    conn: psycopg.Connection, ventana: str
+    conn: psycopg.Connection,
+    ventana: str,
+    *,
+    antes: Callable[[], None] | None = None,
 ) -> tuple[ResultadoVentana, _Pasada]:
     """El cuerpo real de `proyectar_ventana`, devolviendo además la `_Pasada`
     entera. `proyectar_ventana` es el envoltorio público que la descarta.
+
+    `antes`, si se da, se ejecuta dentro de la misma transacción y antes de
+    proyectar: lo que escriba lo ve la proyección y entra o se deshace con ella
+    (la aceptación de `aceptar_merma_y_proyectar`).
 
     Transacción: commitea por dentro, y deshace si algo sube.
 
@@ -836,6 +911,8 @@ def _proyectar_ventana_con_detalle(
     necesita para clasificar cada fila sin mirar la vigencia del `id` ni fiarse
     de una posición cuya observación ya no es la vigente."""
     try:
+        if antes is not None:
+            antes()
         pasada = _proyectar_sin_transaccion(conn, ventana)
     except Exception:
         conn.rollback()
@@ -875,6 +952,61 @@ def proyectar_ventana(conn: psycopg.Connection, *, ventana: str) -> ResultadoVen
     Por qué no las distingue: decidir cuál se anota y cuál aborta la corrida es
     de quien orquesta (`proyectar`)."""
     resultado, _pasada = _proyectar_ventana_con_detalle(conn, ventana)
+    return resultado
+
+
+class AceptacionInvalida(ErrorIngesta):
+    """El total que una persona quiere aceptar no es el que declara el recorte
+    vigente de la ventana ni 0. No se escribe nada. Aceptar un total que nadie vio
+    en L0 no tendría efecto (la aceptación sólo cubre el recorte, o el día vacío), y
+    dejaría escrita una decisión que no corresponde a ninguna observación."""
+
+
+def _exigir_total_aceptable(conn: psycopg.Connection, ventana: str, total: int) -> None:
+    """`AceptacionInvalida` salvo que `total` sea 0 o el que declara el recorte
+    vigente de la ventana. Con 0 no lee L0: un día vacío se acepta aunque su
+    recorte viejo no cuadre. Un recorte que no cuadra lanza
+    `CoberturaIrreconciliable` (no hay total que comparar).
+
+    Transacción: del llamante. No escribe nada."""
+    if total == 0:
+        return
+    declaracion = paginas_redactadas.declaracion_vigente(conn, ventana=ventana)
+    if declaracion is None:
+        raise AceptacionInvalida(
+            f"{ventana}: L0 no guarda ninguna observación de la ventana, así que no hay "
+            f"un total {total} que aceptar; sólo se acepta el total del recorte o 0"
+        )
+    if declaracion.total_elements != total:
+        raise AceptacionInvalida(
+            f"{ventana}: el recorte vigente de L0 declara {declaracion.total_elements} "
+            f"registros y se pide aceptar {total}; sólo se acepta ese total o 0"
+        )
+
+
+def aceptar_merma_y_proyectar(
+    conn: psycopg.Connection, *, ventana: str, total_elements: int, motivo: str
+) -> ResultadoVentana:
+    """Una persona que ha mirado la fuente acepta para `ventana` el total
+    `total_elements` (el del recorte vigente, o 0 para un día vacío) y la ventana
+    se proyecta con esa aceptación: la fila de `merma_aceptada` y la proyección
+    entran en la misma transacción (diseño B6 §2.3, DB6-12).
+
+    Transacción: commitea por dentro, una sola vez y al final; si algo sube --
+    `AceptacionInvalida` incluida --, deshace y relanza, y no queda escrita ni la
+    aceptación. No sale a la red.
+
+    Por qué la proyección ve la fila: `_proyectar_sin_transaccion` lee
+    `mermas.aceptacion_vigente` por la misma conexión, y la fila es más nueva que
+    toda página de L0 porque se escribe ahora."""
+
+    def aceptar() -> None:
+        _exigir_total_aceptable(conn, ventana, total_elements)
+        mermas.aceptar_merma(
+            conn, ventana=ventana, total_elements=total_elements, motivo=motivo
+        )
+
+    resultado, _pasada = _proyectar_ventana_con_detalle(conn, ventana, antes=aceptar)
     return resultado
 
 
@@ -1122,9 +1254,42 @@ def _informar(resultado: ResultadoVentana) -> None:
     )
 
 
+_USO_ACEPTAR_MERMA = (
+    'uso: python -m boe_agent.comandos.proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo" '
+    "(TOTAL: el total que declara la fuente para el día, o 0 si lo declara vacío)"
+)
+
+
+def _argumentos_de_aceptar_merma(argumentos: Sequence[str]) -> tuple[str, int, str] | None:
+    """`(ventana, total, motivo)` si `argumentos` es la orden `--aceptar-merma`
+    y está bien formada; `None` si es otra orden. Sale con `SystemExit` (el uso)
+    si la orden es ésa pero le faltan o le sobran argumentos, el día no es una fecha,
+    el total no es un entero no negativo o el motivo está en blanco. No toca la base:
+    se llama antes de conectar."""
+    if not argumentos or argumentos[0] != "--aceptar-merma":
+        return None
+    if len(argumentos) != 4:
+        raise SystemExit(_USO_ACEPTAR_MERMA)
+    _, texto_del_dia, texto_del_total, motivo = argumentos
+    try:
+        ventana = date.fromisoformat(texto_del_dia).isoformat()
+    except ValueError:
+        raise SystemExit(
+            f"{texto_del_dia!r} no es una fecha AAAA-MM-DD. {_USO_ACEPTAR_MERMA}"
+        ) from None
+    if not (texto_del_total.isascii() and texto_del_total.isdigit()):
+        raise SystemExit(
+            f"{texto_del_total!r} no es un total (un entero, 0 o más). {_USO_ACEPTAR_MERMA}"
+        )
+    if not motivo.strip():
+        raise SystemExit(f"el motivo no puede estar en blanco. {_USO_ACEPTAR_MERMA}")
+    return ventana, int(texto_del_total), motivo.strip()
+
+
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes y proyecta un
-    rango de días -- o reprocesa la cuarentena pendiente -- contra la base
+    rango de días -- o reprocesa la cuarentena pendiente, o aplica la merma que
+    una persona acepta -- contra la base
     configurada en `BOE_AGENT_DSN`. Antes de aplicar toma el cerrojo de
     corrida; si otra corrida lo tiene, el comando sale con 3
     (`registro.correr`).
@@ -1133,6 +1298,13 @@ def _main() -> None:
 
         python -m boe_agent.comandos.proyeccion AAAA-MM-DD AAAA-MM-DD
         python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena
+        python -m boe_agent.comandos.proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo"
+
+    `--aceptar-merma` es para un día que la regla automática no aplica solo (una
+    merma por encima de su cota, o un día que la fuente declara vacío) y que una
+    persona ha comprobado en la fuente: escribe la aceptación y proyecta ese día en
+    una transacción (`aceptar_merma_y_proyectar`). Sale distinto de cero, sin
+    escribir nada, si TOTAL no es el del recorte vigente ni 0.
 
     Sale con código distinto de cero si alguna ventana falló, y también si habló
     la cuota de rango, que tiene **dos** desenlaces y se imprimen distinto:
@@ -1142,18 +1314,37 @@ def _main() -> None:
     Por qué: los dos salen distinto de cero, y lo que cambia es qué tiene que
     hacer el operador. Los argumentos se validan **antes** de conectar, para que
     un uso incorrecto no haya tocado la base."""
+    aceptar = _argumentos_de_aceptar_merma(sys.argv[1:])
     reprocesar = sys.argv[1:] == ["--reprocesar-cuarentena"]
-    if not reprocesar:
+    if aceptar is None and not reprocesar:
         if len(sys.argv) != 3:
             raise SystemExit(
                 "uso: python -m boe_agent.comandos.proyeccion AAAA-MM-DD AAAA-MM-DD "
-                "[o --reprocesar-cuarentena]"
+                '[o --reprocesar-cuarentena, o --aceptar-merma AAAA-MM-DD TOTAL "motivo"]'
             )
         desde = date.fromisoformat(sys.argv[1])
         hasta = date.fromisoformat(sys.argv[2])
 
     conn = abrir()
     try:
+        if aceptar is not None:
+            ventana_aceptada, total_aceptado, motivo = aceptar
+            try:
+                resultado = aceptar_merma_y_proyectar(
+                    conn,
+                    ventana=ventana_aceptada,
+                    total_elements=total_aceptado,
+                    motivo=motivo,
+                )
+            except _NO_SE_ANOTA:
+                raise
+            except ErrorIngesta as exc:
+                raise SystemExit(
+                    f"no se aceptó la merma de {ventana_aceptada}, no se escribió nada: "
+                    f"{describir(exc)[:LARGO_DEL_ERROR]}"
+                ) from exc
+            _informar(resultado)
+            return
         if reprocesar:
             resumen = reprocesar_cuarentena(conn)
             print(resumen)

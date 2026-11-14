@@ -53,6 +53,7 @@ uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12               
 uv run python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31  # [read-only] which days were never attempted
 uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12             # [writes] project L0 -> L1
 uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena           # [writes] reprocess cuarentena from L0
+uv run python -m boe_agent.comandos.proyeccion --aceptar-merma 2025-01-22 0 "motivo"  # [writes] a person accepts a day's shrink (its total, or 0) and that day projects
 uv run python -m boe_agent.comandos.entidades                                    # [writes] recompute the entity dimension (and tipo_entidad)
 uv run python -m boe_agent.comandos.convocantes                                  # [writes] recompute the payer dimension
 uv run python -m boe_agent.comandos.organos                                      # [writes] recompute the BOE buyer dimension
@@ -117,7 +118,8 @@ fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bd
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · cerrojo · escritura · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
-                 observaciones_boe · concesiones_versionadas · entidades · contratos · corridas · volcados
+                 observaciones_boe · concesiones_versionadas · entidades · contratos · corridas · volcados ·
+                 mermas
 pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client; imports only db/ and dominio/
 web/             the demo's FastAPI app; only comandos/web.py imports it
 comandos/        the `python -m` entry points, one per unit. Nothing below them imports them; `web/` uses their readers and line-builders.
