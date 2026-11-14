@@ -3,6 +3,7 @@ arrancar, contra una base (T2c, diseño §12.2, §12.4)."""
 
 import json
 import re
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,6 +28,11 @@ SIN_PERMISO = "Esta copia no deja a la web leer sus corridas."
 PAGINAS = ("/", "/cobertura")
 
 
+def _hoy_de_la_base(conn):
+    """El día de Madrid según la base, el reloj con el que la web juzga el atraso."""
+    return conn.execute("SELECT (now() AT TIME ZONE 'Europe/Madrid')::date").fetchone()[0]
+
+
 def _linea_de_frescura(html: str) -> str | None:
     """El texto del `<p class="frescura">` de una página, o `None` si no lo tiene."""
     encontrados = re.findall(r'<p class="frescura">(.*?)</p>', html, re.S)
@@ -45,13 +51,25 @@ def test_sin_corridas_la_linea_dice_que_se_cargo_a_mano(demo, ruta):
 
 @pytest.mark.parametrize("ruta", PAGINAS)
 def test_con_una_corrida_la_linea_dice_cuando_y_hasta_que_dia(demo, ruta):
-    _registrar(demo["admin"], _corrida())
+    hoy = _hoy_de_la_base(demo["admin"])
+    _registrar(demo["admin"], _corrida(hoy=hoy))
     html = demo["cliente"].get(ruta).text
     linea = _linea_de_frescura(html)
     assert linea is not None
     assert "Última corrida de la tubería:" in linea and "Datos al día hasta el" in linea
-    assert "Datos al día hasta el 2026-11-12." in linea   # `hoy` 2026-11-13, menos un día
+    assert f"Datos al día hasta el {hoy - timedelta(days=1)}." in linea   # `hoy` menos un día
+    assert "más atrasados" not in linea
     assert not any("corrida" in l for l in lineas_de(html))
+
+
+@pytest.mark.parametrize("ruta", PAGINAS)
+def test_con_los_datos_diez_dias_atrasados_la_linea_lo_dice(demo, ruta):
+    hoy = _hoy_de_la_base(demo["admin"])
+    _registrar(demo["admin"], _corrida(hoy=hoy - timedelta(days=10)))
+    linea = _linea_de_frescura(demo["cliente"].get(ruta).text)
+    assert linea is not None
+    assert (f"Datos al día hasta el {hoy - timedelta(days=11)}, hace 11 días: "
+            "más atrasados de lo que deja la corrida diaria.") in linea
 
 
 def test_la_linea_va_en_su_sitio_en_cada_pagina(demo):
@@ -109,7 +127,7 @@ def test_en_una_copia_sin_corrida_las_paginas_contestan_y_dicen_que_fue_a_mano(d
 
 
 def test_la_linea_es_la_de_frescura_con_lo_que_lee_la_base(demo):
-    _registrar(demo["admin"], _corrida())
+    _registrar(demo["admin"], _corrida(hoy=_hoy_de_la_base(demo["admin"])))
     conn = conectar(demo["dsn_paginas"])
     try:
         esperada = frescura.linea(corridas.ultima_corrida(conn))
