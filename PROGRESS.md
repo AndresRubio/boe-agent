@@ -2148,6 +2148,34 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 105. `0042` a `0044` congeladas. Built 2026-11-15, branch `claude/congeladas-0044` (cut from `main` `7bad927`)
+
+Claude applied `0042` (the runs table, T2a), `0043` (`v_cobertura` over the L0 cut of the code, B6) and
+`0044` (`recorte_proyectado` and `merma_aceptada`, B6) on 5433 on 2026-11-14 at the owner's word, with
+`migraciones.aplicar` from `main` at `7474829` after a full backup. The full projection that anchors every window
+has not run yet (O-18 stays open for it). This unit
+records them as frozen. It changes no migration and no code under `src/`.
+
+- `CONGELADAS` in `tests/db/test_migraciones_congeladas.py` gained three lines, 44 in all. Their sha256, computed
+  with `migraciones._checksum` over the files on this branch, equal the three the owner's 5433 recorded
+  (`6f58268350e9…`, `bd7f163e3d29…`, `8e9c87877df5…`). The module's chronicle names the new count, and its
+  historical-line check now also keeps the `0041` line, which the last freezing did not guard.
+- No text check on the SQL of `0042`, `0043` or `0044` existed, so none was deleted. The tests that name these
+  files read the schema through a migrated database or the catalog, and stay: `test_corridas.py`
+  (`test_las_constantes_son_los_check_de_0042` compares the CHECK literals of a migrated database with the Python
+  constants, a binding that `pruebas.md` keeps), `test_corridas_esquema.py`, `test_mermas.py` (the CHECKs and the
+  classification of every constraint and index of the two `0044` tables, against the catalog),
+  `test_cobertura_recorte.py` (reads the text of `0040`, already frozen, only to rebuild the previous view as a
+  control) and `test_tuberia.py` (`test_con_0042_pendiente_se_niega_sin_escribir` drops `0042` from a copy of the
+  directory, a behavioural test). The two `Path.read_text` guards in `test_mermas.py` and
+  `test_corridas_solo_insertan.py` read Python modules, not migrations.
+- State pages: `estado-actual.md` says `0001`-`0044` are frozen, the next is `0045`, and the demo copy on 5434 gets
+  them from the pipeline's next dump. `pendientes.md` turns O-18 into the step still open, the full projection, and marks R-2 applied. `carga-de-meses.md` loses
+  its "then move the three lines" step.
+- Suite: `uv run pytest -n auto`: 5854 passed, 133 warnings in 181.59s (0:03:01).
+
+---
+
 ## 104. T2d: the loose ends before the run goes unattended. Built 2026-11-14, branch `claude/t2d` (cut from `main` `7474829`)
 
 The owner will apply `0042` to `0044` on 5433, install the launchd job and watch the first scheduled run. Before

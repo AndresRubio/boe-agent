@@ -26,7 +26,7 @@ commit. Nothing else in the repository is the list: the "Open for the owner" sub
 | O-15 | **The visitor's question in the production log.** `chat.pregunta` keeps the typed question and the model's SQL, masked: a natural person's NIF since G1, and an email, a Spanish phone number or an IBAN since §88. A personal name typed into a question stays as typed, because no pattern tells it from the organisation names the questions are full of. Whether a name-recognition model such as Presidio would blank those too is unmeasured, since none was run here. With §87 the line can reach CloudWatch, kept 90 days. Keep the text as it is now, or log only its length and a hash on AWS. (Claude's pick: keep it while only the owner's SSM tunnel reaches the demo, since the text is what shows what people ask; look again if the demo is ever opened to the public.) | [registro design](2026-10-20-registro-design.md) §2; PROGRESS §88 |
 | O-16 | **Whether `PROGRESS.md` merges with `merge=union`.** Two parallel units still conflict where each inserts its section above the newest one. Union takes those conflicts to 0 with every new section whole, in a replay of the three merges of 2026-11-04. The price: sections can land out of order (§91 below §88), and both sides of a real edit to one line stay without a conflict. | PROGRESS §92 |
 | O-17 | **Whether a docs-only push skips the suite on CI.** 4 of the 17 updates of `origin/main` up to `57a49d0` in the owner's clone changed only docs and still ran the whole suite (`git reflog show origin/main`, then `git diff --name-only` between neighbours; a fetch step can hold several pushes). `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` ran 167 tests in 0.49 s on 2026-11-05, and they include every test that opens a doc except one. A search of `tests/`, `src/` and `despliegue/aws/tests/` for `.md"` and `"docs"` finds two tests outside `tests/guardas` that open a doc: `test_puntos_de_entrada.py`, which that command runs, and `despliegue/aws/tests/test_compose.py`, which reads `despliegue/aws/LEEME.md` and runs only in the `aws` job. If the skip covers that job, a docs-only push can break that test with no run to show it. The price: `pruebas.md` says CI runs the full suite on every pull request and every push to `main`, and that sentence would have to change. | PROGRESS §93, §94 |
-| O-18 | **Apply `0042`, `0043` and `0044` on 5433**, now that unit B6 is merged (pull request 10, `7474829`). The first writing command applies the three; `carga-de-meses.md` (*Applying `0042`, `0043` and `0044`*) gives the command, `proyeccion 2025-01-08 2025-01-08`, then one `proyeccion` over every loaded day to anchor each window, and what both print on a clone of 5433's data. Then the three lines go into `CONGELADAS`. | [design B6](2026-11-14-unidad-b6-dia-menguante-design.md) §7; `PROGRESS.md` §103 |
+| O-18 | **Run the full projection that anchors each window on 5433** (`proyeccion 2025-01-01 $AYER`, `[writes]`). The migrations are done: on 2026-11-14 Claude applied `0042`, `0043` and `0044` on 5433 at the owner's word, with `migraciones.aplicar` after a full backup, and their lines are in `CONGELADAS`; the demo copy on 5434 gets them from the pipeline's next dump. `carga-de-meses.md` (*Applying `0042`, `0043` and `0044`*) says why the projection is not to be skipped and what it printed on a clone of 5433's data: no write to `concesion` where L0 did not move, one `recorte_proyectado` row per window. | [design B6](2026-11-14-unidad-b6-dia-menguante-design.md) §7; `PROGRESS.md` §103 |
 
 ## 2. The review of 2026-10-15: spec gaps, for the owner to rank (A)
 
@@ -70,7 +70,7 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 - **R-1** A quarantine row closed as superseded whose exact grain breaks again (a parser rolled
   back, or the verify skill's old-tree run on the same clone) is reopened and counted as
   `reabiertas`, and loses its note, though nothing had been fixed.
-- **R-2** *(Built 2026-11-14, unit B6, §103, migration `0043`, not applied: the three L0 branches of
+- **R-2** *(Built 2026-11-14, unit B6, §103, migration `0043`, applied on 5433 on 2026-11-14: the three L0 branches of
   `v_cobertura` read one CTE with the code's cut, and an unreconciled window counts as unreflected.)*
   `ventanas de L0 sin reflejo en L1` sums a window's cut even when
   `paginas_redactadas._recorte_vigente` refuses it (the shrinking day of B6); such a window can
@@ -202,7 +202,7 @@ migration `0042` on 5433, then starts and watches its first scheduled run. T3 ru
 demo and waits for O-11 and O-12; the owner starts and watches the first AWS run. B6, the
 shrinking day, and RV-3 share the unit after T3. *(2026-11-14: built before T3, since T3 waits on
 O-11 and O-12, as unit B6 (`PROGRESS.md` §103, [design](2026-11-14-unidad-b6-dia-menguante-design.md)) on
-branch `claude/b6`, merged as pull request 10 (`7474829`). It adds `0043` and `0044`, which the owner applies with `0042`
+branch `claude/b6`, merged as pull request 10 (`7474829`). It adds `0043` and `0044`, applied on 5433 with `0042` on 2026-11-14
 (O-18). Its ten questions were answered by default; they are B6-Q1 to B6-Q10 in §3.)*
 
 T1a, the client and the queue, was built on 2026-11-12 (`PROGRESS.md` §96) and merged into `main` as pull
@@ -224,7 +224,7 @@ process is charged an attempt; the dump is published when 5434 is stopped; and a
 phases run at the next run.
 
 T2a, the run against 5433, was built on 2026-11-13 (`PROGRESS.md` §99) and merged into `main` as pull
-request 5 the same day; `0042` is still unapplied on 5433. T2b, the Mac around the run, was built on
+request 5 the same day; `0042` was applied on 5433 on 2026-11-14 (O-18). T2b, the Mac around the run, was built on
 2026-11-13 (`PROGRESS.md` §101) and merged into `main` as pull request 8 (`345d66b`). It adds a checked backup before the run writes, publishes `boe_demo.dump` and the copy on 5434 when the
 gate holds, and brings the `tuberia` image target, the launchd job and the `AGENTS.md` exception. After the
 merge the owner's steps are in `despliegue/LEEME.md`. *La tubería a mano*: a backup by hand, applying `0042` on

@@ -286,7 +286,9 @@ stored, `barrido_boe --re-observar $DESDE $HASTA` (outside the queue). Then step
 
 ## Applying `0042`, `0043` and `0044` (the owner's step)
 
-Three migrations are merged and not applied on 5433:
+On 2026-11-14 Claude applied these three on 5433 at the owner's word, with `migraciones.aplicar` after a full
+backup (`despliegue/datos/boe-5433-antes-de-0042-0044.dump`), and their lines are in `CONGELADAS`. The full
+projection below that anchors every window has not run yet; it waits for the owner's word. The three migrations:
 
 - `0042`, the runs table (T2);
 - `0043`, `v_cobertura` over the same L0 cut as the code (unit B6);
@@ -325,8 +327,7 @@ fault could bury in (design §2.2, DB6-11).
 After the migrations, `v_cobertura` gives the same rows as before except the population text of
 `ventanas de L0 sin reflejo en L1`, which still reads 27/673. Those 27 are the days with a stale
 copy. They clear when the pipeline's weekly deep re-sweep, or `cola rebarrer bdns` over them
-(`[live]`), re-pages them. Then move the three lines into `CONGELADAS` in
-`tests/db/test_migraciones_congeladas.py`.
+(`[live]`), re-pages them.
 
 ## Gotchas
 
