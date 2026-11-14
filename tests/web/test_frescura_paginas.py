@@ -163,6 +163,55 @@ def _periodo_de_la_base(demo):
         conn.close()
 
 
+def test_una_recarga_a_mitad_de_pregunta_no_mezcla_dos_copias_en_la_tarjeta(demo):
+    # Revisión de la tarea 3: la pregunta toma `copia.actual` una vez. Aquí la recarga
+    # corre mientras el modelo traduce, y la tarjeta sigue con lo que la pregunta tomó.
+    pendientes = []
+
+    class TraduceYRecarga(Falso):
+        def traducir(self, mensajes, *, timeout):
+            while pendientes:
+                pendientes.pop()()
+            return super().traducir(mensajes, timeout=timeout)
+
+    admin = demo["admin"]
+    sello = corridas.sello(admin)
+    admin.rollback()
+    reloj = Reloj()
+    config = Configuracion(
+        dsn_paginas=demo["dsn_paginas"], dsn_chat=demo["dsn_chat"],
+        traductor=TraduceYRecarga(), esquema_texto="E", ejemplos=(),
+        periodo=("## periodo: viejo",), listas_cerradas=LISTAS, sello=sello)
+    cliente = TestClient(crear_app(config, reloj=reloj, iniciar=pendientes.append))
+    _registrar(admin, _corrida())
+    reloj.t += recarga.INTERVALO + 1
+    assert _lineas_del_periodo(cliente) == ["## periodo: viejo"]   # recargó a mitad
+    assert not pendientes
+    assert _lineas_del_periodo(cliente) == partido(_periodo_de_la_base(demo))
+
+
+def test_una_recarga_que_falla_cierra_las_conexiones_que_abrio(demo, monkeypatch):
+    # Revisión de la tarea 3: una fuga aquí sería una conexión por minuto mientras falle.
+    abiertas = []
+    conectar_real = web_app.conectar
+
+    def contada(dsn):
+        abiertas.append(conectar_real(dsn))
+        return abiertas[-1]
+
+    def cae(conn):
+        raise RuntimeError("marca-secreta")
+
+    cliente, reloj = _app_vigilada(demo)
+    _registrar(demo["admin"], _corrida())
+    monkeypatch.setattr(web_app, "conectar", contada)
+    monkeypatch.setattr(web_app, "leer_periodo_cargado", cae)
+    reloj.t += recarga.INTERVALO + 1
+    cliente.get("/retrasos")
+    assert len(abiertas) >= 3            # el sello, y las dos de la lectura que cayó
+    assert all(conn.closed for conn in abiertas)
+
+
 def test_una_corrida_nueva_recarga_el_periodo_tras_el_intervalo(demo):
     cliente, reloj = _app_vigilada(demo)
     assert _lineas_del_periodo(cliente) == ["## periodo: viejo"]

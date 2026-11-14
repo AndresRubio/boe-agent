@@ -228,7 +228,7 @@ def _tapadas(lineas) -> list[str]:
 
 
 def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formulario=None,
-                       valor="", estado=200, frescura=None) -> dict:
+                       valor="", estado=200, linea_de_frescura=None) -> dict:
     """Lo que `lineas.html` pinta: las líneas del comando, con las personas
     físicas tapadas (`_tapadas`), en bloques (`forma`) y en tarjetas
     (`maqueta`), la clave de la página (su descripción fija) y la entrada
@@ -240,7 +240,7 @@ def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formul
     contexto que la app. `sin_enlace` no tiene valor por defecto, por lo
     mismo que los filtros: olvidarlo enlazaría los órganos en silencio.
 
-    `frescura` es la línea de `web.frescura.linea` de `/` y `/cobertura` (T2c, diseño
+    `linea_de_frescura` es la de `web.frescura.linea` de `/` y `/cobertura` (T2c, diseño
     §12.4), o `None` en las demás: mobiliario de la página, no una de las líneas del
     comando (§4.1), así que no entra en `lineas` ni se tapa ni se reparte en tarjetas."""
     lineas = _tapadas(lineas)
@@ -250,7 +250,7 @@ def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formul
     tarjetas = reparto(bloques) if reparto else maqueta.por_cabecera(bloques, frozenset())
     return {"titulo": titulo, "lineas": lineas, "bloques": bloques, "tarjetas": tarjetas,
             "clave": clave, "activo": activo, "formulario": formulario, "valor": valor,
-            "estado": estado, "sin_enlace": sin_enlace, "frescura": frescura}
+            "estado": estado, "sin_enlace": sin_enlace, "frescura": linea_de_frescura}
 
 
 #: Lo más largo que puede ser una pregunta. Por qué: el prompt fijo deja `MARGEN`
@@ -597,10 +597,10 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         return nifs
 
     def pagina(request, titulo, lineas, *, clave, activo=None, formulario=None, valor="",
-               estado=200, con_enlaces=True, frescura=None):
+               estado=200, con_enlaces=True, linea_de_frescura=None):
         """`clave` elige la descripción fija y el reparto en tarjetas;
         `activo`, la entrada de la navegación resaltada (ninguna en las de
-        error); `frescura`, la línea de `/` y `/cobertura` (`web.frescura`)."""
+        error); `linea_de_frescura`, la de `/` y `/cobertura` (`web.frescura`)."""
         # Las páginas de error no leen la base para decidir qué se enlaza: la
         # copia puede ser justo lo que falla.
         sin = sin_enlace() if lineas and con_enlaces else frozenset()
@@ -609,7 +609,7 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
             "lineas.html",
             contexto_de_pagina(titulo, lineas, clave=clave, activo=activo,
                                formulario=formulario, valor=valor, estado=estado,
-                               sin_enlace=sin, frescura=frescura),
+                               sin_enlace=sin, linea_de_frescura=linea_de_frescura),
             status_code=estado,
         )
 
@@ -669,7 +669,8 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
             conn.rollback()
         periodo = [fila for fila in filas if fila[1] in db_ficha.FIGURAS_DE_PERIODO]
         return pagina(request, "qué hay cargado", cobertura.lineas(periodo),
-                      clave="inicio", activo="inicio", frescura=frescura.linea(ultima))
+                      clave="inicio", activo="inicio",
+                      linea_de_frescura=frescura.linea(ultima))
 
     @app.get("/cobertura", response_class=HTMLResponse)
     def pagina_cobertura(request: Request, desde: str = "", hasta: str = ""):
@@ -683,7 +684,8 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
             ultima = corridas.ultima_corrida(conn)
             conn.rollback()
         return pagina(request, "cobertura", cobertura.lineas_cobertura(filas, periodo),
-                      clave="cobertura", activo="cobertura", frescura=frescura.linea(ultima))
+                      clave="cobertura", activo="cobertura",
+                      linea_de_frescura=frescura.linea(ultima))
 
     @app.get("/retrasos", response_class=HTMLResponse)
     def pagina_retrasos(request: Request):
