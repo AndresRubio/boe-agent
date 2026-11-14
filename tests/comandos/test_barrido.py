@@ -546,31 +546,22 @@ class TestCambioDetectado:
             "recibidos": 7,
         }
 
-    def test_un_dia_multipagina_que_pierde_una_pagina_no_cuadra_pero_no_se_da_por_bueno(
+    def test_un_dia_multipagina_que_pierde_una_pagina_se_repagina_y_cuadra(
         self, conn
     ):
-        """**El límite que sí queda, fijado aquí para que no se olvide.**
-
-        Cuando un día encoge lo bastante como para perder una página
-        entera, esa página **deja de pedirse**: su última observación se
-        queda en la tabla declarando el total viejo, y `cobertura` ve dos
-        totales conviviendo para siempre. No lo arregla meter
-        `total_elements` en la comparación de `guardar_pagina` -- eso cura
-        las páginas que se vuelven a pedir, y esta no --; haría falta que
-        L0 supiera caducar una observación, y L0 no borra nada.
+        """Un día que encoge hasta perder una página entera se cura con un
+        solo re-paginado.
 
         Medido aquí: 5 registros a pageSize=2 (3 páginas) que pasan a 3 (2
-        páginas). La página 2 se queda declarando 5 mientras las otras dos
-        declaran 3.
+        páginas). La página 2 deja de pedirse y su última observación se
+        queda en L0 declarando 5, pero queda más allá del final que declara
+        la observación más nueva (`2 * 2 >= 3`) y el recorte no la lee: la
+        ventana cuadra a 3 registros en 2 páginas.
 
-        Encoger no se ha observado nunca en vivo -- crecer sí, y mucho --,
-        y a `pageSize=10000` un día solo llega aquí si pierde 10.000
-        registros de golpe. Lo que este test fija es lo único que sí es
-        responsabilidad del barrido: que un día así **no se informe como
-        sano**. Se re-pagina una vez, se anota como fallo con su motivo, y
-        el barrido sigue. Si alguien hace que converja, esto se pondrá
-        rojo; hay que cambiarlo entonces por la versión que cuadra, no
-        borrarlo."""
+        Por qué: hasta B6 este día se anotaba como fallo, no convergía y
+        acababa en `dead_letter`; el corte de `_recorte_vigente` lo cierra
+        sin tocar L0 (diseño B6 §2.1). Lo que se fija es que el barrido lo
+        informa como sano y no pide más páginas que las dos que existen."""
         ingerir(conn, fuente_con(CUATRO_DIAS), CUATRO_DIAS, page_size=2)
 
         del_barrido = fuente_con(CUATRO_DIAS)
@@ -581,21 +572,22 @@ class TestCambioDetectado:
             )
 
         assert set(del_barrido.recorridos) == {"2026-02-01"}
-        # Una sola pasada del día: 2 páginas (0 y 1) y ni una más. Que no
-        # se re-pagine en bucle es lo que impide que un día así convierta
-        # el barrido del histórico en un proceso que no termina.
+        # Una sola pasada del día: 2 páginas (0 y 1) y ni una más.
         assert len(del_barrido.recorridos) == 2
         libro = {o["ventana"]: o for o in observaciones(conn)}
-        assert libro["2026-02-01"]["accion"] == conteos.ACCION_FALLO
+        assert libro["2026-02-01"]["accion"] == conteos.ACCION_REPAGINADA
         assert libro["2026-02-01"]["total_elements"] == 3
-        # El motivo tiene que ser accionable: dice que conviven dos
-        # totales, que es lo que distingue "esto no converge nunca, no lo
-        # vuelvas a paginar" de "se cayó la red, reinténtalo".
-        assert "totalElements distintos" in libro["2026-02-01"]["error_accion"]
-        assert resumen["fallos"] == 1
-        assert resumen["ventanas_con_fallo"] == ["2026-02-01"]
-        with pytest.raises(paginas_redactadas.CoberturaIrreconciliable):
-            paginas_redactadas.cobertura(conn, ventana="2026-02-01")
+        assert libro["2026-02-01"]["error_accion"] is None
+        assert resumen["fallos"] == 0
+        assert resumen["ventanas_con_fallo"] == []
+        assert paginas_redactadas.cobertura(conn, ventana="2026-02-01") == {
+            "paginas": 2,
+            "page_size": 2,
+            "total_elements": 3,
+            "registros": 3,
+            "descartados": 0,
+            "recibidos": 3,
+        }
 
 
 @pytest.mark.db

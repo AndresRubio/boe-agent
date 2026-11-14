@@ -176,13 +176,16 @@ def _barrer_dia(
     Después de re-paginar se vuelve a preguntar por la cobertura --sin esa
     segunda consulta, el barrido informaría "todo en orden" de un día que L0
     sigue sin poder declarar-- y **sólo se re-pagina una vez**. Basta para que
-    `cobertura` cuadre salvo en un caso: el día que **encoge perdiendo una
-    página entera** no converge nunca, porque esa página deja de pedirse y su
-    última observación se queda en L0 declarando el total viejo. No es un límite
-    de `guardar_pagina`: es que L0 no borra ni caduca ninguna observación. Ese
-    día vuelve a pedir todas sus páginas en cada barrido y deja el código de
-    salida en rojo indefinidamente; se anota como fallo con su motivo y el
-    barrido sigue."""
+    `cobertura` cuadre, también en el día que **encoge perdiendo una página
+    entera**: esa página deja de pedirse y su última observación se queda en L0
+    declarando el total viejo, pero queda más allá del final que declara la
+    observación más nueva y el recorte no la lee (diseño B6 §2.1). Lo que no
+    cuadra tras una pasada, un recorrido que la fuente deja a medias, se anota
+    como fallo con su motivo y el barrido sigue.
+
+    Por qué: antes de B6 el día que perdía una página no convergía nunca, volvía
+    a pedir todas sus páginas en cada barrido y dejaba el código de salida en
+    rojo indefinidamente."""
     ventana = dia.isoformat()
 
     try:
@@ -265,7 +268,8 @@ def _resolver_dia(
     )
     resumen = ingerir_dia(conn, cliente, dia, page_size=page_size)
     # Si esto lanza, el día se anota como fallo: se re-paginó una vez y
-    # sigue sin poder declarar cobertura.
+    # sigue sin poder declarar cobertura. Un día que sólo perdió páginas ya no
+    # lanza: su observación vieja queda fuera del recorte (diseño B6 §2.1).
     paginas_redactadas.cobertura(conn, ventana=ventana)
     return ResultadoDia(ventana, accion, resumen["total_elements"], None)
 

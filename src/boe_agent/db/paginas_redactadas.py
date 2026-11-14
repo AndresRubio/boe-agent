@@ -18,6 +18,7 @@ Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 """
 
 import json
+from collections.abc import Collection
 from datetime import datetime
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -124,13 +125,17 @@ class CoberturaIrreconciliable(ErrorIngesta):
     2. **Las páginas del recorte vigente declaran `total_elements` distintos**:
        conviven observaciones de dos estados de la fuente.
     3. **La suma de las páginas no llega (o se pasa) al `total_elements`
-       declarado**, que es lo que deja un día que encoge: la observación vieja
-       de una página que ya no existe sigue contando.
+       declarado**, que es lo que deja un día a medias: se pidieron unas
+       páginas y las demás no.
+    4. **Una página de la observación más nueva queda más allá del final que
+       ella misma declara**: la fuente se contradice, y el recorte, que acaba
+       donde esa observación dice que acaba el día, no la contiene.
 
     Qué se cura re-paginando: un día que **crece** vuelve a cuadrar, porque
     `guardar_pagina` compara también el total declarado. Un día que **encoge
-    perdiendo una página entera** no, porque nadie vuelve a pedir esa página y
-    L0 no borra ni caduca nada.
+    perdiendo una página entera** también: su observación vieja queda más allá
+    del final que declara la observación más nueva, así que el recorte no la
+    lee (diseño B6 §2.1). L0 no borra ni caduca nada, y no hace falta.
 
     Por qué: toda cifra publicada tiene que poder declarar su propia cobertura,
     así que cuando lo almacenado no cuadra contra el universo que la fuente
@@ -633,13 +638,18 @@ def _recorte_vigente(
 
     Tres pasos, ninguno prescindible:
 
-    1. **El recorte vigente**: el `page_size` de la observación más reciente, y
-       las demás se ignoran. Una ventana puede haberse traído con más de un
-       `pageSize` y son particiones distintas de lo mismo, no versiones.
+    1. **El recorte vigente**: el `page_size` y el `total_elements` de la
+       observación más reciente, y las demás se ignoran. Una ventana puede
+       haberse traído con más de un `pageSize` y son particiones distintas de
+       lo mismo, no versiones. El total declarado fija además dónde acaba el
+       día: una página cuyo primer registro caería en `pagina * page_size >=
+       total_elements` queda fuera.
     2. **La última observación de cada página** de ese recorte, con
        `DISTINCT ON`: L0 es append-only y sumarlas todas cuenta de más.
     3. **Cuadrar contra `total_elements`**, no publicar la suma. Si no cuadra,
-       `CoberturaIrreconciliable`.
+       `CoberturaIrreconciliable`. Esto incluye que el total del recorte sea el
+       que declara la observación más nueva: si esa página quedó más allá de su
+       propio final, el recorte no la contiene y no cuadra.
 
     `con_contenido` decide qué `SELECT` se ejecuta y **de qué tipo son las
     filas**: no hay ninguna fila con `contenido=None` circulando. Por defecto no
@@ -651,11 +661,18 @@ def _recorte_vigente(
     Por qué vive en un solo sitio: dos copias de la regla podrían divergir, y la
     que divergiera sería la que devuelve el contenido. Qué hacer con `None` no
     es común a los dos llamantes --"no se ha ingerido" y "no tiene registros"
-    son distintas-- así que se deja a cada uno."""
+    son distintas-- así que se deja a cada uno.
+
+    Por qué el recorte acaba donde acaba el día: un día que encoge perdiendo
+    una página entera deja su observación vieja declarando el total anterior, y
+    sin este corte convivirían dos totales para siempre. La observación no se
+    marca ni se borra, L0 es historia: el recorte, simplemente, no la lee
+    (diseño B6 §2.1). Un recorrido interrumpido dentro del nuevo rango sigue sin
+    cuadrar, que es lo que debe."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
-                "SELECT page_size FROM {t} "
+                "SELECT page_size, total_elements FROM {t} "
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                 "ORDER BY fetched_at DESC, id DESC LIMIT 1"
             ).format(t=sql.Identifier(TABLA)),
@@ -664,7 +681,7 @@ def _recorte_vigente(
         fila = cur.fetchone()
         if fila is None:
             return None
-        (page_size,) = fila
+        page_size, total_declarado = fila
 
         if con_contenido:
             fila_cls: type[_FilaVigenteConContenido] | type[_FilaVigenteSinContenido] = (
@@ -682,22 +699,24 @@ def _recorte_vigente(
                 "SELECT DISTINCT ON (pagina) {columnas} "
                 "FROM {t} "
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
-                "AND page_size = %s "
+                "AND page_size = %s AND pagina * page_size < %s "
                 "ORDER BY pagina, fetched_at DESC, id DESC"
             ).format(t=sql.Identifier(TABLA), columnas=columnas),
-            (fuente, endpoint, ventana, page_size),
+            (fuente, endpoint, ventana, page_size, total_declarado),
         )
         filas = [fila_cls(*f) for f in cur.fetchall()]
 
     if not filas:
-        # No debería ser alcanzable, pero se comprueba igual: un `min()` sobre
-        # una lista vacía degradaría a `ValueError`, fuera de `ErrorIngesta`,
-        # y se llevaría el barrido entero en vez de anotar un día.
+        # Sólo es alcanzable si la observación más nueva es una página más
+        # allá de su propio final (`pagina * page_size >= total_elements`),
+        # que el corte deja fuera. Se comprueba antes de `min()`: sobre una
+        # lista vacía degradaría a `ValueError`, fuera de `ErrorIngesta`, y se
+        # llevaría el barrido entero en vez de anotar un día.
         raise CoberturaIrreconciliable(
             f"la ventana {ventana!r} a pageSize={page_size} no tiene "
-            f"ninguna fila vigente: no debería ser alcanzable, porque la "
-            f"observación que fijó ese page_size tendría que aparecer "
-            f"también en este recorte"
+            f"ninguna fila vigente: su observación más nueva declara un total "
+            f"de {total_declarado} y queda más allá de su propio final, así "
+            f"que el recorte no la contiene"
         )
 
     total_min = min(f.total_elements for f in filas)
@@ -720,9 +739,17 @@ def _recorte_vigente(
             f"{recibidos} registros en sus {len(filas)} páginas vigentes "
             f"({registros} organizaciones + {descartados} personas "
             f"físicas) frente a los {total_max} que declara la fuente: no "
-            f"cuadra, así que no se publica ninguna cobertura. Un día que "
-            f"encoge deja observaciones de páginas que ya no existen; "
-            f"re-paginarlo es de la unidad 3"
+            f"cuadra, así que no se publica ninguna cobertura. Es lo que "
+            f"deja un recorrido interrumpido: re-paginar el día lo completa"
+        )
+
+    if total_max != total_declarado:
+        raise CoberturaIrreconciliable(
+            f"la ventana {ventana!r} a pageSize={page_size} declara un total "
+            f"de {total_declarado} en su observación más nueva, pero las "
+            f"páginas de su recorte declaran {total_max}: esa observación "
+            f"queda más allá de su propio final, la fuente se contradice y "
+            f"no hay una cobertura que declarar"
         )
 
     return _RecorteVigente(
@@ -873,3 +900,88 @@ def leer_ventana(
             f"almacenado (ver `ContenidoAlterado`)"
         )
     return registros
+
+
+class Declaracion(NamedTuple):
+    """Lo que la fuente declaró para una ventana y cuándo se vio por última
+    vez: el `total_elements` del recorte y el `fetched_at` más nuevo de sus
+    páginas. Ver `declaracion_vigente`.
+
+    Por qué las dos cifras juntas: la proyección confirma una merma cuando la
+    fuente declara el mismo total en dos observaciones separadas por un tiempo,
+    y necesita saber cuál es ese total y desde cuándo (diseño B6 §2.2)."""
+
+    total_elements: int
+    observada_en: datetime
+
+
+def declaracion_vigente(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> Declaracion | None:
+    """El total que declara el recorte vigente de una ventana y el instante de
+    su página más nueva; `None` si la ventana no tiene ninguna observación.
+
+    Lanza `CoberturaIrreconciliable` si el recorte no cuadra, igual que
+    `cobertura` y `leer_ventana`: una ventana que no cuadra no declara nada.
+    No trae `contenido`.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué el máximo de `fetched_at` y no el de la página 0: el instante que
+    importa es cuándo se vio por última vez la ventana entera, y un recorrido
+    escribe sus páginas una a una (diseño B6 §2.1)."""
+    recorte = _recorte_vigente(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
+    if recorte is None:
+        return None
+    return Declaracion(
+        recorte.total_elements, max(f.fetched_at for f in recorte.filas)
+    )
+
+
+def observaciones_de(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    ids: Collection[int],
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> dict[int, datetime]:
+    """Para cada uno de `ids` que está en el recorte cuadrado de la ventana, el
+    `fetched_at` de la página que lo guarda. Un `id` que no está, no aparece.
+
+    Una ventana sin observaciones, o cuyo recorte no cuadra, no guarda ninguno
+    de ellos y devuelve `{}`. Lee **una sola ventana**: quien compare dos días
+    llama una vez por cada uno.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué `{}` y no la excepción: es la misma regla que deja a esa ventana
+    fuera de la proyección, que no puede leerla; si hablase aquí, un día que
+    `leer_ventana` rechaza decidiría quién es dueño de una concesión (diseño B6
+    §2.1). Y por qué sólo el recorte: una página vieja más allá del final no
+    sostiene nada, así que sus `id` no cuentan."""
+    try:
+        recorte = _recorte_vigente(
+            conn,
+            ventana=ventana,
+            fuente=fuente,
+            endpoint=endpoint,
+            con_contenido=True,
+        )
+    except CoberturaIrreconciliable:
+        return {}
+    if recorte is None:
+        return {}
+
+    buscados = set(ids)
+    vistas: dict[int, datetime] = {}
+    for fila in recorte.filas:
+        assert isinstance(fila, _FilaVigenteConContenido)  # lo pedido con `con_contenido=True`
+        for registro in json.loads(fila.contenido):
+            if registro["id"] in buscados:
+                vistas[registro["id"]] = fila.fetched_at
+    return vistas

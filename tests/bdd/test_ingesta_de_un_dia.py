@@ -393,23 +393,35 @@ def _dado_dia_a_medias(conn, dia, page_size):
 @given(
     parsers.parse(
         "the day {dia} was ingested whole in pages of {page_size:d} and then "
-        "re-ingested after shrinking to {encogido:d} records"
+        "re-ingested after shrinking to {encogido:d} records with the walk "
+        "blocked by the WAF on its second page"
     ),
     target_fixture="contexto_cobertura",
 )
-def _dado_dia_que_encoge(conn, dia, page_size, encogido):
-    """Reproducción del Critical de la ronda 2: las páginas 0 y 1 reciben
-    observación nueva y la página 2 ya no existe en la fuente, pero su
-    observación vieja sigue en la tabla. Sumar la última observación de
-    cada página da 580 para un día de 380."""
+def _dado_dia_que_encoge_a_medias(conn, dia, page_size, encogido):
+    """El recorrido que encoge el día y se corta: la página 0 recibe
+    observación nueva declarando `encogido` y la 1, que sigue dentro del
+    nuevo rango, se queda declarando el total viejo.
+
+    Por qué el corte: desde B6 (diseño B6 §2.1) un día que encoge y termina
+    su recorrido cuadra, porque su página vieja queda más allá del final. Lo
+    que sigue sin cuadrar, y es lo que este escenario fija, es el recorrido
+    interrumpido dentro del nuevo rango."""
     jornada = date.fromisoformat(dia)
     _ingerir(conn, dia=jornada, page_size=page_size)
-    _ingerir(
-        conn,
-        servidor_concesiones.registros_del_dia()[:encogido],
-        dia=jornada,
-        page_size=page_size,
-    )
+
+    def alterar(numero, cuerpo):
+        if numero == 1:
+            return httpx.Response(200, content=b"<html>Rechazada</html>")
+        return cuerpo
+
+    with _cliente_con(
+        servidor_concesiones.servidor(
+            servidor_concesiones.registros_del_dia()[:encogido], alterar=alterar
+        )
+    ) as cliente:
+        with pytest.raises(BloqueoWAF):
+            ingerir_dia(conn, cliente, jornada, page_size=page_size)
     return {"conn": conn, "ventana": dia}
 
 
