@@ -231,8 +231,10 @@ def _volcar_en(
     """Corre `orden` y guarda su salida en `parcial`; devuelve los octetos y la suma SHA-256.
 
     Si el programa sigue vivo pasados `plazo` segundos, un temporizador lo mata y se lanza
-    `VolcadoIlegible` con el plazo. Por qué un temporizador: la lectura de su salida está
-    bloqueada mientras el programa calla, y matarlo es lo que cierra la tubería y la libera."""
+    `VolcadoIlegible` con el plazo. Por qué un temporizador aquí y `subprocess.run(timeout=)` en
+    `_pg_restore`: la salida de `pg_dump` se lee como una corriente, y esa lectura está
+    bloqueada mientras el programa calla; matarlo es lo que cierra la tubería y la libera. La
+    de `pg_restore` no se lee, y `run` ya lleva su plazo. Al salir no queda hilo vivo."""
     suma = hashlib.sha256()
     octetos = 0
     with tempfile.TemporaryFile() as error, parcial.open("wb") as fichero:
@@ -263,6 +265,10 @@ def _volcar_en(
             codigo = hijo.wait()
         finally:
             temporizador.cancel()
+            # Por qué esperarlo: `cancel` sólo avisa, y sin `join` el hilo sigue vivo un instante
+            # tras volver. Uno cancelado despierta en el acto; uno que ya disparó sólo mata al hijo.
+            if temporizador.is_alive():
+                temporizador.join()
             if hijo.poll() is None:
                 hijo.kill()
                 hijo.wait()
