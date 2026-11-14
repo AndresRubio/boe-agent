@@ -102,6 +102,35 @@ def ultimo_recorte_proyectado(
     return None if fila is None else RecorteProyectado(fila[0], fila[1])
 
 
+def ultima_anotacion_en(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> datetime | None:
+    """El `proyectada_en` de la fila más nueva de `ventana`, o `None` si ninguna
+    proyección la ha anotado.
+
+    Transacción: del llamante. No escribe nada.
+
+    Por qué aparte de `ultimo_recorte_proyectado`: es lo que dice si una
+    aceptación de una persona ya se usó. La proyección que la aplica anota su
+    recorte en la misma transacción, con el mismo `now()`, así que una anotación
+    igual de nueva que la aceptación o más la ha gastado (diseño B6 §2.3)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT proyectada_en FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "ORDER BY id DESC LIMIT 1"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana),
+        )
+        fila = cur.fetchone()
+    return None if fila is None else fila[0]
+
+
 def anotar_recorte_proyectado(
     conn: psycopg.Connection,
     *,

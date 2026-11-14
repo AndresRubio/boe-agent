@@ -595,7 +595,9 @@ def lapidas_consentidas(
 
 
 def aceptacion_cubre_el_recorte(
-    aceptada: mermas.MermaAceptada | None, declaracion: Declaracion | None
+    aceptada: mermas.MermaAceptada | None,
+    declaracion: Declaracion | None,
+    anotada_en: datetime | None,
 ) -> bool:
     """Si la aceptación vigente de la persona (`mermas.aceptacion_vigente`) es la del
     total que declara el recorte: entonces acepta la merma entera y la cota de esa
@@ -604,11 +606,19 @@ def aceptacion_cubre_el_recorte(
     Pura: no lee nada.
 
     Una aceptación de 0 no pasa por aquí: proyecta el día vacío sin leer el recorte
-    (`_proyectar_sin_transaccion`, diseño B6 §2.3)."""
+    (`_proyectar_sin_transaccion`, diseño B6 §2.3).
+
+    Se gasta en una proyección: `anotada_en` es el instante de la anotación más
+    nueva de la ventana en `recorte_proyectado`, y una igual de nueva que la
+    aceptación o más es la de la proyección que la aplicó. Por qué: si siguiera
+    valiendo mientras L0 no cambie, la cota seguiría siendo todo lo vigente y un
+    entierro posterior de nuestro lado pasaría sin guarda. Después el ancla es el
+    total aceptado y la regla automática vuelve a mandar."""
     return (
         aceptada is not None
         and declaracion is not None
         and aceptada.total_elements == declaracion.total_elements
+        and (anotada_en is None or anotada_en < aceptada.aceptada_en)
     )
 
 
@@ -747,7 +757,9 @@ def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasad
     # Después de `leer_ventana`, que ya rechazó un recorte que no cuadra: la
     # declaración no puede lanzar `CoberturaIrreconciliable` aquí.
     declaracion = paginas_redactadas.declaracion_vigente(conn, ventana=ventana)
-    if aceptacion_cubre_el_recorte(aceptada, declaracion):
+    if aceptacion_cubre_el_recorte(
+        aceptada, declaracion, mermas.ultima_anotacion_en(conn, ventana=ventana)
+    ):
         consentidas = concesiones_versionadas.contar_vigentes(conn, ventana=ventana)
     else:
         consentidas = _cota_de_la_merma(conn, ventana, declaracion)
@@ -981,6 +993,15 @@ def _exigir_total_aceptable(conn: psycopg.Connection, ventana: str, total: int) 
         raise AceptacionInvalida(
             f"{ventana}: el recorte vigente de L0 declara {declaracion.total_elements} "
             f"registros y se pide aceptar {total}; sólo se acepta ese total o 0"
+        )
+    # Un recorte que ya es el ancla no tiene merma que aceptar, y la aceptación no
+    # se gastaría: la proyección no anotaría nada nuevo (diseño B6 §2.3).
+    if mermas.ultimo_recorte_proyectado(conn, ventana=ventana) == RecorteProyectado(
+        declaracion.total_elements, declaracion.observada_en
+    ):
+        raise AceptacionInvalida(
+            f"{ventana}: L1 ya refleja el recorte vigente de L0 ({total} registros): "
+            f"no hay merma que aceptar"
         )
 
 

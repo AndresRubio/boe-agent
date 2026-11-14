@@ -258,7 +258,10 @@ that day in the same transaction. An acceptance applies while it is newer than t
 newest L0 page:
 
 - if its total equals the cut's total, the bound for that projection is every current version
-  of the window: the person accepted the whole shrink;
+  of the window: the person accepted the whole shrink. It is used once: that projection records
+  the cut as the anchor in the same transaction, and from then on the automatic rule governs,
+  so a later burial from our side on the same L0 still meets `VentanaMenguada`. The command
+  refuses a cut L1 already reflects (the anchor equals it): there is nothing to accept;
 - if its total is 0, the window projects as empty whatever L0 still holds. Every current version
   gets its tombstone, and pending quarantine rows close as substituted;
 - otherwise it does not apply, and the command refuses before writing anything.
@@ -447,6 +450,7 @@ earlier one's signatures):
 | rows without a total ignored | a failed probe counting as a sighting |
 | `recorte_proyectado` written only on a change | a projection of unchanged L0 writing a row |
 | `merma_aceptada` applies only while newer than L0's newest page, and only for the cut's total or 0 | a person's old decision overriding what the source said since, or accepting a total nobody saw |
+| an acceptance of the cut's total is spent by the projection that applies it | a person's acceptance switching the guards off for later projections of the same L0 |
 | `desplazada` on `>=` | a stale copy, or a tie, rewriting the current version |
 | `observaciones_de` returns `None` on an unreadable cut, and L1 stays | an older copy moving a grant back from unchanged L0 |
 | `pagina * page_size < total_elements` for the newest observation | a cut that reconciles by coincidence around a newest page beyond its own end |

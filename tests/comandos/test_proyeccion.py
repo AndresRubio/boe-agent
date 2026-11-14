@@ -2944,16 +2944,27 @@ class TestAceptacionCubreElRecorte:
         return mermas.MermaAceptada(total, self.T0 + timedelta(hours=1), "visto")
 
     def test_cubre_cuando_el_total_es_el_del_recorte(self):
-        assert aceptacion_cubre_el_recorte(self._aceptada(4), self._declaracion(4))
+        assert aceptacion_cubre_el_recorte(self._aceptada(4), self._declaracion(4), None)
 
     def test_no_cubre_otro_total_ni_sin_aceptacion_ni_sin_recorte(self):
-        assert not aceptacion_cubre_el_recorte(self._aceptada(5), self._declaracion(4))
-        assert not aceptacion_cubre_el_recorte(None, self._declaracion(4))
-        assert not aceptacion_cubre_el_recorte(self._aceptada(4), None)
+        assert not aceptacion_cubre_el_recorte(self._aceptada(5), self._declaracion(4), None)
+        assert not aceptacion_cubre_el_recorte(None, self._declaracion(4), None)
+        assert not aceptacion_cubre_el_recorte(self._aceptada(4), None, None)
+
+    def test_una_aceptacion_ya_gastada_no_cubre(self):
+        """La proyección que aplicó la aceptación anotó su recorte con el mismo
+        instante: desde ahí manda otra vez la regla automática."""
+        aceptada = self._aceptada(4)
+        assert not aceptacion_cubre_el_recorte(
+            aceptada, self._declaracion(4), aceptada.aceptada_en
+        )
+        assert aceptacion_cubre_el_recorte(
+            aceptada, self._declaracion(4), aceptada.aceptada_en - timedelta(seconds=1)
+        )
 
     def test_una_aceptacion_de_cero_no_cubre_un_recorte_con_registros(self):
         """El día vacío no pasa por aquí: proyecta sin leer el recorte."""
-        assert not aceptacion_cubre_el_recorte(self._aceptada(0), self._declaracion(4))
+        assert not aceptacion_cubre_el_recorte(self._aceptada(0), self._declaracion(4), None)
 
 
 class TestAceptarMermaArgumentos:
@@ -3114,6 +3125,57 @@ class TestAceptarMerma:
         assert mermas.ultimo_recorte_proyectado(
             conn, ventana=VENTANA_PEQUENA
         ) == RecorteProyectado(4, _ultima_pagina_de(conn, VENTANA_PEQUENA))
+
+    def test_la_aceptacion_se_gasta_y_un_entierro_posterior_vuelve_a_lanzar(self, conn):
+        """Tras la proyección aceptada, L0 no cambia y aparecen bajo el día cinco
+        versiones vigentes de otros `id` (un entierro de nuestro lado). La
+        aceptación ya se gastó: la cota vuelve a ser la automática, 0, y
+        `VentanaMenguada` para el entierro (diseño B6 §2.3)."""
+        self._un_dia_de_diez_que_pierde_seis_y_gana_dos(conn)
+        proyeccion.aceptar_merma_y_proyectar(
+            conn, ventana=VENTANA_PEQUENA, total_elements=4, motivo="visto"
+        )
+        ajenas = [
+            _concesion_de_prueba(
+                id_=900_000_000 + i, fecha_concesion=date.fromisoformat(VENTANA_PEQUENA)
+            )
+            for i in range(5)
+        ]
+        concesiones_versionadas.guardar_concesiones(
+            conn,
+            ventana=VENTANA_PEQUENA,
+            concesiones=ajenas,
+            procedencia_por_id={
+                c.id: concesiones_versionadas.ProcedenciaL0("https://fixture/manual", INSTANTE_L0)
+                for c in ajenas
+            },
+            cuarentenar=_rechazo_inesperado,
+            ids_cuarentenados=(),
+            # La siembra entierra las cuatro de verdad: L1 queda con cinco ajenas,
+            # y la proyección siguiente tiene que enterrar las cinco para poner
+            # las cuatro de L0.
+            lapidas_consentidas=4,
+        )
+        conn.commit()
+
+        with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 5
+
+    def test_un_recorte_que_ya_es_el_ancla_no_se_acepta(self, conn):
+        """Nada que aceptar: L1 ya refleja el recorte vigente, y la aceptación no se
+        gastaría nunca porque la proyección no anotaría nada nuevo."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        with pytest.raises(proyeccion.AceptacionInvalida, match="no hay merma que aceptar"):
+            proyeccion.aceptar_merma_y_proyectar(
+                conn, ventana=VENTANA_PEQUENA, total_elements=10, motivo="visto"
+            )
+
+        assert _filas_de(conn, "merma_aceptada") == 0
 
     def test_proyectar_lee_la_aceptacion_y_nunca_la_escribe(self, conn):
         """Una proyección corriente después del comando sigue sin escribir nada y
