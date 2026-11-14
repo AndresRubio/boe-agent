@@ -32,6 +32,7 @@ from tests.db.test_cobertura_periodo import (  # noqa: F401 -- `sembrada` y `con
     SEPTIEMBRE_DE_2026,
     SIN_DATOS,
     TODO_LO_SEMBRADO,
+    con_la_poblacion_de_0043,
     con_un_contrato_sin_anuncio,
     sembrada,
 )
@@ -61,7 +62,8 @@ def _crear_la_de_0036(conn) -> None:
 def test_las_filas_de_0036_byte_a_byte(con_un_contrato_sin_anuncio, periodo):
     conn = con_un_contrato_sin_anuncio
     _crear_la_de_0036(conn)
-    antes = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura_0036"), PERIODOS[periodo]))
+    antes = Counter(con_la_poblacion_de_0043(
+        _leer(conn, CONSULTA_TEXTO.format("v_cobertura_0036"), PERIODOS[periodo])))
     despues = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura"), PERIODOS[periodo]))
     assert antes, "la siembra no da ninguna fila"
     assert despues == antes, (
@@ -82,7 +84,8 @@ def test_con_un_solo_ajuste_las_filas_de_0036(con_un_contrato_sin_anuncio, ajust
         finally:
             conn.rollback()
 
-    antes, despues = filas("v_cobertura_0036"), filas("v_cobertura")
+    antes = Counter(con_la_poblacion_de_0043(filas("v_cobertura_0036").elements()))
+    despues = filas("v_cobertura")
     assert antes and despues == antes, (
         f"sobran {dict(despues - antes)}, faltan {dict(antes - despues)}")
 
