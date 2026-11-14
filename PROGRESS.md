@@ -2148,6 +2148,110 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 104. T2d: the loose ends before the run goes unattended. Built 2026-11-14, branch `claude/t2d` (cut from `main` `7474829`)
+
+The owner will apply `0042` to `0044` on 5433, install the launchd job and watch the first scheduled run. Before
+that, T2d closes three gaps the earlier reviews parked in `pendientes.md`
+([design](docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md) §13,
+[plan](docs/superpowers/plans/2026-11-14-unidad-t2d.md)). It adds no migration. Its fourteen decisions, DT2d-1 to
+DT2d-14, were taken by default with the alternative each rejects, and §13.6 lists twelve departures found while
+building and reviewing.
+
+A run that hangs now ends. launchd has no key that limits a job's run time and starts no second instance while the
+wrapper lives, so before T2d a hung `docker info`, `docker run` or `pg_dump` stopped every later run without a word.
+
+- The wrapper (`despliegue/mac/tuberia.sh`) runs every order through `con_plazo`, which waits in one-second steps
+  and counts them. Each probe of the wait gets what is left of `BOE_TUBERIA_ESPERA`, at least five steps, and
+  `osascript` gets `BOE_TUBERIA_GRACIA` (60).
+- The run gets `BOE_TUBERIA_PLAZO` steps, 21,600 by default, about 6 h of awake time. Counting steps leaves out a
+  night with the lid closed. A weekly run today takes about 1 h 20 min if each request costs the one second `red/cliente.py`
+  leaves between starts, a floor since BDNS's latency per page is not measured; six hours would give each of the deep
+  re-sweep's 3,853 requests about 5.6 s, and somewhat less once the daily windows and the other work count (design DT2d-2).
+- When the steps run out, the wrapper logs it, runs `docker stop -t 60 boe-tuberia`, kills its own client if it is
+  still alive, posts a notice and exits 124. It does the same on its own `TERM`, `INT` or `HUP`
+  (`launchctl kickstart -k`, `bootout`, a Ctrl-C) and exits 128 plus the signal. The plist sets `ExitTimeOut` to
+  300, so launchd lets that stop finish.
+- A run stopped this way writes no `corrida` row, unless it was already publishing (the row is written just
+  before). The next run already recovers the rest: it charges an attempt to
+  the day left `en_curso`, the lock dies with the session (at most about 10 s after the client dies, see the review round below), `reparar` undoes a half-done switch on 5434, and the
+  projection reads L0 from the last finished cutoff.
+- Inside the container, each `pg_dump` and `pg_restore` is killed after 1,800 s and raises `VolcadoIlegible`, so the
+  run records the failure in its own row (`copia:VolcadoIlegible` makes it `fallida`). The run's sessions carry
+  `lock_timeout` 5 min, `client_connection_check_interval` 10 s and `connect_timeout` 10 s: a `psql` transaction left open turns into a failed step with
+  `LockNotAvailable`, where it would have held the run until the wrapper's bound. `statement_timeout` was rejected,
+  since a legitimate statement grows with the data.
+
+The freshness line judges the data's age. `UltimaCorrida` carries `leida_en`, the database's `now()`, and when "data
+up to" is more than two days before today in Madrid the line on `/` and `/cobertura` ends `Datos al día hasta el
+2026-11-10, hace 4 días: más atrasados de lo que deja la corrida diaria.` After the 09:00 run "data up to" is
+yesterday, so one missed or failed run turns the line at the next midnight, about 39 h after the last `al_dia` run.
+
+No projection event carries an exception's message. `proyeccion.ventana_fallida` lost `error` (its class is in
+`motivo`), and `proyeccion.rango` and `proyeccion.parada` lost `motivos_de_fallo`, which repeated the same message.
+The summary the commands print and the run reads keeps it. `cola.trabajo` and `barrido.dia` keep their `error`, the
+text their row stores; whether they should carry the class only is the owner's call (DT2d-13).
+
+How it was built. Four tasks, each by a Sonnet implementer and a reviewer (Sonnet for the events, the line and the
+container bounds; Opus for the wrapper). The reviews found five things worth fixing:
+
+- Task 2's page-test edit had been lost to a hook error, so a test would have failed from 2026-11-15 on.
+- The pg_dump timer started outside its `try`.
+- Nothing pinned that the copy's databases inherit the session bounds.
+- The wrapper's review found nine more: an untested once-guard against a second signal, an untested `pkill` of the
+  client's children, the missing `ExitTimeOut`, no closing log line on a stop, a notice that spoke of seconds where
+  the bound counts awake steps, a hung `docker inspect` reported as an unhealthy 5433, two races that gave a false
+  "may still run", a step-count test that could flake, and a nine-digit overflow.
+
+All were fixed. A final review on Opus read `7474829...db9ca3b` against the design and the standards and found no
+blocker. It found one claim to fix: the notices and four documents said a stopped run leaves no row, which is false
+once it is publishing, since the row is written just before. It also found five nits: the lock a mid-statement
+session keeps, what the tools' environment holds, an unmeasured "ten seconds are plenty", the header's word for a
+bad variable, and the catalogue's "no query string" rule missing from DT2d-13's note. All six were fixed in
+wording. It ruled that DT2d-5, DT2d-6, DT2d-13, the unmeasured points and the unnamed test failure stay. Every
+mutation the tasks ran was caught: 5 on the events, 4 on the line, 5 on the container bounds,
+and 17 on the wrapper across its two rounds.
+
+Checked on this Mac's Docker. A copy of the wrapper ran with a shim that put a throwaway
+`ghcr.io/astral-sh/uv:0.11-python3.12-trixie-slim` (`--network none`, a Python that sleeps) in place of
+`boe-tuberia:fijada`, the real `docker inspect` of `boe-agent-db-1` and `caffeinate`, and an `osascript` that recorded
+instead of posting. With `BOE_TUBERIA_PLAZO=8` it stopped the container nine seconds into the run and exited 124; a
+`TERM` sent to the wrapper made it exit 143 one second later. Both times `--rm` removed the container, the marker
+was gone and the notice was recorded. The same image, run by itself, showed that `uv run` as PID 1 passes
+`docker stop`'s `TERM` to Python, which exits 143 in 0.08 s. Nothing touched 5433 or 5434, and no live request was
+sent.
+
+The full offline suite was 5,852 passed on `db9ca3b` and again on `87cf8f1`. Under `-n 10` the wrapper's test file
+failed twice for reasons then fixed (the probe minimum and the wait test) and once more in a test nobody named; the
+review round below closes that.
+
+The lead's review before the merge. It found one blocker and four things to fix, each checked against the code:
+
+- The two `threading.Timer` tests of `db/volcados.py` failed in 2 of 10 sequential runs. `Timer.cancel()` only sets an
+  event, so the thread was still alive a moment after `volcar` returned. `_volcar_en` now joins the timer after
+  cancelling it, and 20 runs in a row pass.
+- DT2d-9 was wrong about the run lock. Killing a client leaves its server backend running the statement, and that
+  session keeps the advisory run lock until the statement ends, so a run stopped mid-statement would have made every
+  later 09:00 run exit 3. The run's sessions now carry `client_connection_check_interval` 10 s: the server polls the
+  client's socket during a statement, sees it is gone, cancels the statement and frees the lock. It acts only when the
+  client has gone; a live session outside the protocol that holds a lock is still the `lock_timeout` case.
+  `tests/comandos/test_tuberia_cliente_muerto.py` kills a real client inside `pg_sleep` with `SIGKILL` and checks the
+  lock is free within 30 s (about 10 s in practice); with the option removed it fails, and a control test shows the lock
+  stays held without it. Design DT2d-9, the `LEEME` and this section now say so.
+- Two timing races in `tests/despliegue/test_mac.py`. The step count of the stop no longer comes from the fake
+  `docker stop`, whose start time varies; the fake `date`, which the wrapper calls the moment the bound runs out,
+  records it. The fake `date`'s hook waits for the file the fake `docker run` writes instead of for time. Mutating
+  `-ge` to `-gt` in the wrapper is still caught. The file passed 10 of 10 runs at `-n 10`, then 5 more with the smoke
+  layer running beside it.
+- Duplicated code: `Montaje.lanzar` shares `correr`'s environment builder; `_campos_del_evento` lives only in
+  `proyeccion.py` and `proyeccion_boe.py` imports it; the wrapper has one integer validator instead of three copies.
+- Wording: a slow stop takes about 243 s with `GRACIA` 60, not 240; the "1 h 20 min" weekly run assumes one second per
+  request and is a floor, since BDNS's latency per page is not measured.
+
+The full offline suite on the final tree: 5,854 passed in 174 s (`uv run pytest -n auto`), 2 more than before, the two
+tests of the lock.
+
+---
+
 ## 103. B6 with RV-3: the day that shrinks and the grant seen under two days. Built 2026-11-14, branch `claude/b6` (cut from `main` `11e951f`)
 
 The owner ordered T1, T2, T3, then this unit. T3 waits on O-11 and O-12, so B6 was built first. Nothing in it

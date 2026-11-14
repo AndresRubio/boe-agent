@@ -2004,10 +2004,11 @@ class TestCuarentenaYReproceso:
             resumen = reprocesar_cuarentena(conn)
 
         assert resumen["fallos"] == 1
-        # El motivo, que el resumen no lleva, queda en el registro.
+        # La clase queda en el registro; el mensaje de la excepción no (T2d).
         [fallida] = eventos.de("proyeccion.ventana_fallida")
         assert fallida["ventana"] == VENTANA and fallida["reprocesando"] is True
         assert fallida["level"] == "ERROR" and fallida["motivo"]
+        assert "error" not in fallida
         assert resumen["ventanas"] == 0
         assert resumen["admitidas"] == 0
         assert resumen["siguen_en_cuarentena"] == 0
@@ -4842,12 +4843,13 @@ class TestRegistroDeEventos:
         assert fallida["fuente"] == "bdns"
         assert fallida["ventana"] == "2026-09-05"
         assert fallida["motivo"] == "LoteVacio"
-        assert fallida["error"]
+        assert "error" not in fallida
 
         (rango,) = eventos.de("proyeccion.rango")
         assert rango["level"] == "WARNING"
         assert rango["fallos"] == 1
         assert rango["ventanas_con_fallo"] == ["2026-09-05"]
+        assert "motivos_de_fallo" not in rango
 
     def test_el_mensaje_de_una_ventana_fallida_se_corta_a_400_caracteres(self, monkeypatch):
         def plan(ventana):
@@ -4855,18 +4857,23 @@ class TestRegistroDeEventos:
 
         _plan_de_ventanas(monkeypatch, plan)
         with capturado() as eventos:
-            proyectar(object(), ENERO, ENERO)
+            resumen = proyectar(object(), ENERO, ENERO)
 
         (fallida,) = eventos.de("proyeccion.ventana_fallida")
         assert fallida["motivo"] == "LoteVacio"
-        assert fallida["error"] == "x" * proyeccion.LARGO_DEL_ERROR
-        assert len(fallida["error"]) == 400
+        assert "error" not in fallida and "x" * 50 not in str(fallida)
+        (rango,) = eventos.de("proyeccion.rango")
+        assert "motivos_de_fallo" not in rango and "x" * 50 not in str(rango)
+        # El mensaje sigue, cortado, en el resumen que devuelve la función.
+        mensaje = resumen["motivos_de_fallo"][ENERO.isoformat()]
+        assert len(mensaje) == proyeccion.LARGO_DEL_ERROR
+        assert mensaje.endswith("x" * 100)
 
     def test_la_cuota_de_cuarentena_del_rango_deja_proyeccion_parada_en_error(self, monkeypatch):
         _plan_de_ventanas(monkeypatch, lambda _v: (4596, 4573))
 
         with capturado() as eventos:
-            with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as parado:
                 proyectar(object(), ENERO, NOCHEVIEJA)
 
         assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == [
@@ -4874,6 +4881,9 @@ class TestRegistroDeEventos:
             "2025-01-02",
         ]
         (parada,) = eventos.de("proyeccion.parada")
+        # El evento no lleva los motivos; el resumen de la excepción sí (T2d).
+        assert "motivos_de_fallo" not in parada
+        assert "motivos_de_fallo" in parado.value.resumen
         assert parada["level"] == "ERROR"
         assert parada["fuente"] == "bdns"
         assert parada["motivo"] == "CuotaDeCuarentenaDeRangoExcedida"

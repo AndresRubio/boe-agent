@@ -1113,8 +1113,9 @@ class TestPersonaFisicaEnL1EsUnAbortoYNuncaUnContador:
 
 class TestSinRedEstructural:
     """**Cero peticiones, nunca**, y medido en vez de prometido. La unidad 4
-    tiene el equivalente para `comandos.proyeccion`; aquí falta menos, porque
-    el camino del BOE no arrastra `fuentes.bdns`."""
+    tiene el equivalente para `comandos.proyeccion`. Desde T2d el camino del BOE
+    carga `comandos.proyeccion` (por `_campos_del_evento`) y con él
+    `fuentes.bdns`, pero ni `httpx` ni la capa de red: lo mide el test de abajo."""
 
     PROHIBIDOS = ("httpx", "boe_agent.red.cliente", "boe_agent.red", "boe_agent.fuentes.boe")
 
@@ -1133,10 +1134,9 @@ class TestSinRedEstructural:
         llega aquí ya ha importado media librería del proyecto por otras
         razones.
 
-        `comandos.proyeccion` tiene este mismo test en `xfail(strict=True)`
-        porque arrastra `httpx` vía `fuentes.bdns`. Aquí **no** hay xfail: si
-        alguien introduce esa dependencia en el camino del BOE, esto se pone en
-        rojo."""
+        `comandos.proyeccion` tiene este mismo test (fue un `xfail(strict=True)`
+        hasta el 2026-10-14). Si alguien introduce `httpx` o la capa de red en
+        el camino del BOE, esto se pone en rojo."""
         import subprocess
         import sys as _sys
 
@@ -3060,11 +3060,12 @@ class TestRegistroDeEventos:
         assert fallida["fuente"] == "boe"
         assert fallida["ventana"] == dias[1]
         assert fallida["motivo"] == "VentanaSinDocumentos"
-        assert fallida["error"] == "no hay anuncios"
+        assert "error" not in fallida
         (rango,) = eventos.de("proyeccion.rango")
         assert rango["level"] == "WARNING"
         assert rango["fallos"] == 1
         assert rango["ventanas_con_fallo"] == [dias[1]]
+        assert "motivos_de_fallo" not in rango
 
     def test_el_mensaje_de_una_ventana_fallida_se_corta_a_400_caracteres(self, monkeypatch):
         dia = "2025-01-02"
@@ -3073,11 +3074,18 @@ class TestRegistroDeEventos:
         )
 
         with capturado() as eventos:
-            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 2), date(2025, 1, 2))
+            resumen = proyeccion_boe.proyectar(
+                _ConexionDePapel(), date(2025, 1, 2), date(2025, 1, 2)
+            )
 
         (fallida,) = eventos.de("proyeccion.ventana_fallida")
-        assert fallida["error"] == "x" * proyeccion_boe.LARGO_DEL_ERROR
-        assert len(fallida["error"]) == 400
+        assert "error" not in fallida and "x" * 50 not in str(fallida)
+        (rango,) = eventos.de("proyeccion.rango")
+        assert "motivos_de_fallo" not in rango and "x" * 50 not in str(rango)
+        # El mensaje sigue, cortado, en el resumen que devuelve la función.
+        mensaje = resumen["motivos_de_fallo"][dia]
+        assert len(mensaje) == proyeccion_boe.LARGO_DEL_ERROR
+        assert mensaje.endswith("x" * 100)
 
     def test_un_dia_vacio_por_la_fuente_deja_proyeccion_vacia_en_info_y_ningun_fallo(
         self, monkeypatch
@@ -3126,13 +3134,16 @@ class TestRegistroDeEventos:
         )
 
         with capturado() as eventos:
-            with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida):
+            with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as parado:
                 proyeccion_boe.proyectar(
                     _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
                 )
 
         assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == dias[:2]
         (parada,) = eventos.de("proyeccion.parada")
+        # El evento no lleva los motivos; el resumen de la excepción sí (T2d).
+        assert "motivos_de_fallo" not in parada
+        assert "motivos_de_fallo" in parado.value.resumen
         assert parada["level"] == "ERROR"
         assert parada["fuente"] == "boe"
         assert parada["motivo"] == "CuotaDeCuarentenaDeRangoExcedida"

@@ -36,6 +36,10 @@ from collections.abc import Callable
 from datetime import date
 from typing import NamedTuple, NoReturn
 
+# Un auxiliar puro de `comandos.proyeccion`, privado: se importa en vez de copiarse, porque dos
+# copias de la regla que deja el mensaje de un fallo fuera de un evento divergen (el mismo trato
+# que `barrido_boe` da a los de `barrido`). Importar `proyeccion` no carga `httpx`.
+from boe_agent.comandos.proyeccion import _campos_del_evento
 from boe_agent.db import contratos as db_contratos
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe
@@ -50,7 +54,7 @@ from boe_agent.parseo.concesiones import PersonaFisicaEnL1
 log = logging.getLogger("boe_agent.comandos.proyeccion_boe")  # no `__name__`: bajo `python -m` vale `__main__`
 
 #: Hasta dónde se copia el mensaje de un fallo de ventana en su evento, el mismo
-#: tope que `proyeccion.LARGO_DEL_ERROR` (sin importar el comando de BDNS por él).
+#: tope que `proyeccion.LARGO_DEL_ERROR`.
 LARGO_DEL_ERROR = 400
 
 #: La cuota de cuarentena de RANGO del BOE: perder una de cada cuatro
@@ -846,8 +850,7 @@ def proyectar(
             # aquí un mensaje de psycopg.
             resumen["motivos_de_fallo"][ventana] = describir(exc)[:LARGO_DEL_ERROR]
             log.error("proyeccion.ventana_fallida", extra={"campos": {
-                "fuente": "boe", "ventana": ventana, "motivo": type(exc).__name__,
-                "error": str(exc)[:LARGO_DEL_ERROR]}})
+                "fuente": "boe", "ventana": ventana, "motivo": type(exc).__name__}})
             continue
 
         resumen["ventanas"] += 1
@@ -899,12 +902,13 @@ def proyectar(
             parada.resumen = _parte_parcial(resumen)
             log.error("proyeccion.parada", extra={"campos": {
                 "fuente": "boe", "motivo": type(parada).__name__, "ventana": ventana,
-                **parada.resumen}})
+                **_campos_del_evento(parada.resumen)}})
             raise
 
     log.log(logging.WARNING if resumen["fallos"] else logging.INFO, "proyeccion.rango",
             extra={"campos": {"fuente": "boe", "desde": desde.isoformat(),
-                              "hasta": hasta.isoformat(), **resumen}})
+                              "hasta": hasta.isoformat(),
+                              **_campos_del_evento(resumen)}})
     return resumen
 
 

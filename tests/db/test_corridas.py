@@ -251,9 +251,12 @@ def test_ultima_corrida_es_la_de_id_mayor_y_al_dia_hasta_viene_de_la_al_dia_mas_
     _registrar(conn, _corrida(hoy=date(2026, 11, 14), resultado=corridas.INCOMPLETA))
     (acabada_en,) = conn.execute(
         "SELECT acabada_en FROM corrida ORDER BY id DESC LIMIT 1").fetchone()
+    (ahora,) = conn.execute("SELECT now()").fetchone()
     ultima = corridas.ultima_corrida(conn)
     assert ultima == corridas.UltimaCorrida(
-        acabada_en=acabada_en, resultado=corridas.INCOMPLETA, al_dia_hasta=date(2026, 11, 12))
+        acabada_en=acabada_en, resultado=corridas.INCOMPLETA, al_dia_hasta=date(2026, 11, 12),
+        leida_en=ahora)
+    assert ultima.leida_en != ultima.acabada_en      # es el reloj de ahora, no el de la fila
 
 
 def test_ultima_corrida_sin_ninguna_al_dia(conexion_migrada):

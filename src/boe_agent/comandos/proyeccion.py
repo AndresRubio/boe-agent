@@ -1159,6 +1159,16 @@ def _parte_parcial(resumen: dict) -> dict:
     return parte
 
 
+def _campos_del_evento(resumen: dict) -> dict:
+    """Los campos de un resumen para un evento: todos menos `motivos_de_fallo`.
+
+    Por qué: ese dict lleva el mensaje de cada excepción, y un mensaje puede
+    traer texto de la fuente. El evento dice la clase (`motivo`) y las ventanas
+    (`ventanas_con_fallo`); el mensaje queda en el resumen que el comando
+    imprime. No toca `resumen`."""
+    return {k: v for k, v in resumen.items() if k != "motivos_de_fallo"}
+
+
 def proyectar(
     conn: psycopg.Connection,
     desde: date,
@@ -1210,10 +1220,9 @@ def proyectar(
             # `except` sólo atrapa `ErrorIngesta`, nunca un `psycopg.Error`, así
             # que `describir` no copia aquí un mensaje de psycopg.
             resumen["motivos_de_fallo"][ventana] = describir(exc)[:LARGO_DEL_ERROR]
-            # El motivo va al resumen y aquí, con la misma longitud.
+            # El mensaje va sólo al resumen; aquí queda la clase (T2d).
             log.error("proyeccion.ventana_fallida", extra={"campos": {
-                "fuente": "bdns", "ventana": ventana, "motivo": type(exc).__name__,
-                "error": str(exc)[:LARGO_DEL_ERROR]}})
+                "fuente": "bdns", "ventana": ventana, "motivo": type(exc).__name__}})
             continue
         resumen["ventanas"] += 1
         proyectadas.append(ventana)
@@ -1251,12 +1260,13 @@ def proyectar(
             excedida.resumen = _parte_parcial(resumen)
             log.error("proyeccion.parada", extra={"campos": {
                 "fuente": "bdns", "motivo": type(excedida).__name__, "ventana": ventana,
-                **excedida.resumen}})
+                **_campos_del_evento(excedida.resumen)}})
             raise
 
     log.log(logging.WARNING if resumen["fallos"] else logging.INFO, "proyeccion.rango",
             extra={"campos": {"fuente": "bdns", "desde": desde.isoformat(),
-                              "hasta": hasta.isoformat(), **resumen}})
+                              "hasta": hasta.isoformat(),
+                              **_campos_del_evento(resumen)}})
     return resumen
 
 
@@ -1328,7 +1338,7 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
             resumen["fallos"] += 1
             log.error("proyeccion.ventana_fallida", extra={"campos": {
                 "fuente": "bdns", "ventana": v, "motivo": type(exc).__name__,
-                "error": str(exc)[:LARGO_DEL_ERROR], "reprocesando": True}})
+                "reprocesando": True}})
             continue
 
         resumen["reabiertas"] += resultado.reabiertas

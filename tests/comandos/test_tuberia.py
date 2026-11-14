@@ -39,7 +39,7 @@ import httpx
 import psycopg
 import pytest
 
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from tests.apoyo import servidor_concesiones
 from tests.apoyo.base_demo import ROLES_SQL
@@ -75,6 +75,7 @@ from boe_agent.db import cerrojo, corridas, volcados
 from boe_agent.db import cola as db_cola
 from boe_agent.db import convocantes as db_convocantes
 from boe_agent.db import documentos_integros, paginas_redactadas
+from boe_agent.db.conexion import conectar
 from boe_agent.db import entidades as db_entidades
 from boe_agent.db import organos as db_organos
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, EstadoDelEsquema, aplicar
@@ -1926,14 +1927,43 @@ def test_configuracion_rechaza_un_directorio_de_datos_que_no_existe(tmp_path):
         tuberia.configuracion(entorno)
     entorno[tuberia.VARIABLE_DATOS] = str(tmp_path)
     leida = tuberia.configuracion(entorno)
-    assert leida == tuberia.Configuracion(
-        imagen="abc1234", datos=tmp_path, dsn="postgresql://x:clave-de-5433@127.0.0.1:1/x",
-        dsn_copia="postgresql://y:clave-de-5434@127.0.0.1:2/postgres",
-        maquina=corridas.MAQUINA_MAC,
-    )
+    assert (leida.imagen, leida.datos, leida.maquina) == ("abc1234", tmp_path, corridas.MAQUINA_MAC)
+    # Cada DSN sale con los plazos de sesión (`tests/comandos/test_tuberia_configuracion.py`).
+    for salido, original in (
+        (leida.dsn, "postgresql://x:clave-de-5433@127.0.0.1:1/x"),
+        (leida.dsn_copia, "postgresql://y:clave-de-5434@127.0.0.1:2/postgres"),
+    ):
+        assert conninfo_to_dict(salido) == conninfo_to_dict(make_conninfo(
+            original,
+            connect_timeout=tuberia.PLAZO_DE_CONEXION,
+            options=(
+                f"-c lock_timeout={tuberia.PLAZO_DE_BLOQUEO} "
+                f"-c client_connection_check_interval={tuberia.INTERVALO_DE_COMPROBACION}"
+            ),
+        ))
     assert "clave-de-5433" not in repr(leida) and "clave-de-5434" not in repr(leida)
     with pytest.raises(tuberia.ConfiguracionIncompleta, match="BOE_AGENT_DSN"):
         tuberia.configuracion({**entorno, "BOE_AGENT_DSN": "  "})
+
+
+def test_una_conexion_de_la_corrida_arranca_con_sus_plazos_y_sin_jit(dsn_contenedor, tmp_path):
+    # El DSN que sale de `configuracion` lo abre `conectar`, como cada sesión de la corrida:
+    # las `options` de uno y las del otro llegan juntas al servidor.
+    leida = tuberia.configuracion({
+        "BOE_AGENT_DSN": dsn_contenedor,
+        tuberia.VARIABLE_IMAGEN: "abc1234",
+        tuberia.VARIABLE_DATOS: str(tmp_path),
+        tuberia.VARIABLE_COPIA: dsn_contenedor,
+    })
+
+    for dsn in (leida.dsn, leida.dsn_copia):
+        conn = conectar(dsn)
+        try:
+            assert conn.execute("SHOW lock_timeout").fetchone() == ("5min",)
+            assert conn.execute("SHOW client_connection_check_interval").fetchone() == ("10s",)
+            assert conn.execute("SHOW jit").fetchone() == ("off",)
+        finally:
+            conn.close()
 
 
 def test_informe_salida():

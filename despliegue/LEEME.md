@@ -289,8 +289,8 @@ rm ~/Library/LaunchAgents/es.boe-agent.tuberia.plist
 ```
 
 Una primera corrida a voluntad, sin esperar a las 09:00: `launchctl kickstart -k gui/$UID/es.boe-agent.tuberia`
-(`-k` manda una señal al envoltorio que esté corriendo; no está comprobado que el contenedor se pare
-con él, y uno que siga en marcha hace fallar la corrida nueva por el nombre `boe-tuberia`).
+(`-k` manda TERM al envoltorio que esté corriendo, y desde T2d el envoltorio para su contenedor con
+`docker stop` antes de salir con 143; ver *Cuando una corrida no acaba*).
 
 ### Dónde queda cada cosa
 
@@ -306,8 +306,58 @@ con él, y uno que siga en marcha hace fallar la corrida nueva por el nombre `bo
 El envoltorio sale con el código del contenedor (0 al día, 1 cualquier otro resultado salvo el rechazo, o un `al_dia` cuya reparación o publicación falló, 2 rechazo por
 esquema o variable ausente, 3 otra orden tenía el cerrojo) o con 69 si se niega a correr (fichero de
 entorno ausente o con otro modo, Docker o la base 5433 no listos tras `BOE_TUBERIA_ESPERA` segundos,
-300 por defecto). Las notificaciones del 2, del 3 y la de otro código sin aviso nombran el código; las del 69 dicen el motivo, sin el número. Una carga a mano de `carga-de-meses.md` que
+300 por defecto, o una de sus variables numéricas no es un entero válido), con 124 si la corrida
+pasó su plazo y el envoltorio la paró, o con 128 más el número de la señal (143 para TERM, 130 para
+INT, 129 para HUP) si al envoltorio le llegó una señal y paró el contenedor. Las notificaciones del 2, del 3 y la de otro código sin aviso nombran el código; las del 69 dicen el motivo, sin el número. Una carga a mano de `carga-de-meses.md` que
 tenga el cerrojo hace que la corrida de las 09:00 salga con 3; no espera.
+
+### Cuando una corrida no acaba (T2d)
+
+launchd no arranca otra corrida mientras el envoltorio sigue vivo, así que una corrida colgada pararía
+todas las siguientes sin decir nada. El envoltorio pone plazo a todo lo que llama:
+
+- Cada sonda de la espera (`docker info`, `docker inspect`) lleva lo que queda de `BOE_TUBERIA_ESPERA`,
+  y al menos cinco segundos: un Docker que no contesta acaba en la negativa 69 con su aviso.
+- La corrida lleva `BOE_TUBERIA_PLAZO` pasos de un segundo, 21.600 por defecto, unas 6 horas con el Mac
+  despierto: el envoltorio cuenta pasos y no la hora, así que una noche con la tapa cerrada no gasta el
+  plazo. Una corrida semanal hoy tarda unas 1 h 20 min si cada petición cuesta el segundo que `red/cliente.py`
+  deja entre dos arranques; es un suelo, porque la latencia de BDNS por página no está medida. Seis horas
+  darían unos 5,6 s a cada una de las 3.853 peticiones del re-barrido profundo, y algo menos contando las de
+  las ventanas diarias y el resto del trabajo. Si `corrida.cuentas` enseña una semanal de más de 3 horas,
+  conviene subir el plazo.
+- Cuando el plazo se agota, el envoltorio anota la línea en el registro del día, corre
+  `docker stop -t 60 boe-tuberia` (la corrida recibe TERM y cierra su conexión; una sesión que estaba a mitad
+  de una sentencia guarda el cerrojo hasta que el servidor ve que su cliente se fue, como mucho unos 10 s
+  después, por `client_connection_check_interval`; a los 60 s Docker la mata), mata su propio cliente si sigue
+  vivo, publica un aviso y sale con 124.
+  `BOE_TUBERIA_GRACIA` cambia esos 60 s; el plist pone `ExitTimeOut` en 300 para que un `bootout` o un
+  `kickstart -k` dejen terminar esa parada, y una `GRACIA` mayor pide subirlo también.
+- Si Docker tampoco contesta al `docker stop`, el aviso dice que `boe-tuberia` puede seguir corriendo. La
+  corrida siguiente fallará entonces con el código 125 por el nombre del contenedor, con su aviso de cada
+  día, hasta que el dueño lo pare (`docker stop boe-tuberia`). El envoltorio no lo borra solo porque la
+  corrida a mano usa el mismo nombre.
+
+Una corrida parada así no deja su fila en `corrida` si se paró antes de escribirla (la escribe justo antes
+de publicar; una parada durante la publicación la deja escrita). En los dos casos no hace falta nada a mano: la siguiente cobra un
+intento al día que quedó `en_curso`, el cerrojo cae con la sesión (aunque el cliente muriera a mitad de una
+sentencia, como mucho unos 10 s después, por `client_connection_check_interval`), `reparar` deshace un cambio de base de
+5434 a medias, y la proyección lee L0 desde el corte de la última proyección terminada, así que proyecta lo
+que la corrida parada trajo. Sólo la primera corrida de todas no tiene ese corte (paso 5 de *La tubería a
+mano*). Mientras tanto la línea de `/` y `/cobertura` enseña la corrida anterior y, si los datos se quedan
+más de dos días atrás, lo dice.
+
+Dentro del contenedor hay otros dos plazos, para que la corrida misma anote el fallo en su fila: cada
+`pg_dump` y cada `pg_restore` se mata a los 1.800 s (`VolcadoIlegible`, que deja la corrida `fallida` con
+`copia:VolcadoIlegible` si es la copia de seguridad, o un aviso `publicacion:...` si es la publicación), y
+las sesiones de la corrida esperan un bloqueo como mucho 5 minutos (`lock_timeout`): un `psql` olvidado con
+una transacción abierta acaba en un paso fallido con `LockNotAvailable`, no en una corrida colgada.
+
+Las sesiones llevan además `client_connection_check_interval` de 10 s. Matar al cliente de una sentencia
+larga no para la sentencia: el servidor la sigue ejecutando, y su sesión guarda el cerrojo de corrida hasta
+que acaba, con lo que cada corrida siguiente saldría con 3. Con esa opción el servidor mira el cliente cada
+10 s durante una sentencia, ve que se fue, la cancela y suelta el cerrojo. Sólo actúa cuando el cliente se
+fue: una sesión ajena a la corrida que tiene un bloqueo (el `psql` olvidado) sigue siendo el caso del
+`lock_timeout`.
 
 `BOE_TUBERIA_RUTAS_DOCKER` es la lista, separada por `:`, donde el envoltorio busca `docker` además
 del `PATH` de launchd (`/usr/bin:/bin:/usr/sbin:/sbin`). Por defecto
