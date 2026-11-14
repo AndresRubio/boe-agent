@@ -787,6 +787,16 @@ def _parte_parcial(resumen: dict) -> dict:
     return parte
 
 
+def _campos_del_evento(resumen: dict) -> dict:
+    """Los campos de un resumen para un evento: todos menos `motivos_de_fallo`.
+
+    Por qué: ese dict lleva el mensaje de cada excepción, y un mensaje puede
+    traer texto de la fuente. El evento dice la clase (`motivo`) y las ventanas
+    (`ventanas_con_fallo`); el mensaje queda en el resumen que el comando
+    imprime. No toca `resumen`."""
+    return {k: v for k, v in resumen.items() if k != "motivos_de_fallo"}
+
+
 def proyectar(
     conn,
     desde: date,
@@ -846,8 +856,7 @@ def proyectar(
             # aquí un mensaje de psycopg.
             resumen["motivos_de_fallo"][ventana] = describir(exc)[:LARGO_DEL_ERROR]
             log.error("proyeccion.ventana_fallida", extra={"campos": {
-                "fuente": "boe", "ventana": ventana, "motivo": type(exc).__name__,
-                "error": str(exc)[:LARGO_DEL_ERROR]}})
+                "fuente": "boe", "ventana": ventana, "motivo": type(exc).__name__}})
             continue
 
         resumen["ventanas"] += 1
@@ -899,12 +908,13 @@ def proyectar(
             parada.resumen = _parte_parcial(resumen)
             log.error("proyeccion.parada", extra={"campos": {
                 "fuente": "boe", "motivo": type(parada).__name__, "ventana": ventana,
-                **parada.resumen}})
+                **_campos_del_evento(parada.resumen)}})
             raise
 
     log.log(logging.WARNING if resumen["fallos"] else logging.INFO, "proyeccion.rango",
             extra={"campos": {"fuente": "boe", "desde": desde.isoformat(),
-                              "hasta": hasta.isoformat(), **resumen}})
+                              "hasta": hasta.isoformat(),
+                              **_campos_del_evento(resumen)}})
     return resumen
 
 
