@@ -263,8 +263,14 @@ newest L0 page:
   so a later burial from our side on the same L0 still meets `VentanaMenguada`. The command
   refuses a cut L1 already reflects (the anchor equals it): there is nothing to accept;
 - if its total is 0, the window projects as empty whatever L0 still holds. Every current version
-  gets its tombstone, and pending quarantine rows close as substituted;
-- otherwise it does not apply, and the command refuses before writing anything.
+  gets its tombstone, and pending quarantine rows close as substituted. A 0 is accepted only when
+  the newest ledger row after the window's newest L0 page says the source answered 0 (`vacia`,
+  or a `fallo` whose cause is `VentanaVacia`), and it expires once a complete ledger observation
+  with records is newer than the acceptance: the source is back, and the day reprojects from L0
+  (its grants return as `nuevas`, a true record that the source took them away and gave them
+  back);
+- otherwise it does not apply, and the command refuses before writing anything. It also refuses
+  a total that the newest ledger row with a total after the cut contradicts.
 
 Once L0 moves (a later walk writes newer pages), the acceptance no longer applies and the cut
 speaks again.
@@ -285,10 +291,14 @@ projection asks which copy is newer:
   cut, one call per distinct B;
 - if B's cut holds the id and its page was fetched at the same instant as A's copy or later,
   A's copy is stale: the id counts as `desplazada` and nothing is written for it;
-- if B's cut cannot be read (no observation, or it does not reconcile), L1 stays as it is and
-  the id counts as `desplazada` too. The current version was written from a copy that was
-  readable then, and the older copy must not move it back from unchanged L0. *(Changed
-  2026-11-14 after the lead's review; it used to let A's copy win.)*
+- if B's cut cannot be read (no observation, or it does not reconcile), L0 cannot say which
+  copy is newer, so the window waits. `guardar_concesiones` raises `DiaAjenoIlegible` before
+  writing anything, the window is a failed one with that reason, and the pipeline keeps it in
+  `sin_proyectar` until B reads again. L1 stays as it is. *(Changed twice on 2026-11-14. It
+  first let A's copy win, and the lead's review showed a stale copy moving a grant back from
+  unchanged L0. Counting the id as `desplazada` and committing A then lost a grant in the
+  adversarial review: B's later tombstone closed it while the window that held its newer copy
+  had already left `sin_proyectar`.)*
 - otherwise A's copy is the newer word of the source, and the id goes through `_planificar`
   as today (a `corregida` that moves it to A).
 
@@ -452,7 +462,9 @@ earlier one's signatures):
 | `merma_aceptada` applies only while newer than L0's newest page, and only for the cut's total or 0 | a person's old decision overriding what the source said since, or accepting a total nobody saw |
 | an acceptance of the cut's total is spent by the projection that applies it | a person's acceptance switching the guards off for later projections of the same L0 |
 | `desplazada` on `>=` | a stale copy, or a tie, rewriting the current version |
-| `observaciones_de` returns `None` on an unreadable cut, and L1 stays | an older copy moving a grant back from unchanged L0 |
+| `DiaAjenoIlegible` when the other day's cut cannot be read | an older copy moving a grant back from unchanged L0, or a grant lost when the other day is tombstoned later |
+| a 0 accepted only after the source answered 0, and expiring with the next complete observation with records | a typo wiping a day for good, or a day that recovered staying empty in L1 |
+| an acceptance refused when a newer ledger total contradicts it | a person burying what the source has already given back |
 | `pagina * page_size < total_elements` for the newest observation | a cut that reconciles by coincidence around a newest page beyond its own end |
 | `recorte_l0.cuadra` in `0043` | an unreconciled window reading as reflected |
 
@@ -533,10 +545,17 @@ costs a code change, and for Q5, Q7 and Q8 a new migration once `0043` and `0044
 7. Q7. The anchor is stored in `recorte_proyectado`, and windows projected before the unit fall
    back to `total_anterior` until their next projection (DB6-11). Alternative: backfill the
    table from L0 in the migration.
-8. Q8. A person's acceptance is a row in `merma_aceptada` that holds while L0 does not move
-   (DB6-12). Alternative: a flag that switches the guards off for one run, leaving no record.
-9. Q9. When the other day's cut cannot be read, a grant seen under two days keeps its current
-   version (§2.4). Alternative: let the copy that can be read win, as the unit first did.
+8. Q8. A person's acceptance is a row in `merma_aceptada`. At the cut's total it is spent by the
+   projection that applies it; at 0 it needs the source to have answered 0 and lasts until a
+   complete observation with records (DB6-12). Alternative: a flag that switches the guards off
+   for one run, leaving no record.
+9. Q9. When the other day's cut cannot be read, a window that holds a copy of a grant seen under
+   two days waits (`DiaAjenoIlegible`) and L1 stays as it is (§2.4). Alternative: let the copy
+   that can be read win, as the unit first did.
+10. Q10. The bound counts natural persons with organisations, since the ledger and L0's totals do.
+   A drop in persons opens a bound an organisation burial could use, and a mixed day waits for a
+   person. Alternative: rebuild the anchor's cut from L0 (it is append-only) and bound by the ids
+   it held that the current cut lacks; exact, and a reading of the whole old cut per shrink.
 
 ## 10. Provenance
 

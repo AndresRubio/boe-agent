@@ -96,7 +96,7 @@ The confirmation lets the tombstones through, all or none, only when they are no
 records the source dropped since L1 was last projected, so a shrink that comes with additions,
 or a parser fault burying more, stays refused. A person who checked the source accepts it for
 one day with `proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo"`: `TOTAL` is the cut's total,
-or 0 for a day the source now declares empty. After accepting a 0, `cola reabrir bdns AAAA-MM-DD
+or 0 for a day the source now declares empty (refused unless the ledger shows the source answered 0). After accepting a 0, `cola reabrir bdns AAAA-MM-DD
 AAAA-MM-DD` clears the day's dead letter (`2026-11-14-unidad-b6-dia-menguante-design.md` §2.2,
 §2.3).
 
@@ -302,6 +302,17 @@ Over every loaded day, `proyeccion 2025-01-01 2026-11-09` printed 678 windows, 1
 `sin_cambios`, 31 `desplazadas` and 708 `cuarentenados`. `concesion` kept its 1,484,128 versions.
 The run wrote one `recorte_proyectado` row for each of the 673 windows L0 holds, once: a second
 run wrote none. Before unit B6 the same projection wrote two false `corregida` per re-dated grant.
+
+Run that full projection once, right after the migrations:
+
+```bash
+proyeccion 2025-01-01 $AYER
+```
+
+It writes nothing to L1 where L0 did not move, and it records each window's anchor. Without it,
+a window the pipeline never touched meets its first shrink with no anchor, falls back to the
+previous L0 total, and a shrink that partly recovers before it is confirmed waits for a person
+(design §2.2, DB6-11).
 
 After the migrations, `v_cobertura` gives the same rows as before except the population text of
 `ventanas de L0 sin reflejo en L1`, which still reads 27/673. Those 27 are the days with a stale

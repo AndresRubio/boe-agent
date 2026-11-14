@@ -133,8 +133,8 @@ updates this section together with its `PROGRESS.md` section.
   held by its newer L0 copy, and the older copy counts as `desplazada` and writes nothing.
   Migration `0043` makes `v_cobertura` read the same cut, and `0044` stores the last projected cut
   of each window and the acceptances. On 5433 no day was stuck, and 31 grants sit under two days
-  in 27 windows, which are the 27 of `ventanas de L0 sin reflejo en L1`. Its nine owner questions
-  were answered by default (`pendientes.md`, B6-Q1 to B6-Q9).
+  in 27 windows, which are the 27 of `ventanas de L0 sin reflejo en L1`. Its ten owner questions
+  were answered by default (`pendientes.md`, B6-Q1 to B6-Q10).
 - What waits, and every open owner decision: [`pendientes.md`](pendientes.md), the one
   register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;

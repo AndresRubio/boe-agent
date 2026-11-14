@@ -26,7 +26,7 @@ commit. Nothing else in the repository is the list: the "Open for the owner" sub
 | O-15 | **The visitor's question in the production log.** `chat.pregunta` keeps the typed question and the model's SQL, masked: a natural person's NIF since G1, and an email, a Spanish phone number or an IBAN since §88. A personal name typed into a question stays as typed, because no pattern tells it from the organisation names the questions are full of. Whether a name-recognition model such as Presidio would blank those too is unmeasured, since none was run here. With §87 the line can reach CloudWatch, kept 90 days. Keep the text as it is now, or log only its length and a hash on AWS. (Claude's pick: keep it while only the owner's SSM tunnel reaches the demo, since the text is what shows what people ask; look again if the demo is ever opened to the public.) | [registro design](2026-10-20-registro-design.md) §2; PROGRESS §88 |
 | O-16 | **Whether `PROGRESS.md` merges with `merge=union`.** Two parallel units still conflict where each inserts its section above the newest one. Union takes those conflicts to 0 with every new section whole, in a replay of the three merges of 2026-11-04. The price: sections can land out of order (§91 below §88), and both sides of a real edit to one line stay without a conflict. | PROGRESS §92 |
 | O-17 | **Whether a docs-only push skips the suite on CI.** 4 of the 17 updates of `origin/main` up to `57a49d0` in the owner's clone changed only docs and still ran the whole suite (`git reflog show origin/main`, then `git diff --name-only` between neighbours; a fetch step can hold several pushes). `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` ran 167 tests in 0.49 s on 2026-11-05, and they include every test that opens a doc except one. A search of `tests/`, `src/` and `despliegue/aws/tests/` for `.md"` and `"docs"` finds two tests outside `tests/guardas` that open a doc: `test_puntos_de_entrada.py`, which that command runs, and `despliegue/aws/tests/test_compose.py`, which reads `despliegue/aws/LEEME.md` and runs only in the `aws` job. If the skip covers that job, a docs-only push can break that test with no run to show it. The price: `pruebas.md` says CI runs the full suite on every pull request and every push to `main`, and that sentence would have to change. | PROGRESS §93, §94 |
-| O-18 | **Apply `0042`, `0043` and `0044` on 5433**, after unit B6 merges. The first writing command applies the three; `carga-de-meses.md` (*Applying `0042`, `0043` and `0044`*) gives the command, `proyeccion 2025-01-08 2025-01-08`, and what it prints on a clone of 5433's data. Then the three lines go into `CONGELADAS`. | [design B6](2026-11-14-unidad-b6-dia-menguante-design.md) §7; `PROGRESS.md` §103 |
+| O-18 | **Apply `0042`, `0043` and `0044` on 5433**, after unit B6 merges. The first writing command applies the three; `carga-de-meses.md` (*Applying `0042`, `0043` and `0044`*) gives the command, `proyeccion 2025-01-08 2025-01-08`, then one `proyeccion` over every loaded day to anchor each window, and what both print on a clone of 5433's data. Then the three lines go into `CONGELADAS`. | [design B6](2026-11-14-unidad-b6-dia-menguante-design.md) §7; `PROGRESS.md` §103 |
 
 ## 2. The review of 2026-10-15: spec gaps, for the owner to rank (A)
 
@@ -136,7 +136,9 @@ overturned before anything runs on 5433; the design's §9 gives the alternatives
   (lapida, then nueva). Alternative: search every window before each tombstone (12.5 s for all of
   L0).
 - B6-Q4. A day BDNS declares empty after holding grants is applied only when a person accepts a 0
-  for it. Alternative: let L0 store an empty observation and apply the automatic rule.
+  for it, which needs the ledger to show the source answered 0, and which expires once the source
+  is seen again with records. Alternative: let L0 store an empty observation and apply the
+  automatic rule.
 - B6-Q5. In `0043` an unreconciled window counts as unreflected. Alternative: leave it out of the
   figure.
 - B6-Q6. `AGENTS.md`'s empty-batch rule gains one clause for the BDNS exception and points to
@@ -145,10 +147,15 @@ overturned before anything runs on 5433; the design's §9 gives the alternatives
   a window projected before the unit falls back to the previous L0 total until its next
   projection. Alternative: backfill the table from L0 in the migration.
 - B6-Q8. A person's acceptance is a row in `merma_aceptada`, valid while newer than the day's
-  newest L0 page; at the cut's total it is spent by the projection that applies it, at 0 it holds
-  until L0 moves. Alternative: a one-run flag that switches the guards off and leaves no record.
-- B6-Q9. When the other day's cut cannot be read, a grant seen under two days keeps its current
-  version. Alternative: let the copy that can be read win, as the unit first did.
+  newest L0 page, and refused when a newer ledger total contradicts it. At the cut's total it is
+  spent by the projection that applies it; at 0 it lasts until a complete observation with
+  records. Alternative: a one-run flag that switches the guards off and leaves no record.
+- B6-Q9. When the other day's cut cannot be read, a window holding a copy of a grant seen under
+  two days waits in `sin_proyectar` (`DiaAjenoIlegible`) and L1 stays as it is. Alternative: let
+  the copy that can be read win, as the unit first did.
+- B6-Q10. The bound counts natural persons with organisations, as the totals do, so a drop in
+  persons opens room an organisation burial could use, and a mixed day waits for a person.
+  Alternative: bound by the ids the anchor's cut held that the current cut lacks, rebuilt from L0.
 
 ## 4. Older open decisions
 
@@ -196,7 +203,7 @@ demo and waits for O-11 and O-12; the owner starts and watches the first AWS run
 shrinking day, and RV-3 share the unit after T3. *(2026-11-14: built before T3, since T3 waits on
 O-11 and O-12, as unit B6 (`PROGRESS.md` §103, [design](2026-11-14-unidad-b6-dia-menguante-design.md)) on
 branch `claude/b6`, not merged. It adds `0043` and `0044`, which the owner applies with `0042`
-(O-18). Its nine questions were answered by default; they are B6-Q1 to B6-Q9 in §3.)*
+(O-18). Its ten questions were answered by default; they are B6-Q1 to B6-Q10 in §3.)*
 
 T1a, the client and the queue, was built on 2026-11-12 (`PROGRESS.md` §96) and merged into `main` as pull
 request 2 the same day. T1b, the session lock, the stated address and the readers, was built on 2026-11-12

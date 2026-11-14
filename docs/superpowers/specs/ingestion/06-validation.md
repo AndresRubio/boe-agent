@@ -129,7 +129,9 @@ L1 holds, is applied in two cases, all or nothing:
   written. A `fallo` row neither confirms nor blocks;
 - a person who checked the source accepted it with
   `proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo"`, at the cut's total (used
-  once) or at 0 (the day projects empty while L0 does not move).
+  once, and refused if a newer ledger total contradicts it) or at 0. A 0 is accepted
+  only after the ledger shows the source answered 0, and it expires once a complete
+  observation with records is newer than it.
 
 Without either, the batch is still refused. A day the source declares at
 `totalElements: 0` is never applied automatically.
