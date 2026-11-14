@@ -925,8 +925,9 @@ class Declaracion(NamedTuple):
     páginas y el total que declaraba la observación anterior. Ver
     `declaracion_vigente`.
 
-    `total_anterior` es el `total_elements` de la observación más nueva de la
-    ventana anterior al recorte, o `None` si el recorte es la primera.
+    `total_anterior` es el `total_elements` de una sola observación de esta
+    misma ventana: la más nueva de las que se hicieron antes que la página más
+    vieja del recorte. `None` si no hay ninguna.
 
     Por qué las tres cifras juntas: la proyección confirma una merma cuando la
     fuente declara el mismo total en dos observaciones separadas por un tiempo

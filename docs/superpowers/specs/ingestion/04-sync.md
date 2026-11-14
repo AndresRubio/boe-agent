@@ -97,6 +97,14 @@ losing 4,105 in two days, it will happen.
 > how to publish them was settled the same day by `migraciones/0022_retiradas.sql`: two
 > `v_cobertura` companions per libro, `registros retirados` and `dinero retirado`, over
 > everything ever seen, without claiming to tell the two apart.*
+>
+> *2026-11-14, unit B6 ([design](../2026-11-14-unidad-b6-dia-menguante-design.md)): a shrinking
+> day closes again. A day that loses a whole page reconciles, because the current cut ends
+> where the newest observation's declared total ends (§2.1). A shrink that would bury more than
+> a fifth of what L1 holds, or leave an empty batch, waits one run: it is applied once a later
+> probe, at least 12 h after the walk, finds the same smaller total (§2.2). A day that drops to
+> `totalElements: 0` stays a dead letter for a person (§2.3). A re-dated grant is held by the
+> newer of its two L0 copies (§2.4).*
 
 ## Pagination
 
