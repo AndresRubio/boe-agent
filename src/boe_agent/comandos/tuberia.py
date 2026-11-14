@@ -72,6 +72,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 # Un comando importa aquí a otros, como `cola` importa a los barridos:
 # `AGENTS.md` prohíbe que alguien de DEBAJO importe `comandos/`, no que un
@@ -131,6 +132,22 @@ VARIABLE_COPIA = "BOE_TUBERIA_DSN_COPIA"
 #: El fichero de `VARIABLE_DATOS` que el envoltorio publica como notificación.
 FICHERO_AVISO = "aviso.txt"
 
+#: Los segundos que una conexión de la corrida espera a que el servidor conteste.
+#: Por qué: sin plazo, `connect` espera lo que tarde el sistema operativo en rendirse, y
+#: una corrida sin nadie delante se quedaría ahí hasta que el envoltorio la parase y sin
+#: dejar fila (diseño T2 §13.2 punto 3, DT2d-9). Diez segundos sobran para un servidor
+#: en la misma máquina o en la red local.
+PLAZO_DE_CONEXION = 10
+
+#: Lo que una sesión de la corrida espera un bloqueo de otra antes de fallar con
+#: `LockNotAvailable` (SQLSTATE 55P03). Por qué: bajo el cerrojo de corrida no compite
+#: ningún escritor, así que esperar un bloqueo es que una sesión ajena al protocolo (un
+#: `psql` con una transacción abierta) lo tiene, y es mejor un paso fallido con su fila
+#: que una corrida parada por el envoltorio sin ella. Por qué no un `statement_timeout`:
+#: una sentencia legítima crece con los datos (`entidades` pasó de 74 a 99,2 s) y cualquier
+#: tope habría que reajustarlo (DT2d-9).
+PLAZO_DE_BLOQUEO = "5min"
+
 #: Los días que el re-barrido diario de BDNS vuelve a pedir, ayer incluido
 #: (diseño T1 §2.3): BDNS registra concesiones con meses de retraso.
 DIAS_DEL_REBARRIDO = 120
@@ -181,6 +198,31 @@ class ConfiguracionIncompleta(Exception):
     la rechaza con 2 antes de conectar (diseño T2 §11, punto 4)."""
 
 
+def _con_plazos_de_sesion(variable: str, dsn: str, entorno: Mapping[str, str]) -> str:
+    """`dsn` con `PLAZO_DE_CONEXION` y `PLAZO_DE_BLOQUEO` puestos, para que los herede cada sesión.
+
+    El `connect_timeout` que el DSN ya traiga se queda: el dueño lo escribió a propósito.
+    El `lock_timeout` va como opción de sesión (`-c lock_timeout=...`) detrás de las
+    `options` del DSN, o de `PGOPTIONS` si el DSN no trae ninguna: `conectar` lee `PGOPTIONS`
+    sólo cuando el DSN no trae `options`, y al ponérselas aquí taparía las de la variable.
+    Postgres aplica la última de un mismo ajuste, así que el nuestro gana al de las
+    anteriores. `conectar` añade después su `-c jit=off`. Las herramientas
+    (`volcados.entorno`) sólo reciben las cinco variables `PG*`, no estas opciones.
+
+    Lanza `ConfiguracionIncompleta` nombrando `variable` si `dsn` no se puede leer, sin
+    repetir su texto."""
+    try:
+        partes = conninfo_to_dict(dsn)
+    except psycopg.ProgrammingError:
+        raise ConfiguracionIncompleta(f"{variable} no es un DSN que se pueda leer") from None
+    propias = partes.get("options") or entorno.get("PGOPTIONS", "")
+    nuestra = f"-c lock_timeout={PLAZO_DE_BLOQUEO}"
+    ajustes: dict[str, str | int] = {"options": f"{propias} {nuestra}" if propias else nuestra}
+    if "connect_timeout" not in partes:
+        ajustes["connect_timeout"] = PLAZO_DE_CONEXION
+    return make_conninfo(dsn, **ajustes)
+
+
 def configuracion(entorno: Mapping[str, str]) -> Configuracion:
     """La `Configuracion` de `entorno`. Lanza `ConfiguracionIncompleta`
     nombrando la variable que falta o viene vacía, o un `VARIABLE_DATOS` que no
@@ -189,7 +231,10 @@ def configuracion(entorno: Mapping[str, str]) -> Configuracion:
     Por qué `BOE_AGENT_DSN` también: sin ella `conectar` lanzaría `DsnAusente`
     con la salida 1 de cualquier excepción, y una variable que falta es la
     negativa de salida 2 como las otras. El valor de un DSN no se repite en el
-    texto."""
+    texto.
+
+    Los dos DSN salen con los plazos de sesión (`_con_plazos_de_sesion`): cada conexión
+    de la corrida los hereda, y ninguno llega a una línea, a un evento ni a `aviso.txt`."""
     for variable in (VARIABLE_DSN, VARIABLE_IMAGEN, VARIABLE_DATOS, VARIABLE_COPIA):
         if not entorno.get(variable, "").strip():
             raise ConfiguracionIncompleta(f"{variable} no está definida o está vacía")
@@ -199,8 +244,8 @@ def configuracion(entorno: Mapping[str, str]) -> Configuracion:
     return Configuracion(
         imagen=entorno[VARIABLE_IMAGEN].strip(),
         datos=datos,
-        dsn=entorno[VARIABLE_DSN].strip(),
-        dsn_copia=entorno[VARIABLE_COPIA].strip(),
+        dsn=_con_plazos_de_sesion(VARIABLE_DSN, entorno[VARIABLE_DSN].strip(), entorno),
+        dsn_copia=_con_plazos_de_sesion(VARIABLE_COPIA, entorno[VARIABLE_COPIA].strip(), entorno),
     )
 
 

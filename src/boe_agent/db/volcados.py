@@ -37,6 +37,7 @@ import hashlib
 import os
 import subprocess
 import tempfile
+import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -64,6 +65,13 @@ SUFIJO_PARCIAL = ".parcial"
 
 _TROZO = 1 << 20
 
+#: Lo que se deja correr a cada `pg_dump` y a cada `pg_restore`, en segundos: media hora.
+#: Por qué tanto: el respaldo de 5433 más lento medido tardó 88,7 s y la publicación entera
+#: más lenta 279,2 s (`PROGRESS.md` §101), así que 1.800 s son unas veinte veces lo primero
+#: y seis lo segundo (diseño T2 §13.1, DT2d-8). Por qué un plazo y no esperar: una
+#: herramienta colgada sin él deja la corrida sin fila hasta que el envoltorio la para.
+PLAZO_DE_UNA_HERRAMIENTA = 1800
+
 #: Qué variable del entorno del hijo lleva cada parte del DSN.
 _VARIABLES = {
     "host": "PGHOST",
@@ -84,10 +92,12 @@ class Herramientas:
 
     `prefijo` va delante de cada orden (vacío en la imagen; `docker exec -i ...` en las
     pruebas) y `traducir_dsn` lleva el DSN que usa el código al que ven las herramientas
-    (el mismo en la imagen; el del propio contenedor en las pruebas)."""
+    (el mismo en la imagen; el del propio contenedor en las pruebas). `plazo` son los
+    segundos que corre cada `pg_dump` y cada `pg_restore` antes de que se los mate."""
 
     prefijo: tuple[str, ...] = ()
     traducir_dsn: Callable[[str], str] = field(default=_tal_cual)
+    plazo: float = PLAZO_DE_UNA_HERRAMIENTA
 
 
 #: Las herramientas de la imagen: se corren tal cual, con el DSN que se recibe.
@@ -104,12 +114,14 @@ class Volcado:
 
 
 class VolcadoIlegible(Exception):
-    """Un volcado que la lectura entera rechaza, o una herramienta que falló o no llegó a correr.
+    """Un volcado que la lectura entera rechaza, o una herramienta que falló, no llegó a correr o
+    pasó su plazo.
 
     El mensaje nombra el programa y su código de salida, y a lo sumo la última línea de
     lo que escribió por su salida de error si en ella no están ni el DSN ni la clave. Si
     el programa no llegó a correr (falta la herramienta, o no se pudo abrir el volcado),
-    nombra el programa y la clase y el `errno` del error, sin el camino.
+    nombra el programa y la clase y el `errno` del error, sin el camino. Si pasó
+    `Herramientas.plazo` y se lo mató, nombra el programa y el plazo, y nada más.
 
     El mensaje es para quien lee a mano un traceback, y nunca debe llegar a un evento, a
     una fila, a la salida estándar ni a `aviso.txt`: la última línea de la salida de error
@@ -193,7 +205,9 @@ def volcar(
     if sin_privilegios:
         orden.append("--no-privileges")
     try:
-        octetos, suma = _volcar_en(orden, entorno(dsn, herramientas), parcial, _secretos(dsn))
+        octetos, suma = _volcar_en(
+            orden, entorno(dsn, herramientas), parcial, _secretos(dsn), herramientas.plazo
+        )
         comprobar(parcial, herramientas=herramientas)
         os.replace(parcial, destino)
     except OSError as fallo:
@@ -208,9 +222,17 @@ def volcar(
 
 
 def _volcar_en(
-    orden: list[str], entorno_hijo: dict[str, str], parcial: Path, secretos: Sequence[str]
+    orden: list[str],
+    entorno_hijo: dict[str, str],
+    parcial: Path,
+    secretos: Sequence[str],
+    plazo: float,
 ) -> tuple[int, str]:
-    """Corre `orden` y guarda su salida en `parcial`; devuelve los octetos y la suma SHA-256."""
+    """Corre `orden` y guarda su salida en `parcial`; devuelve los octetos y la suma SHA-256.
+
+    Si el programa sigue vivo pasados `plazo` segundos, un temporizador lo mata y se lanza
+    `VolcadoIlegible` con el plazo. Por qué un temporizador: la lectura de su salida está
+    bloqueada mientras el programa calla, y matarlo es lo que cierra la tubería y la libera."""
     suma = hashlib.sha256()
     octetos = 0
     with tempfile.TemporaryFile() as error, parcial.open("wb") as fichero:
@@ -220,6 +242,17 @@ def _volcar_en(
             )
         except OSError as fallo:
             raise _sin_arrancar("pg_dump", fallo) from None
+        vencido = threading.Event()
+
+        def pasar_el_plazo() -> None:
+            # Por qué mirar antes de avisar: un volcado que acaba justo ahora no pasó su plazo.
+            if hijo.poll() is None:
+                vencido.set()
+                hijo.kill()
+
+        temporizador = threading.Timer(plazo, pasar_el_plazo)
+        temporizador.daemon = True
+        temporizador.start()
         try:
             assert hijo.stdout is not None
             while trozo := hijo.stdout.read(_TROZO):
@@ -228,12 +261,15 @@ def _volcar_en(
                 octetos += len(trozo)
             codigo = hijo.wait()
         finally:
+            temporizador.cancel()
             if hijo.poll() is None:
                 hijo.kill()
                 hijo.wait()
             if hijo.stdout is not None:
                 hijo.stdout.close()
         if codigo != 0:
+            if vencido.is_set():
+                raise VolcadoIlegible(f"pg_dump superó su plazo de {plazo:g} s")
             raise _fallo("pg_dump", codigo, error, secretos)
     return octetos, suma.hexdigest()
 
@@ -256,15 +292,24 @@ def _pg_restore(
     """Corre `pg_restore` con `argumentos` y `fichero` por su entrada.
 
     Lanza `VolcadoIlegible` si sale con un código distinto de cero, y también si no llega
-    a correr: falta la herramienta, o `fichero` no se puede abrir."""
+    a correr (falta la herramienta, o `fichero` no se puede abrir) o si pasa
+    `herramientas.plazo`, en cuyo caso `subprocess.run` ya lo mató."""
     orden = [*herramientas.prefijo, "pg_restore", *argumentos]
     try:
         with tempfile.TemporaryFile() as error, fichero.open("rb") as entrada:
             hecho = subprocess.run(
-                orden, stdin=entrada, stdout=subprocess.DEVNULL, stderr=error, env=entorno_hijo
+                orden,
+                stdin=entrada,
+                stdout=subprocess.DEVNULL,
+                stderr=error,
+                env=entorno_hijo,
+                timeout=herramientas.plazo,
             )
             if hecho.returncode != 0:
                 raise _fallo("pg_restore", hecho.returncode, error, secretos)
+    except subprocess.TimeoutExpired:
+        # Por qué sin el texto de la excepción: lleva la línea de órdenes entera.
+        raise VolcadoIlegible(f"pg_restore superó su plazo de {herramientas.plazo:g} s") from None
     except OSError as fallo:
         raise _sin_arrancar("pg_restore", fallo) from None
 
