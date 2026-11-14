@@ -331,10 +331,11 @@ class LoteVacio(ErrorIngesta):
     ventana ya enterrada del todo no sostiene nada, y lanzar para siempre la
     dejaría sin poder reproyectarse nunca.
 
-    **Se rechaza hasta que la merma está confirmada**: si la fuente ha declarado
-    el día más pequeño en dos observaciones separadas por 12 h, el conductor lo
-    dice con `merma_confirmada=True` y el lote vacío pasa al paso de lápidas,
-    que cierra todo lo vigente (diseño B6 §2.2). Sin esa confirmación, sigue
+    **Se rechaza salvo que la merma declarada lo cubra**: si la fuente ha
+    declarado el día más pequeño en dos observaciones separadas por 12 h, el
+    conductor da `lapidas_consentidas` (cuántos registros menos declaró), y un
+    lote vacío sobre una ventana cuyas versiones vigentes no superan esa cifra
+    pasa al paso de lápidas (diseño B6 §2.2). Sobre más versiones, sigue
     rechazándose.
 
     Por qué: un lote vacío creído pone lápida al día entero --el paso de
@@ -369,12 +370,14 @@ class VentanaMenguada(ErrorIngesta):
     Un `id` `corregido` o `reparseado` sobrevive --su versión anterior se
     cerró, pero hay una nueva-- así que sólo cuentan las lápidas.
 
-    **Si la desaparición fuera real**, esta guarda la rechaza mientras la merma
-    no esté confirmada, y bajar `UMBRAL_MERMA` para que quepa un caso no es la
-    salida. La confirmación la da el conductor con `merma_confirmada=True`
-    cuando la fuente ha declarado el día más pequeño en dos observaciones
-    separadas por 12 h (diseño B6 §2.2): entonces la guarda calla y las lápidas
-    se escriben. El conductor lo decide, no este módulo.
+    **Si la desaparición fuera real**, esta guarda la rechaza salvo que la
+    fuente la haya declarado, y bajar `UMBRAL_MERMA` para que quepa un caso no
+    es la salida. El conductor da `lapidas_consentidas` cuando la fuente ha
+    declarado el día más pequeño en dos observaciones separadas por 12 h
+    (diseño B6 §2.2), igual a cuántos registros menos declaró: la guarda calla
+    mientras las lápidas a poner no pasen de esa cifra. Más lápidas que las que
+    la merma declarada explica no vienen de ella y siguen rechazándose. El
+    conductor lo decide, no este módulo.
 
     Por qué: `LoteVacio` mira "¿viene algo?" y `VentanaAjena` "¿es de este
     día?"; ninguna mira **cuánto** se está a punto de enterrar. Es la red por
@@ -698,7 +701,8 @@ def _traducir(exc: psycopg.errors.IntegrityError, contexto: str) -> NoReturn:
 _CONFIRMA_LA_MERMA = (
     "La merma no se da por confirmada hasta que una observación posterior, "
     "al menos 12 h después de la página más nueva del recorte, declare el "
-    "mismo total"
+    "mismo total, y entonces se admiten tantas lápidas como registros menos "
+    "declaró la fuente"
 )
 
 
@@ -709,11 +713,11 @@ def _verificar_ventana_no_menguada(
     dia: date,
     lapidas: int,
     trajo: int,
-    merma_confirmada: bool,
+    lapidas_consentidas: int,
 ) -> None:
     """`VentanaMenguada` si el paso de lápidas iba a enterrar tanto que lo que
-    sobrevive queda por debajo de `UMBRAL_MERMA`, salvo que `merma_confirmada`:
-    entonces vuelve sin mirar nada.
+    sobrevive queda por debajo de `UMBRAL_MERMA`, salvo que las lápidas no pasen
+    de `lapidas_consentidas`: entonces vuelve sin mirar nada.
 
     Se llama con las lápidas ya calculadas y **antes** de emitir su UPDATE, así
     que al lanzar no hay ninguna lápida puesta -- pero sí el lote insertado,
@@ -723,16 +727,23 @@ def _verificar_ventana_no_menguada(
     cuarentenas del parser: es lo que separa "la ventana vino corta" de "vino
     llena pero de otros ids", que un recuento de lápidas a solas confunde.
 
-    `merma_confirmada` es la respuesta del conductor a "¿la fuente ha declarado
-    este día más pequeño dos veces, 12 h aparte?" (diseño B6 §2.2). Por qué
-    vuelve antes de contar: con la merma confirmada no hay nada que juzgar, y
-    la consulta de vigentes sería trabajo para un veredicto que no se usa.
+    `lapidas_consentidas` es la respuesta del conductor a "¿cuántos registros
+    menos ha declarado la fuente para este día, dos veces y 12 h aparte?" (diseño
+    B6 §2.2), o 0 si no lo ha declarado. Por qué una cota y no un sí o un no: la
+    fuente declaró `total_anterior - total` registros menos (personas físicas
+    incluidas), así que más lápidas de organizaciones que esas no pueden venir
+    de la merma declarada, y un fallo nuestro posterior (un parser que entierra
+    mil versiones de una ventana que encogió en una) no puede colarse tras una
+    confirmación vieja. Una merma mezclada con altas queda fuera de la cota y
+    espera a una persona: el lado conservador. Por qué vuelve antes de contar:
+    por debajo de la cota no hay nada que juzgar, y la consulta de vigentes
+    sería trabajo para un veredicto que no se usa.
 
     Por qué cuenta los vigentes aquí en vez de recibir la cifra hecha: tiene
     que ser el estado **resultante**, con el lote de esta pasada ya escrito,
     porque un `id` `corregido` o `reparseado` sobrevive aunque su versión
     anterior se haya cerrado."""
-    if merma_confirmada:
+    if lapidas <= lapidas_consentidas:
         return
     cur.execute(
         sql.SQL(
@@ -760,7 +771,9 @@ def _verificar_ventana_no_menguada(
         f"la proyección de {ventana!r} iba a poner lápida a {lapidas} de "
         f"las {vigentes_ahora} versiones vigentes de esa ventana, dejando "
         f"{supervivientes} por debajo del umbral de merma "
-        f"({UMBRAL_MERMA:.0%}): {detalle}; no se escribe nada. Una ventana "
+        f"({UMBRAL_MERMA:.0%}): {detalle}; la merma que la fuente ha "
+        f"declarado confirmada admite {lapidas_consentidas} lápida(s); no se "
+        f"escribe nada. Una ventana "
         f"que pierde de golpe casi todo lo que sostenía es, hasta que "
         f"alguien lo compruebe contra la fuente, indistinguible de un "
         f"fallo nuestro -- y la pasada siguiente reinsertaría lo enterrado "
@@ -930,34 +943,42 @@ def _planificar(
 
 
 def _verificar_ventana_no_sostenida(
-    cur: psycopg.Cursor, tabla: sql.Identifier, ventana: str, dia: date
-) -> None:
-    """`LoteVacio` si L1 sostiene versiones **vigentes** de la ventana: un
-    lote vacío sobre ellas no se cree. Sobre una ventana que no sostiene
-    nada -- nunca proyectada, o ya enterrada del todo -- no es un error.
-    Ver la clase.
+    cur: psycopg.Cursor,
+    tabla: sql.Identifier,
+    ventana: str,
+    dia: date,
+    lapidas_consentidas: int,
+) -> int:
+    """`LoteVacio` si L1 sostiene más versiones **vigentes** de la ventana que
+    `lapidas_consentidas`: un lote vacío sobre ellas no se cree. Devuelve
+    cuántas sostiene, para que `guardar_concesiones` sepa si queda algo que
+    enterrar. Sobre una ventana que no sostiene nada -- nunca proyectada, o ya
+    enterrada del todo -- no es un error. Ver la clase.
 
-    Sólo se llama sin merma confirmada: con ella, `guardar_concesiones` no
-    pregunta y deja pasar el lote vacío al paso de lápidas (diseño B6 §2.2)."""
+    Por qué cuenta las versiones y no pregunta "¿hay alguna?": un lote vacío
+    sólo está cubierto por la merma que la fuente declaró si entierra, a lo
+    sumo, tantas versiones como registros menos declaró (diseño B6 §2.2)."""
     cur.execute(
         sql.SQL(
-            "SELECT EXISTS (SELECT 1 FROM {t} "
-            "WHERE fecha_concesion = %s AND valid_to IS NULL)"
+            "SELECT count(*) FROM {t} "
+            "WHERE fecha_concesion = %s AND valid_to IS NULL"
         ).format(t=tabla),
         (dia,),
     )
     fila = cur.fetchone()
-    assert fila is not None  # SELECT EXISTS devuelve siempre una fila
+    assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
     (sostiene,) = fila
-    if sostiene:
+    if sostiene > lapidas_consentidas:
         raise LoteVacio(
             f"la proyección de {ventana!r} no ha producido ningún "
-            f"registro, pero L1 sostiene versiones vigentes de esa "
-            f"ventana: un lote vacío creído les pondría lápida a "
-            f"todas y la siguiente pasada las reinsertaría "
-            f"fabricando un historial de correcciones que nunca "
-            f"ocurrió. No se escribe nada. {_CONFIRMA_LA_MERMA}"
+            f"registro, pero L1 sostiene {sostiene} versiones vigentes de "
+            f"esa ventana y la merma que la fuente ha declarado confirmada "
+            f"admite {lapidas_consentidas} lápida(s): un lote vacío creído "
+            f"les pondría lápida a todas y la siguiente pasada las "
+            f"reinsertaría fabricando un historial de correcciones que "
+            f"nunca ocurrió. No se escribe nada. {_CONFIRMA_LA_MERMA}"
         )
+    return sostiene
 
 
 def _vigentes_por_id(
@@ -1125,7 +1146,7 @@ def _poner_lapidas(
     ventana: str,
     dia: date,
     vistos: Collection[int],
-    merma_confirmada: bool,
+    lapidas_consentidas: int,
 ) -> int:
     """Las lápidas, al final y sobre el estado ya actualizado: todo lo vigente
     de esta ventana que no venga en el lote. Devuelve cuántas puso, y sólo
@@ -1136,7 +1157,8 @@ def _poner_lapidas(
 
     Antes del UPDATE, `_verificar_ventana_no_menguada`: si iba a enterrar más
     de lo que `UMBRAL_MERMA` consiente, `VentanaMenguada` con las lápidas
-    todavía sin poner, salvo que `merma_confirmada` (diseño B6 §2.2).
+    todavía sin poner, salvo que no pasen de `lapidas_consentidas` (diseño B6
+    §2.2).
 
     Por qué `vistos` incluye los cuarentenados: un `id` que la fuente sigue
     publicando no está ausente de la ventana sólo porque esta capa no pueda
@@ -1153,7 +1175,7 @@ def _poner_lapidas(
     if not lapidas:
         return 0
     _verificar_ventana_no_menguada(
-        cur, tabla, ventana, dia, len(lapidas), len(vistos), merma_confirmada
+        cur, tabla, ventana, dia, len(lapidas), len(vistos), lapidas_consentidas
     )
     cur.execute(
         sql.SQL("UPDATE {t} SET valid_to = now() WHERE version_id = ANY(%s)").format(
@@ -1173,7 +1195,7 @@ def guardar_concesiones(
     observado_en_por_id: Mapping[int, datetime],
     cuarentenar: Callable[[Rechazo], None],
     ids_cuarentenados: Collection[int],
-    merma_confirmada: bool,
+    lapidas_consentidas: int,
 ) -> dict:
     """Deja en L1 la proyección de `ventana` y devuelve el reparto:
     `{'nuevas', 'sin_cambios', 'corregidas', 'reparseadas', 'desplazadas',
@@ -1226,14 +1248,19 @@ def guardar_concesiones(
     vigente es de otro día, así que el paso de lápidas ni la echa de menos ni la
     toca. `ValueError` si falta el de una fila escribible.
 
-    **`merma_confirmada` es lo que deja pasar un día que mengua**, y también
-    obligatorio: el conductor dice `True` cuando la fuente ha declarado el día
-    más pequeño en dos observaciones separadas por 12 h (diseño B6 §2.2). Con
-    `True`, `VentanaMenguada` no se lanza y un lote vacío pasa al paso de
-    lápidas, que cierra todo lo vigente de la ventana; con `False`, las dos
-    guardas se comportan como siempre y sus mensajes dicen qué las levanta.
-    Esta capa no decide nada de eso: recibe el veredicto como un valor, igual
-    que `ids_cuarentenados`.
+    **`lapidas_consentidas` es lo que deja pasar un día que mengua**, y también
+    obligatorio, no negativo (`ValueError` si lo es): una cota, no un sí o un
+    no. El conductor da `total_anterior - total` cuando la fuente ha declarado
+    el día más pequeño en dos observaciones separadas por 12 h (diseño B6 §2.2),
+    y 0 si no. `VentanaMenguada` no se lanza si las lápidas a poner no pasan de
+    la cota, y un lote vacío pasa al paso de lápidas sólo si las versiones
+    vigentes que enterraría tampoco la pasan; con más, las dos guardas se
+    comportan como siempre y sus mensajes dicen cuánto admite la merma
+    declarada. Por qué una cota: la fuente declaró esos registros menos
+    (personas físicas incluidas), así que más lápidas de organizaciones que esas
+    no vienen de la merma declarada, y una merma mezclada con altas se rechaza y
+    espera a una persona. Esta capa no decide nada de eso: recibe el valor,
+    igual que `ids_cuarentenados`.
 
     **Cuatro guardas de lote, y ninguna deja nada en la tabla**: `VentanaAjena`,
     `IdRepetido`, `LoteVacio` y `VentanaMenguada`. Las tres primeras se
@@ -1265,8 +1292,8 @@ def guardar_concesiones(
 
     Por qué obligatorios y no opcionales: olvidarse de `cuarentenar` pierde el
     registro siempre, y ahora es un `TypeError` en el sitio de la llamada.
-    Olvidarse de `merma_confirmada` dejaría la decisión de enterrar un día a un
-    valor por defecto que nadie eligió. Y olvidarse de `observado_en_por_id`, la
+    Olvidarse de `lapidas_consentidas` dejaría la decisión de enterrar un día a
+    un valor por defecto que nadie eligió. Y olvidarse de `observado_en_por_id`, la
     de qué copia gana, al orden en que alguien proyecte las ventanas.
     Olvidarse de `ids_cuarentenados` tiene una segunda defensa en
     `VentanaMenguada`, pero con un hueco propio -- un lote donde sólo uno o dos
@@ -1274,6 +1301,10 @@ def guardar_concesiones(
     falsa en silencio.
     """
     _exigir_transaccion(conn, "guardar_concesiones")
+    if lapidas_consentidas < 0:
+        raise ValueError(
+            f"lapidas_consentidas no puede ser negativo: {lapidas_consentidas}"
+        )
     # Un `ventana` que no sea ISO es un bug de quien llama, no una anomalía
     # de la fuente: `ValueError`, fuera de `ErrorIngesta`. Y tiene que ser lo
     # primero: sin convertirla, `_exigir_ventana_propia` diría que TODO el
@@ -1308,9 +1339,14 @@ def guardar_concesiones(
     tabla = sql.Identifier(TABLA)
     try:
         with conn.cursor() as cur:
-            if not concesiones and not merma_confirmada:
-                _verificar_ventana_no_sostenida(cur, tabla, ventana, dia)
-                return contadores
+            if not concesiones:
+                # Lanza si L1 sostiene más de lo que la merma declarada
+                # explica; si no sostiene nada, no hay qué enterrar.
+                sostenidas = _verificar_ventana_no_sostenida(
+                    cur, tabla, ventana, dia, lapidas_consentidas
+                )
+                if not sostenidas:
+                    return contadores
 
             vigente_por_id = _vigentes_por_id(cur, tabla, escribibles)
             a_planificar, desplazadas = _separar_desplazadas(
@@ -1327,7 +1363,7 @@ def guardar_concesiones(
             if plan:
                 _escribir_plan(cur, tabla, plan, source_url_por_id, contadores, rechazos)
             contadores[_CONTADOR[ESTADO_LAPIDA]] = _poner_lapidas(
-                cur, tabla, ventana, dia, vistos, merma_confirmada
+                cur, tabla, ventana, dia, vistos, lapidas_consentidas
             )
     except psycopg.errors.IntegrityError as exc:
         _traducir(exc, f"una fila del lote de {ventana!r}")

@@ -1744,9 +1744,11 @@ class TestUnDiaMultipaginaQueCambiaDeTamano:
         Antes de esta corrección tampoco cuadraba: las dos primeras se
         quedaban en `sin_cambios` declarando 600.
 
-        Dicho en una frase, porque es la forma precisa del límite y
+        Dicho en una frase, porque es la forma precisa del límite que había y
         conviene no exagerarlo en ninguna de las dos direcciones: lo que no
-        converge no es encoger, es **perder una página entera**."""
+        convergía no era encoger, era **perder una página entera**. Eso valía
+        antes del diseño B6 §2.1: ahora el recorte acaba donde acaba el total
+        declarado y un día que pierde una página también cuadra."""
         with cliente_con(servidor_concesiones.servidor()) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
 

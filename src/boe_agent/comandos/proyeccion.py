@@ -13,8 +13,9 @@ Invariantes:
 - Los `id` que el parser apartó se le nombran a `guardar_concesiones`
   (`ids_cuarentenados`), o su paso de lápidas entierra lo vigente por ausente.
 - Una merma (un día que pierde más de lo que `guardar_concesiones` consiente, o todo)
-  sólo se aplica si la fuente la declaró dos veces con 12 h de por medio
-  (`merma_confirmada`, diseño B6 §2.2); este conductor lo decide, el almacén recibe el valor.
+  sólo se aplica si la fuente la declaró dos veces con 12 h de por medio, y sólo hasta los
+  registros menos que declaró (`lapidas_consentidas`, diseño B6 §2.2); este conductor lo
+  calcula, el almacén recibe la cota.
 - Cada registro viaja con el instante de su página de L0 (`observado_en_por_id`): una
   concesión que L0 guarda bajo dos días queda bajo el de la observación más nueva, y la
   copia vieja se cuenta `desplazada` sin escribirse (diseño B6 §2.4).
@@ -443,26 +444,30 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
     *,
     ventana: str,
     escritas: set[_Coordenada],
+    desplazadas: set[_Coordenada],
     paginas_vigentes: dict[int, tuple[int, datetime]],
 ) -> int:
     """Cierra las filas de cuarentena pendientes de `ventana` que **esta
     pasada** ha vuelto a juzgar, y devuelve cuántas cerró como sustituidas.
 
     Cada fila pendiente de esta proyección (`bdns`, `ENDPOINT_CONCESIONES`) cae
-    en uno de tres casos, por este orden:
+    en uno de cuatro casos, por este orden:
 
     1. su coordenada L0 completa está en `escritas`: el registro está en
        `concesion` desde la observación que la fila señaló, y se cierra
        **admitida** (`marcar_resuelta`), sea cual sea su `parser_version` --
        lo admitido gana;
-    2. la observación vigente de su página no es la suya, o su
+    2. su coordenada está en `desplazadas`: esta pasada dio ese registro por
+       `desplazada` porque otro día lo sostiene con una observación más nueva,
+       así que no se escribió aquí y su juicio pendiente es el de una copia
+       vieja; se cierra **sustituida** (`marcar_sustituida`) aunque la
+       observación y el parser sean los de hoy (diseño B6 §2.4);
+    3. la observación vigente de su página no es la suya, o su
        `parser_version` no es `PARSER_VERSION`: esta pasada ha juzgado el
        registro desde otra observación o con otro parser -- lo ha escrito, lo
-       ha vuelto a cuarentenar con el grano de hoy, lo ha dado por
-       `desplazada` porque otro día lo sostiene con una observación más nueva,
-       o ya no está en la fuente --, y la fila se cierra **sustituida**
-       (`marcar_sustituida`);
-    3. si no, es el propio rechazo de esta pasada, y sigue abierta.
+       ha vuelto a cuarentenar con el grano de hoy, o ya no está en la
+       fuente --, y la fila se cierra **sustituida** (`marcar_sustituida`);
+    4. si no, es el propio rechazo de esta pasada, y sigue abierta.
 
     Transacción: del llamante, la misma que la escritura que justifica la marca
     -- o entran las dos o ninguna. Aquí no se **clasifica** para el operador:
@@ -484,6 +489,9 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
             continue
         if (fila.page_size, fila.pagina, fila.posicion, fila.fetched_at) in escritas:
             concesiones_versionadas.marcar_resuelta(conn, id_cuarentena=fila.id)
+        elif (fila.page_size, fila.pagina, fila.posicion, fila.fetched_at) in desplazadas:
+            concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+            sustituidas += 1
         elif (
             paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at)
             or fila.parser_version != PARSER_VERSION
@@ -498,9 +506,9 @@ def merma_confirmada(
     totales: Sequence[tuple[datetime, int | None]],
 ) -> bool:
     """Si la fuente ha declarado dos veces, con `ESPERA_PARA_CONFIRMAR` de por
-    medio, el día más pequeño que L0 sostiene ahora: lo que deja a
-    `guardar_concesiones` poner lápidas por encima de `UMBRAL_MERMA` o sobre un
-    lote vacío.
+    medio, el día más pequeño que L0 sostiene ahora. El predicado de
+    `lapidas_consentidas`: lo que éste convierte en una cota para
+    `guardar_concesiones`.
 
     `declaracion` es la del recorte vigente (`declaracion_vigente`, `None` si la
     ventana no tiene observaciones) y `totales` las filas del libro posteriores
@@ -521,7 +529,7 @@ def merma_confirmada(
     apagaría `VentanaMenguada` justo donde el entierro viene de nuestro lado
     (un cambio de parser, otros `id`). Una ventana cuyo total no bajó conserva
     las dos guardas (diseño B6 §2.2). Hueco declarado: mientras L0 no cambie
-    tras una merma confirmada, la ventana sigue confirmada.
+    tras una merma confirmada, la ventana sigue confirmada, con la misma cota.
 
     Por qué el recorrido propio es la primera observación y la sonda posterior
     la segunda: el barrido que dejó ese recorte ya vio el total, y que otra
@@ -541,6 +549,30 @@ def merma_confirmada(
     return any(
         en >= declaracion.observada_en + ESPERA_PARA_CONFIRMAR for en, _ in con_total
     )
+
+
+def lapidas_consentidas(
+    declaracion: Declaracion | None,
+    totales: Sequence[tuple[datetime, int | None]],
+) -> int:
+    """Cuántas lápidas consiente la merma que la fuente ha declarado: 0 si
+    `merma_confirmada` es `False`, y si no `declaracion.total_anterior -
+    declaracion.total_elements`, los registros menos que declaró. Es la cota que
+    recibe `guardar_concesiones` (`lapidas_consentidas`, diseño B6 §2.2). Pura:
+    no lee nada.
+
+    Por qué una cota y no el sí o no de `merma_confirmada`: con un sí, una
+    ventana que encogió en un registro y confirmó la merma tendría las dos
+    guardas apagadas para siempre, y un fallo nuestro posterior que enterrase
+    mil versiones pasaría. La fuente declaró `total_anterior - total` registros
+    menos (personas físicas incluidas), así que no puede haber más lápidas de
+    organizaciones que esas por su causa. Una merma mezclada con altas queda por
+    encima de la cota y espera a una persona: el lado conservador."""
+    if declaracion is None or declaracion.total_anterior is None:
+        return 0
+    if not merma_confirmada(declaracion, totales):
+        return 0
+    return declaracion.total_anterior - declaracion.total_elements
 
 
 def _proyectar_sin_transaccion(
@@ -571,7 +603,7 @@ def _proyectar_sin_transaccion(
     # Después de `leer_ventana`, que ya rechazó un recorte que no cuadra: la
     # declaración no puede lanzar `CoberturaIrreconciliable` aquí.
     declaracion = paginas_redactadas.declaracion_vigente(conn, ventana=ventana)
-    confirmada = merma_confirmada(
+    consentidas = lapidas_consentidas(
         declaracion,
         []
         if declaracion is None
@@ -588,14 +620,14 @@ def _proyectar_sin_transaccion(
             observado_en_por_id={},
             cuarentenar=_cuarentenar_inalcanzable,
             ids_cuarentenados=(),
-            merma_confirmada=confirmada,
+            lapidas_consentidas=consentidas,
         )
         # Una ventana cuya observación vigente no trae ningún registro también
         # se ha juzgado: lo pendiente de una observación anterior está
         # sustituido -- su registro ya no está en la fuente --, y abierto
         # seguiría contándose.
         sustituidas = _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
-            conn, ventana=ventana, escritas=set(), paginas_vigentes={}
+            conn, ventana=ventana, escritas=set(), desplazadas=set(), paginas_vigentes={}
         )
         return reparto, 0, 0, 0, sustituidas, set(), {}
 
@@ -699,7 +731,7 @@ def _proyectar_sin_transaccion(
         observado_en_por_id=observado_en_por_id,
         cuarentenar=_cuarentenar_rechazo,
         ids_cuarentenados=ids_cuarentenados,
-        merma_confirmada=confirmada,
+        lapidas_consentidas=consentidas,
     )
     cuarentenados = cuarentenados_del_parser + len(reparto["rechazos"])
     # Con el numerador ya completo -- parser y almacén -- y todavía dentro
@@ -718,8 +750,15 @@ def _proyectar_sin_transaccion(
         for id_, coordenada in coordenada_por_id.items()
         if id_ not in no_escritos
     }
+    desplazadas = {
+        coordenada_por_id[id_] for id_ in reparto["ids_desplazados"]
+    }
     sustituidas = _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
-        conn, ventana=ventana, escritas=escritas, paginas_vigentes=paginas_vigentes
+        conn,
+        ventana=ventana,
+        escritas=escritas,
+        desplazadas=desplazadas,
+        paginas_vigentes=paginas_vigentes,
     )
     return (
         reparto, len(registros), cuarentenados, reabiertas, sustituidas, escritas,

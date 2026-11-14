@@ -166,7 +166,7 @@ rules follow, and most of the code enforces them:
 - **Validate content shape before status code.** A body starting `<html` is a block whatever the status says.
 - **Nothing is a filter until a differential test proves it.** A bogus value must return 0, a valid one strictly fewer than unfiltered.
 - **A failed count is never folded into a sum.** An unanswered request aborts the aggregate, never counts as zero.
-- **A suspiciously empty result is an error state, not data.** An empty batch is refused, never applied, until the source has declared the smaller day twice at least 12 h apart, its last change being a shrink (B6; a day that drops to `totalElements: 0` is never applied).
+- **A suspiciously empty result is an error state, not data.** An empty batch is refused, never applied, until the source has declared the smaller day twice at least 12 h apart, its last change being a shrink, and then only for as many tombstones as records fewer it declared (B6; a day that drops to `totalElements: 0` is never applied).
 
 ## Storage rules
 

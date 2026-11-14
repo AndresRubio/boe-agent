@@ -2169,17 +2169,21 @@ What changed, by shape (design §1.1):
   beyond its own declared end is refused. The stale page stays in L0 as history. The two tests that pinned the old
   limit now pin the version that reconciles, as their docstrings asked.
 - A shrink past a fifth of a window (`VentanaMenguada`), or to an empty batch (`LoteVacio`), is applied once it is
-  confirmed. Three conditions must hold. The observation before the cut declared a bigger day
-  (`Declaracion.total_anterior`). Every later ledger row that carries a total declares the same one. One of those
-  rows was observed at least 12 h after the cut's newest page (`conteos.totales_desde`,
-  `proyeccion.merma_confirmada`, `ESPERA_PARA_CONFIRMAR`). Under the pipeline the day sits one run in
-  `sin_proyectar`, and the next run's re-sweep confirms it. Tombstones below the threshold are written at once, as
-  before.
+  confirmed, and only up to the records fewer that the source declared. Three conditions confirm it. The observation
+  before the cut declared a bigger day (`Declaracion.total_anterior`). Every later ledger row that carries a total
+  declares the same one. One of those rows was observed at least 12 h after the cut's newest page
+  (`conteos.totales_desde`, `proyeccion.merma_confirmada`, `ESPERA_PARA_CONFIRMAR`). The conductor then passes
+  `guardar_concesiones` a bound, `lapidas_consentidas = total_anterior - total` (0 when not confirmed), and the
+  guards give way only for that many tombstones, or for an empty batch over at most that many current versions. A
+  shrink mixed with additions, or a later parser fault burying more, still raises and waits for a person. Under the
+  pipeline the day sits one run in `sin_proyectar`, and the next run's re-sweep confirms it. Tombstones below the
+  threshold are written at once, as before.
 - A day that drops to `totalElements: 0` is unchanged. It stays a dead letter for a person (B6-Q4).
 - RV-3: a grant under two days is held by its newer L0 copy. `guardar_concesiones` takes each record's L0
   instant (`observado_en_por_id`). For an id whose current version is dated another day it calls
   `paginas_redactadas.observaciones_de`, once per other day. The older copy counts as `desplazada`, writes nothing
-  and stays in `vistos`. Its pending quarantine row, if any, closes as substituted, not admitted.
+  and stays in `vistos`. Its pending quarantine row, if any, closes as substituted, not admitted, by an explicit case
+  of the conductor's closing pass on the copy's coordinates, whatever its observation and parser.
   `ResultadoVentana`, the `resumen`, both projection events and the window's stdout line carry `desplazadas`.
 - R-2: `0043` re-creates `v_cobertura` from `0040`'s body with one materialized CTE, `recorte_l0`, that mirrors the
   code's cut. The two `descartes de L0` branches and the reflection branch read it. A window whose cut does not
@@ -2215,6 +2219,11 @@ equal case, and a second mutation of the `None` branch was caught. What the revi
 - Task 3: a desplazada coordinate counted as written, so its pending quarantine row would have closed as admitted.
   The reparto now returns `ids_desplazados`. DB6-9 now says which comparison is decided where.
 - Task 4: nothing to fix. The lead checked that mutating the CTE's `page_size` join turns three tests red.
+- The final review found two things that were fixed. A confirmed shrink of one record switched both guards off for
+  the window, so a later parser fault burying many versions would have passed: `merma_confirmada` became the bound
+  `lapidas_consentidas`. A desplazada copy's pending quarantine row written by the current parser on the current
+  observation stayed open: the closing pass now closes rows at desplazada coordinates explicitly. The unreachable
+  total check at the end of `_recorte_vigente` was removed.
 
 Two implementers were stopped by the harness before committing their review fixes. The lead finished and committed
 both rounds from the work they left in the tree (`ee8a4e4`, `f693cfe`), and told the stale task-2 implementer to
@@ -2224,8 +2233,8 @@ What stays, with the reason:
 - A day that drops to zero keeps its grants current until a person decides (B6-Q4).
 - When the old day of a re-dated grant is re-swept and projected first, its tombstone stays, and the new day writes
   `nueva` (B6-Q3, DB6-7).
-- While L0 stays the same after a confirmed shrink, the window stays confirmed, so a later projection of that L0 is
-  not guarded by `VentanaMenguada` either (design §2.2).
+- While L0 stays the same after a confirmed shrink, the window stays confirmed with the same bound, so a later
+  projection of that L0 is guarded by `VentanaMenguada` only above it (design §2.2).
 - `reanudacion_almacenada` still requires one total over every page of a `page_size`, so a shrunk day that is also
   interrupted walks again from page 0. It costs requests and is safe.
 - The 27 windows keep reading as unreflected until their days are re-swept, by the pipeline's weekly deep pass or

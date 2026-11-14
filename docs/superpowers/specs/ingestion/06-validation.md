@@ -29,7 +29,7 @@ Violation means **quarantine**, never best-effort admission.
 | per-entity totals reconcile against `grandesbeneficiarios` **by `ayuda_equivalente`, and the comparison publishes its coverage with a denominator** | BDNS |
 | `advertencia` field present on paged responses | BDNS |
 | **a failed count is never folded into a sum**; it is an explicit error state, not a zero | both |
-| **a suspiciously empty result is an error state, not data**; an empty batch is never applied | both |
+| **a suspiciously empty result is an error state, not data**; an empty batch is never applied (exception since 2026-11-14, unit B6: see the note under *Guard at both layers*) | both |
 | `finalidad` coverage on ingested concesiones is 100% | BDNS |
 
 ## Differential filter tests in CI
@@ -116,6 +116,14 @@ fail silently.**
 Guard at both layers: the source rejects an empty array from an endpoint that
 is never legitimately empty, and the loader refuses an empty batch before
 touching the database.
+
+*Note, 2026-11-14 (unit B6, design §2.2).* The refusal now has one bounded
+exception. A projection of a day that came out empty, over a window L1 holds,
+is applied only when the source has declared the smaller day twice, at least 12
+h apart, its last change being a shrink, and only when the versions it would
+bury do not exceed the records fewer than the source declared. Over more
+versions, or without the second declaration, it is still refused. The other
+guards of this section are unchanged.
 
 ## Provenance must reproduce the fetch
 

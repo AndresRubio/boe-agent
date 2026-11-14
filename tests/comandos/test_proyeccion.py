@@ -59,6 +59,7 @@ from boe_agent.parseo.concesiones import (
 from boe_agent.comandos.proyeccion import (
     ESPERA_PARA_CONFIRMAR,
     ResultadoVentana,
+    lapidas_consentidas,
     merma_confirmada,
     proyectar,
     proyectar_ventana,
@@ -217,13 +218,16 @@ DESCRIPCION_SUBVENCION_CORREGIDA = (
 VENTANA_PEQUENA = "2026-09-04"
 
 
-def _cargar_dia_pequeno_en_l0(conn, *, ventana: str, cuantos: int) -> list[int]:
+def _cargar_dia_pequeno_en_l0(
+    conn, *, ventana: str, cuantos: int, descartados: int = 0
+) -> list[int]:
     """Escribe en L0 una observación nueva de la única página de
     `ventana` con los `cuantos` primeros registros de organización del
     fixture, con su `fechaConcesion` reescrita a `ventana`.
 
-    `total_elements` va igual a `cuantos`, que es lo que hace que el
-    recorte vigente de `paginas_redactadas._recorte_vigente` cuadre: lo que se simula es
+    `total_elements` va igual a `cuantos + descartados` (las personas físicas
+    que la fuente declara y L0 no guarda), que es lo que hace que el recorte
+    vigente de `paginas_redactadas._recorte_vigente` cuadre: lo que se simula es
     una fuente que publica menos registros para ese día, no una lectura
     incompleta de los mismos. Devuelve los `id` escritos.
 
@@ -241,9 +245,9 @@ def _cargar_dia_pequeno_en_l0(conn, *, ventana: str, cuantos: int) -> list[int]:
         ventana=ventana,
         page_size=PAGE_SIZE,
         pagina=0,
-        total_elements=len(registros),
+        total_elements=len(registros) + descartados,
         registros=registros,
-        descartados=0,
+        descartados=descartados,
         source_url=SOURCE_URL_BASE.format(pagina=0),
     )
     conn.commit()
@@ -290,7 +294,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
         observado_en_por_id={concesion.id: INSTANTE_L0},
         cuarentenar=_rechazo_inesperado,
         ids_cuarentenados=(),
-        merma_confirmada=False,
+        lapidas_consentidas=0,
     )
     conn.commit()
 
@@ -693,6 +697,34 @@ class TestMermaConfirmada:
         assert not merma_confirmada(self.DECLARACION, [])
 
 
+class TestLapidasConsentidas:
+    """`lapidas_consentidas` (diseño B6 §2.2), la cota pura: los registros menos
+    que declaró la fuente cuando la merma está confirmada, y 0 si no."""
+
+    T0 = TestMermaConfirmada.T0
+    SONDA = [(T0 + timedelta(hours=13), 1)]
+
+    def test_confirmada_es_lo_que_la_fuente_declaro_de_menos(self):
+        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10)
+        assert lapidas_consentidas(declaracion, self.SONDA) == 9
+        una_menos = Declaracion(total_elements=9, observada_en=self.T0, total_anterior=10)
+        assert lapidas_consentidas(una_menos, [(self.T0 + timedelta(hours=13), 9)]) == 1
+
+    def test_sin_confirmar_es_cero(self):
+        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10)
+        assert lapidas_consentidas(declaracion, []) == 0
+        assert lapidas_consentidas(declaracion, [(self.T0 + timedelta(minutes=1), 1)]) == 0
+        assert lapidas_consentidas(declaracion, [(self.T0 + timedelta(hours=13), 5)]) == 0
+
+    def test_sin_declaracion_o_sin_total_anterior_o_sin_bajada_es_cero(self):
+        assert lapidas_consentidas(None, self.SONDA) == 0
+        for anterior in (None, 1, 0):
+            declaracion = Declaracion(
+                total_elements=1, observada_en=self.T0, total_anterior=anterior
+            )
+            assert lapidas_consentidas(declaracion, self.SONDA) == 0, anterior
+
+
 @pytest.mark.db
 class TestVentanaMenguada:
     """La red que acompaña al arreglo de Critical 1, hermana de
@@ -752,6 +784,47 @@ class TestVentanaMenguada:
         assert resultado.lapidas == 9
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 1
 
+    def test_una_merma_de_uno_confirmada_no_apaga_la_guarda_ante_un_entierro_mayor(
+        self, conn
+    ):
+        """El defecto que la cota cierra (revisión final de B6): el día encogió en
+        UN registro (11 a 10) y la sonda lo confirmó, pero L1 sostiene doce
+        versiones de otros `id` que el lote no trae. Enterrarlas no viene de lo
+        que la fuente declaró --una lápida, como mucho--, y sigue siendo
+        `VentanaMenguada`."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=11)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        ajenas = [
+            _concesion_de_prueba(
+                id_=900_000_000 + i, fecha_concesion=date.fromisoformat(VENTANA_PEQUENA)
+            )
+            for i in range(12)
+        ]
+        concesiones_versionadas.guardar_concesiones(
+            conn,
+            ventana=VENTANA_PEQUENA,
+            concesiones=ajenas,
+            source_url_por_id={c.id: "https://fixture/manual" for c in ajenas},
+            observado_en_por_id={c.id: INSTANTE_L0 for c in ajenas},
+            cuarentenar=_rechazo_inesperado,
+            ids_cuarentenados=(),
+            lapidas_consentidas=0,
+        )
+        conn.commit()
+        self._sondar(
+            conn,
+            visto=self._ultima_pagina_vista(conn),
+            despues=timedelta(hours=13),
+            total=10,
+        )
+
+        with pytest.raises(concesiones_versionadas.VentanaMenguada) as excinfo:
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert "admite 1 lápida(s)" in str(excinfo.value)
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 12
+
     def test_una_merma_vista_una_vez_no_entierra(self, conn):
         """Sólo la sonda de un minuto después: no hay segunda observación."""
         _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
@@ -787,7 +860,7 @@ class TestVentanaMenguada:
             observado_en_por_id={c.id: INSTANTE_L0 for c in ajenas},
             cuarentenar=_rechazo_inesperado,
             ids_cuarentenados=(),
-            merma_confirmada=False,
+            lapidas_consentidas=0,
         )
         conn.commit()
         self._sondar(
@@ -802,11 +875,17 @@ class TestVentanaMenguada:
 
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 12
 
-    def _dejar_la_ventana_con_solo_personas_fisicas(self, conn, *, descartados: int) -> None:
+    def _dejar_la_ventana_con_solo_personas_fisicas(
+        self, conn, *, descartados: int, antes: int = 0
+    ) -> None:
         """L1 con diez vigentes y después una observación más nueva de L0 sin
         ningún registro de organización: `descartados` personas físicas, el total
-        cuadra y el recorte se lee como una lista vacía."""
-        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        cuadra y el recorte se lee como una lista vacía. `antes` son las personas
+        físicas que la observación anterior declaraba además de las diez
+        organizaciones: de ellas depende cuántos registros menos declaró la fuente."""
+        _cargar_dia_pequeno_en_l0(
+            conn, ventana=VENTANA_PEQUENA, cuantos=10, descartados=antes
+        )
         _cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
         paginas_redactadas.guardar_pagina(
@@ -826,7 +905,11 @@ class TestVentanaMenguada:
     def test_un_dia_que_se_queda_sin_organizaciones_y_se_confirma_pone_todas_sus_lapidas(
         self, conn
     ):
-        self._dejar_la_ventana_con_solo_personas_fisicas(conn, descartados=3)
+        # De 13 registros declarados (diez organizaciones y tres personas) a 3:
+        # la fuente declaró diez menos, tantas como lápidas pide el lote vacío.
+        self._dejar_la_ventana_con_solo_personas_fisicas(
+            conn, descartados=3, antes=3
+        )
         self._sondar(
             conn,
             visto=self._ultima_pagina_vista(conn),
@@ -838,6 +921,26 @@ class TestVentanaMenguada:
 
         assert resultado.lapidas == 10
         assert concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA) == []
+
+    def test_un_dia_que_se_queda_sin_organizaciones_con_altas_a_la_vez_sigue_lanzando(
+        self, conn
+    ):
+        """La merma confirmada es de 7 (de 10 a 3 registros declarados) y el lote
+        vacío enterraría las diez versiones vigentes: una merma mezclada con
+        altas no cabe en la cota y espera a una persona."""
+        self._dejar_la_ventana_con_solo_personas_fisicas(conn, descartados=3)
+        self._sondar(
+            conn,
+            visto=self._ultima_pagina_vista(conn),
+            despues=timedelta(hours=13),
+            total=3,
+        )
+
+        with pytest.raises(concesiones_versionadas.LoteVacio) as excinfo:
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert "admite 7 lápida(s)" in str(excinfo.value)
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
 
     def test_un_dia_que_se_queda_sin_organizaciones_sin_confirmar_lanza_lote_vacio(
         self, conn
@@ -944,13 +1047,21 @@ class TestDesplazadasEnElConductor:
         ]
 
     @pytest.mark.db
+    @pytest.mark.parametrize(
+        "parser_version",
+        ["concesiones/0", proyeccion.PARSER_VERSION],
+        ids=["de_otro_parser", "del_parser_de_hoy"],
+    )
     def test_la_cuarentena_pendiente_de_una_copia_desplazada_se_cierra_sustituida(
-        self, conn
+        self, conn, parser_version
     ):
-        """Una fila de cuarentena abierta de otro parser sobre la copia vieja: la
-        pasada que la da por `desplazada` no la escribe, así que la fila se
-        cierra **sustituida** y no admitida (diseño B6 §2.4). Admitirla diría
-        que el registro está en `concesion` desde esa observación, y no lo está."""
+        """Una fila de cuarentena abierta sobre la copia vieja, de otro parser o
+        del de hoy sobre la misma observación (una taxonomía cargada después y el
+        día viejo reproyectado): la pasada que la da por `desplazada` no la
+        escribe, así que la fila se cierra **sustituida** y no admitida (diseño
+        B6 §2.4). Admitirla diría que el registro está en `concesion` desde esa
+        observación, y no lo está; y la observación y el parser de hoy no la
+        sustituyen por sí solos."""
         id_x = self._l0_con_la_misma_concesion_bajo_dos_dias(conn)
         proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
         (copia_vieja,) = paginas_redactadas.leer_ventana(
@@ -967,9 +1078,9 @@ class TestDesplazadasEnElConductor:
             posicion=copia_vieja.posicion,
             id_origen=id_x,
             invariante="valor_fuera_de_rango",
-            detalle="sintetico, de un parser anterior",
+            detalle="sintetico",
             parcial=None,
-            parser_version="concesiones/0",
+            parser_version=parser_version,
         )
         conn.commit()
         (pendiente,) = concesiones_versionadas.cuarentena_pendiente(

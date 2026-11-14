@@ -198,7 +198,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
         observado_en_por_id={concesion.id: INSTANTE_L0},
         cuarentenar=_rechazo_inesperado,
         ids_cuarentenados=(),
-        merma_confirmada=False,
+        lapidas_consentidas=0,
     )
     conn.commit()
     with conn.cursor() as cur:

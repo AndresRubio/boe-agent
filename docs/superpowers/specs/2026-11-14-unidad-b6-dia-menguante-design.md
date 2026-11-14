@@ -172,6 +172,12 @@ The rule, in `comandos/proyeccion.py` as a pure function over values the conduct
   (`conteos.totales_desde`, new) all declare `T`;
 - and at least one of them was observed at `t + ESPERA_PARA_CONFIRMAR` or later.
 
+The confirmation is not a yes or a no but a bound, `lapidas_consentidas` (a pure function beside
+the rule): `total_anterior - T` when the rule holds, the records fewer the source declared
+(natural persons included), and 0 when it does not. *(Changed 2026-11-14 after the final review:
+a plain yes switched both guards off for a window that had shrunk by one record, so a later
+parser fault burying a thousand versions would have passed.)*
+
 The cut's own walk is the first sighting; a later probe that finds the same total is the
 second. A ledger row without a total (a probe that failed, or a probe that answered 0) does not
 count as a sighting and does not block one. A later row with another total means L0 is behind
@@ -181,14 +187,19 @@ The condition on `total_anterior` keeps both guards for a window whose total did
 stable day re-swept daily gains a matching probe every run, so without it the guards would be
 off for every routine window, where a burial can only come from our side (a parser change,
 other ids). *(Added 2026-11-14 after Task 2's review found the rule true for any stable window.)*
-What stays: while L0 does not change after a confirmed shrink, the window stays confirmed, and a
-later projection of the same L0 is not guarded either.
+What stays: while L0 does not change after a confirmed shrink, the window stays confirmed, with
+the same bound, so a later projection of the same L0 is guarded only above it.
 
-`guardar_concesiones` gains a mandatory `merma_confirmada: bool`. When it is true,
-`_verificar_ventana_no_menguada` returns without raising, and an empty batch over a window L1
-holds goes to the tombstone pass instead of raising `LoteVacio`. When it is false, both guards
-behave as today, and their messages say what confirmation waits for. Tombstones below the
-threshold are written at the first sighting, as today (shape 1).
+`guardar_concesiones` gains a mandatory keyword-only `lapidas_consentidas: int`, not negative
+(`ValueError` otherwise). `_verificar_ventana_no_menguada` returns without raising when the
+tombstones it would write are at most that number; above it, it raises as today, and its message
+says how many the declared shrink allows. An empty batch over a window L1 holds goes to the
+tombstone pass only when the window's current versions it would bury are at most that number;
+above it, `LoteVacio` as today. Why a bound: the source declared `total_anterior - T` fewer
+records, so more organisation tombstones than that cannot come from the declared shrink. A
+shrink mixed with additions is refused and waits for a person, which is the conservative side.
+Both guards' messages say what confirmation waits for. Tombstones below the threshold are
+written at the first sighting, as today (shape 1).
 
 Under the pipeline the sequence is: run N re-sweeps the day, re-pages it, and its projection
 raises `VentanaMenguada`, so the day is listed in `sin_proyectar` with that class; run N+1
@@ -239,6 +250,12 @@ current version is dated B, so the pass does not touch it either. The reconcilia
 `ResultadoVentana` becomes
 `leidos == nuevas + sin_cambios + corregidas + reparseadas + desplazadas + cuarentenados`.
 
+The pending quarantine row of a `desplazada` copy is closed as substituted, not admitted, by
+the coordinates of the copies the store returned in `ids_desplazados`: an explicit case of the
+conductor's closing pass, ahead of the "other observation or other parser" case, since a row
+written by today's parser on the current observation (a taxonomy loaded later, then the old day
+reprojected) would otherwise stay open.
+
 What stays as it is: when A is re-swept first (the id is gone from A's cut) and projected
 before B, A's tombstone pass closes the old version and B's projection writes it as `nueva`
 (lapida then nueva, the history of `89121518`). It records what each window said in turn,
@@ -282,7 +299,7 @@ One unit, four code tasks and a documentation task, in order (each later task bu
 earlier one's signatures):
 
 1. L0: the cut rule and the two readers (§2.1).
-2. The confirmed shrink: the ledger reader, the rule, `merma_confirmada` (§2.2).
+2. The confirmed shrink: the ledger reader, the rule, `merma_confirmada` and the bound `lapidas_consentidas` (§2.2).
 3. RV-3: `observado_en_por_id`, `desplazadas` (§2.4, §2.6).
 4. `0043` and its tests, verified on a clone (§2.5).
 5. Documents.
@@ -326,13 +343,13 @@ earlier one's signatures):
 - DB6-9. The shrink rule lives in the conductor, the readers in `db/`. Reversible. `conteos`
   "compares nothing" (its docstring) and `paginas_redactadas` knows no ledger, so the
   comparison of the two is the conductor's, beside `UMBRAL_CUARENTENA`. `guardar_concesiones`
-  receives that answer as a value, like `ids_cuarentenados`. RV-3's comparison is different:
+  receives that answer as a number, the bound `lapidas_consentidas`, like `ids_cuarentenados`. RV-3's comparison is different:
   `guardar_concesiones` makes it itself (§2.4), because only it knows which current versions
   are dated elsewhere, and it reads L0 through `paginas_redactadas`, which it already imports.
   It also returns the ids it counted as `desplazada` (`ids_desplazados`), so the conductor
   closes their pending quarantine rows as substituted, not admitted.
 - DB6-10. `AGENTS.md`'s "An empty batch is refused, never applied" gains "until the source has
-  declared the smaller day twice, 12 h apart (B6)". Reversible.
+  declared the smaller day twice, 12 h apart, and then only for as many tombstones as the records fewer it declared (B6)". Reversible.
 
 ## 5. Guards, and what each refuses
 
@@ -340,7 +357,8 @@ earlier one's signatures):
 |---|---|
 | `pagina * page_size >= total_elements` in `_recorte_vigente` | a stale page beyond the end counting in the cut |
 | the existing one-total and sum checks | an interrupted walk passing for a complete cut |
-| `merma_confirmada` false by default of the ledger | a shrink seen once burying more than a fifth of a day |
+| `lapidas_consentidas` 0 unless the shrink is confirmed | a shrink seen once burying more than a fifth of a day |
+| `lapidas_consentidas = total_anterior - T` | a confirmed shrink of a few records covering the burial of many versions, a later parser fault, or a shrink mixed with additions |
 | `total_anterior > T` | a day whose total did not fall passing for a confirmed shrink |
 | a later ledger row with another total | confirming a cut the source has already moved past |
 | rows without a total ignored | a failed probe counting as a sighting |
@@ -358,8 +376,8 @@ earlier one's signatures):
 | `tests/db/test_paginas_redactadas.py` | yes | a day that loses a page reconciles at the new total (the "sigue sin cuadrar" test becomes this); a walk interrupted inside the new range still does not; `declaracion_vigente` returns the total and the newest instant; `observaciones_de` returns the page instant per id, `{}` for an unreconciled or absent window |
 | `tests/comandos/test_barrido.py` | yes | the multi-page day that loses a page is `repaginada`, not `fallo` (the existing test becomes this) |
 | `tests/db/test_conteos.py` | yes | `totales_desde` returns the rows after an instant, oldest first, with `None` for a failed probe |
-| `tests/comandos/test_proyeccion.py` | no + yes | the pure rule: confirmed, too soon, another total later, rows without total ignored, no row; a shrink beyond the threshold confirmed projects with its tombstones; unconfirmed still raises and writes nothing; an empty batch confirmed tombstones the window |
-| `tests/db/test_concesiones_versionadas.py` | yes | `merma_confirmada=True` lets the tombstones through and an empty batch tombstone; the RV-3 reproduction: B then A, A's copy older, `desplazada` and zero writes; A newer, `corregida`; a tie, `desplazada`; B unreconciled, `corregida`; projecting both twice writes nothing the second time |
+| `tests/comandos/test_proyeccion.py` | no + yes | the pure rule and the bound: confirmed, too soon, another total later, rows without total ignored, no row; the bound is `total_anterior - T` or 0; a shrink beyond the threshold confirmed projects with its tombstones; unconfirmed still raises and writes nothing; a shrink of one record confirmed still raises `VentanaMenguada` when L1 holds many other versions; an empty batch within the bound tombstones the window and above it raises `LoteVacio` |
+| `tests/db/test_concesiones_versionadas.py` | yes | `lapidas_consentidas` equal to the tombstones lets them through and an empty batch tombstone, one below raises, a negative one is a `ValueError`; the RV-3 reproduction: B then A, A's copy older, `desplazada` and zero writes; A newer, `corregida`; a tie, `desplazada`; B unreconciled, `corregida`; projecting both twice writes nothing the second time |
 | `tests/comandos/test_proyeccion.py` | yes | `desplazadas` in `ResultadoVentana`, the `resumen`, the event and the reconciliation |
 | `tests/db/test_cobertura_recorte.py` (new) | yes | after `0043`, a window that lost a page counts as reflected and its stale page adds no discards; a window whose cut does not reconcile counts as unreflected; the figures agree with `paginas_redactadas.cobertura` on the same windows |
 

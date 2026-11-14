@@ -647,12 +647,13 @@ def _recorte_vigente(
     2. **La última observación de cada página** de ese recorte, con
        `DISTINCT ON`: L0 es append-only y sumarlas todas cuenta de más.
     3. **Cuadrar contra `total_elements`**, no publicar la suma. Si no cuadra,
-       `CoberturaIrreconciliable`. Esto incluye que el total del recorte sea el
-       que declara la observación más nueva. Antes de nada, esa observación
-       tiene que caber en su propio final (`pagina * page_size <
-       total_elements`): una página más allá de lo que ella misma declara es
-       una contradicción de la fuente, y se rechaza aunque el recorte,
-       ignorándola, cuadrase por coincidencia.
+       `CoberturaIrreconciliable`. El total del recorte es el de la observación
+       más nueva por construcción: está en el recorte y es la última fila de su
+       propia página, y las páginas del recorte tienen que declarar todas el
+       mismo. Antes de nada, esa observación tiene que caber en su propio
+       final (`pagina * page_size < total_elements`): una página más allá de
+       lo que ella misma declara es una contradicción de la fuente, y se
+       rechaza aunque el recorte, ignorándola, cuadrase por coincidencia.
 
     `con_contenido` decide qué `SELECT` se ejecuta y **de qué tipo son las
     filas**: no hay ninguna fila con `contenido=None` circulando. Por defecto no
@@ -723,10 +724,10 @@ def _recorte_vigente(
         filas = [fila_cls(*f) for f in cur.fetchall()]
 
     if not filas:
-        # Defensivo: la guarda de arriba ya garantiza que la observación más
-        # nueva está en el recorte. Se comprueba igual antes de `min()`: sobre
-        # una lista vacía degradaría a `ValueError`, fuera de `ErrorIngesta`,
-        # y se llevaría el barrido entero en vez de anotar un día.
+        # Protege `min()`: la guarda de arriba garantiza que la observación más
+        # nueva está en el recorte, pero sobre una lista vacía `min()` lanzaría
+        # `ValueError`, fuera de `ErrorIngesta`, y se llevaría el barrido entero
+        # en vez de anotar un día.
         raise CoberturaIrreconciliable(
             f"la ventana {ventana!r} a pageSize={page_size} no tiene "
             f"ninguna fila vigente: no debería ser alcanzable, porque la "
@@ -756,17 +757,6 @@ def _recorte_vigente(
             f"físicas) frente a los {total_max} que declara la fuente: no "
             f"cuadra, así que no se publica ninguna cobertura. Es lo que "
             f"deja un recorrido interrumpido: re-paginar el día lo completa"
-        )
-
-    # Defensivo: la observación más nueva está en el recorte (ver la guarda de
-    # arriba), así que si todas declaran lo mismo ese total es el suyo.
-    if total_max != total_declarado:
-        raise CoberturaIrreconciliable(
-            f"la ventana {ventana!r} a pageSize={page_size} declara un total "
-            f"de {total_declarado} en su observación más nueva, pero las "
-            f"páginas de su recorte declaran {total_max}: esa observación "
-            f"queda más allá de su propio final, la fuente se contradice y "
-            f"no hay una cobertura que declarar"
         )
 
     return _RecorteVigente(

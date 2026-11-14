@@ -88,9 +88,13 @@ WHERE resuelta_en IS NULL GROUP BY 1, 2, 3 ORDER BY 1;
 
 Since unit B6 the line of each window also counts `desplazadas`: copies of a re-dated grant
 that a newer L0 observation under another day already speaks for, which write nothing. A
-`fallo` with `VentanaMenguada` or `LoteVacio` is a day that shrank and is not confirmed yet; it
-projects by itself once a later probe, at least 12 h after the walk, finds the same smaller
-total (`2026-11-14-unidad-b6-dia-menguante-design.md` §2.2).
+`fallo` with `VentanaMenguada` or `LoteVacio` is a day that shrank and is not confirmed yet.
+Under the pipeline the day projects by itself on the next run once a later probe, at least 12 h
+after the walk, finds the same smaller total; by hand, rerun `proyeccion` for that day after the
+next probe; a day older than 120 days waits for the weekly deep re-sweep to probe it. The
+confirmation lets through only as many tombstones as the records fewer that the source declared,
+so a shrink that comes with additions, or a parser fault burying more, stays refused and waits
+for a person (`2026-11-14-unidad-b6-dia-menguante-design.md` §2.2).
 
 Done when the summary shows 0 `fallos` and every quarantined row has a known cause. In §76 the
 89 rows were all `valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9 in

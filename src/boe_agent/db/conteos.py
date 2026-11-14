@@ -221,7 +221,7 @@ def totales_desde(
 
     Por qué las devuelve todas, también las que no traen total: este módulo no
     compara nada, y qué filas cuentan como una segunda observación de lo mismo
-    lo decide el conductor de la proyección (`proyeccion.merma_confirmada`,
+    lo decide el conductor de la proyección (`proyeccion.lapidas_consentidas`,
     diseño B6 §2.2). Y por qué `>` y no `>=`: la observación de `desde` es la
     primera, la del propio recorrido, y no puede confirmarse a sí misma."""
     with conn.cursor() as cur:

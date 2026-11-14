@@ -161,7 +161,7 @@ def _guardar(
     ventana: str = VENTANA,
     cuarentenar=None,
     ids_cuarentenados: Collection[int] = (),
-    merma_confirmada: bool = False,
+    lapidas_consentidas: int = 0,
     observado_en_por_id: Mapping[int, datetime] | None = None,
 ) -> dict:
     return guardar_concesiones(
@@ -176,7 +176,7 @@ def _guardar(
         ),
         cuarentenar=Recolector() if cuarentenar is None else cuarentenar,
         ids_cuarentenados=ids_cuarentenados,
-        merma_confirmada=merma_confirmada,
+        lapidas_consentidas=lapidas_consentidas,
     )
 
 
@@ -818,7 +818,7 @@ class TestLoteVacio:
                 observado_en_por_id={},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
-                merma_confirmada=False,
+                lapidas_consentidas=0,
             )
         # Sin `rollback()` -- y eso es el test (revisión, N-1). La guarda
         # lanza antes de tocar la base, así que la transacción no queda
@@ -848,7 +848,7 @@ class TestLoteVacio:
             observado_en_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
-            merma_confirmada=False,
+            lapidas_consentidas=0,
         )
         conn.commit()
 
@@ -875,7 +875,7 @@ class TestLoteVacio:
             observado_en_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
-            merma_confirmada=False,
+            lapidas_consentidas=0,
         )
         conn.commit()
 
@@ -898,7 +898,7 @@ class TestLoteVacio:
             observado_en_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
-            merma_confirmada=False,
+            lapidas_consentidas=0,
         )
         conn.commit()
 
@@ -908,28 +908,42 @@ class TestLoteVacio:
 
 @pytest.mark.db
 class TestMermaConfirmada:
-    """`merma_confirmada` (diseño B6 §2.2): el veredicto del conductor, recibido
-    como un valor, que deja pasar un día que mengua o un lote vacío al paso de
-    lápidas. Sin él, las dos guardas se comportan como siempre."""
+    """`lapidas_consentidas` (diseño B6 §2.2): la cota del conductor, recibida como
+    un valor, que deja pasar las lápidas de un día que mengua o de un lote vacío
+    mientras no pasen de los registros menos que la fuente declaró. Con 0 (o con
+    más versiones que enterrar) las dos guardas se comportan como siempre."""
 
     def test_una_merma_confirmada_pone_las_lapidas_que_antes_rechazaba(self, conn):
         _guardar(conn, _parsear(_organizaciones(10)))
         conn.commit()
 
         reparto = _guardar(
-            conn, _parsear(_organizaciones(1)), merma_confirmada=True
+            conn, _parsear(_organizaciones(1)), lapidas_consentidas=9
         )
         conn.commit()
 
         assert reparto["lapidas"] == 9
         assert len(vigentes(conn, ventana=VENTANA)) == 1
 
+    def test_una_cota_por_debajo_de_las_lapidas_sigue_rechazando(self, conn):
+        """Una merma de 9 con cota de 8: las lápidas que pide el lote no las
+        explica lo que la fuente declaró, y la guarda salta con su mensaje."""
+        _guardar(conn, _parsear(_organizaciones(10)))
+        conn.commit()
+
+        with pytest.raises(VentanaMenguada) as excinfo:
+            _guardar(conn, _parsear(_organizaciones(1)), lapidas_consentidas=8)
+        conn.rollback()
+
+        assert "admite 8 lápida(s)" in str(excinfo.value)
+        assert len(vigentes(conn, ventana=VENTANA)) == 10
+
     def test_sin_confirmar_la_misma_merma_lanza_y_dice_que_la_confirma(self, conn):
         _guardar(conn, _parsear(_organizaciones(10)))
         conn.commit()
 
         with pytest.raises(VentanaMenguada) as excinfo:
-            _guardar(conn, _parsear(_organizaciones(1)), merma_confirmada=False)
+            _guardar(conn, _parsear(_organizaciones(1)), lapidas_consentidas=0)
         conn.rollback()
 
         assert "no se da por confirmada" in str(excinfo.value)
@@ -939,7 +953,7 @@ class TestMermaConfirmada:
         _guardar(conn, _parsear(_organizaciones(5)))
         conn.commit()
 
-        reparto = _guardar(conn, [], merma_confirmada=True)
+        reparto = _guardar(conn, [], lapidas_consentidas=5)
         conn.commit()
 
         assert reparto["lapidas"] == 5
@@ -951,14 +965,37 @@ class TestMermaConfirmada:
         conn.commit()
 
         with pytest.raises(LoteVacio) as excinfo:
-            _guardar(conn, [], merma_confirmada=False)
+            _guardar(conn, [], lapidas_consentidas=0)
         conn.commit()
 
         assert "no se da por confirmada" in str(excinfo.value)
         assert len(vigentes(conn, ventana=VENTANA)) == 5
 
+    def test_un_lote_vacio_con_una_cota_por_debajo_de_lo_vigente_lanza(self, conn):
+        """La cota se compara con las versiones vigentes que el lote vacío
+        enterraría: 5 vigentes y cota 4 no es una merma que la fuente declarara."""
+        _guardar(conn, _parsear(_organizaciones(5)))
+        conn.commit()
+
+        with pytest.raises(LoteVacio) as excinfo:
+            _guardar(conn, [], lapidas_consentidas=4)
+        conn.commit()
+
+        assert "admite 4 lápida(s)" in str(excinfo.value)
+        assert len(vigentes(conn, ventana=VENTANA)) == 5
+
+    def test_una_cota_negativa_es_un_valueerror_y_no_toca_la_tabla(self, conn):
+        _guardar(conn, _parsear(_organizaciones(3)))
+        conn.commit()
+
+        with pytest.raises(ValueError, match="lapidas_consentidas"):
+            _guardar(conn, [], lapidas_consentidas=-1)
+        conn.commit()
+
+        assert len(vigentes(conn, ventana=VENTANA)) == 3
+
     def test_un_lote_vacio_confirmado_sobre_una_ventana_vacia_no_escribe_nada(self, conn):
-        reparto = _guardar(conn, [], merma_confirmada=True)
+        reparto = _guardar(conn, [], lapidas_consentidas=5)
         conn.commit()
 
         assert reparto == REPARTO_CERO
@@ -973,7 +1010,7 @@ class TestMermaConfirmada:
         apartado = registros[0]["id"]
 
         reparto = _guardar(
-            conn, [], ids_cuarentenados={apartado}, merma_confirmada=True
+            conn, [], ids_cuarentenados={apartado}, lapidas_consentidas=5
         )
         conn.commit()
 
@@ -1635,7 +1672,7 @@ class TestElDestinoDeLosRechazosEsObligatorio:
                 source_url_por_id={c.id: SOURCE_URL for c in concesiones},
                 observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
                 ids_cuarentenados=(),
-                merma_confirmada=False,
+                lapidas_consentidas=0,
             )
         assert "cuarentenar" in str(excinfo.value)
         assert _filas(conn) == []
@@ -1731,12 +1768,12 @@ class TestIdsCuarentenadosEsObligatorio:
                 source_url_por_id={c.id: SOURCE_URL for c in concesiones},
                 observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
                 cuarentenar=Recolector(),
-                merma_confirmada=False,
+                lapidas_consentidas=0,
             )
         assert "ids_cuarentenados" in str(excinfo.value)
         assert _filas(conn) == []
 
-    def test_olvidarse_de_merma_confirmada_es_un_typeerror(self, conn):
+    def test_olvidarse_de_lapidas_consentidas_es_un_typeerror(self, conn):
         """Lo que enterrar un día pide saber no tiene un valor por defecto que
         nadie haya elegido (diseño B6 §2.2)."""
         concesiones = _parsear(_organizaciones(1))
@@ -1750,7 +1787,7 @@ class TestIdsCuarentenadosEsObligatorio:
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
             )
-        assert "merma_confirmada" in str(excinfo.value)
+        assert "lapidas_consentidas" in str(excinfo.value)
         assert _filas(conn) == []
 
     def test_olvidarse_de_observado_en_por_id_es_un_typeerror(self, conn):
@@ -1766,7 +1803,7 @@ class TestIdsCuarentenadosEsObligatorio:
                 source_url_por_id={c.id: SOURCE_URL for c in concesiones},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
-                merma_confirmada=False,
+                lapidas_consentidas=0,
             )
         assert "observado_en_por_id" in str(excinfo.value)
         assert _filas(conn) == []
@@ -2451,7 +2488,7 @@ class TestElOrdenDeLasGuardasDeLote:
                 observado_en_por_id={},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
-                merma_confirmada=False,
+                lapidas_consentidas=0,
             )
         conn.commit()  # sin rollback: revisión, N-1
 
@@ -2484,7 +2521,7 @@ class TestUsoDeLaApi:
                 observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
-                merma_confirmada=False,
+                lapidas_consentidas=0,
             )
         conn.rollback()
 
