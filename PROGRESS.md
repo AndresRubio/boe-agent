@@ -2218,7 +2218,7 @@ was gone and the notice was recorded. The same image, run by itself, showed that
 `docker stop`'s `TERM` to Python, which exits 143 in 0.08 s. Nothing touched 5433 or 5434, and no live request was
 sent.
 
-The full offline suite on the final code: 5,852 passed in 174 s (`uv run pytest -n auto`). Under `-n 10` the
+The full offline suite: 5,852 passed in 174 s on `db9ca3b` and again in 156 s on `87cf8f1`, after the final review's wording fixes (`uv run pytest -n auto`). Under `-n 10` the
 wrapper's test file failed twice for reasons now fixed (the probe minimum and the wait test) and once more in its
 last 24 runs, in a test the run did not name.
 
