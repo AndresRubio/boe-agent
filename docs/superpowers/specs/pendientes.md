@@ -202,7 +202,7 @@ migration `0042` on 5433, then starts and watches its first scheduled run. T3 ru
 demo and waits for O-11 and O-12; the owner starts and watches the first AWS run. B6, the
 shrinking day, and RV-3 share the unit after T3. *(2026-11-14: built before T3, since T3 waits on
 O-11 and O-12, as unit B6 (`PROGRESS.md` §103, [design](2026-11-14-unidad-b6-dia-menguante-design.md)) on
-branch `claude/b6`, merged as pull request 10 (`7474829`). It adds `0043` and `0044`, which the owner applies with `0042`
+branch `claude/b6`, merged as pull request 10 (`7474829`). It adds `0043` and `0044`, applied on 5433 with `0042` on 2026-11-14
 (O-18). Its ten questions were answered by default; they are B6-Q1 to B6-Q10 in §3.)*
 
 T1a, the client and the queue, was built on 2026-11-12 (`PROGRESS.md` §96) and merged into `main` as pull
@@ -224,7 +224,7 @@ process is charged an attempt; the dump is published when 5434 is stopped; and a
 phases run at the next run.
 
 T2a, the run against 5433, was built on 2026-11-13 (`PROGRESS.md` §99) and merged into `main` as pull
-request 5 the same day; `0042` is still unapplied on 5433. T2b, the Mac around the run, was built on
+request 5 the same day; `0042` was applied on 5433 on 2026-11-14 (O-18). T2b, the Mac around the run, was built on
 2026-11-13 (`PROGRESS.md` §101) and merged into `main` as pull request 8 (`345d66b`). It adds a checked backup before the run writes, publishes `boe_demo.dump` and the copy on 5434 when the
 gate holds, and brings the `tuberia` image target, the launchd job and the `AGENTS.md` exception. After the
 merge the owner's steps are in `despliegue/LEEME.md`. *La tubería a mano*: a backup by hand, applying `0042` on

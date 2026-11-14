@@ -117,7 +117,7 @@ updates this section together with its `PROGRESS.md` section.
   ([the design](2026-11-12-unidad-t2-tuberia-mac-design.md)), with migration `0042` (the runs table)
   and the owner's six answers of 2026-11-13 in its §9. It is built as T2a, T2b and T2c, in that
   order. T2a, the run against 5433, was built on 2026-11-13 (`PROGRESS.md` §99) and merged into
-  `main` as pull request 5; it runs once the owner applies `0042` and creates the role. T2b, the
+  `main` as pull request 5; `0042` is applied on 5433, and it runs once the owner creates the role. T2b, the
   Mac around the run (a checked backup, the publication of `boe_demo.dump` and of the copy on
   5434, the `tuberia` image target and the launchd job), was built on 2026-11-13 (`PROGRESS.md`
   §101) and merged as pull request 8; since T2b the run by hand goes through the image. T2c, the
