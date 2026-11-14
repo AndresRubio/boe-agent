@@ -212,7 +212,9 @@ class Montaje:
             "TMPDIR": str(self.temporal),
             "BOE_TUBERIA_FICHERO_ENTORNO": str(self.entorno),
             "BOE_TUBERIA_REGISTROS": str(self.registros),
-            "BOE_TUBERIA_ESPERA": "1",
+            # Por qué 30 y no 1: el sondeo de Docker tiene ahora el plazo de lo que queda de la
+            # espera, y con 1 un stub lento en una máquina cargada se cortaba y salía 69.
+            "BOE_TUBERIA_ESPERA": "30",
             "STUB_LLAMADAS": str(self.llamadas),
             **extra,
         }
@@ -262,7 +264,9 @@ class Montaje:
             "TMPDIR": str(self.temporal),
             "BOE_TUBERIA_FICHERO_ENTORNO": str(self.entorno),
             "BOE_TUBERIA_REGISTROS": str(self.registros),
-            "BOE_TUBERIA_ESPERA": "1",
+            # Por qué 30 y no 1: el sondeo de Docker tiene ahora el plazo de lo que queda de la
+            # espera, y con 1 un stub lento en una máquina cargada se cortaba y salía 69.
+            "BOE_TUBERIA_ESPERA": "30",
             "BOE_TUBERIA_GRACIA": "1",
             "STUB_LLAMADAS": str(self.llamadas),
             **extra,
@@ -431,7 +435,9 @@ def test_sin_docker_avisa_y_no_corre(montaje: Montaje) -> None:
 
 
 def test_espera_a_que_docker_conteste(montaje: Montaje) -> None:
-    resultado = montaje.correr(STUB_INFO_FALLOS="1", STUB_AVISO="", BOE_TUBERIA_ESPERA="2")
+    # Por qué 8: la primera sonda falla y el bucle duerme 5 s; con 2, en una máquina cargada la
+    # sonda con plazo se comía la espera entera antes de la segunda.
+    resultado = montaje.correr(STUB_INFO_FALLOS="1", STUB_AVISO="", BOE_TUBERIA_ESPERA="8")
     assert resultado.returncode == 0
     assert len(montaje.corridas()) == 1
     assert [llamada[0] for llamada in montaje.llamadas_de("docker")].count("info") == 2

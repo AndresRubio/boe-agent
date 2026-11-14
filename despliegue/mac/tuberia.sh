@@ -137,18 +137,21 @@ modo_de() {
     stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1" 2> /dev/null
 }
 
-# Los pasos que quedan de `ESPERA`, al menos uno, para el plazo de cada sonda.
+# Los pasos que quedan de `ESPERA`, al menos `SONDA_MINIMA`, para el plazo de cada sonda.
+# Por qué un mínimo: una sonda sana tarda un segundo o dos en un Mac cargado, y la última sonda
+# de la espera, la que llega con casi nada de `ESPERA`, no debe cortarse sólo por eso.
+SONDA_MINIMA=5
 quedan() {
     local n=$((ESPERA - (SECONDS - inicio)))
-    if [ "$n" -lt 1 ]; then
-        n=1
+    if [ "$n" -lt "$SONDA_MINIMA" ]; then
+        n=$SONDA_MINIMA
     fi
     echo "$n"
 }
 
 # Dice si Docker contesta y la base 5433 está sana; si no, deja el motivo en `causa`.
 # Cada sonda lleva plazo: un Docker colgado no cuelga la espera. Una sonda puede pasarse de
-# `ESPERA` en uno o dos pasos (su TERM y su KILL), no más.
+# `ESPERA` en `SONDA_MINIMA` pasos más su TERM y su KILL, no más.
 causa=""
 listo() {
     if ! con_plazo "$(quedan)" docker info > /dev/null 2>&1; then
