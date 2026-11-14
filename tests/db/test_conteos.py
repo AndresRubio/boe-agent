@@ -609,6 +609,7 @@ class TestTotalesDesde:
         assert totales_desde(conn, ventana=self.VENTANA, desde=self._t(1)) == []
 
 
+@pytest.mark.db
 class TestVentanasNoVerificadasDesde:
     def test_una_ventana_nunca_vista_no_aparece(self, conn):
         """`ventanas_no_verificadas_desde` solo conoce lo que ya está en

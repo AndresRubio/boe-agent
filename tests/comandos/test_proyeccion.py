@@ -634,12 +634,25 @@ class TestMermaConfirmada:
     mismo total en dos observaciones con `ESPERA_PARA_CONFIRMAR` de por medio."""
 
     T0 = datetime(2026, 11, 14, 8, 0, tzinfo=timezone.utc)
-    DECLARACION = Declaracion(total_elements=1, observada_en=T0)
+    DECLARACION = Declaracion(total_elements=1, observada_en=T0, total_anterior=10)
 
     def test_la_espera_son_doce_horas(self):
         """La cifra del diseño (DB6-3): 24 h perdería a un re-barrido diario que
         arranca unos minutos antes que el de ayer."""
         assert ESPERA_PARA_CONFIRMAR == timedelta(hours=12)
+
+    def test_sin_un_total_anterior_mayor_no_confirma_aunque_la_sonda_coincida(self):
+        """Sólo una fuente que declaró antes un día mayor puede confirmar que
+        encogió (diseño B6 §2.2): una ventana estable, o que creció, conserva sus
+        dos guardas por muchas sondas que coincidan."""
+        sonda = [(self.T0 + timedelta(hours=13), 1)]
+        for anterior in (None, 1, 0):
+            declaracion = Declaracion(
+                total_elements=1, observada_en=self.T0, total_anterior=anterior
+            )
+            assert not merma_confirmada(declaracion, sonda), anterior
+        mayor = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=2)
+        assert merma_confirmada(mayor, sonda)
 
     def test_una_sonda_con_el_mismo_total_doce_horas_despues_confirma(self):
         assert merma_confirmada(self.DECLARACION, [(self.T0 + timedelta(hours=13), 1)])
@@ -743,6 +756,88 @@ class TestVentanaMenguada:
         self._sondar(conn, visto=visto, despues=timedelta(minutes=1), total=1)
 
         with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+
+    def test_una_ventana_estable_con_una_sonda_tardia_sigue_sin_enterrarse(self, conn):
+        """El defecto que `total_anterior` cierra (diseño B6 §2.2): L0 de la
+        ventana no ha cambiado nunca de total, así que una sonda 13 h después que
+        coincide no confirma ninguna merma, y el entierro que viene de nuestro
+        lado --aquí, doce versiones vigentes de otros `id`-- sigue parado."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        ajenas = [
+            _concesion_de_prueba(
+                id_=900_000_000 + i, fecha_concesion=date.fromisoformat(VENTANA_PEQUENA)
+            )
+            for i in range(12)
+        ]
+        concesiones_versionadas.guardar_concesiones(
+            conn,
+            ventana=VENTANA_PEQUENA,
+            concesiones=ajenas,
+            source_url_por_id={c.id: "https://fixture/manual" for c in ajenas},
+            cuarentenar=_rechazo_inesperado,
+            ids_cuarentenados=(),
+            merma_confirmada=False,
+        )
+        conn.commit()
+        self._sondar(
+            conn,
+            visto=self._ultima_pagina_vista(conn),
+            despues=timedelta(hours=13),
+            total=10,
+        )
+
+        with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 12
+
+    def _dejar_la_ventana_con_solo_personas_fisicas(self, conn, *, descartados: int) -> None:
+        """L1 con diez vigentes y después una observación más nueva de L0 sin
+        ningún registro de organización: `descartados` personas físicas, el total
+        cuadra y el recorte se lee como una lista vacía."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        paginas_redactadas.guardar_pagina(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=VENTANA_PEQUENA,
+            page_size=PAGE_SIZE,
+            pagina=0,
+            total_elements=descartados,
+            registros=[],
+            descartados=descartados,
+            source_url=SOURCE_URL_BASE.format(pagina=0),
+        )
+        conn.commit()
+
+    def test_un_dia_que_se_queda_sin_organizaciones_y_se_confirma_pone_todas_sus_lapidas(
+        self, conn
+    ):
+        self._dejar_la_ventana_con_solo_personas_fisicas(conn, descartados=3)
+        self._sondar(
+            conn,
+            visto=self._ultima_pagina_vista(conn),
+            despues=timedelta(hours=13),
+            total=3,
+        )
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert resultado.lapidas == 10
+        assert concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA) == []
+
+    def test_un_dia_que_se_queda_sin_organizaciones_sin_confirmar_lanza_lote_vacio(
+        self, conn
+    ):
+        self._dejar_la_ventana_con_solo_personas_fisicas(conn, descartados=3)
+
+        with pytest.raises(concesiones_versionadas.LoteVacio):
             proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
 
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10

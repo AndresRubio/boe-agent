@@ -921,15 +921,21 @@ def leer_ventana(
 
 class Declaracion(NamedTuple):
     """Lo que la fuente declaró para una ventana y cuándo se vio por última
-    vez: el `total_elements` del recorte y el `fetched_at` más nuevo de sus
-    páginas. Ver `declaracion_vigente`.
+    vez: el `total_elements` del recorte, el `fetched_at` más nuevo de sus
+    páginas y el total que declaraba la observación anterior. Ver
+    `declaracion_vigente`.
 
-    Por qué las dos cifras juntas: la proyección confirma una merma cuando la
-    fuente declara el mismo total en dos observaciones separadas por un tiempo,
-    y necesita saber cuál es ese total y desde cuándo (diseño B6 §2.2)."""
+    `total_anterior` es el `total_elements` de la observación más nueva de la
+    ventana anterior al recorte, o `None` si el recorte es la primera.
+
+    Por qué las tres cifras juntas: la proyección confirma una merma cuando la
+    fuente declara el mismo total en dos observaciones separadas por un tiempo
+    y su último cambio fue a menos, y necesita saber cuál es ese total, desde
+    cuándo y de cuánto venía (diseño B6 §2.2)."""
 
     total_elements: int
     observada_en: datetime
+    total_anterior: int | None
 
 
 def declaracion_vigente(
@@ -946,16 +952,38 @@ def declaracion_vigente(
     `cobertura` y `leer_ventana`: una ventana que no cuadra no declara nada.
     No trae `contenido`.
 
+    `total_anterior` es el `total_elements` de la observación más nueva de la
+    ventana (misma fuente y endpoint, cualquier `page_size`) cuyo `fetched_at`
+    es anterior al de la página más vieja del recorte; `None` si no hay
+    ninguna. Un recorrido que mueve el total vuelve a escribir todas sus
+    páginas, así que lo anterior a la más vieja de ellas es el estado que ese
+    recorrido sustituyó.
+
     Transacción: del llamante. No sale a la red.
 
     Por qué el máximo de `fetched_at` y no el de la página 0: el instante que
     importa es cuándo se vio por última vez la ventana entera, y un recorrido
-    escribe sus páginas una a una (diseño B6 §2.1)."""
+    escribe sus páginas una a una (diseño B6 §2.1). Y por qué `total_anterior`
+    vive aquí: es una pregunta sobre L0 y esta capa no conoce el libro de
+    conteos; la regla que lo usa es de la proyección (diseño B6 §2.2)."""
     recorte = _recorte_vigente(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
     if recorte is None:
         return None
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT total_elements FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "AND fetched_at < %s "
+                "ORDER BY fetched_at DESC, id DESC LIMIT 1"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana, min(f.fetched_at for f in recorte.filas)),
+        )
+        anterior = cur.fetchone()
     return Declaracion(
-        recorte.total_elements, max(f.fetched_at for f in recorte.filas)
+        recorte.total_elements,
+        max(f.fetched_at for f in recorte.filas),
+        None if anterior is None else anterior[0],
     )
 
 

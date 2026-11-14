@@ -494,10 +494,21 @@ def merma_confirmada(
     a `declaracion.observada_en`, tal cual las da `conteos.totales_desde`. Pura:
     no lee nada.
 
-    Es `False` sin declaración. Si no, de las filas **con total**, `False` si
-    alguna declara otro distinto del de `declaracion` --L0 va por detrás de la
-    fuente y esa merma no es la última palabra--, y `True` si alguna se observó
-    a `declaracion.observada_en + ESPERA_PARA_CONFIRMAR` o más tarde.
+    Es `False` sin declaración, y `False` salvo que `declaracion.total_anterior`
+    exista y sea mayor que `declaracion.total_elements`: antes de mirar el
+    libro, el último cambio de la fuente tiene que haber sido a menos. Después,
+    de las filas **con total**, `False` si alguna declara otro distinto del de
+    `declaracion` --L0 va por detrás de la fuente y esa merma no es la última
+    palabra--, y `True` si alguna se observó a `declaracion.observada_en +
+    ESPERA_PARA_CONFIRMAR` o más tarde.
+
+    Por qué `total_anterior`: sólo una fuente que declaró antes un día mayor
+    puede confirmar que encogió. Sin esa condición, cualquier ventana estable
+    con una sonda posterior que coincide daría la merma por confirmada, y se
+    apagaría `VentanaMenguada` justo donde el entierro viene de nuestro lado
+    (un cambio de parser, otros `id`). Una ventana cuyo total no bajó conserva
+    las dos guardas (diseño B6 §2.2). Hueco declarado: mientras L0 no cambie
+    tras una merma confirmada, la ventana sigue confirmada.
 
     Por qué el recorrido propio es la primera observación y la sonda posterior
     la segunda: el barrido que dejó ese recorte ya vio el total, y que otra
@@ -506,6 +517,10 @@ def merma_confirmada(
     sonda que falló, o que contestó 0, no dice nada de este día más pequeño
     (diseño B6 §2.2)."""
     if declaracion is None:
+        return False
+    if declaracion.total_anterior is None or (
+        declaracion.total_anterior <= declaracion.total_elements
+    ):
         return False
     con_total = [(en, total) for en, total in totales if total is not None]
     if any(total != declaracion.total_elements for _, total in con_total):

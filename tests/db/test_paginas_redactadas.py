@@ -1362,6 +1362,50 @@ class TestDeclaracionVigente:
         with pytest.raises(CoberturaIrreconciliable):
             declaracion_vigente(conn, ventana=VENTANA)
 
+    def _recorrer(self, conn, cuantos: int, *, page_size: int = 200) -> None:
+        with cliente_con(servidor_concesiones.servidor(dia_de(cuantos))) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=page_size)
+
+    def test_un_dia_recorrido_otra_vez_mas_pequeno_declara_el_total_anterior(self, conn):
+        """`total_anterior` es el de la observación **más nueva** anterior al
+        recorte, no el de la primera: tres recorridos, 300, 350 y 250."""
+        self._recorrer(conn, 300)
+        self._recorrer(conn, 350)
+        self._recorrer(conn, 250)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_elements == 250
+        assert declaracion.total_anterior == 350
+
+    def test_un_dia_recorrido_una_sola_vez_no_tiene_total_anterior(self, conn):
+        self._recorrer(conn, servidor_concesiones.TOTAL)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_anterior is None
+
+    def test_un_dia_que_crecio_declara_el_total_anterior_mas_pequeno(self, conn):
+        self._recorrer(conn, 380)
+        self._recorrer(conn, servidor_concesiones.TOTAL)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_elements == servidor_concesiones.TOTAL
+        assert declaracion.total_anterior == 380
+
+    def test_el_total_anterior_viene_de_cualquier_page_size(self, conn):
+        self._recorrer(conn, 300, page_size=100)
+        self._recorrer(conn, 250, page_size=200)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_anterior == 300
+
 
 @pytest.mark.db
 class TestObservacionesDe:

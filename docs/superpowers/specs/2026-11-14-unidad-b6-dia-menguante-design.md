@@ -148,8 +148,10 @@ interrupted, and it is safe, so it stays.
 Two readers are added to `db/paginas_redactadas.py`, both built on `_recorte_vigente`:
 
 - `declaracion_vigente(conn, *, ventana) -> Declaracion | None`: the cut's declared
-  `total_elements` and `observada_en`, the newest `fetched_at` among its pages. `None` when the
-  window has no observation; `CoberturaIrreconciliable` when the cut does not reconcile.
+  `total_elements`, `observada_en` (the newest `fetched_at` among its pages) and
+  `total_anterior`, the total declared by the newest observation of the window older than the
+  cut's oldest page (`None` if there is none). `None` when the window has no observation;
+  `CoberturaIrreconciliable` when the cut does not reconcile.
 - `observaciones_de(conn, *, ventana, ids) -> dict[int, datetime]`: for each of `ids` present
   in the window's reconciled cut, the `fetched_at` of the page that holds it. A window with no
   observation, or whose cut does not reconcile, holds none of them and returns `{}`: the same
@@ -164,6 +166,8 @@ The rule, in `comandos/proyeccion.py` as a pure function over values the conduct
 
 - the window's cut reconciles (otherwise there is nothing to project anyway), with declared
   total `T` and newest page `t` (`declaracion_vigente`);
+- the observation before the cut declared a bigger day (`total_anterior > T`): the source's
+  last change to the day was a shrink;
 - the ledger rows of the window observed after `t` that carry a `total_elements`
   (`conteos.totales_desde`, new) all declare `T`;
 - and at least one of them was observed at `t + ESPERA_PARA_CONFIRMAR` or later.
@@ -172,6 +176,13 @@ The cut's own walk is the first sighting; a later probe that finds the same tota
 second. A ledger row without a total (a probe that failed, or a probe that answered 0) does not
 count as a sighting and does not block one. A later row with another total means L0 is behind
 the source, so the shrink is not confirmed until L0 catches up.
+
+The condition on `total_anterior` keeps both guards for a window whose total did not fall. A
+stable day re-swept daily gains a matching probe every run, so without it the guards would be
+off for every routine window, where a burial can only come from our side (a parser change,
+other ids). *(Added 2026-11-14 after Task 2's review found the rule true for any stable window.)*
+What stays: while L0 does not change after a confirmed shrink, the window stays confirmed, and a
+later projection of the same L0 is not guarded either.
 
 `guardar_concesiones` gains a mandatory `merma_confirmada: bool`. When it is true,
 `_verificar_ventana_no_menguada` returns without raising, and an empty batch over a window L1
@@ -326,6 +337,7 @@ earlier one's signatures):
 | `pagina * page_size >= total_elements` in `_recorte_vigente` | a stale page beyond the end counting in the cut |
 | the existing one-total and sum checks | an interrupted walk passing for a complete cut |
 | `merma_confirmada` false by default of the ledger | a shrink seen once burying more than a fifth of a day |
+| `total_anterior > T` | a day whose total did not fall passing for a confirmed shrink |
 | a later ledger row with another total | confirming a cut the source has already moved past |
 | rows without a total ignored | a failed probe counting as a sighting |
 | `desplazada` on `>=` | a stale copy, or a tie, rewriting the current version |
