@@ -2148,6 +2148,94 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 103. B6 with RV-3: the day that shrinks and the grant seen under two days. Built 2026-11-14, branch `claude/b6` (cut from `main` `11e951f`)
+
+The owner ordered T1, T2, T3, then this unit. T3 waits on O-11 and O-12, so B6 was built first; nothing in it
+depends on T3 ([design](docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md),
+[plan](docs/superpowers/plans/2026-11-14-unidad-b6.md)). It closes B6 for three of its four shapes, RV-3 and R-2,
+and adds migration `0043`, unapplied anywhere.
+
+What was measured first, read-only on 5433. No day is stuck: the queue holds 678 `hecho` days per source and no
+`dead_letter`, the ledger has 721 rows and none is a `fallo`, and all 673 BDNS windows reconcile. Three days have
+shrunk in the past, each by one record (2025-01-22, 2025-01-28, 2025-01-31, on 2026-09-23), and the code handled
+them. 32 grants have versions under two award dates. 31 of them sit in the current L0 cuts of two days, spread over
+27 windows. In every case the copy under the later date was fetched later and is the one L1 holds. Those 27 windows
+are exactly the 27 of `ventanas de L0 sin reflejo en L1` (27/673): each L0 count is one to three records above
+L1's. Expanding every current cut's JSON to ids took 12.5 s.
+
+What changed, by shape (design §1.1):
+- A day that loses a whole page reconciles. `_recorte_vigente` now reads the newest observation's declared total and
+  keeps only the pages that start before it (`pagina * page_size < total_elements`). A newest observation lying
+  beyond its own declared end is refused. The stale page stays in L0 as history. The two tests that pinned the old
+  limit now pin the version that reconciles, as their docstrings asked.
+- A shrink past a fifth of a window (`VentanaMenguada`), or to an empty batch (`LoteVacio`), is applied once it is
+  confirmed. Three conditions must hold. The observation before the cut declared a bigger day
+  (`Declaracion.total_anterior`). Every later ledger row that carries a total declares the same one. One of those
+  rows was observed at least 12 h after the cut's newest page (`conteos.totales_desde`,
+  `proyeccion.merma_confirmada`, `ESPERA_PARA_CONFIRMAR`). Under the pipeline the day sits one run in
+  `sin_proyectar`, and the next run's re-sweep confirms it. Tombstones below the threshold are written at once, as
+  before.
+- A day that drops to `totalElements: 0` is unchanged. It stays a dead letter for a person (B6-Q4).
+- RV-3: a grant under two days is held by its newer L0 copy. `guardar_concesiones` takes each record's L0
+  instant (`observado_en_por_id`). For an id whose current version is dated another day it calls
+  `paginas_redactadas.observaciones_de`, once per other day. The older copy counts as `desplazada`, writes nothing
+  and stays in `vistos`. Its pending quarantine row, if any, closes as substituted, not admitted.
+  `ResultadoVentana`, the `resumen`, both projection events and the window's stdout line carry `desplazadas`.
+- R-2: `0043` re-creates `v_cobertura` from `0040`'s body with one materialized CTE, `recorte_l0`, that mirrors the
+  code's cut. The two `descartes de L0` branches and the reflection branch read it. A window whose cut does not
+  reconcile counts as unreflected.
+
+Checked on a throwaway clone (`pgvector/pgvector:pg16` on 127.0.0.1:55443, restored from `boe_demo.dump`, which
+holds 5433's data; removed afterwards). `migraciones.aplicar` applied `0042_corridas` and `0043_recorte_de_l0`.
+All 1,314 rows of `v_cobertura` were equal before and after, except the population text of the reflection figure;
+that figure stays 27/673. The grants coverage read with JIT off took 5.07, 4.98 and 5.05 s under `0043`, against
+5.65, 4.67 and 5.20 s for `0040`'s body on the same clone. `proyeccion 2025-01-08 2025-01-08` printed 3,142
+`sin_cambios` and 1 `desplazadas`. `proyeccion 2025-01-01 2026-11-09` read 678 windows and 1,484,801 records:
+1,484,062 `sin_cambios`, 31 `desplazadas`, 708 `cuarentenados` and nothing written (`concesion` kept its 1,484,128
+versions). Before this unit, the same range would have written two false `corregida` per re-dated grant, as read
+from the code; no test fixed that old behaviour.
+
+Decisions. The design's §4 holds ten, DB6-1 to DB6-10, each with the alternative it rejects. The owner asked for
+the most logical answer to each open question so the loop would not wait. The six answers are B6-Q1 to B6-Q6 in
+`pendientes.md` §3, each a default the owner can overturn before anything runs on 5433.
+
+How it was built. One implementer and one reviewer per code task: Sonnet at `high` for the four implementers,
+Sonnet at `medium` for the reviews of tasks 1, 2 and 4 and the re-review of task 2, and Sonnet at `high` for task
+3's review. The lead wrote the documents. Every new test had one `tests/apoyo/mutar.py` check, and every check
+caught its mutation (exit 0), with one exception. In task 2's fix round a mutation of the "equal totals" branch
+survived the conductor test, because that test runs the "no earlier observation" path. A pure test catches the
+equal case, and a second mutation of the `None` branch was caught. What the reviews found and the lead fixed:
+- Task 1: the empty-cut branch had become reachable without a test. A newest page beyond its own end could also
+  reconcile by coincidence when an older page declared the same total; it now has a hard guard of its own.
+- Task 2: the first rule confirmed any stable window with a matching probe 12 h later. That would have switched off
+  `VentanaMenguada` exactly where a burial comes from our side, a parser change or other ids. `total_anterior` now
+  requires the source's last change to be a shrink, and the design §2.2 says so with a dated note. The task had also
+  dropped a `@pytest.mark.db` in `tests/db/test_conteos.py`, which would have pulled a Docker class into the smoke
+  layer, and it had left the conductor's empty-cut path untested.
+- Task 3: a desplazada coordinate counted as written, so its pending quarantine row would have closed as admitted.
+  The reparto now returns `ids_desplazados`. DB6-9 now says which comparison is decided where.
+- Task 4: nothing to fix. The lead checked that mutating the CTE's `page_size` join turns three tests red.
+
+Two implementers were stopped by the harness before committing their review fixes. The lead finished and committed
+both rounds from the work they left in the tree (`ee8a4e4`, `f693cfe`), and told the stale task-2 implementer to
+stop when it woke later wanting to commit. It touched nothing after that.
+
+What stays, with the reason:
+- A day that drops to zero keeps its grants current until a person decides (B6-Q4).
+- When the old day of a re-dated grant is re-swept and projected first, its tombstone stays, and the new day writes
+  `nueva` (B6-Q3, DB6-7).
+- While L0 stays the same after a confirmed shrink, the window stays confirmed, so a later projection of that L0 is
+  not guarded by `VentanaMenguada` either (design §2.2).
+- `reanudacion_almacenada` still requires one total over every page of a `page_size`, so a shrunk day that is also
+  interrupted walks again from page 0. It costs requests and is safe.
+- The 27 windows keep reading as unreflected until their days are re-swept, by the pipeline's weekly deep pass or
+  by `cola rebarrer bdns` (`[live]`).
+- Not measured: what BDNS serves when a day loses a whole page of grants. A live re-sweep of such a day would
+  measure it.
+
+The full offline suite on `4afa5e1` plus the state pages: 5,666 passed and 133 warnings in 137 s
+(`uv run pytest -n auto`).
+
 ## 102. T2c: the web sees the runs, with a freshness line and a reload when the copy changes. Built 2026-11-14, branch `claude/t2c` (cut from `main` `345d66b`)
 
 T2c is the last of the three units the owner split T2 into
