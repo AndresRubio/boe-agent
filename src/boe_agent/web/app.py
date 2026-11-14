@@ -20,12 +20,13 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import psycopg
+from psycopg.conninfo import make_conninfo
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -407,7 +408,7 @@ def leer_cargado(conn_paginas, conn_chat, *,
     """Lo que la web lee de la copia y puede cambiar, en la única secuencia que
     se usa al arrancar (`comandos.web`) y en cada recarga (`web.recarga`): el sello
     con las páginas, el periodo con las páginas y las listas cerradas con el chat.
-    Devuelve el `Cargado` y los segundos que tardaron las listas (en milésimas).
+    Devuelve el `Cargado` y los segundos que tardaron las listas, con tres decimales.
     No cierra ninguna conexión; las transacciones se deshacen.
 
     Por qué el sello primero: lo que se lee después sólo puede ser más nuevo que él.
@@ -442,6 +443,22 @@ def periodo_de_la_peticion(desde: str, hasta: str) -> metricas.Periodo | None:
     return metricas.leer_periodo([valor for valor in (desde, hasta) if valor])
 
 
+#: Los parámetros de libpq de las dos conexiones de una recarga (revisión del líder, N-2):
+#: diez segundos para conectar, y una conexión muda se da por muerta tras unos 60 s
+#: (30 s sin tráfico y tres sondas de 10 s). Por qué: la recarga corre en su hilo y no
+#: hay otra mientras dure; una red que pierde paquetes sin cortar (una conmutación de
+#: RDS) la tendría esperando el keepalive del sistema, unas dos horas, sin un evento.
+#: Una consulta lenta la cortan los `statement_timeout` de la base (30 s las páginas,
+#: `esquema.LIMITE_LISTAS` las listas), y un servidor vivo contesta a las sondas.
+CONEXION_DE_LA_RECARGA = {"connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30,
+                          "keepalives_interval": 10, "keepalives_count": 3}
+
+
+def conectar_para_recargar(dsn: str) -> psycopg.Connection:
+    """Una conexión a `dsn` con `CONEXION_DE_LA_RECARGA` añadidos a lo que `dsn` traiga."""
+    return conectar(make_conninfo(dsn, **CONEXION_DE_LA_RECARGA))
+
+
 @dataclass(frozen=True)
 class Configuracion:
     """Lo que la app necesita, leído del entorno por `comandos/web.py`.
@@ -449,10 +466,10 @@ class Configuracion:
     `cupo` es un `cupo.Cupo` (G1 §2.3), o `None` para uno con los valores por
     defecto; `cabecera_ip`, la cabecera de la que leer la dirección del
     cliente cuando hay un proxy de confianza delante (vacía: la de la
-    conexión, y un cliente no elige la suya); `periodo`, el bloque con que
-    acaba cada tarjeta del chat (`leer_periodo_cargado`, B8), vacío sin él. `periodo`
-    y `listas_cerradas` son los valores con que arranca la app: `Recarga` los
-    sustituye si la copia cambia (T2c)."""
+    conexión, y un cliente no elige la suya); `cargado`, lo leído de la copia con
+    que arranca la app (`leer_cargado`: el sello, el bloque del periodo con que acaba
+    cada tarjeta del chat, B8, y las listas cerradas de la revisión del SQL, D4), que
+    `Recarga` sustituye si la copia cambia (T2c)."""
 
     dsn_paginas: str
     dsn_chat: str
@@ -464,15 +481,12 @@ class Configuracion:
     # `Cupo` y no `cupo.Cupo`: dentro de la clase, `cupo` es este campo.
     cupo: Cupo | None = None
     cabecera_ip: str = ""
-    periodo: tuple[str, ...] = ()
-    #: Las listas cerradas que la revisión del SQL comprueba (`esquema.listas_cerradas`,
-    #: diseño 2026-10-25, D4); vacías, no se comprueban.
-    listas_cerradas: Mapping[str, Mapping[str, frozenset[str]]] = field(default_factory=dict)
-    #: El sello de la copia que `leer_cargado` leyó con `periodo` (`db.corridas.sello`). Sin
-    #: él, la app no vigila la copia y sirve siempre lo de la configuración (DT2c-10): un
+    #: Por defecto sin sello, sin periodo y sin listas (que entonces no se comprueban). Sin
+    #: sello la app no vigila la copia y sirve siempre lo de la configuración (DT2c-10): un
     #: valor por defecto que vigilara haría que cada app de prueba recargara su periodo
     #: de la base a espaldas del test.
-    sello: corridas.Sello | None = None
+    cargado: recarga.Cargado = field(default_factory=lambda: recarga.Cargado(
+        sello=None, periodo=(), listas_cerradas={}))
 
 
 def _tapar_valores(valor):
@@ -543,21 +557,25 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
             conn.close()
 
     def leer_sello() -> corridas.Sello:
-        with conexion() as conn:
-            sello = corridas.sello(conn)
-            conn.rollback()
-        return sello
+        conn = conectar_para_recargar(config.dsn_paginas)
+        try:
+            return corridas.sello(conn)
+        finally:
+            conn.close()
 
     def leer_todo() -> tuple[recarga.Cargado, float]:
-        with conexion() as conn_paginas:
-            conn_chat = conectar(config.dsn_chat)
+        conn_paginas = conectar_para_recargar(config.dsn_paginas)
+        try:
+            conn_chat = conectar_para_recargar(config.dsn_chat)
             try:
                 return leer_cargado(conn_paginas, conn_chat, reloj=reloj)
             finally:
                 conn_chat.close()
+        finally:
+            conn_paginas.close()
 
     copia = recarga.Recarga(
-        recarga.Cargado(config.sello, config.periodo, config.listas_cerradas),
+        config.cargado,
         leer_sello=leer_sello, leer=leer_todo, reloj=reloj, iniciar=iniciar)
     app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None,
                   dependencies=[Depends(copia.tocar)])
@@ -666,7 +684,6 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         with conexion() as conn:
             filas = cobertura.leer_cobertura(conn)
             ultima = corridas.ultima_corrida(conn)
-            conn.rollback()
         periodo = [fila for fila in filas if fila[1] in db_ficha.FIGURAS_DE_PERIODO]
         return pagina(request, "qué hay cargado", cobertura.lineas(periodo),
                       clave="inicio", activo="inicio",
@@ -682,7 +699,6 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         with conexion() as conn:
             filas = cobertura.leer_cobertura(conn, periodo)
             ultima = corridas.ultima_corrida(conn)
-            conn.rollback()
         return pagina(request, "cobertura", cobertura.lineas_cobertura(filas, periodo),
                       clave="cobertura", activo="cobertura",
                       linea_de_frescura=frescura.linea(ultima))

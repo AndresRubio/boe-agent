@@ -130,6 +130,8 @@ hornear el modelo nuevo.
 copia. Cada petición le deja mirar, como mucho una vez por minuto y en un hilo aparte, el sello de la
 copia (el arranque de su servidor, el oid de su base y la corrida más nueva); si cambió, vuelve a leer
 el bloque del periodo, las listas cerradas y los NIF de los órganos, y el registro dice `web.recarga`.
+Si la lectura falla, el registro dice `web.recarga_fallida` y la espera hasta el siguiente intento se
+dobla con cada fallo seguido, hasta 32 minutos.
 Sigue haciendo falta reiniciarla cuando una migración llega a la copia: el texto del esquema va en el
 prompt horneado y no se recarga. `/` y `/cobertura` dicen cuándo acabó la última corrida, con qué
 resultado y hasta qué día están al día los datos. La copia ha de restaurarse con un `roles_demo.sql` de

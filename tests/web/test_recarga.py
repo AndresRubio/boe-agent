@@ -9,7 +9,7 @@ import psycopg
 import pytest
 
 from boe_agent.db.corridas import Sello
-from boe_agent.web.recarga import INTERVALO, Cargado, Recarga, en_hilo
+from boe_agent.web.recarga import INTERVALO, MULTIPLO_MAXIMO, Cargado, Recarga, en_hilo
 from tests.apoyo.registro import capturado
 
 ARRANQUE = datetime(2026, 11, 14, 8, 0, tzinfo=UTC)
@@ -144,9 +144,9 @@ def test_si_falla_el_sello_se_conserva_lo_que_hay_y_no_se_filtra_el_mensaje():
     assert e["paso"] == "sello" and e["excepcion"] == "OperationalError"
     assert "MARCA-SECRETA" not in eventos.texto
     assert leer.llamadas == 0
-    # el siguiente intento, pasado otro intervalo, se hace y recarga
+    # el siguiente intento, pasada la espera doblada, se hace y recarga
     leer_sello.resultado = SELLO_B
-    reloj.t += INTERVALO
+    reloj.t += 2 * INTERVALO   # tras un fallo, la espera se dobla
     r.tocar()
     assert leer_sello.llamadas == 2
     assert r.actual.sello == SELLO_B
@@ -165,7 +165,7 @@ def test_si_falla_la_lectura_se_conserva_lo_que_hay_y_se_reintenta():
     assert "MARCA-SECRETA" not in eventos.texto
     nuevo = _cargado(SELLO_B)
     leer.resultado = (nuevo, 0.2)
-    reloj.t += INTERVALO
+    reloj.t += 2 * INTERVALO   # tras un fallo, la espera se dobla
     r.tocar()
     assert leer.llamadas == 2
     assert r.actual is nuevo
@@ -196,7 +196,7 @@ def test_un_hilo_que_no_arranca_no_rompe_la_peticion_ni_la_siguiente_comprobacio
     [e] = eventos.de("web.recarga_fallida")
     assert e["paso"] == "hilo" and e["excepcion"] == "RuntimeError"
     assert "MARCA-SECRETA" not in eventos.texto and leer_sello.llamadas == 0
-    reloj.t += INTERVALO
+    reloj.t += 2 * INTERVALO   # tras un fallo, la espera se dobla
     r.tocar()
     assert len(intentos) == 2 and r.actual.sello == SELLO_B
 
@@ -209,7 +209,7 @@ def test_un_fallo_tras_leer_tampoco_escapa_ni_deja_la_marca():
         r.tocar()
     assert eventos.de("web.recarga_fallida")[0]["paso"] == "lectura"
     leer.resultado = (_cargado(SELLO_B), 0.1)
-    reloj.t += INTERVALO
+    reloj.t += 2 * INTERVALO   # tras un fallo, la espera se dobla
     r.tocar()
     assert r.actual.sello == SELLO_B
 
@@ -241,7 +241,7 @@ def test_la_marca_de_en_marcha_se_limpia_aunque_la_comprobacion_falle():
     reloj.t += INTERVALO
     r.tocar()
     pendientes[0]()
-    reloj.t += INTERVALO
+    reloj.t += 2 * INTERVALO   # tras un fallo, la espera se dobla
     r.tocar()
     assert len(pendientes) == 2
 
@@ -269,3 +269,56 @@ def test_en_hilo_corre_la_tarea_en_un_hilo_demonio_con_nombre():
     for h in threading.enumerate():
         if h.name == "boe-recarga":
             h.join(5)
+
+
+# --- La espera tras un fallo (revisión del líder, N-1) ------------------------------------
+
+
+def test_tras_un_fallo_la_espera_se_dobla_y_un_acierto_la_devuelve():
+    r, leer_sello, leer, reloj = _recarga(_cargado(SELLO_A), RuntimeError("x"))
+    reloj.t += INTERVALO
+    with capturado() as eventos:
+        r.tocar()                                   # falla: la espera pasa a dos intervalos
+    assert eventos.de("web.recarga_fallida")[0]["espera_s"] == 2 * INTERVALO
+    reloj.t += 2 * INTERVALO - 0.001
+    r.tocar()
+    assert leer_sello.llamadas == 1
+    reloj.t += 0.001
+    r.tocar()                                       # falla otra vez: cuatro intervalos
+    assert leer_sello.llamadas == 2
+    reloj.t += 4 * INTERVALO - 0.001
+    r.tocar()
+    assert leer_sello.llamadas == 2
+    leer_sello.resultado = SELLO_A                  # la copia vuelve a contestar
+    reloj.t += 0.001
+    r.tocar()
+    assert leer_sello.llamadas == 3
+    reloj.t += INTERVALO                            # un acierto devuelve la espera a uno
+    r.tocar()
+    assert leer_sello.llamadas == 4 and leer.llamadas == 0
+
+
+def test_la_espera_no_pasa_de_su_tope():
+    r, leer_sello, _, reloj = _recarga(_cargado(SELLO_A), RuntimeError("x"))
+    tope = INTERVALO * MULTIPLO_MAXIMO
+    reloj.t += INTERVALO
+    for _ in range(10):                             # 2, 4, ... hasta el tope, y se queda
+        with capturado() as eventos:
+            r.tocar()
+        reloj.t += tope
+    assert eventos.de("web.recarga_fallida")[0]["espera_s"] == tope
+    assert leer_sello.llamadas == 10
+
+
+def test_una_recarga_que_acaba_bien_devuelve_la_espera_a_un_intervalo():
+    r, leer_sello, leer, reloj = _recarga(
+        _cargado(SELLO_A), SELLO_B, lectura=psycopg.OperationalError("x"))
+    reloj.t += INTERVALO
+    r.tocar()                                       # la lectura falla: dos intervalos
+    leer.resultado = (_cargado(SELLO_B), 0.1)
+    reloj.t += 2 * INTERVALO
+    r.tocar()                                       # recarga
+    assert r.actual.sello == SELLO_B and leer_sello.llamadas == 2
+    reloj.t += INTERVALO
+    r.tocar()
+    assert leer_sello.llamadas == 3

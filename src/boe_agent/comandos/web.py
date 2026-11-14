@@ -215,8 +215,7 @@ def _main(argv: list[str] | None = None, *,
         esquema_texto=esquema_texto, ejemplos=ejemplos,
         coste_maximo=limites["coste_maximo"],
         cupo=cupo.Cupo(por_minuto=limites["por_minuto"], por_dia=limites["por_dia"]),
-        cabecera_ip=limites["cabecera_ip"], periodo=cargado.periodo,
-        listas_cerradas=cargado.listas_cerradas, sello=cargado.sello))
+        cabecera_ip=limites["cabecera_ip"], cargado=cargado))
     # Sin el registro de accesos de uvicorn (G1 §2.6): imprime la URL entera, con la
     # pregunta tecleada; la app imprime su propia línea, tapada.
     uvicorn.run(app, host=argumentos.host, port=PUERTO, access_log=False)

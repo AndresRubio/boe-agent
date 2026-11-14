@@ -191,7 +191,7 @@ def test_web_listo_cuenta_las_lineas_del_periodo_y_no_las_lleva(entorno, monkeyp
     [listo] = eventos.de("web.listo")
     assert listo["periodo_lineas"] == 3 and "periodo" not in listo
     assert not any(linea in eventos.texto for linea in bloque)
-    assert configuraciones[0].periodo == bloque
+    assert configuraciones[0].cargado.periodo == bloque
 
 
 def test_main_pasa_los_limites_del_entorno_a_la_app(entorno, monkeypatch):
@@ -212,7 +212,7 @@ def test_main_pasa_los_limites_del_entorno_a_la_app(entorno, monkeypatch):
     assert (config.coste_maximo, config.cabecera_ip) == (5.0, "X-Real-IP")
     assert (config.cupo.por_minuto, config.cupo.por_dia) == (2, 3)
     # D4: las listas cerradas, leídas de la copia al arrancar, llegan a la app.
-    assert config.listas_cerradas == {"nivel1": {"concesion": frozenset({"ESTADO"})}}
+    assert config.cargado.listas_cerradas == {"nivel1": {"concesion": frozenset({"ESTADO"})}}
 
 
 def test_los_limites_por_defecto_y_uno_mal_escrito():
@@ -368,7 +368,7 @@ def test_main_lee_el_periodo_una_vez_con_el_rol_de_las_paginas(entorno, monkeypa
                         lambda conn: lecturas.append(conn) or ("## periodo: leído",))
     web._main([])
     (config,) = configuraciones
-    assert config.periodo == ("## periodo: leído",)
+    assert config.cargado.periodo == ("## periodo: leído",)
     (paginas,) = [conn for dsn, conn in abiertas if dsn == "dsn-paginas"]
     assert lecturas == [paginas] and paginas.cerrada
 
@@ -420,7 +420,7 @@ def test_main_lee_el_sello_con_las_paginas_antes_del_periodo_y_lo_pasa_a_la_app(
                         lambda conn: orden.append(("periodo", conn)) or ("## periodo: leído",))
     web._main([])
     (config,) = configuraciones
-    assert config.sello == SELLO
+    assert config.cargado.sello == SELLO
     (paginas,) = [conn for dsn, conn in abiertas if dsn == "dsn-paginas"]
     assert orden == [("sello", paginas), ("periodo", paginas)]
 

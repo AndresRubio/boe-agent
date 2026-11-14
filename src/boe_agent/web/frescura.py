@@ -8,7 +8,7 @@ una fecha vieja.
 from boe_agent.db import corridas
 from boe_agent.dominio.calendario import ZONA_DE_MADRID
 
-RESULTADOS = {
+TEXTO_DEL_RESULTADO = {
     corridas.AL_DIA: "al día",
     corridas.INCOMPLETA: "incompleta",
     corridas.FALLIDA: "fallida",
@@ -30,4 +30,4 @@ def linea(estado: corridas.UltimaCorrida | corridas.SinCorridas) -> str:
     else:
         resto = f"Datos al día hasta el {estado.al_dia_hasta.isoformat()}."
     return (f"Última corrida de la tubería: {cuando} (hora de Madrid), "
-            f"{RESULTADOS[estado.resultado]}. {resto}")
+            f"{TEXTO_DEL_RESULTADO[estado.resultado]}. {resto}")

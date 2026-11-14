@@ -199,7 +199,10 @@ and waits to merge; it adds no migration. Its owner-facing choices are the eleve
 of the T2 design §12.3, each with the alternative it rejected, for the owner to overturn. Once it merges, the
 web and the `tuberia` image should come from the same commit: an image built before T2c restores 5434 with a
 `roles_demo.sql` that gives the pages role nothing on `corrida`, and the line then says the copy does not let
-the web read its runs. After a migration reaches the copy the web still needs a restart, as before (DT2c-5).
+the web read its runs. After a migration reaches the copy the web still needs a restart, as before (DT2c-5). One point
+binds T3: on a copy whose pages role cannot read `corrida`, the web's `sello` never sees a new run, so
+in AWS, where the run writes the database the web serves, only a restore or a restart would reload it;
+T3 restores with T2c's `roles_demo.sql` or later.
 Three points T2a left: the BDNS event
 `proyeccion.ventana_fallida` (and its BOE twin) still carries `str(exc)[:400]` of an `ErrorIngesta`, our own
 text but able to quote a source value, and `motivo` already holds the class, so `error` can go; two runs on

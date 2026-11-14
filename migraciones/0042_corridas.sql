@@ -14,8 +14,9 @@
 -- para que su forma pueda crecer sin otra migración.
 --
 -- `maquina` y su `CHECK` están aquí para T3: añadir la columna después
--- costaría una migración propia. Los roles de la demo no reciben nada sobre
--- estas tablas, y ninguna lleva índice (crecen una fila al día).
+-- costaría una migración propia. Desde T2c el rol de las páginas de la demo lee
+-- cuatro columnas de `corrida` (`roles_demo.sql`, `COLUMNAS_DE_LA_WEB`); el chat
+-- no recibe nada. Ninguna tabla lleva índice (crecen una fila al día).
 
 CREATE TABLE corrida (
   id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

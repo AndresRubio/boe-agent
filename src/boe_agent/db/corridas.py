@@ -27,7 +27,7 @@ Invariantes:
   lanzan; los lectores son del llamante y no escriben nada.
 
 Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
-(§2.1, §2.3 y §11).
+(§2.1, §2.3, §11 y, para los lectores de la web, §12).
 """
 
 from collections.abc import Sequence

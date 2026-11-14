@@ -4,14 +4,14 @@ from datetime import UTC, date, datetime
 
 from boe_agent.db import corridas
 from boe_agent.db.corridas import SinCorridas, UltimaCorrida
-from boe_agent.web.frescura import RESULTADOS, linea
+from boe_agent.web.frescura import TEXTO_DEL_RESULTADO, linea
 
 INVIERNO = datetime(2026, 11, 14, 8, 12, tzinfo=UTC)  # 09:12 en Madrid (UTC+1)
 VERANO = datetime(2026, 7, 14, 8, 12, tzinfo=UTC)  # 10:12 en Madrid (UTC+2)
 
 
 def test_hay_un_texto_para_cada_resultado_que_registra_la_tuberia():
-    assert set(RESULTADOS) == set(corridas.RESULTADOS)
+    assert set(TEXTO_DEL_RESULTADO) == set(corridas.RESULTADOS)
 
 
 def test_cada_resultado_dice_su_texto():
@@ -22,7 +22,7 @@ def test_cada_resultado_dice_su_texto():
         corridas.PARADA_DURA: "parada por un dato incoherente",
         corridas.RECHAZADA: "rechazada",
     }
-    assert RESULTADOS == esperado
+    assert TEXTO_DEL_RESULTADO == esperado
     for resultado, texto in esperado.items():
         estado = UltimaCorrida(INVIERNO, resultado, date(2026, 11, 13))
         assert linea(estado) == (

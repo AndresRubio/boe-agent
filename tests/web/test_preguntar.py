@@ -13,6 +13,7 @@ from boe_agent.pregunta import flujo
 from boe_agent.pregunta.traductor import SalidaNoValida, Traduccion
 from boe_agent.web import app as web_app
 from boe_agent.web import cupo as cupo_mod
+from boe_agent.web.recarga import Cargado
 from boe_agent.web.app import (
     AVISO_DOS_LIBROS, AVISO_SIN_FILAS, AVISO_SOLO_CEROS, ROTULO_ADVERTENCIA, Configuracion,
     crear_app,
@@ -37,10 +38,12 @@ class Falso:
         return Traduccion(self.sql, self.explicacion, json.dumps({"sql": self.sql}), 10)
 
 
-def _cliente(demo, sql, **resto):
+def _cliente(demo, sql, *, periodo=(), listas_cerradas=None, **resto):
     traductor = sql if hasattr(sql, "traducir") else Falso(sql)
+    cargado = Cargado(sello=None, periodo=periodo, listas_cerradas=listas_cerradas or {})
     config = Configuracion(dsn_paginas=demo["dsn_paginas"], dsn_chat=demo["dsn_chat"],
-                           traductor=traductor, esquema_texto="E", ejemplos=(), **resto)
+                           traductor=traductor, esquema_texto="E", ejemplos=(),
+                           cargado=cargado, **resto)
     return TestClient(crear_app(config))
 
 

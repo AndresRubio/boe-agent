@@ -10,11 +10,13 @@ cambió lee de nuevo y sustituye `actual` con una asignación.
 Invariantes:
 - Una visita nunca espera a la comprobación: `tocar` sólo mira el reloj y, a
   lo sumo, lanza el hilo.
-- Una sola comprobación a la vez, y la siguiente no empieza hasta pasado un
-  `intervalo` desde que empezó la anterior (la primera cuenta desde la
-  construcción).
+- Una sola comprobación a la vez, y la siguiente no empieza hasta pasada la
+  espera desde que empezó la anterior (la primera cuenta desde la construcción).
+  La espera es un `intervalo`; tras cada comprobación fallida se dobla, hasta
+  `intervalo * MULTIPLO_MAXIMO`, y la primera que acaba bien la devuelve a un
+  `intervalo`.
 - Si algo falla, `actual` queda como estaba y la marca de "en marcha" se
-  limpia: la siguiente comprobación, un intervalo después, lo intenta otra vez.
+  limpia: la siguiente comprobación, pasada la espera, lo intenta otra vez.
   Un evento de fallo lleva el paso (`sello`, `lectura`, o `hilo` si el hilo no
   arrancó) y la clase de la excepción, nunca su texto (el de psycopg puede traer
   la conexión). Ni la comprobación ni `tocar` lanzan: la petición que tocó no
@@ -31,6 +33,11 @@ from dataclasses import dataclass
 from boe_agent.db import corridas
 
 INTERVALO = 60.0  # segundos entre dos comprobaciones, como mucho una por minuto
+#: Lo más que crece la espera tras fallos seguidos: 32 intervalos, media hora larga.
+#: Por qué: una lectura que falla siempre (una copia más lenta que `LIMITE_LISTAS`, un
+#: rol sin una relación del chat) repetiría cada minuto los dos recorridos de
+#: `concesion` y tendría ocupada una de las cuatro conexiones del chat.
+MULTIPLO_MAXIMO = 32
 NOMBRE_DEL_HILO = "boe-recarga"
 
 log = logging.getLogger(__name__)
@@ -76,6 +83,7 @@ class Recarga:
         self._candado = threading.Lock()
         self._en_marcha = False
         self._ultima = reloj()
+        self._espera = intervalo
 
     def tocar(self) -> None:
         """Arranca una comprobación si toca; no espera a que acabe."""
@@ -83,7 +91,7 @@ class Recarga:
             return
         with self._candado:
             ahora = self._reloj()
-            if self._en_marcha or ahora - self._ultima < self._intervalo:
+            if self._en_marcha or ahora - self._ultima < self._espera:
                 return
             self._en_marcha = True
             self._ultima = ahora
@@ -94,8 +102,7 @@ class Recarga:
             # comprobaciones; y la petición que tocó no ha de acabar en un 500 por ello.
             with self._candado:
                 self._en_marcha = False
-            log.warning("web.recarga_fallida",
-                        extra={"campos": {"paso": "hilo", "excepcion": type(e).__name__}})
+            self._fallo("hilo", e)
 
     def _comprobar(self) -> None:
         """Compara el sello y, si cambió, lee y sustituye; nunca lanza."""
@@ -104,6 +111,7 @@ class Recarga:
             empezada = self._reloj()
             sello = self._leer_sello()
             if sello == self.actual.sello:
+                self._espera = self._intervalo
                 return
             paso = "lectura"
             nuevo, listas_s = self._leer()
@@ -112,6 +120,7 @@ class Recarga:
                 if getattr(sello, parte) != getattr(self.actual.sello, parte)
             ]
             self.actual = nuevo
+            self._espera = self._intervalo
             log.info("web.recarga", extra={"campos": {
                 "cambio": cambio,
                 "periodo_lineas": len(nuevo.periodo),
@@ -120,8 +129,16 @@ class Recarga:
             }})
         except Exception as e:
             # Por qué todo: un hilo que lanza imprime su traza, con el mensaje de psycopg.
-            log.warning("web.recarga_fallida",
-                        extra={"campos": {"paso": paso, "excepcion": type(e).__name__}})
+            self._fallo(paso, e)
         finally:
             with self._candado:
                 self._en_marcha = False
+
+    def _fallo(self, paso: str, error: Exception) -> None:
+        """Dobla la espera (hasta su tope) y deja `web.recarga_fallida` con el
+        paso, la clase y la espera nueva. La marca la limpia quien llama."""
+        with self._candado:
+            self._espera = min(self._espera * 2, self._intervalo * MULTIPLO_MAXIMO)
+            espera = self._espera
+        log.warning("web.recarga_fallida", extra={"campos": {
+            "paso": paso, "excepcion": type(error).__name__, "espera_s": espera}})

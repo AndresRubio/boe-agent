@@ -145,7 +145,8 @@ def _app_vigilada(demo, *, con_sello=True, periodo=("## periodo: viejo",)):
     reloj = Reloj()
     config = Configuracion(
         dsn_paginas=demo["dsn_paginas"], dsn_chat=demo["dsn_chat"], traductor=Falso(),
-        esquema_texto="E", ejemplos=(), periodo=periodo, listas_cerradas=LISTAS, sello=sello)
+        esquema_texto="E", ejemplos=(),
+        cargado=recarga.Cargado(sello=sello, periodo=periodo, listas_cerradas=LISTAS))
     app = crear_app(config, reloj=reloj, iniciar=lambda tarea: tarea())
     return TestClient(app), reloj
 
@@ -181,7 +182,8 @@ def test_una_recarga_a_mitad_de_pregunta_no_mezcla_dos_copias_en_la_tarjeta(demo
     config = Configuracion(
         dsn_paginas=demo["dsn_paginas"], dsn_chat=demo["dsn_chat"],
         traductor=TraduceYRecarga(), esquema_texto="E", ejemplos=(),
-        periodo=("## periodo: viejo",), listas_cerradas=LISTAS, sello=sello)
+        cargado=recarga.Cargado(sello=sello, periodo=("## periodo: viejo",),
+                                listas_cerradas=LISTAS))
     cliente = TestClient(crear_app(config, reloj=reloj, iniciar=pendientes.append))
     _registrar(admin, _corrida())
     reloj.t += recarga.INTERVALO + 1
@@ -309,3 +311,26 @@ def test_sin_sello_los_organos_se_leen_una_vez_como_siempre(demo, monkeypatch):
     reloj.t += 10 * recarga.INTERVALO
     cliente.get("/buscar", params={"q": "cruz"})
     assert organos() == 1
+
+
+def test_las_conexiones_de_la_recarga_no_esperan_sin_limite(demo, monkeypatch):
+    # Revisión del líder, N-2: una conexión muda dejaría la recarga parada horas.
+    from psycopg.conninfo import conninfo_to_dict
+
+    pedidas = []
+    conectar_real = web_app.conectar
+
+    def anotada(dsn):
+        pedidas.append(conninfo_to_dict(dsn))
+        return conectar_real(dsn)
+
+    cliente, reloj = _app_vigilada(demo)
+    _registrar(demo["admin"], _corrida())
+    monkeypatch.setattr(web_app, "conectar", anotada)
+    reloj.t += recarga.INTERVALO + 1
+    cliente.get("/retrasos")
+    de_la_recarga = [d for d in pedidas if "keepalives_idle" in d]
+    assert len(de_la_recarga) == 3                  # el sello, y las páginas y el chat al leer
+    for dsn in de_la_recarga:
+        assert {k: str(v) for k, v in web_app.CONEXION_DE_LA_RECARGA.items()}.items() <= dsn.items()
+    assert _lineas_del_periodo(cliente) != ["## periodo: viejo"]   # y la recarga funcionó

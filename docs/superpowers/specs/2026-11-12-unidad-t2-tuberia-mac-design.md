@@ -232,7 +232,8 @@ Item keys hold no personal data: they name a day, a class, a quarantine `(invari
 for BDNS (whose `detalle` names a field) or the `invariante` alone for BOE (whose `detalle` can
 carry a NIF, T1 §1.11), a buyer's or a `Q` body's organisation NIF, or a payer's levels.
 
-The demo roles get nothing on these tables in T2. A view for the freshness line, with only the
+*(2026-11-14, T2c: no view. The pages role gets a column grant on four columns of `corrida` in
+`roles_demo.sql` instead, §12.3 DT2c-1.)* The demo roles get nothing on these tables in T2. A view for the freshness line, with only the
 columns a page shows, belongs to the web part (§2.10).
 
 ### 2.2 The pipeline's role [T2a, overall design §3]
@@ -483,6 +484,8 @@ design §3 (the full read in place of `--list`, the demo dump without privileges
 |---|---|---|---|
 | parts | §2.1 to §2.4, §2.6 without steps 3 and 12 | §2.5, §2.7, §2.8, steps 3 and 12 | the freshness view and line, the reload |
 | nature | the queue, the projections, a migration, a role | subprocesses, two databases, shell, launchd | one page change and one view |
+
+*(2026-11-14: T2c built no view; §12.3 DT2c-1 says why.)*
 | effort | `high`: windows, carried days, the gate | `high`: the switch, rotation, the wrapper | `medium` |
 | runs on its own | by hand, with the owner watching and a backup taken by hand | the first scheduled run | when T2b has replaced a copy under a running web |
 
@@ -913,8 +916,8 @@ Code read at `345d66b`.
   restored from 5433 (read-only `SELECT to_regclass('public.corrida')` on 5433, 2026-11-14: NULL).
   The dump AWS restores at boot has no `corrida` either.
 - On 5433 `boe` has oid 16384 (same query), the first oid a fresh cluster hands out. A copy
-  rebuilt by hand through a new container's initdb gets the same oid, so the oid alone does not
-  tell two copies apart.
+  rebuilt by hand through a new container's initdb should get the same oid, so the oid alone would
+  not tell two copies apart. Unmeasured: only 5433's oid was read, and no rebuild of 5434 was tried.
 - `roles_demo.sql` grants the pages role `SELECT` on the relations of `esquema.RELACIONES_PAGINAS`,
   in a block `pregunta/esquema.py` generates (`bloque_de_permisos`, `esquema.py:291-317`), and nothing
   on `corrida`. It runs after every restore: T2b's `restaurar_al_lado` runs the image's copy of it
@@ -938,7 +941,7 @@ Code read at `345d66b`.
     `resultado`, and `al_dia_hasta`, the `hoy` of the newest `al_dia` run minus one day (`None` when
     no run was ever `al_dia`); or `SinCorridas(motivo)` with `sin_tabla`, `sin_permiso` or `vacia`.
   - Both ask `has_column_privilege` whether the role may read the columns before they select, so a
-    missing grant is a state, not a `ProgrammingError` that would turn `/` into a 500.
+    missing grant becomes a state, where a `ProgrammingError` would have turned `/` into a 500.
   - `COLUMNAS_DE_LA_WEB = ("id", "hoy", "acabada_en", "resultado")`, the only columns the web reads.
 - `pregunta/esquema.py`'s generated block grants the pages role `SELECT` on those columns of
   `corrida`, inside a `DO` block that does it only when `public.corrida` exists. `roles_demo.sql`
@@ -948,21 +951,25 @@ Code read at `345d66b`.
   calls `Recarga.tocar()`. When a minute has passed since the last check and none is running, it
   starts a daemon thread that reads the `sello`; when the `sello` differs from the one it holds, the
   thread reads a new `Cargado` and swaps it in with one assignment. A failure keeps the old one, and
-  the next check tries again. The thread runs the `leer_sello` and `leer` callables it was given, so
+  the next check tries again, after a wait that doubles with each failure in a row up to 32 minutes
+  (`MULTIPLO_MAXIMO`) and drops back to a minute at the first check that ends well. The thread runs the `leer_sello` and `leer` callables it was given, so
   the module opens no connection itself.
 - `web/frescura.py` (new): `linea(UltimaCorrida | SinCorridas) -> str`, pure.
 - `web/app.py`: `leer_cargado(conn_paginas, conn_chat, *, reloj)`, the one sequence that reads a
   `Cargado` (the `sello` first, then the period, then the lists), used at startup and by every
-  reload; `Configuracion.sello`; `crear_app` builds the `Recarga` and calls `tocar` from a global
-  dependency; the chat reads the period and the lists from `Recarga.actual`; the `organo` NIFs are
-  read again once the `sello` changes; `/` and `/cobertura` read `ultima_corrida` on their own
-  connection and pass the line to the template.
+  reload; `Configuracion.cargado`, the `Cargado` the app starts with; `crear_app` builds the
+  `Recarga` and calls `tocar` from a global dependency; the reload's connections carry
+  `CONEXION_DE_LA_RECARGA` (10 s to connect, a silent connection dropped after about 60 s through TCP
+  keepalives), so a network that drops packets cannot hold the thread for the system's two hours of
+  keepalive; the chat reads the period and the lists from `Recarga.actual`, once per question; the
+  `organo` NIFs are read again once the `sello` changes; `/` and `/cobertura` read `ultima_corrida` on
+  their own connection and pass the line to the template.
 - `comandos/web.py`: the startup opens both connections, reads the schema text and then
-  `leer_cargado`, and passes the `sello` to the app. Its exit messages and `web.listo` stay as they are.
+  `leer_cargado`, and passes the `Cargado` to the app. Its exit messages and `web.listo` stay as they are.
 - Two events: `web.recarga` (INFO: which parts of the `sello` changed, the period's line count, the
   seconds of the lists and of the whole reload) and `web.recarga_fallida` (WARNING: the step,
-  `sello`, `lectura` or `hilo`, and the exception's class), neither with a row, a DSN or a psycopg
-  message. `hilo` is a thread that would not start; the request that asked for it still answers
+  `sello`, `lectura` or `hilo`, the exception's class and `espera_s`, the wait before the next
+  check), neither with a row, a DSN or a psycopg message. `hilo` is a thread that would not start; the request that asked for it still answers
   (Task 2's review).
 
 ### 12.3 Decisions
@@ -980,12 +987,19 @@ All reversible: T2c adds no migration and no table.
   at all, as today) and a restore in AWS of a Mac dump whose newest id is lower than AWS's own runs.
   The database oid catches a restore beside and switch; the postmaster's start catches a copy rebuilt
   through initdb, which keeps oid 16384 (§12.1). A restart of the copy also reloads, which costs one
-  read and changes nothing. Rejected: "a newer run" read literally (overall design §5).
+  read and changes nothing. Rejected: "a newer run" read literally (overall design §5). On a copy
+  whose pages role cannot read `corrida` the `sello`'s run part is always `None`, so where a run writes
+  the served database in place (AWS) only a restore or a restart reloads; this binds T3
+  (`pendientes.md`).
 - DT2c-4. The check rides on requests, at most once a minute, and runs in a daemon thread, as does
   the reload, so a visitor never waits for it. Rejected: reading in the request's own thread, which
   holds one visitor for the whole startup read (8.87 s cold on 5434, about three minutes on the
   throttled copy); and a timer thread that polls forever, which wakes the database every minute with
   nobody on the demo. A thread is not `async`: FastAPI already runs every endpoint in its thread pool.
+  What follows from it: the request that triggers a check, and every request until the thread ends
+  (seconds, about three minutes on the throttled copy), still gets the old period and lists next to
+  pages that already read the new copy; and a copy nobody visits is never checked, which costs nothing
+  since nobody sees it.
 - DT2c-5. A reload replaces the period, the closed lists and the `organo` NIFs. The schema text stays
   as read at startup: it changes only with a migration, and the prompt it builds must match the model's
   baked prompt (DW-19), so a migration that reaches the copy still needs the web restarted, as today,
@@ -1000,17 +1014,22 @@ All reversible: T2c adds no migration and no table.
   printed before, and the page's lines (`class="ln"`) are still exactly the command's. Rejected:
   printing it from `cobertura`, which describes `v_cobertura` and runs against 5433.
 - DT2c-8. The line reads the newest run on every view of `/` and `/cobertura`, on the page's own
-  connection: one lookup by primary key, and it always matches the data the page shows. Rejected:
-  keeping it in `Cargado`, which can lag a minute plus a reload behind the page.
+  connection, just after the page's data and in a transaction of its own: a privilege check and two
+  reads ordered by `id`. Where a run writes the served database in place (AWS), a run that commits
+  between the two reads puts a newer line next to an older table, for one view. Reading both in one
+  `REPEATABLE READ` transaction would close that, at the cost of changing `cobertura.leer_cobertura`,
+  which the command shares; on the Mac the copy changes only by a switch, which ends every session.
+  Rejected: keeping it in `Cargado`, which can lag a minute plus a reload behind the page.
 - DT2c-9. Without a runs table, or with an empty one, the line says the copy records no run of the
   pipeline and was loaded by hand; with a table the pages role cannot read (a copy restored by an
   image built before T2c), it says the copy does not let the web read its runs. Rejected: no line,
   which looks the same as a page that forgot it.
-- DT2c-10. `Configuracion.sello` is `None` by default, and an app without a `sello` does not watch the
-  copy. `comandos/web.py` always passes the one it read. Rejected: a default that watches, which would
+- DT2c-10. The `sello` of `Configuracion.cargado` is `None` by default, and an app without a `sello`
+  does not watch the copy. `comandos/web.py` always passes the one it read. Rejected: a default that watches, which would
   make every test app reload its period from the database behind the test's back.
-- DT2c-11. A reload that fails keeps the data the web holds, and the next check, a minute later at
-  the earliest, tries again. Its event names the step and the exception's class only. An uncaught
+- DT2c-11. A reload that fails keeps the data the web holds, and the next check tries again after a
+  wait that doubles with each failure in a row (2, 4, ... up to 32 minutes; the lead's review, N-1,
+  since a read that keeps failing would rescan `concesion` every minute). Its event names the step and the exception's class only. An uncaught
   exception in a thread would print its traceback, psycopg's message included, so the thread catches
   everything it raises.
 
@@ -1026,7 +1045,11 @@ One line under the title of `/` (inside the block about what is loaded) and of `
   cargaron a mano.`
 - a table the role cannot read: `Esta copia no deja a la web leer sus corridas.`
 
-The time is `acabada_en` in `dominio.calendario.ZONA_DE_MADRID`. A hung or stopped schedule shows
+"Last update" (overall design §2) is read as the newest run's end, whatever its result, so a
+`rechazada` run that changed nothing still shows as the last run; the label says "Última corrida",
+not "última actualización de los datos", and the second sentence carries the data's own date.
+Rejected: the end of the newest run that published, which would hide a run that failed. The time is
+`acabada_en` in `dominio.calendario.ZONA_DE_MADRID`. A hung or stopped schedule shows
 as an old date, and the line does not judge its age. T2b's parked hang (`pendientes.md`) stays open:
 the line makes it visible and does not end it.
 
