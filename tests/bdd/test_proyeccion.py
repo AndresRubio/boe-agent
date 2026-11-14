@@ -51,6 +51,7 @@ from boe_agent.comandos import proyeccion
 from boe_agent.comandos.proyeccion import ResultadoVentana
 from boe_agent.red import cliente as red_cliente
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db.concesiones_versionadas import ProcedenciaL0
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
@@ -73,7 +74,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 #: tests/db/test_concesiones_versionadas.py, medidas sobre la fuente real.
 VENTANA = servidor_concesiones.DIA.isoformat()
 PAGE_SIZE = 200
-#: El instante de L0 que se da a la versión sembrada a mano (`observado_en_por_id`
+#: El instante de L0 que se da a la versión sembrada a mano (`procedencia_por_id`
 #: es obligatorio desde RV-3).
 INSTANTE_L0 = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
 SOURCE_URL_BASE = (
@@ -194,8 +195,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
         conn,
         ventana=ventana,
         concesiones=[concesion],
-        source_url_por_id={concesion.id: "https://fixture/manual"},
-        observado_en_por_id={concesion.id: INSTANTE_L0},
+        procedencia_por_id={concesion.id: ProcedenciaL0("https://fixture/manual", INSTANTE_L0)},
         cuarentenar=_rechazo_inesperado,
         ids_cuarentenados=(),
         lapidas_consentidas=0,

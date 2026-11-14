@@ -13,12 +13,15 @@ Invariantes:
 - Los `id` que el parser apartó se le nombran a `guardar_concesiones`
   (`ids_cuarentenados`), o su paso de lápidas entierra lo vigente por ausente.
 - Una merma (un día que pierde más de lo que `guardar_concesiones` consiente, o todo)
-  sólo se aplica si la fuente la declaró dos veces con 12 h de por medio, y sólo hasta los
-  registros menos que declaró (`lapidas_consentidas`, diseño B6 §2.2); este conductor lo
-  calcula, el almacén recibe la cota.
-- Cada registro viaja con el instante de su página de L0 (`observado_en_por_id`): una
-  concesión que L0 guarda bajo dos días queda bajo el de la observación más nueva, y la
-  copia vieja se cuenta `desplazada` sin escribirse (diseño B6 §2.4).
+  sólo se aplica si una observación completa del libro declara el total del recorte
+  12 h o más después de su página más nueva, y sólo hasta los registros menos que el
+  recorte declara frente al ancla, el recorte que leyó la última proyección confirmada
+  (`lapidas_consentidas`, diseño B6 §2.2). Este conductor calcula la cota, el almacén la
+  recibe, y cada proyección confirmada anota su recorte en `db/mermas.py`.
+- Cada registro viaja con su procedencia de L0 (`procedencia_por_id`): una concesión que
+  L0 guarda bajo dos días queda bajo el de la observación más nueva, y la copia vieja se
+  cuenta `desplazada` sin escribirse; si el otro día no se puede leer, L1 se queda como
+  está (diseño B6 §2.4).
 - La cuarentena de un registro se escribe al descubrirlo, en esa misma transacción.
 - Tras proyectar una ventana, cada registro suyo tiene un solo juicio vivo: lo
   pendiente de otra observación o de otro parser se cierra sustituido (B3).
@@ -36,8 +39,10 @@ from typing import NamedTuple
 
 import psycopg
 
-from boe_agent.db import conteos, paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db import conteos, mermas, paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db.concesiones_versionadas import ProcedenciaL0
 from boe_agent.db.escritura import abrir
+from boe_agent.db.mermas import RecorteProyectado
 from boe_agent.db.paginas_redactadas import Declaracion, RegistroL0
 from boe_agent.dominio.calendario import dias_del_rango, describir
 from boe_agent.dominio.errores import ErrorIngesta
@@ -68,13 +73,22 @@ LARGO_DEL_ERROR = 400
 UMBRAL_CUARENTENA = 0.995
 
 #: Cuánto tiene que pasar entre el recorrido que dejó un día más pequeño y una
-#: sonda posterior que declara el mismo total para dar la merma por confirmada.
+#: observación completa posterior que declara el mismo total para dar la merma
+#: por confirmada.
 #: 12 h y no 24: un re-barrido diario que arranca unos minutos antes que el de
 #: ayer se quedaría a esos minutos de la segunda observación; y no "dos días
 #: del calendario", que un barrido a las 23:59 y otro a las 00:01 cumplirían
 #: sin que la fuente se hubiera dejado ver más de dos minutos (diseño B6 §2.2,
 #: DB6-3).
 ESPERA_PARA_CONFIRMAR = timedelta(hours=12)
+
+#: Las acciones del libro que cuentan como una observación completa del día: la
+#: sonda coincidió con un recorte que cuadra (`sin_cambios`) o un recorrido lo dejó
+#: cuadrado (`repaginada`, `ingerida`). Un `fallo` no escribió nada o no terminó, y
+#: `vacia` no trae total (diseño B6 §2.2, DB6-13).
+ACCIONES_QUE_CONFIRMAN = frozenset(
+    {conteos.ACCION_SIN_CAMBIOS, conteos.ACCION_REPAGINADA, conteos.ACCION_INGERIDA}
+)
 
 #: El nombre de la población de `UMBRAL_CUARENTENA`, literal y en el mensaje: toda
 #: cifra publicada lleva su denominador. No son "los registros del día" -- las
@@ -210,10 +224,10 @@ class ResultadoVentana(NamedTuple):
 
     `desplazadas` (RV-3) son registros leídos que no se escribieron porque L1 los
     guarda bajo otro día, donde L0 los sostiene con una observación igual de
-    nueva o más: la copia de esta ventana es la vieja de una concesión que L0
-    ve bajo dos días (diseño B6 §2.4). Por qué se cuentan aparte y no como
-    `sin_cambios`: distinto de cero dice que L0 guarda una concesión dos veces,
-    y sin la cifra la reconciliación no cuadraría ni ese hecho se vería.
+    nueva o más, o que L0 no puede leer: la copia de esta ventana no mueve una
+    concesión que L0 ve bajo dos días (diseño B6 §2.4). Se cuentan aparte de
+    `sin_cambios` porque distinto de cero dice que L0 guarda una concesión dos
+    veces, y sin la cifra la reconciliación no cuadraría ni ese hecho se vería.
 
     `cuarentenados` suma dos orígenes que aquí no se distinguen (el detalle por
     fila está en `concesiones_versionadas.cuarentena_pendiente`): lo que el
@@ -458,9 +472,10 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
        **admitida** (`marcar_resuelta`), sea cual sea su `parser_version` --
        lo admitido gana;
     2. su coordenada está en `desplazadas`: esta pasada dio ese registro por
-       `desplazada` porque otro día lo sostiene con una observación más nueva,
-       así que no se escribió aquí y su juicio pendiente es el de una copia
-       vieja; se cierra **sustituida** (`marcar_sustituida`) aunque la
+       `desplazada` porque otro día habla por él (lo sostiene con una
+       observación igual de nueva o más, o no se puede leer), así que no se
+       escribió aquí y su juicio pendiente es el de una copia que no manda; se
+       cierra **sustituida** (`marcar_sustituida`) aunque la
        observación y el parser sean los de hoy (diseño B6 §2.4);
     3. la observación vigente de su página no es la suya, o su
        `parser_version` no es `PARSER_VERSION`: esta pasada ha juzgado el
@@ -501,130 +516,164 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
     return sustituidas
 
 
+def ancla_de_la_merma(
+    ultimo: RecorteProyectado | None, declaracion: Declaracion | None
+) -> int | None:
+    """El total frente al que se mide una merma: el del recorte que leyó la
+    última proyección confirmada de la ventana (`ultimo`, de
+    `mermas.ultimo_recorte_proyectado`), el día que L1 se hizo reflejar. Sin esa
+    fila, una ventana proyectada antes de `0044` usa `declaracion.total_anterior`,
+    el total de la observación de L0 anterior al recorte. `None` si no hay ninguno
+    de los dos. Pura: no lee nada.
+
+    Por qué guardada y no derivada de L0: el total inmediatamente anterior dejaba
+    atascada una merma que se recupera en parte (10, 3, 5), y el mayor total
+    declarado dimensionaba la cota con una merma aplicada hace tiempo (diseño B6
+    §2.2, DB6-11)."""
+    if ultimo is not None:
+        return ultimo.total_elements
+    return None if declaracion is None else declaracion.total_anterior
+
+
 def merma_confirmada(
     declaracion: Declaracion | None,
-    totales: Sequence[tuple[datetime, int | None]],
+    filas: Sequence[conteos.TotalObservado],
 ) -> bool:
-    """Si la fuente ha declarado dos veces, con `ESPERA_PARA_CONFIRMAR` de por
-    medio, el día más pequeño que L0 sostiene ahora. El predicado de
-    `lapidas_consentidas`: lo que éste convierte en una cota para
-    `guardar_concesiones`.
+    """Si alguna fila del libro es una observación completa (`accion` en
+    `ACCIONES_QUE_CONFIRMAN`) que declara el total del recorte y se observó a
+    `declaracion.observada_en + ESPERA_PARA_CONFIRMAR` o más tarde. `False` sin
+    declaración. Pura: no lee nada.
 
-    `declaracion` es la del recorte vigente (`declaracion_vigente`, `None` si la
-    ventana no tiene observaciones) y `totales` las filas del libro posteriores
-    a `declaracion.observada_en`, tal cual las da `conteos.totales_desde`. Pura:
-    no lee nada.
+    `declaracion` es la del recorte vigente (`declaracion_vigente`) y `filas` las
+    del libro posteriores a `declaracion.observada_en`, tal cual las da
+    `conteos.totales_desde`. Una fila de `fallo` ni confirma ni bloquea, y una sin
+    total no cuenta nunca: un recorrido que falló antes de escribir puede dejar en
+    el libro otro total sin que L0 vaya por detrás de la fuente (diseño B6 §2.2,
+    DB6-13).
 
-    Es `False` sin declaración, y `False` salvo que `declaracion.total_anterior`
-    exista y sea mayor que `declaracion.total_elements`: antes de mirar el
-    libro, el último cambio de la fuente tiene que haber sido a menos. Después,
-    de las filas **con total**, `False` si alguna declara otro distinto del de
-    `declaracion` --L0 va por detrás de la fuente y esa merma no es la última
-    palabra--, y `True` si alguna se observó a `declaracion.observada_en +
-    ESPERA_PARA_CONFIRMAR` o más tarde.
-
-    Por qué `total_anterior`: sólo una fuente que declaró antes un día mayor
-    puede confirmar que encogió. Sin esa condición, cualquier ventana estable
-    con una sonda posterior que coincide daría la merma por confirmada, y se
-    apagaría `VentanaMenguada` justo donde el entierro viene de nuestro lado
-    (un cambio de parser, otros `id`). Una ventana cuyo total no bajó conserva
-    las dos guardas (diseño B6 §2.2). Hueco declarado: mientras L0 no cambie
-    tras una merma confirmada, la ventana sigue confirmada, con la misma cota.
-
-    Por qué el recorrido propio es la primera observación y la sonda posterior
-    la segunda: el barrido que dejó ese recorte ya vio el total, y que otra
-    sonda lo vea igual doce horas después es lo que un momento malo de la
-    fuente no suele dar. Y por qué una fila sin total ni cuenta ni bloquea: una
-    sonda que falló, o que contestó 0, no dice nada de este día más pequeño
-    (diseño B6 §2.2)."""
+    Por qué el recorrido propio es la primera observación y la fila posterior la
+    segunda: el barrido que dejó ese recorte ya vio el total, y que otra
+    observación completa lo vea igual doce horas después es lo que un momento
+    malo de la fuente no suele dar."""
     if declaracion is None:
         return False
-    if declaracion.total_anterior is None or (
-        declaracion.total_anterior <= declaracion.total_elements
-    ):
-        return False
-    con_total = [(en, total) for en, total in totales if total is not None]
-    if any(total != declaracion.total_elements for _, total in con_total):
-        return False
+    plazo = declaracion.observada_en + ESPERA_PARA_CONFIRMAR
     return any(
-        en >= declaracion.observada_en + ESPERA_PARA_CONFIRMAR for en, _ in con_total
+        fila.accion in ACCIONES_QUE_CONFIRMAN
+        and fila.total_elements == declaracion.total_elements
+        and fila.observado_en >= plazo
+        for fila in filas
     )
 
 
 def lapidas_consentidas(
     declaracion: Declaracion | None,
-    totales: Sequence[tuple[datetime, int | None]],
+    ancla: int | None,
+    filas: Sequence[conteos.TotalObservado],
 ) -> int:
-    """Cuántas lápidas consiente la merma que la fuente ha declarado: 0 si
-    `merma_confirmada` es `False`, y si no `declaracion.total_maximo_anterior -
-    declaracion.total_elements`: los registros menos que declaró frente al mayor
-    día que había declarado antes. Es la cota que
-    recibe `guardar_concesiones` (`lapidas_consentidas`, diseño B6 §2.2). Pura:
-    no lee nada.
+    """Cuántas lápidas consiente la merma de la ventana: `ancla -
+    declaracion.total_elements` si el ancla se conoce, es mayor que el total del
+    recorte y `merma_confirmada(declaracion, filas)`; si no, 0. Es la cota que
+    recibe `guardar_concesiones` (diseño B6 §2.2). Pura: no lee nada.
 
-    Por qué una cota y no el sí o no de `merma_confirmada`: con un sí, una
-    ventana que encogió en un registro y confirmó la merma tendría las dos
-    guardas apagadas para siempre, y un fallo nuestro posterior que enterrase
-    mil versiones pasaría. La fuente declaró `total_maximo_anterior - total` registros
-    menos (personas físicas incluidas), así que no puede haber más lápidas de
-    organizaciones que esas por su causa. Una merma mezclada con altas queda por
-    encima de la cota y espera a una persona: el lado conservador.
-
-    Por qué el mayor día anterior y no el inmediatamente anterior: un día que
-    encoge en dos pasos antes de que se confirme el primero (100, luego 10, luego
-    8) quedaría con una cota de 2 frente a las 92 lápidas que L1 necesita, y
-    atascado para siempre. Hueco declarado: tras una merma aplicada, mientras L0
-    no cambie, un fallo nuestro que enterrase hasta esa diferencia pasaría."""
-    if declaracion is None or declaracion.total_maximo_anterior is None:
+    `ancla` es `ancla_de_la_merma`: el total que L1 se hizo reflejar la última
+    vez. La fuente declara `ancla - total` registros menos que eso (personas
+    físicas incluidas), así que más lápidas de organizaciones que esas no vienen
+    de la merma, y una merma mezclada con altas queda por encima de la cota. Una
+    vez aplicada la merma, la proyección anota el recorte nuevo y el ancla pasa a
+    ser su total: la cota vuelve a 0 hasta que la fuente vuelva a bajar."""
+    if declaracion is None or ancla is None or ancla <= declaracion.total_elements:
         return 0
-    if not merma_confirmada(declaracion, totales):
+    if not merma_confirmada(declaracion, filas):
         return 0
-    return declaracion.total_maximo_anterior - declaracion.total_elements
+    return ancla - declaracion.total_elements
 
 
-def _proyectar_sin_transaccion(
-    conn: psycopg.Connection, ventana: str
-) -> tuple[dict, int, int, int, int, set[_Coordenada], dict[int, tuple[int, datetime]]]:
-    """El cuerpo de `proyectar_ventana`, sin `commit`/`rollback`: eso es
-    responsabilidad de quien llama, para que una ventana a medias nunca
-    quede confirmada. Devuelve `(reparto, leidos, cuarentenados,
-    reabiertas, sustituidas, escritas, paginas_vigentes)`.
+def _cota_de_la_merma(
+    conn: psycopg.Connection, ventana: str, declaracion: Declaracion | None
+) -> int:
+    """`lapidas_consentidas` con lo que lee de la base: el ancla
+    (`mermas.ultimo_recorte_proyectado`) y las filas del libro posteriores al
+    recorte (`conteos.totales_desde`). 0 sin declaración, sin leer nada más.
 
-    Transacción: del llamante, que es quien confirma o deshace -- para que una
-    ventana a medias nunca quede confirmada. No sale a la red.
+    Transacción: del llamante. No escribe nada."""
+    if declaracion is None:
+        return 0
+    return lapidas_consentidas(
+        declaracion,
+        ancla_de_la_merma(mermas.ultimo_recorte_proyectado(conn, ventana=ventana), declaracion),
+        conteos.totales_desde(conn, ventana=ventana, desde=declaracion.observada_en),
+    )
+
+
+def _anotar_el_recorte(
+    conn: psycopg.Connection, ventana: str, declaracion: Declaracion | None
+) -> None:
+    """Anota en `recorte_proyectado` el recorte que esta pasada leyó, si no es el
+    de la fila más nueva: el ancla de la próxima merma (diseño B6 §2.2). Nada si
+    la ventana no tiene observaciones en L0.
+
+    Transacción: del llamante, la de la ventana, así que sólo queda escrita si la
+    pasada se confirma."""
+    if declaracion is not None:
+        mermas.anotar_recorte_proyectado(
+            conn,
+            ventana=ventana,
+            recorte=RecorteProyectado(declaracion.total_elements, declaracion.observada_en),
+        )
+
+
+class _Pasada(NamedTuple):
+    """Lo que devuelve `_proyectar_sin_transaccion`.
 
     `reabiertas` es un subconjunto de `cuarentenados`, no un destino aparte, y
     no entra en la reconciliación; `sustituidas` tampoco (filas de pasadas
-    anteriores que ésta cierra, `ResultadoVentana`). `escritas` son las coordenadas completas
-    (`_Coordenada`) de los registros que **esta pasada** ha dejado escritos de
-    verdad en `concesion`, ni rechazados por el parser ni por el almacén.
-    `paginas_vigentes` es `{pagina: (page_size, fetched_at)}` de la observación
-    que ESTA lectura considera vigente para cada página, se escribiera algo de
-    ella o no.
+    anteriores que ésta cierra, `ResultadoVentana`). `escritas` son las
+    coordenadas completas (`_Coordenada`) de los registros que **esta pasada**
+    ha dejado escritos de verdad en `concesion`, ni rechazados por el parser ni
+    por el almacén. `desplazadas` son las de los registros que contó como
+    `desplazada` (diseño B6 §2.4). `paginas_vigentes` es `{pagina: (page_size,
+    fetched_at)}` de la observación que ESTA lectura considera vigente para cada
+    página, se escribiera algo de ella o no.
 
-    Por qué se devuelven los dos últimos: con ellos `reprocesar_cuarentena`
+    Por qué se devuelven los tres conjuntos: con ellos `reprocesar_cuarentena`
     decide qué fila cerrar sin preguntar "¿su `id` está vigente?", y reconoce
     antes de mirar `escritas` que la observación que la fila señaló ya no es la
     vigente, así que la posición no significa lo mismo."""
+
+    reparto: dict
+    leidos: int
+    cuarentenados: int
+    reabiertas: int
+    sustituidas: int
+    escritas: set[_Coordenada]
+    desplazadas: set[_Coordenada]
+    paginas_vigentes: dict[int, tuple[int, datetime]]
+
+
+def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasada:
+    """El cuerpo de `proyectar_ventana`, sin `commit`/`rollback`: eso es
+    responsabilidad de quien llama, para que una ventana a medias nunca
+    quede confirmada. Devuelve la `_Pasada`.
+
+    Calcula la cota de la merma antes de guardar (`_cota_de_la_merma`) y, con
+    todo lo demás hecho, anota el recorte que leyó (`_anotar_el_recorte`), en los
+    dos caminos: el de un recorte con registros y el de uno vacío (diseño B6
+    §2.2).
+
+    Transacción: del llamante, que es quien confirma o deshace -- para que una
+    ventana a medias nunca quede confirmada. No sale a la red."""
     registros = paginas_redactadas.leer_ventana(conn, ventana=ventana)
     # Después de `leer_ventana`, que ya rechazó un recorte que no cuadra: la
     # declaración no puede lanzar `CoberturaIrreconciliable` aquí.
     declaracion = paginas_redactadas.declaracion_vigente(conn, ventana=ventana)
-    consentidas = lapidas_consentidas(
-        declaracion,
-        []
-        if declaracion is None
-        else conteos.totales_desde(
-            conn, ventana=ventana, desde=declaracion.observada_en
-        ),
-    )
+    consentidas = _cota_de_la_merma(conn, ventana, declaracion)
     if not registros:
         reparto = concesiones_versionadas.guardar_concesiones(
             conn,
             ventana=ventana,
             concesiones=[],
-            source_url_por_id={},
-            observado_en_por_id={},
+            procedencia_por_id={},
             cuarentenar=_cuarentenar_inalcanzable,
             ids_cuarentenados=(),
             lapidas_consentidas=consentidas,
@@ -636,16 +685,17 @@ def _proyectar_sin_transaccion(
         sustituidas = _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
             conn, ventana=ventana, escritas=set(), desplazadas=set(), paginas_vigentes={}
         )
-        return reparto, 0, 0, 0, sustituidas, set(), {}
+        _anotar_el_recorte(conn, ventana, declaracion)
+        return _Pasada(reparto, 0, 0, 0, sustituidas, set(), set(), {})
 
     instrumentos = indice_de_instrumentos(taxonomias.instrumentos_vigentes(conn))
 
     concesiones: list[Concesion] = []
-    source_url_por_id: dict[int, str] = {}
-    #: El `fetched_at` de la página de L0 de cada registro: con él
-    #: `guardar_concesiones` decide cuál de dos copias de un `id` visto bajo dos
-    #: días es la más nueva (diseño B6 §2.4).
-    observado_en_por_id: dict[int, datetime] = {}
+    #: La `source_url` y el `fetched_at` de la página de L0 de cada registro: la
+    #: primera se escribe en `concesion`, y con el segundo `guardar_concesiones`
+    #: decide cuál de dos copias de un `id` visto bajo dos días es la más nueva
+    #: (diseño B6 §2.4).
+    procedencia_por_id: dict[int, ProcedenciaL0] = {}
     l0_por_id: dict[int, RegistroL0] = {}
     coordenada_por_id: dict[int, _Coordenada] = {}
     paginas_vigentes: dict[int, tuple[int, datetime]] = {}
@@ -671,8 +721,9 @@ def _proyectar_sin_transaccion(
         # resultado convertiría la ventana en "procesada".
         if isinstance(resultado, Concesion):
             concesiones.append(resultado)
-            source_url_por_id[resultado.id] = registro_l0.source_url
-            observado_en_por_id[resultado.id] = registro_l0.fetched_at
+            procedencia_por_id[resultado.id] = ProcedenciaL0(
+                registro_l0.source_url, registro_l0.fetched_at
+            )
             l0_por_id[resultado.id] = registro_l0
             coordenada_por_id[resultado.id] = (
                 registro_l0.page_size,
@@ -734,8 +785,7 @@ def _proyectar_sin_transaccion(
         conn,
         ventana=ventana,
         concesiones=concesiones,
-        source_url_por_id=source_url_por_id,
-        observado_en_por_id=observado_en_por_id,
+        procedencia_por_id=procedencia_por_id,
         cuarentenar=_cuarentenar_rechazo,
         ids_cuarentenados=ids_cuarentenados,
         lapidas_consentidas=consentidas,
@@ -767,56 +817,51 @@ def _proyectar_sin_transaccion(
         desplazadas=desplazadas,
         paginas_vigentes=paginas_vigentes,
     )
-    return (
+    _anotar_el_recorte(conn, ventana, declaracion)
+    return _Pasada(
         reparto, len(registros), cuarentenados, reabiertas, sustituidas, escritas,
-        paginas_vigentes,
+        desplazadas, paginas_vigentes,
     )
 
 
 def _proyectar_ventana_con_detalle(
     conn: psycopg.Connection, ventana: str
-) -> tuple[ResultadoVentana, set[_Coordenada], dict[int, tuple[int, datetime]]]:
-    """El cuerpo real de `proyectar_ventana`, devolviendo además `escritas` y
-    `paginas_vigentes`. `proyectar_ventana` es el envoltorio público que
-    descarta esos dos valores.
+) -> tuple[ResultadoVentana, _Pasada]:
+    """El cuerpo real de `proyectar_ventana`, devolviendo además la `_Pasada`
+    entera. `proyectar_ventana` es el envoltorio público que la descarta.
 
     Transacción: commitea por dentro, y deshace si algo sube.
 
-    Por qué devuelve esos dos: son lo que `reprocesar_cuarentena` necesita para
-    clasificar cada fila sin mirar la vigencia del `id` ni fiarse de una
-    posición cuya observación ya no es la vigente."""
+    Por qué devuelve la pasada: sus coordenadas son lo que `reprocesar_cuarentena`
+    necesita para clasificar cada fila sin mirar la vigencia del `id` ni fiarse
+    de una posición cuya observación ya no es la vigente."""
     try:
-        (
-            reparto,
-            leidos,
-            cuarentenados,
-            reabiertas,
-            sustituidas,
-            escritas,
-            paginas_vigentes,
-        ) = _proyectar_sin_transaccion(conn, ventana)
+        pasada = _proyectar_sin_transaccion(conn, ventana)
     except Exception:
         conn.rollback()
         raise
     conn.commit()
+    reparto = pasada.reparto
     resultado = ResultadoVentana(
         ventana=ventana,
-        leidos=leidos,
+        leidos=pasada.leidos,
         nuevas=reparto["nuevas"],
         sin_cambios=reparto["sin_cambios"],
         corregidas=reparto["corregidas"],
         reparseadas=reparto["reparseadas"],
         desplazadas=reparto["desplazadas"],
         lapidas=reparto["lapidas"],
-        cuarentenados=cuarentenados,
-        reabiertas=reabiertas,
-        sustituidas=sustituidas,
+        cuarentenados=pasada.cuarentenados,
+        reabiertas=pasada.reabiertas,
+        sustituidas=pasada.sustituidas,
     )
-    return resultado, escritas, paginas_vigentes
+    return resultado, pasada
 
 
 def proyectar_ventana(conn: psycopg.Connection, *, ventana: str) -> ResultadoVentana:
     """Proyecta una ventana de L0 sobre L1 y devuelve su `ResultadoVentana`.
+    Si se confirma, anota también el recorte que leyó, el ancla de la próxima
+    merma (`db/mermas.py`, diseño B6 §2.2).
 
     Transacción: commitea por dentro, una sola vez y al final; si algo sube,
     deshace y relanza. No sale a la red.
@@ -829,7 +874,7 @@ def proyectar_ventana(conn: psycopg.Connection, *, ventana: str) -> ResultadoVen
 
     Por qué no las distingue: decidir cuál se anota y cuál aborta la corrida es
     de quien orquesta (`proyectar`)."""
-    resultado, _escritas, _paginas_vigentes = _proyectar_ventana_con_detalle(conn, ventana)
+    resultado, _pasada = _proyectar_ventana_con_detalle(conn, ventana)
     return resultado
 
 
@@ -974,9 +1019,10 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     `ventana=None` reprocesa todas las que tengan algo pendiente; una ventana
     concreta limita el reproceso a ella. Devuelve `{'ventanas', 'admitidas',
     'siguen_en_cuarentena', 'sin_id_origen', 'sin_observacion_vigente',
-    'reabiertas', 'sustituidas', 'fallos'}`. `sustituidas`, como `reabiertas`,
-    no reparte las pendientes: cuenta lo que las reproyecciones cerraron por
-    haberlo vuelto a juzgar (B3), y ahí caen las `sin_observacion_vigente`.
+    'desplazadas', 'reabiertas', 'sustituidas', 'fallos'}`. `sustituidas`, como
+    `reabiertas`, no reparte las pendientes: cuenta lo que las reproyecciones
+    cerraron por haberlo vuelto a juzgar (B3), y ahí caen las
+    `sin_observacion_vigente` y las `desplazadas`.
 
     Transacción: la de cada reproyección, más un `commit` por ventana. No sale a
     la red.
@@ -989,8 +1035,10 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     cuenta en `sin_observacion_vigente` sin más comprobación, y desde B3 su
     propia reproyección la ha cerrado **sustituida** (`marcar_sustituida`): el
     registro tiene ya su juicio sobre la observación vigente, y la fila no
-    queda abierta para siempre. De las que no se escribieron,
-    `siguen_en_cuarentena` son las que conservan su `id_origen` y
+    queda abierta para siempre. Una fila cuya copia la reproyección contó como
+    `desplazada` (otro día habla por esa concesión) cuenta en `desplazadas`, y la
+    reproyección también la ha cerrado sustituida (diseño B6 §2.4). De las demás
+    que no se escribieron, `siguen_en_cuarentena` son las que conservan su `id_origen` y
     `sin_id_origen` las que no dejaron leer ni su `id` -- que se reconcilian
     igual en cuanto se escriben; lo que falta es el `id` para ir a mirarlas.
     Una fila de otro parser sobre la observación vigente cae ahí también: la
@@ -1016,6 +1064,7 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
         "siguen_en_cuarentena": 0,
         "sin_id_origen": 0,
         "sin_observacion_vigente": 0,
+        "desplazadas": 0,
         "reabiertas": 0,
         "sustituidas": 0,
         "fallos": 0,
@@ -1024,7 +1073,7 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     for v in ventanas:
         pendientes_de_v = [fila for fila in pendientes if fila.ventana == v]
         try:
-            resultado, escritas, paginas_vigentes = _proyectar_ventana_con_detalle(conn, v)
+            resultado, pasada = _proyectar_ventana_con_detalle(conn, v)
         except _NO_SE_ANOTA:
             raise
         except ErrorIngesta as exc:
@@ -1037,16 +1086,20 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
         resumen["reabiertas"] += resultado.reabiertas
         resumen["sustituidas"] += resultado.sustituidas
         for fila in pendientes_de_v:
-            if paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at):
+            if pasada.paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at):
                 resumen["sin_observacion_vigente"] += 1
                 continue
             coordenada = (fila.page_size, fila.pagina, fila.posicion, fila.fetched_at)
-            if coordenada in escritas:
+            if coordenada in pasada.escritas:
                 # La marca ya la puso la reproyección, dentro de SU transacción
                 # y con el mismo criterio. Aquí sólo se cuenta: repetirla sería
                 # una segunda copia de la decisión, confirmada en otra
                 # transacción que la escritura que la justifica.
                 resumen["admitidas"] += 1
+            elif coordenada in pasada.desplazadas:
+                # También la cerró la reproyección, sustituida: no sigue en
+                # cuarentena aunque su `id_origen` siga ahí.
+                resumen["desplazadas"] += 1
             elif fila.id_origen is None:
                 resumen["sin_id_origen"] += 1
             else:

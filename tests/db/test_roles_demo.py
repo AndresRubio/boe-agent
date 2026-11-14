@@ -150,6 +150,8 @@ class TestLoNegadoAlChat:
         "l0_documentos",
         # T2a: la tubería escribe sus corridas aquí y los roles de la demo no ven nada.
         "corrida", "corrida_fuente", "publicacion",
+        # B6: el ancla de la merma de cada día.
+        "recorte_proyectado",
     ))
     def test_no_lee_lo_que_no_esta_en_la_lista(self, base, relacion):
         with pytest.raises(errors.InsufficientPrivilege):

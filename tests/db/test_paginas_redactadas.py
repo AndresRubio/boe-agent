@@ -1379,19 +1379,6 @@ class TestDeclaracionVigente:
         assert declaracion.total_elements == 250
         assert declaracion.total_anterior == 350
 
-    def test_el_total_maximo_anterior_es_el_mayor_dia_declarado_antes(self, conn):
-        """Un día que encoge en dos pasos, 600, 350 y 250: el anterior es 350
-        y el máximo anterior, 600 (diseño B6 §2.2)."""
-        self._recorrer(conn, servidor_concesiones.TOTAL)
-        self._recorrer(conn, 350)
-        self._recorrer(conn, 250)
-
-        declaracion = declaracion_vigente(conn, ventana=VENTANA)
-
-        assert declaracion is not None
-        assert declaracion.total_anterior == 350
-        assert declaracion.total_maximo_anterior == servidor_concesiones.TOTAL
-
     def test_un_dia_recorrido_una_sola_vez_no_tiene_total_anterior(self, conn):
         self._recorrer(conn, servidor_concesiones.TOTAL)
 
@@ -1446,16 +1433,19 @@ class TestObservacionesDe:
 
         assert observaciones_de(conn, ventana=VENTANA, ids={-7}) == {}
 
-    def test_una_ventana_sin_observaciones_da_vacio(self, conn):
-        assert observaciones_de(conn, ventana=VENTANA, ids={1, 2}) == {}
+    def test_una_ventana_sin_observaciones_da_none(self, conn):
+        """`None`, distinto de un diccionario vacío: L0 no puede decir nada de
+        ese día, y la proyección deja L1 como está (diseño B6 §2.4)."""
+        assert observaciones_de(conn, ventana=VENTANA, ids={1, 2}) is None
 
-    def test_una_ventana_que_no_cuadra_da_vacio(self, conn):
-        """Una ventana cuyo recorte no cuadra no sostiene nada, igual que
-        queda fuera de la proyección: devolver las fechas de una lectura que
-        se niega haría hablar a un día que `leer_ventana` no deja leer."""
+    def test_una_ventana_que_no_cuadra_da_none(self, conn):
+        """Una ventana cuyo recorte no cuadra queda fuera de la proyección, y
+        tampoco dice de cuándo es ninguna de sus copias: devolver las fechas de
+        una lectura que se niega haría hablar a un día que `leer_ventana` no deja
+        leer (diseño B6 §2.4)."""
         _guardar(conn, [UNA_ORGANIZACION], total_elements=5)
 
-        assert observaciones_de(conn, ventana=VENTANA, ids={1}) == {}
+        assert observaciones_de(conn, ventana=VENTANA, ids={1}) is None
 
     def test_una_pagina_vieja_mas_alla_del_final_no_se_lee(self, conn):
         with cliente_con(servidor_concesiones.servidor()) as cliente:
@@ -1700,7 +1690,7 @@ class TestUnDiaMultipaginaQueCambiaDeTamano:
     ):
         """La única observación de la ventana es la página 1 a `page_size=200`
         declarando un total de 2: empieza en el registro 200, más allá de su
-        propio final. `cobertura` se niega y `observaciones_de` no sostiene
+        propio final. `cobertura` se niega y `observaciones_de` no puede decir
         nada.
 
         Por qué: es el caso en que el recorte quedaría vacío. Lo para la
@@ -1717,7 +1707,7 @@ class TestUnDiaMultipaginaQueCambiaDeTamano:
             CoberturaIrreconciliable, match="más allá de su propio final"
         ):
             cobertura(conn, ventana=VENTANA)
-        assert observaciones_de(conn, ventana=VENTANA, ids={1}) == {}
+        assert observaciones_de(conn, ventana=VENTANA, ids={1}) is None
 
     def test_una_pagina_mas_nueva_fuera_de_su_final_no_cuadra_por_coincidencia(
         self, conn

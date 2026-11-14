@@ -45,7 +45,10 @@ from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import proyeccion
-from boe_agent.db import conteos, paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db import conteos, mermas, paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db.concesiones_versionadas import ProcedenciaL0
+from boe_agent.db.conteos import TotalObservado
+from boe_agent.db.mermas import RecorteProyectado
 from boe_agent.db.paginas_redactadas import Declaracion, hash_canonico, serializar_canonico
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
@@ -59,6 +62,7 @@ from boe_agent.parseo.concesiones import (
 from boe_agent.comandos.proyeccion import (
     ESPERA_PARA_CONFIRMAR,
     ResultadoVentana,
+    ancla_de_la_merma,
     lapidas_consentidas,
     merma_confirmada,
     proyectar,
@@ -71,7 +75,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 #: El día del fixture, tal y como lo usan test_l0.py/test_l1.py.
 VENTANA = servidor_concesiones.DIA.isoformat()
 PAGE_SIZE = 200
-#: El instante de L0 que se da a lo sembrado a mano (`observado_en_por_id` es
+#: El instante de L0 que se da a lo sembrado a mano (`procedencia_por_id` es
 #: obligatorio desde RV-3).
 INSTANTE_L0 = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
 SOURCE_URL_BASE = (
@@ -290,8 +294,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
         conn,
         ventana=ventana,
         concesiones=[concesion],
-        source_url_por_id={concesion.id: "https://fixture/manual"},
-        observado_en_por_id={concesion.id: INSTANTE_L0},
+        procedencia_por_id={concesion.id: ProcedenciaL0("https://fixture/manual", INSTANTE_L0)},
         cuarentenar=_rechazo_inesperado,
         ids_cuarentenados=(),
         lapidas_consentidas=0,
@@ -640,98 +643,114 @@ class TestUnaCuarentenaDelParserNoEntierraElRegistro:
 
 
 class TestMermaConfirmada:
-    """`merma_confirmada` (diseño B6 §2.2), la regla pura: la fuente declaró el
-    mismo total en dos observaciones con `ESPERA_PARA_CONFIRMAR` de por medio."""
+    """`merma_confirmada` (diseño B6 §2.2), la regla pura: una observación
+    completa del libro declara el total del recorte `ESPERA_PARA_CONFIRMAR` o más
+    después de su página más nueva."""
 
     T0 = datetime(2026, 11, 14, 8, 0, tzinfo=timezone.utc)
-    DECLARACION = Declaracion(total_elements=1, observada_en=T0, total_anterior=10, total_maximo_anterior=10)
+    DECLARACION = Declaracion(total_elements=1, observada_en=T0, total_anterior=10)
+
+    def _fila(self, despues: timedelta, total: int | None, accion: str = conteos.ACCION_SIN_CAMBIOS):
+        return TotalObservado(self.T0 + despues, total, accion)
 
     def test_la_espera_son_doce_horas(self):
         """La cifra del diseño (DB6-3): 24 h perdería a un re-barrido diario que
         arranca unos minutos antes que el de ayer."""
         assert ESPERA_PARA_CONFIRMAR == timedelta(hours=12)
 
-    def test_sin_un_total_anterior_mayor_no_confirma_aunque_la_sonda_coincida(self):
-        """Sólo una fuente que declaró antes un día mayor puede confirmar que
-        encogió (diseño B6 §2.2): una ventana estable, o que creció, conserva sus
-        dos guardas por muchas sondas que coincidan."""
-        sonda = [(self.T0 + timedelta(hours=13), 1)]
-        for anterior in (None, 1, 0):
-            declaracion = Declaracion(
-                total_elements=1, observada_en=self.T0, total_anterior=anterior, total_maximo_anterior=anterior
-            )
-            assert not merma_confirmada(declaracion, sonda), anterior
-        mayor = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=2, total_maximo_anterior=2)
-        assert merma_confirmada(mayor, sonda)
-
     def test_una_sonda_con_el_mismo_total_doce_horas_despues_confirma(self):
-        assert merma_confirmada(self.DECLARACION, [(self.T0 + timedelta(hours=13), 1)])
+        assert merma_confirmada(self.DECLARACION, [self._fila(timedelta(hours=13), 1)])
 
     def test_justo_a_las_doce_horas_confirma_y_un_segundo_antes_no(self):
-        justo = (self.T0 + ESPERA_PARA_CONFIRMAR, 1)
-        antes = (self.T0 + ESPERA_PARA_CONFIRMAR - timedelta(seconds=1), 1)
+        justo = self._fila(ESPERA_PARA_CONFIRMAR, 1)
+        antes = self._fila(ESPERA_PARA_CONFIRMAR - timedelta(seconds=1), 1)
         assert merma_confirmada(self.DECLARACION, [justo])
         assert not merma_confirmada(self.DECLARACION, [antes])
 
     def test_la_unica_sonda_posterior_demasiado_pronto_no_confirma(self):
-        assert not merma_confirmada(
-            self.DECLARACION, [(self.T0 + timedelta(minutes=1), 1)]
-        )
+        assert not merma_confirmada(self.DECLARACION, [self._fila(timedelta(minutes=1), 1)])
 
-    def test_una_sonda_con_otro_total_bloquea_aunque_haya_otra_que_confirme(self):
-        """L0 va por detrás de la fuente: esa merma no es la última palabra."""
+    def test_confirman_las_tres_acciones_completas_y_no_el_fallo(self):
+        """DB6-13: sólo una observación completa confirma. Un `fallo` con el
+        mismo total no basta: su recorrido no escribió nada o no terminó."""
+        for accion in (conteos.ACCION_SIN_CAMBIOS, conteos.ACCION_REPAGINADA, conteos.ACCION_INGERIDA):
+            assert merma_confirmada(self.DECLARACION, [self._fila(timedelta(hours=13), 1, accion)])
+        fallo = self._fila(timedelta(hours=13), 1, conteos.ACCION_FALLO)
+        assert not merma_confirmada(self.DECLARACION, [fallo])
+
+    def test_una_fila_con_otro_total_no_bloquea(self):
+        """El parpadeo que la revisión encontró (S-1): una fila con otro total no
+        impide que una posterior confirme."""
         filas = [
-            (self.T0 + timedelta(hours=13), 1),
-            (self.T0 + timedelta(hours=14), 5),
+            self._fila(timedelta(hours=1), 3, conteos.ACCION_FALLO),
+            self._fila(timedelta(hours=13), 5),
+            self._fila(timedelta(hours=25), 1),
         ]
-        assert not merma_confirmada(self.DECLARACION, filas)
+        assert merma_confirmada(self.DECLARACION, filas)
+        assert not merma_confirmada(self.DECLARACION, filas[:2])
 
-    def test_una_fila_sin_total_ni_cuenta_ni_bloquea(self):
-        fallida = (self.T0 + timedelta(hours=13), None)
-        buena = (self.T0 + timedelta(hours=14), 1)
+    def test_una_fila_sin_total_no_cuenta(self):
+        fallida = self._fila(timedelta(hours=13), None, conteos.ACCION_FALLO)
+        buena = self._fila(timedelta(hours=14), 1)
         assert not merma_confirmada(self.DECLARACION, [fallida])
         assert merma_confirmada(self.DECLARACION, [fallida, buena])
 
     def test_sin_declaracion_o_sin_filas_no_confirma(self):
-        assert not merma_confirmada(None, [(self.T0 + timedelta(hours=13), 1)])
+        assert not merma_confirmada(None, [self._fila(timedelta(hours=13), 1)])
         assert not merma_confirmada(self.DECLARACION, [])
 
 
-class TestLapidasConsentidas:
-    """`lapidas_consentidas` (diseño B6 §2.2), la cota pura: los registros menos
-    que declaró la fuente cuando la merma está confirmada, y 0 si no."""
+class TestAnclaDeLaMerma:
+    """`ancla_de_la_merma` (diseño B6 §2.2, DB6-11): el recorte que leyó la última
+    proyección confirmada y, sin él, el total anterior de L0."""
 
     T0 = TestMermaConfirmada.T0
-    SONDA = [(T0 + timedelta(hours=13), 1)]
 
-    def test_confirmada_es_lo_que_la_fuente_declaro_de_menos(self):
-        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10, total_maximo_anterior=10)
-        assert lapidas_consentidas(declaracion, self.SONDA) == 9
-        una_menos = Declaracion(total_elements=9, observada_en=self.T0, total_anterior=10, total_maximo_anterior=10)
-        assert lapidas_consentidas(una_menos, [(self.T0 + timedelta(hours=13), 9)]) == 1
+    def test_manda_el_ultimo_recorte_proyectado(self):
+        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10)
+        assert ancla_de_la_merma(RecorteProyectado(200, self.T0), declaracion) == 200
 
-    def test_la_cota_sale_del_mayor_dia_declarado_antes(self):
-        """Dos pasos, 100, 10 y 8: la anterior dice 10, el máximo 100, y la cota
-        es 92, no 2."""
-        dos_pasos = Declaracion(
-            total_elements=8, observada_en=self.T0, total_anterior=10,
-            total_maximo_anterior=100,
-        )
-        assert lapidas_consentidas(dos_pasos, [(self.T0 + timedelta(hours=13), 8)]) == 92
+    def test_sin_recorte_proyectado_es_el_total_anterior(self):
+        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10)
+        assert ancla_de_la_merma(None, declaracion) == 10
+        sin_anterior = declaracion._replace(total_anterior=None)
+        assert ancla_de_la_merma(None, sin_anterior) is None
+        assert ancla_de_la_merma(None, None) is None
+
+
+class TestLapidasConsentidas:
+    """`lapidas_consentidas` (diseño B6 §2.2), la cota pura: el ancla menos el total
+    del recorte cuando la merma está confirmada y el ancla es mayor, y 0 si no."""
+
+    T0 = TestMermaConfirmada.T0
+
+    def _sonda(self, total: int) -> list[TotalObservado]:
+        return [TotalObservado(self.T0 + timedelta(hours=13), total, conteos.ACCION_SIN_CAMBIOS)]
+
+    def _declaracion(self, total: int) -> Declaracion:
+        return Declaracion(total_elements=total, observada_en=self.T0, total_anterior=None)
+
+    def test_las_secuencias_del_diseno(self):
+        """10, 3 y 5 antes de confirmar da 5; 100, 10 y 8 da 92; 300, 100 y 200
+        aplicados y después 190 da 10: el ancla es lo último que se proyectó."""
+        assert lapidas_consentidas(self._declaracion(5), 10, self._sonda(5)) == 5
+        assert lapidas_consentidas(self._declaracion(8), 100, self._sonda(8)) == 92
+        assert lapidas_consentidas(self._declaracion(190), 200, self._sonda(190)) == 10
 
     def test_sin_confirmar_es_cero(self):
-        declaracion = Declaracion(total_elements=1, observada_en=self.T0, total_anterior=10, total_maximo_anterior=10)
-        assert lapidas_consentidas(declaracion, []) == 0
-        assert lapidas_consentidas(declaracion, [(self.T0 + timedelta(minutes=1), 1)]) == 0
-        assert lapidas_consentidas(declaracion, [(self.T0 + timedelta(hours=13), 5)]) == 0
+        declaracion = self._declaracion(1)
+        assert lapidas_consentidas(declaracion, 10, []) == 0
+        pronto = [TotalObservado(self.T0 + timedelta(minutes=1), 1, conteos.ACCION_SIN_CAMBIOS)]
+        assert lapidas_consentidas(declaracion, 10, pronto) == 0
+        assert lapidas_consentidas(declaracion, 10, self._sonda(5)) == 0
 
-    def test_sin_declaracion_o_sin_total_anterior_o_sin_bajada_es_cero(self):
-        assert lapidas_consentidas(None, self.SONDA) == 0
-        for anterior in (None, 1, 0):
-            declaracion = Declaracion(
-                total_elements=1, observada_en=self.T0, total_anterior=anterior, total_maximo_anterior=anterior
-            )
-            assert lapidas_consentidas(declaracion, self.SONDA) == 0, anterior
+    def test_sin_ancla_o_sin_bajada_es_cero(self):
+        """Una ventana cuyo total no bajó desde la última proyección conserva sus
+        dos guardas por muchas sondas que coincidan."""
+        assert lapidas_consentidas(None, 10, self._sonda(1)) == 0
+        for ancla in (None, 1, 0):
+            assert lapidas_consentidas(self._declaracion(1), ancla, self._sonda(1)) == 0, ancla
+        assert lapidas_consentidas(self._declaracion(1), 2, self._sonda(1)) == 1
 
 
 @pytest.mark.db
@@ -767,12 +786,22 @@ class TestVentanaMenguada:
             (visto,) = cur.fetchone()
         return visto
 
-    def _sondar(self, conn, *, visto: datetime, despues: timedelta, total: int) -> None:
+    def _sondar(
+        self,
+        conn,
+        *,
+        visto: datetime,
+        despues: timedelta,
+        total: int,
+        accion: str = conteos.ACCION_SIN_CAMBIOS,
+        error_accion: str | None = None,
+    ) -> None:
         conteos.registrar_observacion(
             conn,
             ventana=VENTANA_PEQUENA,
-            accion=conteos.ACCION_SIN_CAMBIOS,
+            accion=accion,
             total_elements=total,
+            error_accion=error_accion,
             observado_en=visto + despues,
         )
         conn.commit()
@@ -798,8 +827,9 @@ class TestVentanaMenguada:
     ):
         """La revisión de la revisión final de B6: 10, luego 3 sin confirmar,
         luego 1 antes de que se confirmase el 3. La observación anterior sólo
-        dice 3, pero la cota sale del mayor día declarado antes (10), así que las
-        nueve lápidas que L1 necesita entran y el día no se queda atascado."""
+        dice 3, pero el ancla es lo que leyó la última proyección (10), así que
+        las nueve lápidas que L1 necesita entran y el día no se queda atascado
+        (diseño B6 §2.2)."""
         _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
         _cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
@@ -816,14 +846,182 @@ class TestVentanaMenguada:
         assert resultado.lapidas == 9
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 1
 
+    def test_una_fila_fallida_con_otro_total_no_bloquea_la_confirmacion(self, conn):
+        """Revisión de B6, S-1: 10 a 1. Una hora después la fuente parpadea a 3 y
+        el recorrido de ese 3 falla en su primera petición, así que L0 no cambia y
+        el libro guarda un `fallo` con 3. La fuente vuelve a 1. Sólo las
+        observaciones completas confirman (diseño B6 §2.2, DB6-13): el `fallo` ni
+        confirma ni bloquea, y la sonda de 25 h confirma la merma."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
+        visto = self._ultima_pagina_vista(conn)
+        self._sondar(
+            conn, visto=visto, despues=timedelta(minutes=1), total=1,
+            accion=conteos.ACCION_REPAGINADA,
+        )
+        self._sondar(
+            conn, visto=visto, despues=timedelta(hours=1), total=3,
+            accion=conteos.ACCION_FALLO, error_accion="ClienteParado: tope",
+        )
+        self._sondar(conn, visto=visto, despues=timedelta(hours=25), total=1)
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert resultado.lapidas == 9
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 1
+
+    def test_una_merma_que_se_recupera_en_parte_antes_de_confirmar_pone_sus_lapidas(
+        self, conn
+    ):
+        """Revisión de B6, S-2: 10, luego 3 sin confirmar, luego 5 (vuelven dos de
+        los siete, ningún `id` nuevo). El ancla es lo que leyó la última
+        proyección, 10, así que la cota es 5 y el día no se atasca (diseño B6
+        §2.2)."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=3)
+        with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=5)
+        self._sondar(
+            conn, visto=self._ultima_pagina_vista(conn), despues=timedelta(hours=25), total=5
+        )
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert resultado.lapidas == 5
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 5
+
+    def test_tras_una_merma_aplicada_un_entierro_de_nuestro_lado_vuelve_a_lanzar(
+        self, conn
+    ):
+        """Revisión de B6, S-3: 10 a 1, confirmada y aplicada. Un mes después, con
+        L0 igual, L1 sostiene cinco versiones de otros `id` bajo ese día (un
+        entierro que viene de nuestro lado). La proyección que aplicó la merma
+        dejó el ancla en 1, así que la cota vuelve a 0 y `VentanaMenguada` salta
+        (diseño B6 §2.2)."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
+        visto = self._ultima_pagina_vista(conn)
+        self._sondar(conn, visto=visto, despues=timedelta(hours=13), total=1)
+        assert proyectar_ventana(conn, ventana=VENTANA_PEQUENA).lapidas == 9
+        ajenas = [
+            _concesion_de_prueba(
+                id_=900_000_000 + i, fecha_concesion=date.fromisoformat(VENTANA_PEQUENA)
+            )
+            for i in range(5)
+        ]
+        concesiones_versionadas.guardar_concesiones(
+            conn,
+            ventana=VENTANA_PEQUENA,
+            concesiones=ajenas,
+            procedencia_por_id={
+                c.id: ProcedenciaL0("https://fixture/manual", INSTANTE_L0) for c in ajenas
+            },
+            cuarentenar=_rechazo_inesperado,
+            ids_cuarentenados=(),
+            lapidas_consentidas=0,
+        )
+        conn.commit()
+        self._sondar(conn, visto=visto, despues=timedelta(days=30), total=1)
+
+        with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert {f["id"] for f in concesiones_versionadas.vigentes(
+            conn, ventana=VENTANA_PEQUENA
+        )} == {c.id for c in ajenas}
+
+    def test_la_cota_parte_de_lo_ultimo_proyectado_y_no_del_mayor_dia_visto(self, conn):
+        """Diseño B6 §2.2: 10, luego 2 (confirmada y aplicada), luego 9 (crece y se
+        proyecta), luego ninguna organización y una persona física (total 1). El
+        ancla es 9, lo que leyó la última proyección, así que la cota es 8 y el
+        lote vacío sobre nueve vigentes se rechaza. El mayor día visto, 10, habría
+        dado 9 y lo habría enterrado todo."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=2)
+        self._sondar(
+            conn, visto=self._ultima_pagina_vista(conn), despues=timedelta(hours=13), total=2
+        )
+        assert proyectar_ventana(conn, ventana=VENTANA_PEQUENA).lapidas == 8
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=9)
+        assert proyectar_ventana(conn, ventana=VENTANA_PEQUENA).nuevas == 7
+        self._guardar_pagina_sin_organizaciones(conn, descartados=1)
+        self._sondar(
+            conn, visto=self._ultima_pagina_vista(conn), despues=timedelta(hours=13), total=1
+        )
+
+        with pytest.raises(concesiones_versionadas.LoteVacio) as excinfo:
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert "admite 8 lápida(s)" in str(excinfo.value)
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 9
+
+    def _recortes_anotados(self, conn) -> list[tuple[int, datetime]]:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT total_elements, observada_en FROM recorte_proyectado "
+                "WHERE ventana = %s ORDER BY id",
+                (VENTANA_PEQUENA,),
+            )
+            filas = cur.fetchall()
+        conn.rollback()
+        return filas
+
+    def test_cada_proyeccion_confirmada_anota_su_recorte_una_vez(self, conn):
+        """Diseño B6 §2.2: la proyección anota el recorte que leyó, y proyectar el
+        mismo L0 otra vez no escribe otra fila."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        primera = self._ultima_pagina_vista(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        assert self._recortes_anotados(conn) == [(10, primera)]
+
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=9)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        segunda = self._ultima_pagina_vista(conn)
+        assert self._recortes_anotados(conn) == [(10, primera), (9, segunda)]
+        assert mermas.ultimo_recorte_proyectado(
+            conn, ventana=VENTANA_PEQUENA
+        ) == RecorteProyectado(9, segunda)
+
+    def test_una_proyeccion_que_no_se_confirma_no_anota_su_recorte(self, conn):
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
+
+        with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert [total for total, _ in self._recortes_anotados(conn)] == [10]
+
+    def test_un_recorte_sin_organizaciones_tambien_se_anota(self, conn):
+        """El camino del lote vacío anota su recorte igual que el otro: una
+        ventana sólo de personas físicas sobre una L1 vacía."""
+        self._guardar_pagina_sin_organizaciones(conn, descartados=3)
+
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert [total for total, _ in self._recortes_anotados(conn)] == [3]
+
     def test_una_merma_de_uno_confirmada_no_apaga_la_guarda_ante_un_entierro_mayor(
         self, conn
     ):
         """El defecto que la cota cierra (revisión final de B6): el día encogió en
         UN registro (11 a 10) y la sonda lo confirmó, pero L1 sostiene doce
-        versiones de otros `id` que el lote no trae. Enterrarlas no viene de lo
-        que la fuente declaró --una lápida, como mucho--, y sigue siendo
-        `VentanaMenguada`."""
+        versiones de otros `id` que el lote no trae. Ninguna proyección ha anotado
+        el recorte, así que el ancla es el total anterior de L0 (11) y la cota es
+        una lápida: enterrarlas sigue siendo `VentanaMenguada` (diseño B6 §2.2)."""
         _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=11)
         _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
         _cargar_taxonomia_instrumentos(conn)
@@ -837,8 +1035,9 @@ class TestVentanaMenguada:
             conn,
             ventana=VENTANA_PEQUENA,
             concesiones=ajenas,
-            source_url_por_id={c.id: "https://fixture/manual" for c in ajenas},
-            observado_en_por_id={c.id: INSTANTE_L0 for c in ajenas},
+            procedencia_por_id={
+                c.id: ProcedenciaL0("https://fixture/manual", INSTANTE_L0) for c in ajenas
+            },
             cuarentenar=_rechazo_inesperado,
             ids_cuarentenados=(),
             lapidas_consentidas=0,
@@ -872,10 +1071,10 @@ class TestVentanaMenguada:
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
 
     def test_una_ventana_estable_con_una_sonda_tardia_sigue_sin_enterrarse(self, conn):
-        """El defecto que `total_anterior` cierra (diseño B6 §2.2): L0 de la
-        ventana no ha cambiado nunca de total, así que una sonda 13 h después que
-        coincide no confirma ninguna merma, y el entierro que viene de nuestro
-        lado --aquí, doce versiones vigentes de otros `id`-- sigue parado."""
+        """Sin ancla no hay merma (diseño B6 §2.2): L0 de la ventana tiene una sola
+        observación y ninguna proyección ha anotado su recorte, así que una sonda
+        13 h después que coincide no confirma nada, y el entierro que viene de
+        nuestro lado (doce versiones vigentes de otros `id`) sigue parado."""
         _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
         _cargar_taxonomia_instrumentos(conn)
         ajenas = [
@@ -888,8 +1087,9 @@ class TestVentanaMenguada:
             conn,
             ventana=VENTANA_PEQUENA,
             concesiones=ajenas,
-            source_url_por_id={c.id: "https://fixture/manual" for c in ajenas},
-            observado_en_por_id={c.id: INSTANTE_L0 for c in ajenas},
+            procedencia_por_id={
+                c.id: ProcedenciaL0("https://fixture/manual", INSTANTE_L0) for c in ajenas
+            },
             cuarentenar=_rechazo_inesperado,
             ids_cuarentenados=(),
             lapidas_consentidas=0,
@@ -920,6 +1120,11 @@ class TestVentanaMenguada:
         )
         _cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        self._guardar_pagina_sin_organizaciones(conn, descartados=descartados)
+
+    def _guardar_pagina_sin_organizaciones(self, conn, *, descartados: int) -> None:
+        """Una observación nueva de la única página de la ventana con sólo
+        `descartados` personas físicas: el recorte cuadra y se lee vacío."""
         paginas_redactadas.guardar_pagina(
             conn,
             fuente=paginas_redactadas.FUENTE_BDNS,
@@ -1126,6 +1331,43 @@ class TestDesplazadasEnElConductor:
         _exigir_sustituida(conn, pendiente.id)
 
     @pytest.mark.db
+    def test_reprocesar_cuenta_la_fila_de_una_copia_desplazada_aparte(self, conn):
+        """Revisión de B6, S5: la reproyección cierra sustituida la fila pendiente
+        de la copia vieja, así que el reproceso la cuenta en `desplazadas` (y en
+        `sustituidas`, que es lo que la reproyección cerró), no en
+        `siguen_en_cuarentena` (diseño B6 §2.4)."""
+        id_x = self._l0_con_la_misma_concesion_bajo_dos_dias(conn)
+        proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
+        (copia_vieja,) = paginas_redactadas.leer_ventana(
+            conn, ventana=self.DIA_VIEJO.isoformat()
+        )
+        concesiones_versionadas.poner_en_cuarentena(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=self.DIA_VIEJO.isoformat(),
+            page_size=copia_vieja.page_size,
+            pagina=copia_vieja.pagina,
+            fetched_at=copia_vieja.fetched_at,
+            posicion=copia_vieja.posicion,
+            id_origen=id_x,
+            invariante="valor_fuera_de_rango",
+            detalle="sintetico",
+            parcial=None,
+            parser_version=proyeccion.PARSER_VERSION,
+        )
+        conn.commit()
+
+        resumen = reprocesar_cuarentena(conn, ventana=self.DIA_VIEJO.isoformat())
+
+        assert resumen["desplazadas"] == 1
+        assert resumen["siguen_en_cuarentena"] == 0
+        assert resumen["sustituidas"] == 1
+        assert concesiones_versionadas.cuarentena_pendiente(
+            conn, ventana=self.DIA_VIEJO.isoformat()
+        ) == []
+
+    @pytest.mark.db
     def test_los_eventos_del_conductor_llevan_las_desplazadas(self, conn):
         self._l0_con_la_misma_concesion_bajo_dos_dias(conn)
         proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
@@ -1271,6 +1513,7 @@ class TestCuarentenaYReproceso:
             "siguen_en_cuarentena": 0,
             "sin_id_origen": 0,
             "sin_observacion_vigente": 0,
+            "desplazadas": 0,
             "reabiertas": 0,
             "sustituidas": 0,
             "fallos": 0,

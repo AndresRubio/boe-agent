@@ -15,8 +15,8 @@ Invariantes:
   no se toca cuando un parser nuevo reproduce los mismos.
 - Una concesión que L0 sostiene bajo dos días vive en L1 bajo el de su
   observación **más nueva**: la copia más vieja se cuenta como `desplazada` y
-  no se escribe, así que proyectar el día viejo no la mueve hacia atrás
-  (diseño B6 §2.4).
+  no se escribe, así que proyectar el día viejo no la mueve hacia atrás. Si el
+  otro día no se puede leer, L1 también se queda como está (diseño B6 §2.4).
 - Transacción: del llamante, también cuando se lanza.
 
 Spec: `docs/superpowers/specs/storage/05-versionado.md`.
@@ -104,8 +104,9 @@ ESTADO_NUEVA = "nueva"
 ESTADO_SIN_CAMBIOS = "sin_cambios"
 ESTADO_CORREGIDA = "corregida"
 ESTADO_REPARSEADA = "reparseada"
-#: No es un desenlace de los hashes sino de L0: la copia de esta ventana es más
-#: vieja que la que L1 guarda bajo otro día, y no se escribe (diseño B6 §2.4).
+#: Lo decide L0, con los hashes sin mirar: la copia de esta ventana es más vieja
+#: que la que L1 guarda bajo otro día, o ese otro día no se puede leer, y no se
+#: escribe (diseño B6 §2.4).
 ESTADO_DESPLAZADA = "desplazada"
 ESTADO_LAPIDA = "lapida"
 
@@ -331,12 +332,11 @@ class LoteVacio(ErrorIngesta):
     ventana ya enterrada del todo no sostiene nada, y lanzar para siempre la
     dejaría sin poder reproyectarse nunca.
 
-    **Se rechaza salvo que la merma declarada lo cubra**: si la fuente ha
-    declarado el día más pequeño en dos observaciones separadas por 12 h, el
-    conductor da `lapidas_consentidas` (cuántos registros menos declaró), y un
-    lote vacío sobre una ventana cuyas versiones vigentes no superan esa cifra
-    pasa al paso de lápidas (diseño B6 §2.2). Sobre más versiones, sigue
-    rechazándose.
+    **Se rechaza salvo que la cota de la merma lo cubra**: el conductor da
+    `lapidas_consentidas`, y un lote vacío sobre una ventana cuyas versiones
+    vigentes no superan esa cifra pasa al paso de lápidas. Sobre más versiones,
+    sigue rechazándose. Cuándo la cota es mayor que 0 lo decide el conductor
+    (diseño B6 §2.2).
 
     Por qué: un lote vacío creído pone lápida al día entero --el paso de
     lápidas cierra todo lo vigente que no venga en el lote-- y la pasada
@@ -371,13 +371,11 @@ class VentanaMenguada(ErrorIngesta):
     cerró, pero hay una nueva-- así que sólo cuentan las lápidas.
 
     **Si la desaparición fuera real**, esta guarda la rechaza salvo que la
-    fuente la haya declarado, y bajar `UMBRAL_MERMA` para que quepa un caso no
-    es la salida. El conductor da `lapidas_consentidas` cuando la fuente ha
-    declarado el día más pequeño en dos observaciones separadas por 12 h
-    (diseño B6 §2.2), igual a cuántos registros menos declaró: la guarda calla
-    mientras las lápidas a poner no pasen de esa cifra. Más lápidas que las que
-    la merma declarada explica no vienen de ella y siguen rechazándose. El
-    conductor lo decide, no este módulo.
+    cota de la merma la cubra, y bajar `UMBRAL_MERMA` para que quepa un caso no
+    es la salida. El conductor da la cota, `lapidas_consentidas`: la guarda
+    calla mientras las lápidas a poner no pasen de esa cifra, y con más se
+    comporta como siempre. Cuándo la cota es mayor que 0 lo decide el conductor
+    (diseño B6 §2.2).
 
     Por qué: `LoteVacio` mira "¿viene algo?" y `VentanaAjena` "¿es de este
     día?"; ninguna mira **cuánto** se está a punto de enterrar. Es la red por
@@ -695,18 +693,12 @@ def _traducir(exc: psycopg.errors.IntegrityError, contexto: str) -> NoReturn:
     raise exc
 
 
-#: La frase con la que `VentanaMenguada` y `LoteVacio` dicen qué las levanta.
-#: Las 12 h son `comandos.proyeccion.ESPERA_PARA_CONFIRMAR`, escritas aquí como
-#: texto porque esta capa no importa `comandos/`; un test compara las dos.
-_CONFIRMA_LA_MERMA = (
-    "La merma no se da por confirmada hasta que una observación posterior, "
-    "al menos 12 h después de la página más nueva del recorte, declare el "
-    "mismo total, y entonces se admiten tantas lápidas como registros menos "
-    "declaró la fuente"
-)
+#: Dónde se explica la cota que citan `VentanaMenguada` y `LoteVacio`. La regla
+#: que la fija es del conductor, así que sus mensajes sólo dicen cuánto admite.
+_DONDE_SE_EXPLICA_LA_COTA = "la cota la fija la proyección: diseño B6 §2.2"
 
 
-def _verificar_ventana_no_menguada(
+def _verificar_merma_no_cubierta(
     cur: psycopg.Cursor,
     tabla: sql.Identifier,
     ventana: str,
@@ -715,9 +707,10 @@ def _verificar_ventana_no_menguada(
     trajo: int,
     lapidas_consentidas: int,
 ) -> None:
-    """`VentanaMenguada` si el paso de lápidas iba a enterrar tanto que lo que
-    sobrevive queda por debajo de `UMBRAL_MERMA`, salvo que las lápidas no pasen
-    de `lapidas_consentidas`: entonces vuelve sin mirar nada.
+    """`VentanaMenguada` si el paso de lápidas iba a enterrar más de lo que
+    cubre la cota de la merma (`lapidas_consentidas`) y tanto que lo que
+    sobrevive queda por debajo de `UMBRAL_MERMA`. Si las lápidas no pasan de la
+    cota, vuelve sin mirar nada.
 
     Se llama con las lápidas ya calculadas y **antes** de emitir su UPDATE, así
     que al lanzar no hay ninguna lápida puesta -- pero sí el lote insertado,
@@ -727,17 +720,13 @@ def _verificar_ventana_no_menguada(
     cuarentenas del parser: es lo que separa "la ventana vino corta" de "vino
     llena pero de otros ids", que un recuento de lápidas a solas confunde.
 
-    `lapidas_consentidas` es la respuesta del conductor a "¿cuántos registros
-    menos ha declarado la fuente para este día, dos veces y 12 h aparte?" (diseño
-    B6 §2.2), o 0 si no lo ha declarado. Por qué una cota y no un sí o un no: la
-    fuente declaró `total_maximo_anterior - total` registros menos (personas físicas
-    incluidas), así que más lápidas de organizaciones que esas no pueden venir
-    de la merma declarada, y un fallo nuestro posterior (un parser que entierra
-    mil versiones de una ventana que encogió en una) no puede colarse tras una
-    confirmación vieja. Una merma mezclada con altas queda fuera de la cota y
-    espera a una persona: el lado conservador. Por qué vuelve antes de contar:
-    por debajo de la cota no hay nada que juzgar, y la consulta de vigentes
-    sería trabajo para un veredicto que no se usa.
+    `lapidas_consentidas` es la cota que da el conductor: cuántas lápidas
+    explica la merma que la fuente confirmó, o 0 (diseño B6 §2.2). Es todo o
+    nada: por encima de la cota la guarda juzga el umbral como siempre, así que
+    un fallo nuestro (un parser que entierra mil versiones de una ventana que
+    encogió en una) no se cuela tras una merma pequeña. Por qué vuelve antes de
+    contar: por debajo de la cota no hay nada que juzgar, y la consulta de
+    vigentes sería trabajo para un veredicto que no se usa.
 
     Por qué cuenta los vigentes aquí en vez de recibir la cifra hecha: tiene
     que ser el estado **resultante**, con el lote de esta pasada ya escrito,
@@ -771,13 +760,13 @@ def _verificar_ventana_no_menguada(
         f"la proyección de {ventana!r} iba a poner lápida a {lapidas} de "
         f"las {vigentes_ahora} versiones vigentes de esa ventana, dejando "
         f"{supervivientes} por debajo del umbral de merma "
-        f"({UMBRAL_MERMA:.0%}): {detalle}; la merma que la fuente ha "
-        f"declarado confirmada admite {lapidas_consentidas} lápida(s); no se "
+        f"({UMBRAL_MERMA:.0%}): {detalle}; la cota de la merma admite "
+        f"{lapidas_consentidas} lápida(s) ({_DONDE_SE_EXPLICA_LA_COTA}); no se "
         f"escribe nada. Una ventana "
         f"que pierde de golpe casi todo lo que sostenía es, hasta que "
         f"alguien lo compruebe contra la fuente, indistinguible de un "
         f"fallo nuestro -- y la pasada siguiente reinsertaría lo enterrado "
-        f"como `nuevas`, fabricando un historial que nunca ocurrió. {_CONFIRMA_LA_MERMA}"
+        f"como `nuevas`, fabricando un historial que nunca ocurrió."
     )
 
 
@@ -854,46 +843,39 @@ def _separar_escribibles(
     return escribibles, rechazos
 
 
-def _exigir_source_url(
-    escribibles: list[Concesion], source_url_por_id: dict[int, str], ventana: str
-) -> None:
-    """`ValueError` si falta el `source_url` de alguna fila escribible. Sólo se
-    exige de ésas: una fila rechazada no se inserta.
+class ProcedenciaL0(NamedTuple):
+    """De dónde sale un registro en L0: la `source_url` de su página, que se
+    guarda en `concesion`, y el `fetched_at` de esa página, que dice cuál de dos
+    copias de un mismo `id` es la más nueva (diseño B6 §2.4)."""
 
-    Por qué `ValueError` y no `ErrorIngesta`: es un error de uso de la API
-    interna, no un fallo de ingesta -- quien llama tiene el `source_url` de
-    cada registro porque se lo dio L0."""
-    sin_url = sorted(c.id for c in escribibles if not source_url_por_id.get(c.id))
-    if sin_url:
-        raise ValueError(
-            f"faltan source_url para {len(sin_url)} concesiones del lote de "
-            f"{ventana!r} ({sin_url[:5]}); `concesion.source_url` es NOT NULL "
-            f"y no vacío, así que no se escribe nada"
-        )
+    source_url: str
+    observado_en: datetime
 
 
-def _exigir_instante_de_l0(
+def _exigir_procedencia(
     escribibles: list[Concesion],
-    observado_en_por_id: Mapping[int, datetime],
+    procedencia_por_id: Mapping[int, ProcedenciaL0],
     ventana: str,
 ) -> None:
-    """`ValueError` si falta el instante de L0 de alguna fila escribible. Sólo
-    se exige de ésas, igual que el `source_url`: una fila rechazada no se
-    compara con nada.
+    """`ValueError` si falta la procedencia de alguna fila escribible, o si su
+    `source_url` está vacía. Sólo se exige de ésas: una fila rechazada ni se
+    inserta ni se compara con nada.
 
     Por qué `ValueError` y no `ErrorIngesta`: es un error de uso de la API
-    interna, como `_exigir_source_url`. Por qué se exige y no se supone: sin el
-    instante no se puede saber si la copia de esta ventana es más nueva que la
-    de otro día, y la respuesta por omisión --la más nueva siempre-- es la que
-    mueve una concesión hacia atrás (diseño B6 §2.4)."""
-    sin_instante = sorted(c.id for c in escribibles if observado_en_por_id.get(c.id) is None)
-    if sin_instante:
+    interna, no un fallo de ingesta. Quien llama tiene la procedencia de cada
+    registro porque se la dio L0, y sin ella no hay `source_url` que escribir
+    (`concesion.source_url` es NOT NULL y no vacío) ni instante con el que
+    decidir qué copia es más nueva."""
+    sin_procedencia = sorted(
+        c.id
+        for c in escribibles
+        if (procedencia := procedencia_por_id.get(c.id)) is None or not procedencia.source_url
+    )
+    if sin_procedencia:
         raise ValueError(
-            f"faltan instantes de observación (`observado_en_por_id`) para "
-            f"{len(sin_instante)} concesiones del lote de {ventana!r} "
-            f"({sin_instante[:5]}): sin el `fetched_at` de su página de L0 no se "
-            f"sabe si su copia es más nueva que la de otro día, así que no se "
-            f"escribe nada"
+            f"falta la procedencia de L0 (`procedencia_por_id`: source_url e "
+            f"instante de observación) de {len(sin_procedencia)} concesiones del "
+            f"lote de {ventana!r} ({sin_procedencia[:5]}), así que no se escribe nada"
         )
 
 
@@ -907,9 +889,14 @@ class _Escritura(NamedTuple):
     estado: str
 
 
-#: La versión vigente de un `id`: `(version_id, content_hash, fila_hash,
-#: fecha_concesion)`. La fecha es la ventana bajo la que L1 guarda hoy ese `id`.
-_Vigente = tuple[int, str, str, date]
+class _Vigente(NamedTuple):
+    """La versión vigente de un `id`. `fecha_concesion` es la ventana bajo la
+    que L1 guarda hoy ese `id`."""
+
+    version_id: int
+    content_hash: str
+    fila_hash: str
+    fecha_concesion: date
 
 
 def _planificar(
@@ -931,14 +918,16 @@ def _planificar(
         if anterior is None:
             plan.append(_Escritura(concesion, None, ESTADO_NUEVA))
             continue
-        version_id, content_hash, fila_hash, _fecha = anterior
         estado = _ESTADO_POR_HASHES[
-            (content_hash == concesion.content_hash, fila_hash == concesion.fila_hash)
+            (
+                anterior.content_hash == concesion.content_hash,
+                anterior.fila_hash == concesion.fila_hash,
+            )
         ]
         if estado == ESTADO_SIN_CAMBIOS:
             sin_cambios += 1
             continue
-        plan.append(_Escritura(concesion, version_id, estado))
+        plan.append(_Escritura(concesion, anterior.version_id, estado))
     return plan, sin_cambios
 
 
@@ -955,9 +944,9 @@ def _verificar_ventana_no_sostenida(
     enterrar. Sobre una ventana que no sostiene nada -- nunca proyectada, o ya
     enterrada del todo -- no es un error. Ver la clase.
 
-    Por qué cuenta las versiones y no pregunta "¿hay alguna?": un lote vacío
-    sólo está cubierto por la merma que la fuente declaró si entierra, a lo
-    sumo, tantas versiones como registros menos declaró (diseño B6 §2.2)."""
+    Por qué cuenta las versiones: un lote vacío sólo está cubierto por la cota
+    de la merma si entierra, a lo sumo, tantas versiones como ella admite
+    (diseño B6 §2.2)."""
     cur.execute(
         sql.SQL(
             "SELECT count(*) FROM {t} "
@@ -972,11 +961,11 @@ def _verificar_ventana_no_sostenida(
         raise LoteVacio(
             f"la proyección de {ventana!r} no ha producido ningún "
             f"registro, pero L1 sostiene {sostiene} versiones vigentes de "
-            f"esa ventana y la merma que la fuente ha declarado confirmada "
-            f"admite {lapidas_consentidas} lápida(s): un lote vacío creído "
+            f"esa ventana y la cota de la merma admite {lapidas_consentidas} "
+            f"lápida(s) ({_DONDE_SE_EXPLICA_LA_COTA}): un lote vacío creído "
             f"les pondría lápida a todas y la siguiente pasada las "
             f"reinsertaría fabricando un historial de correcciones que "
-            f"nunca ocurrió. No se escribe nada. {_CONFIRMA_LA_MERMA}"
+            f"nunca ocurrió. No se escribe nada."
         )
     return sostiene
 
@@ -1001,10 +990,7 @@ def _vigentes_por_id(
         ).format(t=tabla),
         (sorted(c.id for c in concesiones),),
     )
-    return {
-        id_: (version_id, content_hash, fila_hash, fecha_concesion)
-        for id_, version_id, content_hash, fila_hash, fecha_concesion in cur.fetchall()
-    }
+    return {fila[0]: _Vigente(*fila[1:]) for fila in cur.fetchall()}
 
 
 def _separar_desplazadas(
@@ -1013,31 +999,31 @@ def _separar_desplazadas(
     dia: date,
     escribibles: list[Concesion],
     vigente_por_id: dict[int, _Vigente],
-    observado_en_por_id: Mapping[int, datetime],
+    procedencia_por_id: Mapping[int, ProcedenciaL0],
 ) -> tuple[list[Concesion], set[int]]:
     """Parte las escribibles en `(las que se planifican, los ids
     desplazados)`. Una concesión es **desplazada** cuando L1 la guarda bajo
-    otro día y L0 sostiene ese otro día con una observación igual de nueva o
-    más que la copia de esta ventana: la copia de `dia` es la vieja y no se
-    escribe.
+    otro día y ese otro día habla por ella: L0 lo sostiene con una observación
+    igual de nueva o más que la copia de esta ventana, o su recorte no se puede
+    leer (sin observaciones, o no cuadra). La copia de `dia` no se escribe.
 
     Una consulta a L0 por cada día ajeno distinto, y **ninguna** si ninguna
-    vigente está fechada en otro día --el camino ordinario--. Un día ajeno cuyo
-    recorte no cuadra no sostiene nada (`observaciones_de` devuelve `{}`), y su
-    parte pasa al plan: la copia de esta ventana es entonces la única palabra
-    legible de la fuente. Con el mismo instante manda lo que L1 ya tiene.
+    vigente está fechada en otro día --el camino ordinario--. Con el mismo
+    instante manda lo que L1 ya tiene.
 
     Transacción: del llamante. No sale a la red.
 
-    Por qué por `fetched_at` y no por la fecha de la concesión ni por la
-    ventana de la vigente: es el orden en que la fuente habló, y el único que
+    Por qué por `fetched_at`: es el orden en que la fuente habló, y el único que
     converge sea cual sea el orden en que se proyecten las ventanas (diseño B6
-    §2.4, decisión DB6-5)."""
+    §2.4, decisión DB6-5). Y por qué un día ajeno ilegible también desplaza: su
+    vigente se escribió desde una copia que entonces se leía, y la de esta
+    ventana, de la que no se sabe si es más nueva, no puede devolverla atrás desde
+    un L0 que no ha cambiado (diseño B6 §2.4)."""
     ids_por_dia_ajeno: dict[date, list[int]] = {}
     for concesion in escribibles:
         anterior = vigente_por_id.get(concesion.id)
-        if anterior is not None and anterior[3] != dia:
-            ids_por_dia_ajeno.setdefault(anterior[3], []).append(concesion.id)
+        if anterior is not None and anterior.fecha_concesion != dia:
+            ids_por_dia_ajeno.setdefault(anterior.fecha_concesion, []).append(concesion.id)
     if not ids_por_dia_ajeno:
         return escribibles, set()
 
@@ -1046,25 +1032,31 @@ def _separar_desplazadas(
         del_otro_dia = paginas_redactadas.observaciones_de(
             conn, ventana=dia_ajeno.isoformat(), ids=ids
         )
+        if del_otro_dia is None:
+            desplazadas.update(ids)
+            continue
         desplazadas.update(
             id_
             for id_ in ids
-            if id_ in del_otro_dia and del_otro_dia[id_] >= observado_en_por_id[id_]
+            if id_ in del_otro_dia
+            and del_otro_dia[id_] >= procedencia_por_id[id_].observado_en
         )
     return [c for c in escribibles if c.id not in desplazadas], desplazadas
 
 
-def _valores_insertables(concesion: Concesion, source_url_por_id: dict[int, str]) -> tuple:
+def _valores_insertables(
+    concesion: Concesion, procedencia_por_id: Mapping[int, ProcedenciaL0]
+) -> tuple:
     """Los valores de una fila en el orden de `COLUMNAS_INSERTABLES`, que
     es el de `Concesion._fields` por construcción (ver esa constante)."""
-    return tuple(concesion) + (source_url_por_id[concesion.id], PARSER_VERSION)
+    return tuple(concesion) + (procedencia_por_id[concesion.id].source_url, PARSER_VERSION)
 
 
 def _escribir_plan(
     cur: psycopg.Cursor,
     tabla: sql.Identifier,
     plan: list[_Escritura],
-    source_url_por_id: dict[int, str],
+    procedencia_por_id: Mapping[int, ProcedenciaL0],
     contadores: dict[str, Any],
     rechazos: list[Rechazo],
 ) -> None:
@@ -1098,12 +1090,12 @@ def _escribir_plan(
         if a_cerrar:
             cur.execute(cierre, (a_cerrar,))
         cur.executemany(
-            insercion, [_valores_insertables(e.concesion, source_url_por_id) for e in plan]
+            insercion, [_valores_insertables(e.concesion, procedencia_por_id) for e in plan]
         )
     except psycopg.errors.DataError:
         cur.execute("ROLLBACK TO SAVEPOINT antes_del_lote")
         _escribir_fila_a_fila(
-            cur, plan, insercion, cierre, source_url_por_id, contadores, rechazos
+            cur, plan, insercion, cierre, procedencia_por_id, contadores, rechazos
         )
     else:
         cur.execute("RELEASE SAVEPOINT antes_del_lote")
@@ -1116,7 +1108,7 @@ def _escribir_fila_a_fila(
     plan: list[_Escritura],
     insercion: sql.Composed,
     cierre: sql.Composed,
-    source_url_por_id: dict[int, str],
+    procedencia_por_id: Mapping[int, ProcedenciaL0],
     contadores: dict[str, Any],
     rechazos: list[Rechazo],
 ) -> None:
@@ -1130,7 +1122,7 @@ def _escribir_fila_a_fila(
             if entrada.cierra is not None:
                 cur.execute(cierre, ([entrada.cierra],))
             cur.execute(
-                insercion, _valores_insertables(entrada.concesion, source_url_por_id)
+                insercion, _valores_insertables(entrada.concesion, procedencia_por_id)
             )
         except psycopg.errors.DataError as exc:
             cur.execute("ROLLBACK TO SAVEPOINT una_fila")
@@ -1155,7 +1147,7 @@ def _poner_lapidas(
     `vistos` son TODOS los ids que la ventana trajo: los del lote, rechazados
     incluidos, **y los que el parser mandó a cuarentena**.
 
-    Antes del UPDATE, `_verificar_ventana_no_menguada`: si iba a enterrar más
+    Antes del UPDATE, `_verificar_merma_no_cubierta`: si iba a enterrar más
     de lo que `UMBRAL_MERMA` consiente, `VentanaMenguada` con las lápidas
     todavía sin poner, salvo que no pasen de `lapidas_consentidas` (diseño B6
     §2.2).
@@ -1174,7 +1166,7 @@ def _poner_lapidas(
     lapidas = [fila[0] for fila in cur.fetchall()]
     if not lapidas:
         return 0
-    _verificar_ventana_no_menguada(
+    _verificar_merma_no_cubierta(
         cur, tabla, ventana, dia, len(lapidas), len(vistos), lapidas_consentidas
     )
     cur.execute(
@@ -1191,8 +1183,7 @@ def guardar_concesiones(
     *,
     ventana: str,
     concesiones: list[Concesion],
-    source_url_por_id: dict[int, str],
-    observado_en_por_id: Mapping[int, datetime],
+    procedencia_por_id: Mapping[int, ProcedenciaL0],
     cuarentenar: Callable[[Rechazo], None],
     ids_cuarentenados: Collection[int],
     lapidas_consentidas: int,
@@ -1214,9 +1205,10 @@ def guardar_concesiones(
     - `content_hash` coincide y `fila_hash` difiere -> **`reparseada`**: mismo
       cierre e inserción. La fuente no cambió; cambiamos nosotros.
     - la vigente es de **otro día** y L0 sostiene ese día con una observación
-      igual de nueva o más que la de esta copia -> **`desplazada`**: cero SQL, la
-      copia de esta ventana es la vieja (diseño B6 §2.4). Se cuenta aparte y no
-      como `sin_cambios`: dice que L0 guarda la concesión bajo dos días.
+      igual de nueva o más que la de esta copia, o no lo puede leer ->
+      **`desplazada`**: cero SQL, y L1 se queda como está (diseño B6 §2.4). Se
+      cuenta aparte de `sin_cambios` porque dice que L0 guarda la concesión bajo
+      dos días.
 
     Y al final las **lápidas**: todo `id` con versión vigente de esta ventana
     que no viene en `concesiones` se cierra con `valid_to = now()`, nunca un
@@ -1241,26 +1233,22 @@ def guardar_concesiones(
     nombrarlos aquí este módulo los da por ausentes de la fuente. Lo único que
     se hace con ellos es meterlos en `vistos`.
 
-    **`observado_en_por_id` es el instante de L0 de cada registro**
-    (`fetched_at` de su página), obligatorio para toda fila escribible: es lo que
-    permite decidir cuál de dos copias de un mismo `id` es la más nueva. Una
-    `desplazada` sigue en `vistos`: la fuente la publicó en esta ventana, y su
-    vigente es de otro día, así que el paso de lápidas ni la echa de menos ni la
-    toca. `ValueError` si falta el de una fila escribible.
+    **`procedencia_por_id` es la procedencia de L0 de cada registro**
+    (`ProcedenciaL0`: la `source_url` y el `fetched_at` de su página),
+    obligatoria para toda fila escribible: la `source_url` se escribe en la
+    fila, y el instante decide cuál de dos copias de un mismo `id` es la más
+    nueva. Una `desplazada` sigue en `vistos`: la fuente la publicó en esta
+    ventana, y su vigente es de otro día, así que el paso de lápidas ni la echa
+    de menos ni la toca. `ValueError` si falta la de una fila escribible.
 
-    **`lapidas_consentidas` es lo que deja pasar un día que mengua**, y también
-    obligatorio, no negativo (`ValueError` si lo es): una cota, no un sí o un
-    no. El conductor da `total_maximo_anterior - total` cuando la fuente ha declarado
-    el día más pequeño en dos observaciones separadas por 12 h (diseño B6 §2.2),
-    y 0 si no. `VentanaMenguada` no se lanza si las lápidas a poner no pasan de
-    la cota, y un lote vacío pasa al paso de lápidas sólo si las versiones
-    vigentes que enterraría tampoco la pasan; con más, las dos guardas se
-    comportan como siempre y sus mensajes dicen cuánto admite la merma
-    declarada. Por qué una cota: la fuente declaró esos registros menos
-    (personas físicas incluidas), así que más lápidas de organizaciones que esas
-    no vienen de la merma declarada, y una merma mezclada con altas se rechaza y
-    espera a una persona. Esta capa no decide nada de eso: recibe el valor,
-    igual que `ids_cuarentenados`.
+    **`lapidas_consentidas` es la cota de lápidas de un día que mengua**, y
+    también obligatoria, no negativa (`ValueError` si lo es). El conductor la
+    calcula (diseño B6 §2.2). `VentanaMenguada` no se lanza si las lápidas a
+    poner no pasan de la cota, y un lote vacío pasa al paso de lápidas sólo si
+    las versiones vigentes que enterraría tampoco la pasan; con más, las dos
+    guardas se comportan como siempre y sus mensajes dicen cuánto admite la
+    cota. Esta capa no decide nada de eso: recibe el valor, igual que
+    `ids_cuarentenados`.
 
     **Cuatro guardas de lote, y ninguna deja nada en la tabla**: `VentanaAjena`,
     `IdRepetido`, `LoteVacio` y `VentanaMenguada`. Las tres primeras se
@@ -1293,7 +1281,7 @@ def guardar_concesiones(
     Por qué obligatorios y no opcionales: olvidarse de `cuarentenar` pierde el
     registro siempre, y ahora es un `TypeError` en el sitio de la llamada.
     Olvidarse de `lapidas_consentidas` dejaría la decisión de enterrar un día a
-    un valor por defecto que nadie eligió. Y olvidarse de `observado_en_por_id`, la
+    un valor por defecto que nadie eligió. Y olvidarse de `procedencia_por_id`, la
     de qué copia gana, al orden en que alguien proyecte las ventanas.
     Olvidarse de `ids_cuarentenados` tiene una segunda defensa en
     `VentanaMenguada`, pero con un hueco propio -- un lote donde sólo uno o dos
@@ -1318,10 +1306,9 @@ def guardar_concesiones(
     contadores["ids_desplazados"] = set()
 
     # Las guardas que no necesitan la base, en este orden: `VentanaAjena`,
-    # `IdRepetido`, y después el espejo de fila, el `source_url` y el instante
-    # de L0 de cada fila; todas antes
-    # de cualquier escritura. (`LoteVacio` tiene que mirar la tabla y va
-    # dentro de la transacción.)
+    # `IdRepetido`, y después el espejo de fila y la procedencia de L0 de cada
+    # fila; todas antes de cualquier escritura. (`LoteVacio` tiene que mirar la
+    # tabla y va dentro de la transacción.)
     _exigir_ventana_propia(concesiones, ventana, dia)
 
     # `vistos` arranca con los ids que el PARSER apartó: la fuente los publicó
@@ -1333,15 +1320,18 @@ def guardar_concesiones(
     escribibles, rechazos = _separar_escribibles(concesiones)
     contadores["rechazos"] = rechazos
 
-    _exigir_source_url(escribibles, source_url_por_id, ventana)
-    _exigir_instante_de_l0(escribibles, observado_en_por_id, ventana)
+    _exigir_procedencia(escribibles, procedencia_por_id, ventana)
 
     tabla = sql.Identifier(TABLA)
     try:
         with conn.cursor() as cur:
             if not concesiones:
-                # Lanza si L1 sostiene más de lo que la merma declarada
-                # explica; si no sostiene nada, no hay qué enterrar.
+                # Lanza si L1 sostiene más de lo que la cota admite; si no
+                # sostiene nada, no hay qué enterrar. Cuenta también los `id`
+                # que `ids_cuarentenados` salvará, así que yerra del lado de
+                # rechazar. Y cuando el parser apartó la ventana entera, el
+                # conductor deshace la pasada de todos modos por su tasa de
+                # cuarentena (`proyeccion._verificar_tasa_de_cuarentena`).
                 sostenidas = _verificar_ventana_no_sostenida(
                     cur, tabla, ventana, dia, lapidas_consentidas
                 )
@@ -1354,14 +1344,14 @@ def guardar_concesiones(
                 dia=dia,
                 escribibles=escribibles,
                 vigente_por_id=vigente_por_id,
-                observado_en_por_id=observado_en_por_id,
+                procedencia_por_id=procedencia_por_id,
             )
             plan, sin_cambios = _planificar(a_planificar, vigente_por_id)
             contadores[_CONTADOR[ESTADO_DESPLAZADA]] += len(desplazadas)
             contadores["ids_desplazados"] = desplazadas
             contadores[_CONTADOR[ESTADO_SIN_CAMBIOS]] += sin_cambios
             if plan:
-                _escribir_plan(cur, tabla, plan, source_url_por_id, contadores, rechazos)
+                _escribir_plan(cur, tabla, plan, procedencia_por_id, contadores, rechazos)
             contadores[_CONTADOR[ESTADO_LAPIDA]] = _poner_lapidas(
                 cur, tabla, ventana, dia, vistos, lapidas_consentidas
             )

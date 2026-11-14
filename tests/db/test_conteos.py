@@ -28,6 +28,7 @@ from boe_agent.db.conteos import (
     ACCION_VACIA,
     ObservacionIncoherente,
     registrar_observacion,
+    TotalObservado,
     totales_desde,
     ultima_observacion,
     reparto_del_rango,
@@ -568,7 +569,9 @@ class TestTotalesDesde:
     def _t(self, hora: int) -> datetime:
         return datetime(2026, 9, 4, hora, 0, tzinfo=timezone.utc)
 
-    def test_devuelve_las_posteriores_en_orden_con_la_fallida_como_none(self, conn):
+    def test_devuelve_las_posteriores_en_orden_con_su_accion_y_la_fallida_como_none(
+        self, conn
+    ):
         registrar_observacion(
             conn, ventana=self.VENTANA, accion=ACCION_INGERIDA,
             total_elements=10, observado_en=self._t(1),
@@ -586,8 +589,8 @@ class TestTotalesDesde:
         conn.commit()
 
         assert totales_desde(conn, ventana=self.VENTANA, desde=self._t(1)) == [
-            (self._t(5), None),
-            (self._t(9), 1),
+            TotalObservado(self._t(5), None, ACCION_FALLO),
+            TotalObservado(self._t(9), 1, ACCION_SIN_CAMBIOS),
         ]
 
     def test_una_fila_justo_en_desde_no_entra(self, conn):

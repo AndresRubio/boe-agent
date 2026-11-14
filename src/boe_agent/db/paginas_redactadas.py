@@ -917,21 +917,18 @@ class Declaracion(NamedTuple):
 
     `total_anterior` es el `total_elements` de una sola observación de esta
     misma ventana: la más nueva de las que se hicieron antes que la página más
-    vieja del recorte. `None` si no hay ninguna. `total_maximo_anterior` es el
-    mayor `total_elements` de todas esas observaciones anteriores, o `None`.
+    vieja del recorte. `None` si no hay ninguna.
 
-    Por qué las cuatro cifras juntas: la proyección confirma una merma cuando la
-    fuente declara el mismo total en dos observaciones separadas por un tiempo
-    y su último cambio fue a menos, y necesita saber cuál es ese total, desde
-    cuándo y de cuánto venía (diseño B6 §2.2). Y por qué el máximo aparte: un día
-    que encoge en dos pasos (100, 10, 8) antes de confirmar la primera merma
-    tiene que poder enterrar lo que L1 aún sostiene de los 100, y la observación
-    inmediatamente anterior sólo dice 10."""
+    Por qué las tres cifras juntas: la proyección confirma una merma cuando una
+    observación completa declara el total del recorte al menos
+    `ESPERA_PARA_CONFIRMAR` después de `observada_en`, y su cota parte del recorte
+    que leyó la última proyección (`db/mermas.py`). `total_anterior` es el ancla
+    de reserva de una ventana que ninguna proyección ha anotado todavía (diseño B6
+    §2.2)."""
 
     total_elements: int
     observada_en: datetime
     total_anterior: int | None
-    total_maximo_anterior: int | None
 
 
 def declaracion_vigente(
@@ -951,9 +948,14 @@ def declaracion_vigente(
     `total_anterior` es el `total_elements` de la observación más nueva de la
     ventana (misma fuente y endpoint, cualquier `page_size`) cuyo `fetched_at`
     es anterior al de la página más vieja del recorte; `None` si no hay
-    ninguna. Un recorrido que mueve el total vuelve a escribir todas sus
-    páginas, así que lo anterior a la más vieja de ellas es el estado que ese
-    recorrido sustituyó.
+    ninguna. Un recorrido que mueve el total suele escribir todas sus páginas,
+    y entonces lo anterior a la más vieja es el estado que ese recorrido
+    sustituyó. Hay una excepción: tras encoger y volver a crecer, una página que
+    quedó más allá del final puede volver sin observación nueva, porque la suya
+    ya declaraba el total recuperado. La página más vieja del recorte es entonces
+    anterior al recorrido, las páginas de su mismo recorrido viejo van antes, y
+    `total_anterior` sale igual al total del recorte: no hay merma que confirmar,
+    que es lo cierto para un día que volvió a crecer.
 
     Transacción: del llamante. No sale a la red.
 
@@ -976,21 +978,10 @@ def declaracion_vigente(
             (fuente, endpoint, ventana, min(f.fetched_at for f in recorte.filas)),
         )
         anterior = cur.fetchone()
-        cur.execute(
-            sql.SQL(
-                "SELECT max(total_elements) FROM {t} "
-                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
-                "AND fetched_at < %s"
-            ).format(t=sql.Identifier(TABLA)),
-            (fuente, endpoint, ventana, min(f.fetched_at for f in recorte.filas)),
-        )
-        maximo = cur.fetchone()
-    assert maximo is not None  # un agregado sin GROUP BY devuelve siempre una fila
     return Declaracion(
         recorte.total_elements,
         max(f.fetched_at for f in recorte.filas),
         None if anterior is None else anterior[0],
-        maximo[0],
     )
 
 
@@ -1001,24 +992,24 @@ def observaciones_de(
     ids: Collection[int],
     fuente: str = FUENTE_BDNS,
     endpoint: str = bdns.ENDPOINT_CONCESIONES,
-) -> dict[int, datetime]:
+) -> dict[int, datetime] | None:
     """Para cada uno de `ids` que está en el recorte cuadrado de la ventana, el
     `fetched_at` de la página que lo guarda. Un `id` que no está, no aparece.
 
-    Una ventana sin observaciones, o cuyo recorte no cuadra, no guarda ninguno
-    de ellos y devuelve `{}`. Lee **una sola ventana**: quien compare dos días
-    llama una vez por cada uno. Si un `id` está en dos páginas del recorte
-    gana la posterior, que se recorre después. Un registro sin `id` lanza
-    `KeyError`: no puede darse en las concesiones, que siempre lo traen, y
-    callarlo escondería un L0 que no es el que se cree.
+    `None` si la ventana no tiene observaciones o su recorte no cuadra: L0 no
+    puede decir, para ese día, qué copia es más nueva. Lee **una sola ventana**:
+    quien compare dos días llama una vez por cada uno. Si un `id` está en dos
+    páginas del recorte gana la posterior, que se recorre después. Un registro sin
+    `id` lanza `KeyError`: no puede darse en las concesiones, que siempre lo
+    traen, y callarlo escondería un L0 que no es el que se cree.
 
     Transacción: del llamante. No sale a la red.
 
-    Por qué `{}` y no la excepción: es la misma regla que deja a esa ventana
-    fuera de la proyección, que no puede leerla; si hablase aquí, un día que
-    `leer_ventana` rechaza decidiría quién es dueño de una concesión (diseño B6
-    §2.1). Y por qué sólo el recorte: una página vieja más allá del final no
-    sostiene nada, así que sus `id` no cuentan."""
+    Por qué `None` y no la excepción ni un diccionario vacío: quien pregunta
+    tiene que distinguir "este día no guarda la concesión" de "este día no se
+    puede leer". En el segundo caso la proyección deja L1 como está (diseño B6
+    §2.4). Y por qué sólo el recorte: una página vieja más allá del final no
+    sostiene nada, así que sus `id` no cuentan (diseño B6 §2.1)."""
     try:
         recorte = _recorte_vigente(
             conn,
@@ -1028,9 +1019,9 @@ def observaciones_de(
             con_contenido=True,
         )
     except CoberturaIrreconciliable:
-        return {}
+        return None
     if recorte is None:
-        return {}
+        return None
 
     buscados = set(ids)
     vistas: dict[int, datetime] = {}

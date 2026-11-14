@@ -47,7 +47,6 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from boe_agent.comandos.proyeccion import ESPERA_PARA_CONFIRMAR
 from boe_agent.dominio import mascara
 from boe_agent.db import concesiones_versionadas, paginas_redactadas
 from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
@@ -57,6 +56,7 @@ from boe_agent.db.concesiones_versionadas import (
     CUARENTENA_REPLAY,
     CausaAbierta,
     MINIMO_PARA_JUZGAR_MERMA,
+    ProcedenciaL0,
     UMBRAL_MERMA,
     FilaIncoherente,
     IdRepetido,
@@ -98,7 +98,7 @@ SOURCE_URL = (
 FETCHED_AT = "2026-09-03T12:00:00+00:00"
 
 #: El instante de observación en L0 que estos tests dan a cada registro cuando
-#: lo que se prueba no es cuál es más nuevo (`observado_en_por_id` es
+#: lo que se prueba no es cuál es más nuevo (`procedencia_por_id` es
 #: obligatorio desde RV-3, diseño B6 §2.4).
 INSTANTE_L0 = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
 
@@ -162,17 +162,16 @@ def _guardar(
     cuarentenar=None,
     ids_cuarentenados: Collection[int] = (),
     lapidas_consentidas: int = 0,
-    observado_en_por_id: Mapping[int, datetime] | None = None,
+    procedencia_por_id: Mapping[int, ProcedenciaL0] | None = None,
 ) -> dict:
     return guardar_concesiones(
         conn,
         ventana=ventana,
         concesiones=concesiones,
-        source_url_por_id={c.id: SOURCE_URL for c in concesiones},
-        observado_en_por_id=(
-            {c.id: INSTANTE_L0 for c in concesiones}
-            if observado_en_por_id is None
-            else observado_en_por_id
+        procedencia_por_id=(
+            {c.id: ProcedenciaL0(SOURCE_URL, INSTANTE_L0) for c in concesiones}
+            if procedencia_por_id is None
+            else procedencia_por_id
         ),
         cuarentenar=Recolector() if cuarentenar is None else cuarentenar,
         ids_cuarentenados=ids_cuarentenados,
@@ -453,7 +452,7 @@ class TestElPlanDeEscritura:
         vigente = {"content_hash": concesion.content_hash, "fila_hash": concesion.fila_hash}
         vigente.update(cambios)
         return {
-            concesion.id: (
+            concesion.id: concesiones_versionadas._Vigente(
                 self.VERSION_ID,
                 vigente["content_hash"],
                 vigente["fila_hash"],
@@ -814,8 +813,7 @@ class TestLoteVacio:
                 conn,
                 ventana=VENTANA,
                 concesiones=[],
-                source_url_por_id={},
-                observado_en_por_id={},
+                procedencia_por_id={},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
                 lapidas_consentidas=0,
@@ -844,8 +842,7 @@ class TestLoteVacio:
             conn,
             ventana=VENTANA,
             concesiones=[],
-            source_url_por_id={},
-            observado_en_por_id={},
+            procedencia_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
             lapidas_consentidas=0,
@@ -871,8 +868,7 @@ class TestLoteVacio:
             conn,
             ventana=VENTANA,
             concesiones=[],
-            source_url_por_id={},
-            observado_en_por_id={},
+            procedencia_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
             lapidas_consentidas=0,
@@ -894,8 +890,7 @@ class TestLoteVacio:
             conn,
             ventana=OTRA_VENTANA,
             concesiones=[],
-            source_url_por_id={},
-            observado_en_por_id={},
+            procedencia_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
             lapidas_consentidas=0,
@@ -938,7 +933,7 @@ class TestMermaConfirmada:
         assert "admite 8 lápida(s)" in str(excinfo.value)
         assert len(vigentes(conn, ventana=VENTANA)) == 10
 
-    def test_sin_confirmar_la_misma_merma_lanza_y_dice_que_la_confirma(self, conn):
+    def test_sin_confirmar_la_misma_merma_lanza_y_dice_cuanto_admite_la_cota(self, conn):
         _guardar(conn, _parsear(_organizaciones(10)))
         conn.commit()
 
@@ -946,7 +941,8 @@ class TestMermaConfirmada:
             _guardar(conn, _parsear(_organizaciones(1)), lapidas_consentidas=0)
         conn.rollback()
 
-        assert "no se da por confirmada" in str(excinfo.value)
+        assert "la cota de la merma admite 0 lápida(s)" in str(excinfo.value)
+        assert "diseño B6 §2.2" in str(excinfo.value)
         assert len(vigentes(conn, ventana=VENTANA)) == 10
 
     def test_un_lote_vacio_confirmado_pone_lapida_a_todo_lo_vigente(self, conn):
@@ -960,7 +956,7 @@ class TestMermaConfirmada:
         assert vigentes(conn, ventana=VENTANA) == []
         assert len(_filas(conn)) == 5  # lápidas, nunca un DELETE
 
-    def test_un_lote_vacio_sin_confirmar_lanza_y_dice_que_la_confirma(self, conn):
+    def test_un_lote_vacio_sin_confirmar_lanza_y_dice_cuanto_admite_la_cota(self, conn):
         _guardar(conn, _parsear(_organizaciones(5)))
         conn.commit()
 
@@ -968,7 +964,8 @@ class TestMermaConfirmada:
             _guardar(conn, [], lapidas_consentidas=0)
         conn.commit()
 
-        assert "no se da por confirmada" in str(excinfo.value)
+        assert "la cota de la merma admite 0 lápida(s)" in str(excinfo.value)
+        assert "diseño B6 §2.2" in str(excinfo.value)
         assert len(vigentes(conn, ventana=VENTANA)) == 5
 
     def test_un_lote_vacio_con_una_cota_por_debajo_de_lo_vigente_lanza(self, conn):
@@ -1018,23 +1015,6 @@ class TestMermaConfirmada:
         (fila,) = _filas(conn, apartado)
         assert fila["valid_to"] is None
 
-    def test_los_mensajes_dicen_las_horas_que_pide_el_conductor(self, conn):
-        """Esta capa no importa `comandos/`, así que las 12 h están escritas en el
-        texto de sus mensajes; esto las ata a `ESPERA_PARA_CONFIRMAR`."""
-        horas = ESPERA_PARA_CONFIRMAR / timedelta(hours=1)
-        assert horas == int(horas)
-        _guardar(conn, _parsear(_organizaciones(10)))
-        conn.commit()
-        with pytest.raises(VentanaMenguada) as menguada:
-            _guardar(conn, _parsear(_organizaciones(1)))
-        conn.rollback()
-        with pytest.raises(LoteVacio) as vacio:
-            _guardar(conn, [])
-        conn.rollback()
-
-        assert f"al menos {int(horas)} h" in str(menguada.value)
-        assert f"al menos {int(horas)} h" in str(vacio.value)
-
 
 @pytest.mark.db
 class TestDesplazadas:
@@ -1081,11 +1061,12 @@ class TestDesplazadas:
             conn,
             concesiones,
             ventana=ventana,
-            observado_en_por_id=(
-                {c.id: r.fetched_at for c, r in zip(concesiones, registros, strict=True)}
-                if observado_en is None
-                else observado_en
-            ),
+            procedencia_por_id={
+                c.id: ProcedenciaL0(
+                    SOURCE_URL, r.fetched_at if observado_en is None else observado_en[c.id]
+                )
+                for c, r in zip(concesiones, registros, strict=True)
+            },
         )
         conn.commit()
         return reparto
@@ -1150,19 +1131,38 @@ class TestDesplazadas:
         assert reparto["corregidas"] == 0
         assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
 
-    def test_un_dia_ajeno_cuyo_recorte_no_cuadra_no_habla_por_nadie(self, conn):
+    def test_un_dia_ajeno_cuyo_recorte_no_cuadra_deja_L1_como_esta(self, conn, monkeypatch):
         """B guarda X más nuevo que A, pero una observación posterior de su única
-        página declara un total que no suma: `observaciones_de` devuelve `{}` y
-        la copia de A es la única palabra legible de la fuente."""
+        página declara un total que no suma: `observaciones_de` devuelve `None`.
+        La vigente bajo B se escribió desde una copia que entonces se leía, y la
+        de A, más vieja, no la devuelve atrás desde un L0 que no ha cambiado:
+        `desplazada` y ni una escritura (diseño B6 §2.4)."""
         id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.B)
         self._proyectar(conn, self.B)
         self._l0(conn, self.B, [self._x(self.B)], total=5)
+        antes = _filas(conn, id_x)
+
+        espia = EspiaSQL(monkeypatch)
+        reparto = self._proyectar(conn, self.A)
+
+        assert reparto["desplazadas"] == 1
+        assert reparto["corregidas"] == 0
+        assert espia.de_tipo("INSERT") + espia.de_tipo("UPDATE") == []
+        assert _filas(conn, id_x) == antes
+        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
+
+    def test_un_dia_ajeno_sin_observaciones_tampoco_mueve_la_concesion(self, conn):
+        """La vigente de X está fechada en B y L0 no tiene ni una observación de
+        B: tampoco se sabe qué copia es más nueva, y L1 se queda como está."""
+        (x,) = _parsear([self._x(self.B)])
+        _guardar(conn, [x], ventana=self.B)
+        conn.commit()
+        self._l0(conn, self.A, [self._x(self.A)])
 
         reparto = self._proyectar(conn, self.A)
 
-        assert reparto["corregidas"] == 1
-        assert reparto["desplazadas"] == 0
-        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.A)
+        assert (reparto["desplazadas"], reparto["corregidas"]) == (1, 0)
+        assert self._fecha_vigente(conn, x.id) == date.fromisoformat(self.B)
 
     def test_proyectar_los_dos_dias_una_y_otra_vez_deja_de_escribir_a_la_segunda_pasada(
         self, conn
@@ -1260,10 +1260,11 @@ class TestDesplazadas:
             _guardar(
                 conn,
                 concesiones,
-                observado_en_por_id={concesiones[0].id: INSTANTE_L0},
+                procedencia_por_id={concesiones[0].id: ProcedenciaL0(SOURCE_URL, INSTANTE_L0)},
             )
         conn.rollback()
-        assert "observado_en_por_id" in str(excinfo.value)
+        assert "procedencia_por_id" in str(excinfo.value)
+        assert str(concesiones[1].id) in str(excinfo.value)
         assert _filas(conn) == []
 
 
@@ -1669,8 +1670,7 @@ class TestElDestinoDeLosRechazosEsObligatorio:
                 conn,
                 ventana=VENTANA,
                 concesiones=concesiones,
-                source_url_por_id={c.id: SOURCE_URL for c in concesiones},
-                observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
+                procedencia_por_id={c.id: ProcedenciaL0(SOURCE_URL, INSTANTE_L0) for c in concesiones},
                 ids_cuarentenados=(),
                 lapidas_consentidas=0,
             )
@@ -1765,8 +1765,7 @@ class TestIdsCuarentenadosEsObligatorio:
                 conn,
                 ventana=VENTANA,
                 concesiones=concesiones,
-                source_url_por_id={c.id: SOURCE_URL for c in concesiones},
-                observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
+                procedencia_por_id={c.id: ProcedenciaL0(SOURCE_URL, INSTANTE_L0) for c in concesiones},
                 cuarentenar=Recolector(),
                 lapidas_consentidas=0,
             )
@@ -1782,15 +1781,14 @@ class TestIdsCuarentenadosEsObligatorio:
                 conn,
                 ventana=VENTANA,
                 concesiones=concesiones,
-                source_url_por_id={c.id: SOURCE_URL for c in concesiones},
-                observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
+                procedencia_por_id={c.id: ProcedenciaL0(SOURCE_URL, INSTANTE_L0) for c in concesiones},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
             )
         assert "lapidas_consentidas" in str(excinfo.value)
         assert _filas(conn) == []
 
-    def test_olvidarse_de_observado_en_por_id_es_un_typeerror(self, conn):
+    def test_olvidarse_de_procedencia_por_id_es_un_typeerror(self, conn):
         """Qué copia es más nueva no tiene un valor por defecto que nadie haya
         elegido: sin el instante de L0 de cada registro, una concesión vista
         bajo dos días se decidiría a ciegas (diseño B6 §2.4)."""
@@ -1800,12 +1798,11 @@ class TestIdsCuarentenadosEsObligatorio:
                 conn,
                 ventana=VENTANA,
                 concesiones=concesiones,
-                source_url_por_id={c.id: SOURCE_URL for c in concesiones},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
                 lapidas_consentidas=0,
             )
-        assert "observado_en_por_id" in str(excinfo.value)
+        assert "procedencia_por_id" in str(excinfo.value)
         assert _filas(conn) == []
 
 
@@ -2484,8 +2481,7 @@ class TestElOrdenDeLasGuardasDeLote:
                 conn,
                 ventana=VENTANA,
                 concesiones=[enmascarada],
-                source_url_por_id={},  # el otro defecto del mismo lote
-                observado_en_por_id={},
+                procedencia_por_id={},  # el otro defecto del mismo lote
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
                 lapidas_consentidas=0,
@@ -2517,8 +2513,10 @@ class TestUsoDeLaApi:
                 conn,
                 ventana=VENTANA,
                 concesiones=concesiones,
-                source_url_por_id={concesiones[0].id: SOURCE_URL},
-                observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
+                procedencia_por_id={
+                    concesiones[0].id: ProcedenciaL0(SOURCE_URL, INSTANTE_L0),
+                    concesiones[1].id: ProcedenciaL0("", INSTANTE_L0),
+                },
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
                 lapidas_consentidas=0,
