@@ -71,9 +71,11 @@ updates this section together with its `PROGRESS.md` section.
   `migraciones.aplicar`. Claude applied `0041` (the seven grants metric views with the two-arm
   period predicate, and `v_metrica_ruta` reading the rollup once, unit metricas-paralelas, §83)
   on 5433 and 5434 on 2026-10-28 at the owner's word, the same way (O-10): `/metricas` on the
-  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0041` are frozen. `0042` (the runs table,
-  unit T2a) is written and not applied: the owner applies it on 5433. `0043` (unit B6: `v_cobertura` reads
-  the same L0 cut as the code) and `0044` (unit B6: the last projected cut of each window and a person's acceptances) are merged (pull request 10, `7474829`) and not applied; they go with `0042` (O-18). Since §79 `db/conexion.conectar` starts every
+  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0044` are frozen. The owner applied `0042` (the runs table, unit T2a), `0043` (unit B6:
+  `v_cobertura` reads the same L0 cut as the code) and `0044` (unit B6: the last projected cut of each window and a
+  person's acceptances) on 5433 on 2026-11-14, from `main` at `7474829` (O-18), and the three are pinned in
+  `tests/db/test_migraciones_congeladas.py`. The demo copy on 5434 does not have them yet: it picks them up from the
+  pipeline's next dump. The next migration is `0045`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
