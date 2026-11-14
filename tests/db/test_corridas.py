@@ -6,6 +6,8 @@ limpias."""
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
@@ -260,41 +262,50 @@ def test_ultima_corrida_sin_ninguna_al_dia(conexion_migrada):
     assert isinstance(ultima, corridas.UltimaCorrida) and ultima.al_dia_hasta is None
 
 
-def test_sin_permiso_de_columnas_no_lanza(conexion_migrada):
-    conn = conexion_migrada
-    conn.execute("DROP ROLE IF EXISTS rol_t2c_sin_permiso")
-    conn.execute("CREATE ROLE rol_t2c_sin_permiso NOLOGIN")
-    conn.execute("GRANT USAGE ON SCHEMA public TO rol_t2c_sin_permiso")
-    _registrar(conn, _corrida())
+@contextmanager
+def _rol_con_columnas(conn, nombre: str, columnas: tuple[str, ...]) -> Iterator[None]:
+    """Un rol sin login con `USAGE` en `public` y `SELECT` sólo en `columnas` de `corrida`,
+    creado y confirmado antes de entrar y borrado al salir, también si la prueba falla.
+
+    Por qué se confirma antes: un rol es del clúster, y si la creación se deshiciera con
+    la transacción de la prueba, el borrado del `finally` fallaría y taparía el error."""
+    conn.execute(f"DROP ROLE IF EXISTS {nombre}")
+    conn.execute(f"CREATE ROLE {nombre} NOLOGIN")
+    conn.execute(f"GRANT USAGE ON SCHEMA public TO {nombre}")
+    if columnas:
+        conn.execute(f"GRANT SELECT ({', '.join(columnas)}) ON public.corrida TO {nombre}")
+    conn.commit()
     try:
+        yield
+    finally:
+        conn.rollback()
+        conn.execute(f"DROP OWNED BY {nombre}")
+        conn.execute(f"DROP ROLE {nombre}")
+        conn.commit()
+
+
+@pytest.mark.parametrize("columnas", (
+    (),
+    ("id",),
+    # Todas menos una: `bool_and` y no `bool_or` (revisión de la tarea 1).
+    corridas.COLUMNAS_DE_LA_WEB[:-1],
+), ids=("ninguna", "una", "todas_menos_una"))
+def test_sin_permiso_de_columnas_no_lanza(conexion_migrada, columnas):
+    conn = conexion_migrada
+    _registrar(conn, _corrida())
+    with _rol_con_columnas(conn, "rol_t2c_sin_permiso", columnas):
         conn.execute("SET LOCAL ROLE rol_t2c_sin_permiso")
         assert corridas.ultima_corrida(conn) == corridas.SinCorridas(corridas.SIN_PERMISO)
         assert corridas.sello(conn).corrida is None
-    finally:
-        conn.rollback()
-        conn.execute("DROP OWNED BY rol_t2c_sin_permiso")
-        conn.execute("DROP ROLE rol_t2c_sin_permiso")
-        conn.commit()
 
 
 def test_con_la_concesion_por_columnas_el_rol_lee(conexion_migrada):
     conn = conexion_migrada
-    conn.execute("DROP ROLE IF EXISTS rol_t2c_con_permiso")
-    conn.execute("CREATE ROLE rol_t2c_con_permiso NOLOGIN")
-    conn.execute("GRANT USAGE ON SCHEMA public TO rol_t2c_con_permiso")
-    conn.execute(
-        f"GRANT SELECT ({', '.join(corridas.COLUMNAS_DE_LA_WEB)})"
-        " ON public.corrida TO rol_t2c_con_permiso")
     nuevo = _registrar(conn, _corrida())
-    try:
+    with _rol_con_columnas(conn, "rol_t2c_con_permiso", corridas.COLUMNAS_DE_LA_WEB):
         conn.execute("SET LOCAL ROLE rol_t2c_con_permiso")
         assert corridas.sello(conn).corrida == nuevo
         assert isinstance(corridas.ultima_corrida(conn), corridas.UltimaCorrida)
-    finally:
-        conn.rollback()
-        conn.execute("DROP OWNED BY rol_t2c_con_permiso")
-        conn.execute("DROP ROLE rol_t2c_con_permiso")
-        conn.commit()
 
 
 def test_sello_sigue_a_la_ultima_corrida(conexion_migrada):
