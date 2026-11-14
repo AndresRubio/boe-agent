@@ -12,9 +12,11 @@ queda dentro de `tmp_path`.
 import os
 import plistlib
 import shutil
+import signal
 import stat
 import subprocess
 import time
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
@@ -38,20 +40,47 @@ apuntar() {
 }
 """
 
+# Una llamada que se cuelga apunta su pid y se convierte en `sleep` con `exec`, así el pid es
+# el del propio `sleep` y una señal al pid no deja ningún hijo suelto con el tubo abierto.
+_COLGAR = r"""
+colgar() {
+    echo $$ >> "$STUB_LLAMADAS/colgados"
+    exec /bin/sleep 600
+}
+"""
+
+# Los pasos de un segundo que ha dado el envoltorio hasta ahora: las líneas `1` que apunta el
+# falso `sleep` (ver `Montaje.contar_pasos`).
+_PASOS = r"""
+pasos() {
+    grep -cx 1 "$STUB_LLAMADAS/sleeps" 2>/dev/null || true
+}
+"""
+
 _DOCKER = (
     "#!/bin/bash\nNOMBRE=docker\n"
     + _APUNTAR
+    + _COLGAR
+    + _PASOS
     + r"""
 apuntar "$@"
 case "${1:-}" in
     info)
+        [ -n "${STUB_INFO_CUELGA:-}" ] && colgar
         n=$(cat "$STUB_LLAMADAS/n_info" 2>/dev/null || echo 0)
         echo $((n + 1)) > "$STUB_LLAMADAS/n_info"
         [ "$n" -lt "${STUB_INFO_FALLOS:-0}" ] && exit 1
         exit 0
         ;;
     inspect)
+        [ -n "${STUB_INSPECT_CUELGA:-}" ] && colgar
         echo "${STUB_SALUD:-healthy}"
+        exit 0
+        ;;
+    stop)
+        pasos > "$STUB_LLAMADAS/pasos_al_parar"
+        [ -n "${STUB_STOP_CUELGA:-}" ] && colgar
+        [ -f "$STUB_LLAMADAS/pid_run" ] && kill "$(cat "$STUB_LLAMADAS/pid_run")"
         exit 0
         ;;
     run)
@@ -63,6 +92,11 @@ case "${1:-}" in
         done
         if [ "${STUB_AVISO+x}" = "x" ]; then
             printf '%s' "$STUB_AVISO" > "${montaje%%:*}/aviso.txt"
+        fi
+        if [ -n "${STUB_RUN_CUELGA:-}" ]; then
+            echo $$ > "$STUB_LLAMADAS/pid_run"
+            pasos > "$STUB_LLAMADAS/pasos_al_arrancar"
+            colgar
         fi
         echo "salida del contenedor"
         echo "error del contenedor" >&2
@@ -76,8 +110,15 @@ exit 0
 _CAFFEINATE = "#!/bin/bash\nNOMBRE=caffeinate\n" + _APUNTAR + 'apuntar "$@"\nshift\nexec "$@"\n'
 
 _OSASCRIPT = (
-    "#!/bin/bash\nNOMBRE=osascript\n" + _APUNTAR + 'apuntar "$@"\nexit "${STUB_OSASCRIPT_CODIGO:-0}"\n'
+    "#!/bin/bash\nNOMBRE=osascript\n"
+    + _APUNTAR
+    + _COLGAR
+    + 'apuntar "$@"\n[ -n "${STUB_OSASCRIPT_CUELGA:-}" ] && colgar\nexit "${STUB_OSASCRIPT_CODIGO:-0}"\n'
 )
+
+# Un `sleep` que apunta sus argumentos antes de dormir de verdad, para contar los pasos de un
+# segundo. Solo se instala en la prueba que los cuenta.
+_SLEEP = '#!/bin/bash\necho "$1" >> "$STUB_LLAMADAS/sleeps"\nexec /bin/sleep "$@"\n'
 
 # El guion de AppleScript que el envoltorio pasa siempre igual, línea a línea, y el
 # argumento `--` que separa el guion del texto, que va el último.
@@ -164,10 +205,41 @@ class Montaje:
     def corridas(self) -> list[list[str]]:
         return [llamada for llamada in self.llamadas_de("docker") if llamada[0] == "run"]
 
+    def instalar_sleep_que_cuenta(self) -> None:
+        """Pone un `sleep` falso delante en el PATH que apunta sus argumentos, para contar pasos."""
+        programa = self.bin / "sleep"
+        programa.write_text(_SLEEP)
+        programa.chmod(0o755)
+
+    def numero(self, nombre: str) -> int:
+        return int((self.llamadas / nombre).read_text().strip() or 0)
+
+    def colgados(self) -> list[int]:
+        """Los pids de los programas falsos que se colgaron (cada uno es ya un `sleep`)."""
+        fichero = self.llamadas / "colgados"
+        return [int(linea) for linea in fichero.read_text().split()] if fichero.exists() else []
+
+    def procesos_vivos(self) -> list[int]:
+        vivos = []
+        for pid in self.colgados():
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            vivos.append(pid)
+        return vivos
+
+    def registro(self) -> Path:
+        return self.registros / f"tuberia-{datetime.now().strftime('%Y-%m-%d')}.log"
+
 
 @pytest.fixture
-def montaje(tmp_path: Path) -> Montaje:
-    return Montaje(tmp_path)
+def montaje(tmp_path: Path) -> Iterator[Montaje]:
+    montado = Montaje(tmp_path)
+    yield montado
+    # Por si una prueba falla con un programa falso aún dormido: no debe sobrevivirla.
+    for pid in montado.procesos_vivos():
+        os.kill(pid, signal.SIGKILL)
 
 
 def test_publica_el_aviso_que_dejo_el_contenedor(montaje: Montaje) -> None:
@@ -429,6 +501,151 @@ def test_no_deja_el_marcador_de_inicio_en_el_directorio_temporal(montaje: Montaj
     montaje.correr(STUB_AVISO="")
     montaje.correr(STUB_CODIGO="1")
     assert list(montaje.temporal.iterdir()) == []
+
+
+# Los plazos: cada orden del envoltorio y la corrida entera tienen límite. Los programas falsos
+# se cuelgan con `STUB_*_CUELGA`; después de cada prueba no queda ninguno vivo.
+
+
+def test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos(montaje: Montaje) -> None:
+    inicio = time.monotonic()
+    resultado = montaje.correr(STUB_INFO_CUELGA="1", BOE_TUBERIA_ESPERA="2")
+    assert time.monotonic() - inicio < 12
+    assert resultado.returncode == 69
+    assert montaje.corridas() == []
+    (texto,) = montaje.avisos()
+    assert "Docker no contestó tras 2 s" in texto
+    assert montaje.colgados() != []
+    assert montaje.procesos_vivos() == []
+
+
+def test_un_docker_inspect_colgado_se_corta_con_la_espera_y_no_deja_procesos(
+    montaje: Montaje,
+) -> None:
+    resultado = montaje.correr(STUB_INSPECT_CUELGA="1", BOE_TUBERIA_ESPERA="2")
+    assert resultado.returncode == 69
+    assert montaje.corridas() == []
+    (texto,) = montaje.avisos()
+    assert "boe-agent-db-1 no estaba healthy" in texto
+    assert montaje.colgados() != []
+    assert montaje.procesos_vivos() == []
+
+
+def test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124(
+    montaje: Montaje,
+) -> None:
+    montaje.instalar_sleep_que_cuenta()
+    resultado = montaje.correr(
+        STUB_RUN_CUELGA="1", BOE_TUBERIA_PLAZO="2", BOE_TUBERIA_GRACIA="1"
+    )
+    assert resultado.returncode == 124
+    paradas = [llamada for llamada in montaje.llamadas_de("docker") if llamada[0] == "stop"]
+    assert paradas == [["stop", "--time", "1", "boe-tuberia"]]
+    # Dos pasos de un segundo entre el arranque y la parada: ni uno más (`-ge`, no `-gt`) ni uno menos.
+    assert montaje.numero("pasos_al_parar") - montaje.numero("pasos_al_arrancar") == 2
+    assert "plazo de 2 s agotado; se para el contenedor" in montaje.registro().read_text()
+    (texto,) = montaje.avisos()
+    assert "2 s" in texto
+    assert str(montaje.registro()) in texto
+    assert "puede seguir corriendo" not in texto
+    assert montaje.procesos_vivos() == []
+
+
+def test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir(
+    montaje: Montaje,
+) -> None:
+    inicio = time.monotonic()
+    resultado = montaje.correr(
+        STUB_RUN_CUELGA="1",
+        STUB_STOP_CUELGA="1",
+        BOE_TUBERIA_PLAZO="2",
+        BOE_TUBERIA_GRACIA="1",
+    )
+    # Plazo 2, parada 2*gracia + 1, espera del cliente gracia: unos 6 s y holgura para una máquina cargada.
+    assert time.monotonic() - inicio < 15
+    assert resultado.returncode == 124
+    (texto,) = montaje.avisos()
+    assert "boe-tuberia puede seguir corriendo" in texto
+    assert montaje.procesos_vivos() == []
+
+
+@pytest.mark.parametrize(
+    ("senal", "codigo"),
+    [(signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)],
+)
+def test_una_senal_al_envoltorio_para_el_contenedor_y_sale_con_128_mas_su_numero(
+    montaje: Montaje, senal: signal.Signals, codigo: int
+) -> None:
+    entorno = {
+        **os.environ,
+        "PATH": f"{montaje.bin}{os.pathsep}{os.environ['PATH']}",
+        "HOME": str(montaje.casa),
+        "TMPDIR": str(montaje.temporal),
+        "BOE_TUBERIA_FICHERO_ENTORNO": str(montaje.entorno),
+        "BOE_TUBERIA_REGISTROS": str(montaje.registros),
+        "BOE_TUBERIA_ESPERA": "1",
+        "BOE_TUBERIA_GRACIA": "1",
+        "STUB_LLAMADAS": str(montaje.llamadas),
+        "STUB_RUN_CUELGA": "1",
+    }
+    proceso = subprocess.Popen(
+        [str(BASH), str(montaje.script)], env=entorno, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    try:
+        limite = time.monotonic() + 15
+        while not (montaje.llamadas / "pid_run").exists() and time.monotonic() < limite:
+            time.sleep(0.05)
+        assert (montaje.llamadas / "pid_run").exists()
+        proceso.send_signal(senal)
+        proceso.communicate(timeout=30)
+    finally:
+        if proceso.poll() is None:
+            proceso.kill()
+            proceso.wait()
+    assert proceso.returncode == codigo
+    assert [llamada for llamada in montaje.llamadas_de("docker") if llamada[0] == "stop"] == [
+        ["stop", "--time", "1", "boe-tuberia"]
+    ]
+    (texto,) = montaje.avisos()
+    assert f"señal {senal.name.removeprefix('SIG')}" in texto
+    assert montaje.procesos_vivos() == []
+    assert list(montaje.temporal.iterdir()) == []
+
+
+@pytest.mark.parametrize("variable", ["BOE_TUBERIA_PLAZO", "BOE_TUBERIA_GRACIA"])
+@pytest.mark.parametrize("valor", ["x", "0", "00", "-1", "1.5"])
+def test_rechaza_un_plazo_o_una_gracia_que_no_es_un_entero_positivo(
+    montaje: Montaje, variable: str, valor: str
+) -> None:
+    resultado = montaje.correr(**{variable: valor})
+    assert resultado.returncode == 69
+    assert montaje.llamadas_de("docker") == []
+    (texto,) = montaje.avisos()
+    assert variable in texto
+    assert valor in texto
+
+
+@pytest.mark.parametrize("variable", ["BOE_TUBERIA_PLAZO", "BOE_TUBERIA_GRACIA"])
+def test_un_plazo_o_una_gracia_con_cero_a_la_izquierda_se_lee_en_decimal(
+    montaje: Montaje, variable: str
+) -> None:
+    resultado = montaje.correr(STUB_AVISO="", **{variable: "08"})
+    assert resultado.returncode == 0
+    assert len(montaje.corridas()) == 1
+
+
+def test_un_osascript_colgado_se_corta_con_la_gracia_y_deja_su_codigo_en_el_registro(
+    montaje: Montaje,
+) -> None:
+    resultado = montaje.correr(
+        STUB_CODIGO="1", STUB_OSASCRIPT_CUELGA="1", BOE_TUBERIA_GRACIA="1"
+    )
+    assert resultado.returncode == 1
+    assert "No se pudo publicar el aviso: osascript salió con código 124." in (
+        montaje.registro().read_text()
+    )
+    assert montaje.colgados() != []
+    assert montaje.procesos_vivos() == []
 
 
 def test_el_plist_de_launchd_arranca_a_las_nueve_y_al_entrar() -> None:
