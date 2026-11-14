@@ -13,12 +13,16 @@ Invariantes:
   De ahí que `corregida` y `reparseada` sean dos estados y no uno.
 - `parser_version` es la versión que produjo **por primera vez** esos valores;
   no se toca cuando un parser nuevo reproduce los mismos.
+- Una concesión que L0 sostiene bajo dos días vive en L1 bajo el de su
+  observación **más nueva**: la copia más vieja se cuenta como `desplazada` y
+  no se escribe, así que proyectar el día viejo no la mueve hacia atrás
+  (diseño B6 §2.4).
 - Transacción: del llamante, también cuando se lanza.
 
 Spec: `docs/superpowers/specs/storage/05-versionado.md`.
 """
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, NamedTuple, NoReturn
@@ -27,6 +31,7 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from boe_agent.db import paginas_redactadas
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.paginas_redactadas import TABLA as TABLA_L0
 from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
@@ -99,6 +104,9 @@ ESTADO_NUEVA = "nueva"
 ESTADO_SIN_CAMBIOS = "sin_cambios"
 ESTADO_CORREGIDA = "corregida"
 ESTADO_REPARSEADA = "reparseada"
+#: No es un desenlace de los hashes sino de L0: la copia de esta ventana es más
+#: vieja que la que L1 guarda bajo otro día, y no se escribe (diseño B6 §2.4).
+ESTADO_DESPLAZADA = "desplazada"
 ESTADO_LAPIDA = "lapida"
 
 #: Nombre del contador del reparto para cada estado. Explícito y en un solo
@@ -109,6 +117,7 @@ _CONTADOR = {
     ESTADO_SIN_CAMBIOS: "sin_cambios",
     ESTADO_CORREGIDA: "corregidas",
     ESTADO_REPARSEADA: "reparseadas",
+    ESTADO_DESPLAZADA: "desplazadas",
     ESTADO_LAPIDA: "lapidas",
 }
 
@@ -850,6 +859,31 @@ def _exigir_source_url(
         )
 
 
+def _exigir_instante_de_l0(
+    escribibles: list[Concesion],
+    observado_en_por_id: Mapping[int, datetime],
+    ventana: str,
+) -> None:
+    """`ValueError` si falta el instante de L0 de alguna fila escribible. Sólo
+    se exige de ésas, igual que el `source_url`: una fila rechazada no se
+    compara con nada.
+
+    Por qué `ValueError` y no `ErrorIngesta`: es un error de uso de la API
+    interna, como `_exigir_source_url`. Por qué se exige y no se supone: sin el
+    instante no se puede saber si la copia de esta ventana es más nueva que la
+    de otro día, y la respuesta por omisión --la más nueva siempre-- es la que
+    mueve una concesión hacia atrás (diseño B6 §2.4)."""
+    sin_instante = sorted(c.id for c in escribibles if observado_en_por_id.get(c.id) is None)
+    if sin_instante:
+        raise ValueError(
+            f"faltan instantes de observación (`observado_en_por_id`) para "
+            f"{len(sin_instante)} concesiones del lote de {ventana!r} "
+            f"({sin_instante[:5]}): sin el `fetched_at` de su página de L0 no se "
+            f"sabe si su copia es más nueva que la de otro día, así que no se "
+            f"escribe nada"
+        )
+
+
 class _Escritura(NamedTuple):
     """Una entrada del plan de `guardar_concesiones`: la fila que se
     inserta, la versión vigente que cierra (`None` si es `nueva`) y el
@@ -860,8 +894,13 @@ class _Escritura(NamedTuple):
     estado: str
 
 
+#: La versión vigente de un `id`: `(version_id, content_hash, fila_hash,
+#: fecha_concesion)`. La fecha es la ventana bajo la que L1 guarda hoy ese `id`.
+_Vigente = tuple[int, str, str, date]
+
+
 def _planificar(
-    escribibles: list[Concesion], vigente_por_id: dict[int, tuple[int, str, str]]
+    escribibles: list[Concesion], vigente_por_id: dict[int, _Vigente]
 ) -> tuple[list[_Escritura], int]:
     """El plan: una entrada por fila que hay que escribir, con la versión
     que cierra (si la hay) y el estado con el que contará; y aparte, cuántas
@@ -879,7 +918,7 @@ def _planificar(
         if anterior is None:
             plan.append(_Escritura(concesion, None, ESTADO_NUEVA))
             continue
-        version_id, content_hash, fila_hash = anterior
+        version_id, content_hash, fila_hash, _fecha = anterior
         estado = _ESTADO_POR_HASHES[
             (content_hash == concesion.content_hash, fila_hash == concesion.fila_hash)
         ]
@@ -923,24 +962,75 @@ def _verificar_ventana_no_sostenida(
 
 def _vigentes_por_id(
     cur: psycopg.Cursor, tabla: sql.Identifier, concesiones: list[Concesion]
-) -> dict[int, tuple[int, str, str]]:
+) -> dict[int, _Vigente]:
     """La versión vigente de cada id del lote, como
-    `id -> (version_id, content_hash, fila_hash)`.
+    `id -> (version_id, content_hash, fila_hash, fecha_concesion)`.
+
+    La fecha es lo que dice si la vigente de un `id` es de **esta** ventana o
+    de otra, que es lo que `_separar_desplazadas` necesita saber (diseño B6
+    §2.4). Va en la misma consulta: no cuesta un viaje más.
 
     Por qué: **una sola consulta para todo el lote**, con `id = ANY(...)`, y no
     una por registro -- el mayor día recorrido entero son 4.596 supervivientes,
     y serían 4.596 viajes de ida y vuelta."""
     cur.execute(
         sql.SQL(
-            "SELECT id, version_id, content_hash, fila_hash FROM {t} "
+            "SELECT id, version_id, content_hash, fila_hash, fecha_concesion FROM {t} "
             "WHERE valid_to IS NULL AND id = ANY(%s)"
         ).format(t=tabla),
         (sorted(c.id for c in concesiones),),
     )
     return {
-        id_: (version_id, content_hash, fila_hash)
-        for id_, version_id, content_hash, fila_hash in cur.fetchall()
+        id_: (version_id, content_hash, fila_hash, fecha_concesion)
+        for id_, version_id, content_hash, fila_hash, fecha_concesion in cur.fetchall()
     }
+
+
+def _separar_desplazadas(
+    conn: psycopg.Connection,
+    *,
+    dia: date,
+    escribibles: list[Concesion],
+    vigente_por_id: dict[int, _Vigente],
+    observado_en_por_id: Mapping[int, datetime],
+) -> tuple[list[Concesion], int]:
+    """Parte las escribibles en `(las que se planifican, cuántas son
+    desplazadas)`. Una concesión es **desplazada** cuando L1 la guarda bajo
+    otro día y L0 sostiene ese otro día con una observación igual de nueva o
+    más que la copia de esta ventana: la copia de `dia` es la vieja y no se
+    escribe.
+
+    Una consulta a L0 por cada día ajeno distinto, y **ninguna** si ninguna
+    vigente está fechada en otro día --el camino ordinario--. Un día ajeno cuyo
+    recorte no cuadra no sostiene nada (`observaciones_de` devuelve `{}`), y su
+    parte pasa al plan: la copia de esta ventana es entonces la única palabra
+    legible de la fuente. Con el mismo instante manda lo que L1 ya tiene.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué por `fetched_at` y no por la fecha de la concesión ni por la
+    ventana de la vigente: es el orden en que la fuente habló, y el único que
+    converge sea cual sea el orden en que se proyecten las ventanas (diseño B6
+    §2.4, decisión DB6-5)."""
+    ids_por_dia_ajeno: dict[date, list[int]] = {}
+    for concesion in escribibles:
+        anterior = vigente_por_id.get(concesion.id)
+        if anterior is not None and anterior[3] != dia:
+            ids_por_dia_ajeno.setdefault(anterior[3], []).append(concesion.id)
+    if not ids_por_dia_ajeno:
+        return escribibles, 0
+
+    desplazadas: set[int] = set()
+    for dia_ajeno, ids in sorted(ids_por_dia_ajeno.items()):
+        del_otro_dia = paginas_redactadas.observaciones_de(
+            conn, ventana=dia_ajeno.isoformat(), ids=ids
+        )
+        desplazadas.update(
+            id_
+            for id_ in ids
+            if id_ in del_otro_dia and del_otro_dia[id_] >= observado_en_por_id[id_]
+        )
+    return [c for c in escribibles if c.id not in desplazadas], len(desplazadas)
 
 
 def _valores_insertables(concesion: Concesion, source_url_por_id: dict[int, str]) -> tuple:
@@ -1080,13 +1170,14 @@ def guardar_concesiones(
     ventana: str,
     concesiones: list[Concesion],
     source_url_por_id: dict[int, str],
+    observado_en_por_id: Mapping[int, datetime],
     cuarentenar: Callable[[Rechazo], None],
     ids_cuarentenados: Collection[int],
     merma_confirmada: bool,
 ) -> dict:
     """Deja en L1 la proyección de `ventana` y devuelve el reparto:
-    `{'nuevas', 'sin_cambios', 'corregidas', 'reparseadas', 'lapidas',
-    'rechazos'}`.
+    `{'nuevas', 'sin_cambios', 'corregidas', 'reparseadas', 'desplazadas',
+    'lapidas', 'rechazos'}`.
 
     Para cada concesión escribible, frente a su versión vigente:
 
@@ -1097,6 +1188,10 @@ def guardar_concesiones(
       (`valid_to = now()`) y se inserta una versión nueva. La fuente cambió.
     - `content_hash` coincide y `fila_hash` difiere -> **`reparseada`**: mismo
       cierre e inserción. La fuente no cambió; cambiamos nosotros.
+    - la vigente es de **otro día** y L0 sostiene ese día con una observación
+      igual de nueva o más que la de esta copia -> **`desplazada`**: cero SQL, la
+      copia de esta ventana es la vieja (diseño B6 §2.4). Se cuenta aparte y no
+      como `sin_cambios`: dice que L0 guarda la concesión bajo dos días.
 
     Y al final las **lápidas**: todo `id` con versión vigente de esta ventana
     que no viene en `concesiones` se cierra con `valid_to = now()`, nunca un
@@ -1111,7 +1206,7 @@ def guardar_concesiones(
     escribir la cuarentena: la escribe el callback. `'rechazos'` viaja en el
     reparto como información y no como destino -- es lo que permite cuadrar
     *registros leídos = nuevas + sin_cambios + corregidas + reparseadas +
-    len(rechazos)*. Un `Rechazo` no aborta la ventana, y un `id` rechazado
+    desplazadas + len(rechazos)*. Un `Rechazo` no aborta la ventana, y un `id` rechazado
     **queda fuera del paso de lápidas**: si ya tenía versión vigente, ésa sigue
     viva con sus valores anteriores.
 
@@ -1120,6 +1215,13 @@ def guardar_concesiones(
     llegan en `concesiones` porque el parser los apartó antes, así que sin
     nombrarlos aquí este módulo los da por ausentes de la fuente. Lo único que
     se hace con ellos es meterlos en `vistos`.
+
+    **`observado_en_por_id` es el instante de L0 de cada registro**
+    (`fetched_at` de su página), obligatorio para toda fila escribible: es lo que
+    permite decidir cuál de dos copias de un mismo `id` es la más nueva. Una
+    `desplazada` sigue en `vistos`: la fuente la publicó en esta ventana, y su
+    vigente es de otro día, así que el paso de lápidas ni la echa de menos ni la
+    toca. `ValueError` si falta el de una fila escribible.
 
     **`merma_confirmada` es lo que deja pasar un día que mengua**, y también
     obligatorio: el conductor dice `True` cuando la fuente ha declarado el día
@@ -1161,7 +1263,8 @@ def guardar_concesiones(
     Por qué obligatorios y no opcionales: olvidarse de `cuarentenar` pierde el
     registro siempre, y ahora es un `TypeError` en el sitio de la llamada.
     Olvidarse de `merma_confirmada` dejaría la decisión de enterrar un día a un
-    valor por defecto que nadie eligió.
+    valor por defecto que nadie eligió. Y olvidarse de `observado_en_por_id`, la
+    de qué copia gana, al orden en que alguien proyecte las ventanas.
     Olvidarse de `ids_cuarentenados` tiene una segunda defensa en
     `VentanaMenguada`, pero con un hueco propio -- un lote donde sólo uno o dos
     ids estén cuarentenados queda por encima del umbral y recibe su lápida
@@ -1195,6 +1298,7 @@ def guardar_concesiones(
     contadores["rechazos"] = rechazos
 
     _exigir_source_url(escribibles, source_url_por_id, ventana)
+    _exigir_instante_de_l0(escribibles, observado_en_por_id, ventana)
 
     tabla = sql.Identifier(TABLA)
     try:
@@ -1203,9 +1307,16 @@ def guardar_concesiones(
                 _verificar_ventana_no_sostenida(cur, tabla, ventana, dia)
                 return contadores
 
-            plan, sin_cambios = _planificar(
-                escribibles, _vigentes_por_id(cur, tabla, escribibles)
+            vigente_por_id = _vigentes_por_id(cur, tabla, escribibles)
+            a_planificar, desplazadas = _separar_desplazadas(
+                conn,
+                dia=dia,
+                escribibles=escribibles,
+                vigente_por_id=vigente_por_id,
+                observado_en_por_id=observado_en_por_id,
             )
+            plan, sin_cambios = _planificar(a_planificar, vigente_por_id)
+            contadores[_CONTADOR[ESTADO_DESPLAZADA]] += desplazadas
             contadores[_CONTADOR[ESTADO_SIN_CAMBIOS]] += sin_cambios
             if plan:
                 _escribir_plan(cur, tabla, plan, source_url_por_id, contadores, rechazos)

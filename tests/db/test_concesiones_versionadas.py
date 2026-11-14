@@ -37,7 +37,7 @@ produce de verdad.
 
 import copy
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -49,7 +49,7 @@ from psycopg.types.json import Jsonb
 
 from boe_agent.comandos.proyeccion import ESPERA_PARA_CONFIRMAR
 from boe_agent.dominio import mascara
-from boe_agent.db import concesiones_versionadas
+from boe_agent.db import concesiones_versionadas, paginas_redactadas
 from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
 from boe_agent.db.concesiones_versionadas import (
     CUARENTENA_INSERTADA,
@@ -71,6 +71,7 @@ from boe_agent.db.concesiones_versionadas import (
     vigentes,
 )
 from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
     INVARIANTE_VALOR_FUERA_DE_RANGO,
@@ -95,6 +96,11 @@ SOURCE_URL = (
 #: contra `l0_paginas_grano`, así que una fila de cuarentena sin su página
 #: en L0 la rechaza la base de datos.
 FETCHED_AT = "2026-09-03T12:00:00+00:00"
+
+#: El instante de observación en L0 que estos tests dan a cada registro cuando
+#: lo que se prueba no es cuál es más nuevo (`observado_en_por_id` es
+#: obligatorio desde RV-3, diseño B6 §2.4).
+INSTANTE_L0 = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
 
 
 def _cargar(nombre: str):
@@ -156,12 +162,18 @@ def _guardar(
     cuarentenar=None,
     ids_cuarentenados: Collection[int] = (),
     merma_confirmada: bool = False,
+    observado_en_por_id: Mapping[int, datetime] | None = None,
 ) -> dict:
     return guardar_concesiones(
         conn,
         ventana=ventana,
         concesiones=concesiones,
         source_url_por_id={c.id: SOURCE_URL for c in concesiones},
+        observado_en_por_id=(
+            {c.id: INSTANTE_L0 for c in concesiones}
+            if observado_en_por_id is None
+            else observado_en_por_id
+        ),
         cuarentenar=Recolector() if cuarentenar is None else cuarentenar,
         ids_cuarentenados=ids_cuarentenados,
         merma_confirmada=merma_confirmada,
@@ -274,6 +286,7 @@ REPARTO_CERO = {
     "sin_cambios": 0,
     "corregidas": 0,
     "reparseadas": 0,
+    "desplazadas": 0,
     "lapidas": 0,
     # La sexta clave del reparto, añadida en la ronda de arreglo 1: las
     # filas que el esquema no admite y que por tanto no se escriben. Ver
@@ -439,7 +452,12 @@ class TestElPlanDeEscritura:
         vigente = {"content_hash": concesion.content_hash, "fila_hash": concesion.fila_hash}
         vigente.update(cambios)
         return {
-            concesion.id: (self.VERSION_ID, vigente["content_hash"], vigente["fila_hash"])
+            concesion.id: (
+                self.VERSION_ID,
+                vigente["content_hash"],
+                vigente["fila_hash"],
+                concesion.fecha_concesion,
+            )
         }
 
     def test_sin_version_vigente_es_nueva_y_no_cierra_nada(self):
@@ -796,6 +814,7 @@ class TestLoteVacio:
                 ventana=VENTANA,
                 concesiones=[],
                 source_url_por_id={},
+                observado_en_por_id={},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
                 merma_confirmada=False,
@@ -825,6 +844,7 @@ class TestLoteVacio:
             ventana=VENTANA,
             concesiones=[],
             source_url_por_id={},
+            observado_en_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
             merma_confirmada=False,
@@ -851,6 +871,7 @@ class TestLoteVacio:
             ventana=VENTANA,
             concesiones=[],
             source_url_por_id={},
+            observado_en_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
             merma_confirmada=False,
@@ -873,6 +894,7 @@ class TestLoteVacio:
             ventana=OTRA_VENTANA,
             concesiones=[],
             source_url_por_id={},
+            observado_en_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
             merma_confirmada=False,
@@ -974,6 +996,237 @@ class TestMermaConfirmada:
 
         assert f"al menos {int(horas)} h" in str(menguada.value)
         assert f"al menos {int(horas)} h" in str(vacio.value)
+
+
+@pytest.mark.db
+class TestDesplazadas:
+    """Diseño B6 §2.4 (RV-3): una concesión que L0 sostiene bajo dos días la
+    guarda L1 bajo el de la observación más nueva, y proyectar el día viejo no
+    la mueve hacia atrás.
+
+    `X` es un mismo `id` con el crudo de cada día (otra `fechaConcesion`, así que
+    otro `content_hash`). `A` es el día más viejo (`VENTANA`) y `B` el otro
+    (`OTRA_VENTANA`). Los instantes salen de `l0_paginas`, como los pasa el
+    conductor: lo que cuenta es cuál se **observó** después, no cuál es el día."""
+
+    A = VENTANA
+    B = OTRA_VENTANA
+    C = "2026-09-05"
+
+    def _x(self, ventana: str) -> dict:
+        return {**_organizaciones(1)[0], "fechaConcesion": ventana}
+
+    def _otro(self, ventana: str, id_: int) -> dict:
+        return {**_organizaciones(2)[1], "fechaConcesion": ventana, "id": id_}
+
+    def _l0(self, conn, ventana: str, registros: list[dict], *, total: int | None = None) -> None:
+        paginas_redactadas.guardar_pagina(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=ventana,
+            page_size=200,
+            pagina=0,
+            total_elements=len(registros) if total is None else total,
+            registros=registros,
+            descartados=0,
+            source_url=SOURCE_URL,
+        )
+        conn.commit()
+
+    def _proyectar(self, conn, ventana: str, *, observado_en: dict | None = None) -> dict:
+        """Lo que hace el conductor, sin el conductor: lee la ventana de L0, la
+        parsea y la guarda con el instante de cada registro."""
+        registros = paginas_redactadas.leer_ventana(conn, ventana=ventana)
+        concesiones = _parsear([r.registro for r in registros])
+        reparto = _guardar(
+            conn,
+            concesiones,
+            ventana=ventana,
+            observado_en_por_id=(
+                {c.id: r.fetched_at for c, r in zip(concesiones, registros, strict=True)}
+                if observado_en is None
+                else observado_en
+            ),
+        )
+        conn.commit()
+        return reparto
+
+    def _instante(self, conn, ventana: str) -> datetime:
+        with conn.cursor() as cur:
+            cur.execute("SELECT max(fetched_at) FROM l0_paginas WHERE ventana = %s", (ventana,))
+            (instante,) = cur.fetchone()
+        return instante
+
+    def _fecha_vigente(self, conn, id_: int) -> date:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT fecha_concesion FROM concesion WHERE id = %s AND valid_to IS NULL",
+                (id_,),
+            )
+            (fecha,) = cur.fetchone()
+        return fecha
+
+    def _con_x_bajo_dos_dias(self, conn, *, mas_nueva: str) -> int:
+        """L0 con X en A y en B, la copia de `mas_nueva` escrita la última.
+        Devuelve el `id` de X."""
+        orden = [self.B, self.A] if mas_nueva == self.A else [self.A, self.B]
+        for ventana in orden:
+            self._l0(conn, ventana, [self._x(ventana)])
+        return self._x(self.A)["id"]
+
+    def test_la_copia_vieja_de_un_dia_ya_movido_no_lo_trae_de_vuelta(self, conn, monkeypatch):
+        id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.B)
+        self._proyectar(conn, self.B)
+        antes = _filas(conn, id_x)
+
+        espia = EspiaSQL(monkeypatch)
+        reparto = self._proyectar(conn, self.A)
+
+        assert reparto["desplazadas"] == 1
+        assert reparto["corregidas"] == 0
+        assert reparto["nuevas"] == 0
+        assert reparto["lapidas"] == 0
+        assert espia.de_tipo("INSERT") + espia.de_tipo("UPDATE") == []
+        assert _filas(conn, id_x) == antes
+        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
+
+    def test_la_copia_mas_nueva_de_un_dia_viejo_si_mueve_la_concesion(self, conn):
+        id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.A)
+        self._proyectar(conn, self.B)
+
+        reparto = self._proyectar(conn, self.A)
+
+        assert reparto["corregidas"] == 1
+        assert reparto["desplazadas"] == 0
+        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.A)
+
+    def test_con_el_mismo_instante_manda_lo_que_L1_ya_tiene(self, conn):
+        id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.B)
+        self._proyectar(conn, self.B)
+        el_de_b = self._instante(conn, self.B)
+
+        reparto = self._proyectar(conn, self.A, observado_en={id_x: el_de_b})
+
+        assert reparto["desplazadas"] == 1
+        assert reparto["corregidas"] == 0
+        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
+
+    def test_un_dia_ajeno_cuyo_recorte_no_cuadra_no_habla_por_nadie(self, conn):
+        """B guarda X más nuevo que A, pero una observación posterior de su única
+        página declara un total que no suma: `observaciones_de` devuelve `{}` y
+        la copia de A es la única palabra legible de la fuente."""
+        id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.B)
+        self._proyectar(conn, self.B)
+        self._l0(conn, self.B, [self._x(self.B)], total=5)
+
+        reparto = self._proyectar(conn, self.A)
+
+        assert reparto["corregidas"] == 1
+        assert reparto["desplazadas"] == 0
+        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.A)
+
+    def test_proyectar_los_dos_dias_una_y_otra_vez_deja_de_escribir_a_la_segunda_pasada(
+        self, conn
+    ):
+        id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.B)
+
+        repartos = [self._proyectar(conn, v) for v in (self.A, self.B, self.A, self.B)]
+
+        assert [
+            (r["nuevas"], r["corregidas"], r["desplazadas"], r["sin_cambios"]) for r in repartos
+        ] == [
+            (1, 0, 0, 0),
+            (0, 1, 0, 0),
+            (0, 0, 1, 0),
+            (0, 0, 0, 1),
+        ]
+        assert len(_filas(conn, id_x)) == 2
+        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
+
+    def test_lo_demas_del_lote_se_escribe_con_normalidad(self, conn):
+        """Una desplazada no frena a su vecina: Y, que sólo existe en A, entra."""
+        id_x = self._x(self.A)["id"]
+        self._l0(conn, self.A, [self._x(self.A), self._otro(self.A, 7_000_001)])
+        self._l0(conn, self.B, [self._x(self.B)])
+        self._proyectar(conn, self.B)
+
+        reparto = self._proyectar(conn, self.A)
+
+        assert (reparto["nuevas"], reparto["desplazadas"], reparto["corregidas"]) == (1, 1, 0)
+        assert self._fecha_vigente(conn, id_x) == date.fromisoformat(self.B)
+        assert self._fecha_vigente(conn, 7_000_001) == date.fromisoformat(self.A)
+
+    def test_una_desplazada_cuenta_como_vista_en_el_diagnostico_de_merma(self, conn):
+        """Sigue en `vistos`: el mensaje de `VentanaMenguada` cuenta los `id` que
+        la ventana trajo, y la desplazada es uno de ellos aunque no se escriba."""
+        id_x = self._con_x_bajo_dos_dias(conn, mas_nueva=self.B)
+        self._proyectar(conn, self.B)
+        otros = _parsear(_organizaciones(11)[1:])
+        _guardar(conn, otros)
+        conn.commit()
+        assert id_x not in {c.id for c in otros}
+
+        with pytest.raises(VentanaMenguada) as excinfo:
+            self._proyectar(conn, self.A)
+        conn.rollback()
+
+        assert "la ventana trajo 1 id(s)" in str(excinfo.value)
+
+    def _espiar_observaciones(self, monkeypatch) -> list[str]:
+        llamadas: list[str] = []
+        original = paginas_redactadas.observaciones_de
+
+        def espiada(conn, *, ventana, **kwargs):
+            llamadas.append(ventana)
+            return original(conn, ventana=ventana, **kwargs)
+
+        monkeypatch.setattr(paginas_redactadas, "observaciones_de", espiada)
+        return llamadas
+
+    def test_sin_una_vigente_de_otro_dia_no_se_pregunta_a_L0(self, conn, monkeypatch):
+        """Ni una consulta de más en el camino ordinario: sin ninguna versión
+        vigente fechada en otro día no hay a quién preguntar."""
+        self._l0(conn, self.A, [self._x(self.A)])
+        self._proyectar(conn, self.A)
+        llamadas = self._espiar_observaciones(monkeypatch)
+
+        reparto = self._proyectar(conn, self.A)
+
+        assert reparto["sin_cambios"] == 1
+        assert llamadas == []
+
+    def test_se_pregunta_una_vez_por_cada_dia_ajeno(self, conn, monkeypatch):
+        """Dos concesiones cuyo vigente es de B y una cuyo vigente es de C: dos
+        consultas, B y C, y no tres."""
+        self._l0(conn, self.B, [self._x(self.B), self._otro(self.B, 7_000_001)])
+        self._l0(conn, self.C, [self._otro(self.C, 7_000_002)])
+        self._proyectar(conn, self.B)
+        self._proyectar(conn, self.C)
+        self._l0(
+            conn,
+            self.A,
+            [self._x(self.A), self._otro(self.A, 7_000_001), self._otro(self.A, 7_000_002)],
+        )
+        llamadas = self._espiar_observaciones(monkeypatch)
+
+        reparto = self._proyectar(conn, self.A)
+
+        assert sorted(llamadas) == [self.B, self.C]
+        assert reparto["desplazadas"] == 0  # A es la copia más nueva de las tres
+        assert reparto["corregidas"] == 3
+
+    def test_falta_el_instante_de_una_fila_escribible_es_un_valueerror(self, conn):
+        concesiones = _parsear(_organizaciones(3))
+        with pytest.raises(ValueError) as excinfo:
+            _guardar(
+                conn,
+                concesiones,
+                observado_en_por_id={concesiones[0].id: INSTANTE_L0},
+            )
+        conn.rollback()
+        assert "observado_en_por_id" in str(excinfo.value)
+        assert _filas(conn) == []
 
 
 @pytest.mark.db
@@ -1379,6 +1632,7 @@ class TestElDestinoDeLosRechazosEsObligatorio:
                 ventana=VENTANA,
                 concesiones=concesiones,
                 source_url_por_id={c.id: SOURCE_URL for c in concesiones},
+                observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
                 ids_cuarentenados=(),
                 merma_confirmada=False,
             )
@@ -1474,6 +1728,7 @@ class TestIdsCuarentenadosEsObligatorio:
                 ventana=VENTANA,
                 concesiones=concesiones,
                 source_url_por_id={c.id: SOURCE_URL for c in concesiones},
+                observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
                 cuarentenar=Recolector(),
                 merma_confirmada=False,
             )
@@ -1490,10 +1745,29 @@ class TestIdsCuarentenadosEsObligatorio:
                 ventana=VENTANA,
                 concesiones=concesiones,
                 source_url_por_id={c.id: SOURCE_URL for c in concesiones},
+                observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
             )
         assert "merma_confirmada" in str(excinfo.value)
+        assert _filas(conn) == []
+
+    def test_olvidarse_de_observado_en_por_id_es_un_typeerror(self, conn):
+        """Qué copia es más nueva no tiene un valor por defecto que nadie haya
+        elegido: sin el instante de L0 de cada registro, una concesión vista
+        bajo dos días se decidiría a ciegas (diseño B6 §2.4)."""
+        concesiones = _parsear(_organizaciones(1))
+        with pytest.raises(TypeError) as excinfo:
+            guardar_concesiones(
+                conn,
+                ventana=VENTANA,
+                concesiones=concesiones,
+                source_url_por_id={c.id: SOURCE_URL for c in concesiones},
+                cuarentenar=Recolector(),
+                ids_cuarentenados=(),
+                merma_confirmada=False,
+            )
+        assert "observado_en_por_id" in str(excinfo.value)
         assert _filas(conn) == []
 
 
@@ -2173,6 +2447,7 @@ class TestElOrdenDeLasGuardasDeLote:
                 ventana=VENTANA,
                 concesiones=[enmascarada],
                 source_url_por_id={},  # el otro defecto del mismo lote
+                observado_en_por_id={},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
                 merma_confirmada=False,
@@ -2205,6 +2480,7 @@ class TestUsoDeLaApi:
                 ventana=VENTANA,
                 concesiones=concesiones,
                 source_url_por_id={concesiones[0].id: SOURCE_URL},
+                observado_en_por_id={c.id: INSTANTE_L0 for c in concesiones},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
                 merma_confirmada=False,

@@ -15,6 +15,9 @@ Invariantes:
 - Una merma (un día que pierde más de lo que `guardar_concesiones` consiente, o todo)
   sólo se aplica si la fuente la declaró dos veces con 12 h de por medio
   (`merma_confirmada`, diseño B6 §2.2); este conductor lo decide, el almacén recibe el valor.
+- Cada registro viaja con el instante de su página de L0 (`observado_en_por_id`): una
+  concesión que L0 guarda bajo dos días queda bajo el de la observación más nueva, y la
+  copia vieja se cuenta `desplazada` sin escribirse (diseño B6 §2.4).
 - La cuarentena de un registro se escribe al descubrirlo, en esa misma transacción.
 - Tras proyectar una ventana, cada registro suyo tiene un solo juicio vivo: lo
   pendiente de otra observación o de otro parser se cierra sustituido (B3).
@@ -200,9 +203,16 @@ class ResultadoVentana(NamedTuple):
     """Lo que le pasó a una ventana al proyectarla.
 
     `leidos` es lo que L0 sostenía para la ventana al leerla, y reconcilia:
-    `leidos == nuevas + sin_cambios + corregidas + reparseadas + cuarentenados`.
-    `lapidas` queda fuera de esa suma a propósito -- describe registros
-    **ausentes** del lote, no leídos en esta pasada.
+    `leidos == nuevas + sin_cambios + corregidas + reparseadas + desplazadas +
+    cuarentenados`. `lapidas` queda fuera de esa suma a propósito -- describe
+    registros **ausentes** del lote, no leídos en esta pasada.
+
+    `desplazadas` (RV-3) son registros leídos que no se escribieron porque L1 los
+    guarda bajo otro día, donde L0 los sostiene con una observación igual de
+    nueva o más: la copia de esta ventana es la vieja de una concesión que L0
+    ve bajo dos días (diseño B6 §2.4). Por qué se cuentan aparte y no como
+    `sin_cambios`: distinto de cero dice que L0 guarda una concesión dos veces,
+    y sin la cifra la reconciliación no cuadraría ni ese hecho se vería.
 
     `cuarentenados` suma dos orígenes que aquí no se distinguen (el detalle por
     fila está en `concesiones_versionadas.cuarentena_pendiente`): lo que el
@@ -231,6 +241,7 @@ class ResultadoVentana(NamedTuple):
     sin_cambios: int
     corregidas: int
     reparseadas: int
+    desplazadas: int
     lapidas: int
     cuarentenados: int
     reabiertas: int
@@ -572,6 +583,7 @@ def _proyectar_sin_transaccion(
             ventana=ventana,
             concesiones=[],
             source_url_por_id={},
+            observado_en_por_id={},
             cuarentenar=_cuarentenar_inalcanzable,
             ids_cuarentenados=(),
             merma_confirmada=confirmada,
@@ -589,6 +601,10 @@ def _proyectar_sin_transaccion(
 
     concesiones: list[Concesion] = []
     source_url_por_id: dict[int, str] = {}
+    #: El `fetched_at` de la página de L0 de cada registro: con él
+    #: `guardar_concesiones` decide cuál de dos copias de un `id` visto bajo dos
+    #: días es la más nueva (diseño B6 §2.4).
+    observado_en_por_id: dict[int, datetime] = {}
     l0_por_id: dict[int, RegistroL0] = {}
     coordenada_por_id: dict[int, _Coordenada] = {}
     paginas_vigentes: dict[int, tuple[int, datetime]] = {}
@@ -615,6 +631,7 @@ def _proyectar_sin_transaccion(
         if isinstance(resultado, Concesion):
             concesiones.append(resultado)
             source_url_por_id[resultado.id] = registro_l0.source_url
+            observado_en_por_id[resultado.id] = registro_l0.fetched_at
             l0_por_id[resultado.id] = registro_l0
             coordenada_por_id[resultado.id] = (
                 registro_l0.page_size,
@@ -677,6 +694,7 @@ def _proyectar_sin_transaccion(
         ventana=ventana,
         concesiones=concesiones,
         source_url_por_id=source_url_por_id,
+        observado_en_por_id=observado_en_por_id,
         cuarentenar=_cuarentenar_rechazo,
         ids_cuarentenados=ids_cuarentenados,
         merma_confirmada=confirmada,
@@ -736,6 +754,7 @@ def _proyectar_ventana_con_detalle(
         sin_cambios=reparto["sin_cambios"],
         corregidas=reparto["corregidas"],
         reparseadas=reparto["reparseadas"],
+        desplazadas=reparto["desplazadas"],
         lapidas=reparto["lapidas"],
         cuarentenados=cuarentenados,
         reabiertas=reabiertas,
@@ -769,6 +788,7 @@ _RESUMEN_CERO: dict = {
     "sin_cambios": 0,
     "corregidas": 0,
     "reparseadas": 0,
+    "desplazadas": 0,
     "lapidas": 0,
     "cuarentenados": 0,
     "reabiertas": 0,
@@ -857,6 +877,7 @@ def proyectar(
         resumen["sin_cambios"] += resultado.sin_cambios
         resumen["corregidas"] += resultado.corregidas
         resumen["reparseadas"] += resultado.reparseadas
+        resumen["desplazadas"] += resultado.desplazadas
         resumen["lapidas"] += resultado.lapidas
         resumen["cuarentenados"] += resultado.cuarentenados
         resumen["reabiertas"] += resultado.reabiertas
@@ -990,7 +1011,7 @@ def _informar(resultado: ResultadoVentana) -> None:
         f"{resultado.ventana}: {resultado.leidos} leídos, "
         f"{resultado.nuevas} nuevas, {resultado.sin_cambios} sin_cambios, "
         f"{resultado.corregidas} corregidas, {resultado.reparseadas} reparseadas, "
-        f"{resultado.lapidas} lapidas, {resultado.cuarentenados} cuarentenados, "
+        f"{resultado.desplazadas} desplazadas, {resultado.lapidas} lapidas, {resultado.cuarentenados} cuarentenados, "
         f"{resultado.reabiertas} reabiertas, {resultado.sustituidas} sustituidas"
     )
 

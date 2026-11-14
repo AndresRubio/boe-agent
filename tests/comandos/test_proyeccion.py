@@ -70,6 +70,9 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 #: El día del fixture, tal y como lo usan test_l0.py/test_l1.py.
 VENTANA = servidor_concesiones.DIA.isoformat()
 PAGE_SIZE = 200
+#: El instante de L0 que se da a lo sembrado a mano (`observado_en_por_id` es
+#: obligatorio desde RV-3).
+INSTANTE_L0 = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
 SOURCE_URL_BASE = (
     "https://www.infosubvenciones.es/bdnstrans/api/concesiones/busqueda"
     "?page={pagina}&pageSize=200&fechaDesde=03%2F09%2F2026&fechaHasta=03%2F09%2F2026"
@@ -284,6 +287,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
         ventana=ventana,
         concesiones=[concesion],
         source_url_por_id={concesion.id: "https://fixture/manual"},
+        observado_en_por_id={concesion.id: INSTANTE_L0},
         cuarentenar=_rechazo_inesperado,
         ids_cuarentenados=(),
         merma_confirmada=False,
@@ -462,6 +466,7 @@ class TestExtremoAExtremo:
             sin_cambios=0,
             corregidas=0,
             reparseadas=0,
+            desplazadas=0,
             lapidas=0,
             cuarentenados=0,
             reabiertas=0,
@@ -575,6 +580,7 @@ class TestUnaCuarentenaDelParserNoEntierraElRegistro:
             + segunda.sin_cambios
             + segunda.corregidas
             + segunda.reparseadas
+            + segunda.desplazadas
             + segunda.cuarentenados
         )
 
@@ -778,6 +784,7 @@ class TestVentanaMenguada:
             ventana=VENTANA_PEQUENA,
             concesiones=ajenas,
             source_url_por_id={c.id: "https://fixture/manual" for c in ajenas},
+            observado_en_por_id={c.id: INSTANTE_L0 for c in ajenas},
             cuarentenar=_rechazo_inesperado,
             ids_cuarentenados=(),
             merma_confirmada=False,
@@ -874,6 +881,105 @@ class TestVentanaMenguada:
             "un escalón por debajo del suelo, una sola lápida ya la "
             "incumpliría: por eso el suelo está donde está"
         )
+
+
+class TestDesplazadasEnElConductor:
+    """RV-3 por el camino de verdad (diseño B6 §2.4 y §2.6): el mismo `id` en L0
+    bajo dos días, el viejo observado antes, y una proyección a mano de todo el
+    rango, dos veces. Antes de la unidad la segunda pasada movía la concesión de
+    vuelta al día viejo y la tercera otra vez al nuevo: dos versiones falsas por
+    concesión y por pasada."""
+
+    DIA_VIEJO = date(2026, 9, 4)
+    DIA_NUEVO = date(2026, 9, 5)
+
+    def _l0_con_la_misma_concesion_bajo_dos_dias(self, conn) -> int:
+        (id_x,) = _cargar_dia_pequeno_en_l0(conn, ventana=self.DIA_VIEJO.isoformat(), cuantos=1)
+        _cargar_dia_pequeno_en_l0(conn, ventana=self.DIA_NUEVO.isoformat(), cuantos=1)
+        _cargar_taxonomia_instrumentos(conn)
+        return id_x
+
+    def _versiones(self, conn) -> int:
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM concesion")
+            (cuantas,) = cur.fetchone()
+        return cuantas
+
+    @pytest.mark.db
+    def test_una_segunda_proyeccion_a_mano_del_rango_no_escribe_nada(self, conn):
+        id_x = self._l0_con_la_misma_concesion_bajo_dos_dias(conn)
+
+        primera = proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
+        assert (primera["nuevas"], primera["corregidas"], primera["desplazadas"]) == (1, 1, 0)
+        versiones = self._versiones(conn)
+        assert versiones == 2
+
+        por_ventana: list[ResultadoVentana] = []
+        segunda = proyectar(
+            conn, self.DIA_VIEJO, self.DIA_NUEVO, al_completar=por_ventana.append
+        )
+
+        assert segunda["corregidas"] == 0
+        assert segunda["desplazadas"] == 1
+        assert segunda["sin_cambios"] == 1
+        assert segunda["nuevas"] == 0
+        assert segunda["lapidas"] == 0
+        assert self._versiones(conn) == versiones
+        (vigente,) = concesiones_versionadas.vigentes(conn, ventana=self.DIA_NUEVO.isoformat())
+        assert vigente["id"] == id_x
+        assert concesiones_versionadas.vigentes(conn, ventana=self.DIA_VIEJO.isoformat()) == []
+        for resultado in por_ventana:
+            assert resultado.leidos == (
+                resultado.nuevas
+                + resultado.sin_cambios
+                + resultado.corregidas
+                + resultado.reparseadas
+                + resultado.desplazadas
+                + resultado.cuarentenados
+            )
+        assert [(r.ventana, r.desplazadas) for r in por_ventana] == [
+            (self.DIA_VIEJO.isoformat(), 1),
+            (self.DIA_NUEVO.isoformat(), 0),
+        ]
+
+    @pytest.mark.db
+    def test_los_eventos_del_conductor_llevan_las_desplazadas(self, conn):
+        self._l0_con_la_misma_concesion_bajo_dos_dias(conn)
+        proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
+
+        with capturado() as eventos:
+            proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
+
+        assert [(e["ventana"], e["desplazadas"]) for e in eventos.de("proyeccion.ventana")] == [
+            (self.DIA_VIEJO.isoformat(), 1),
+            (self.DIA_NUEVO.isoformat(), 0),
+        ]
+        (rango,) = eventos.de("proyeccion.rango")
+        assert rango["desplazadas"] == 1
+
+    def test_el_resumen_del_rango_suma_las_desplazadas(self, monkeypatch):
+        def falso_proyectar_ventana(conn, *, ventana):
+            return ResultadoVentana(
+                ventana=ventana, leidos=10, nuevas=0, sin_cambios=0, corregidas=0,
+                reparseadas=0, desplazadas=int(ventana[-1]), lapidas=0, cuarentenados=0,
+                reabiertas=0, sustituidas=0,
+            )
+
+        monkeypatch.setattr(proyeccion, "proyectar_ventana", falso_proyectar_ventana)
+        resumen = proyectar(object(), date(2025, 1, 2), date(2025, 1, 4))
+
+        assert resumen["desplazadas"] == 2 + 3 + 4
+
+    def test_la_linea_de_la_ventana_dice_cuantas_desplazo(self, capsys):
+        proyeccion._informar(
+            ResultadoVentana(
+                ventana=VENTANA, leidos=11, nuevas=0, sin_cambios=7, corregidas=0,
+                reparseadas=0, desplazadas=4, lapidas=0, cuarentenados=0, reabiertas=0,
+                sustituidas=0,
+            )
+        )
+        linea = capsys.readouterr().out.strip()
+        assert "4 desplazadas" in linea, linea
 
 
 @pytest.mark.db
@@ -1565,7 +1671,8 @@ class TestUnaFilaAbiertaPorRegistro:
         proyeccion._informar(
             ResultadoVentana(
                 ventana=VENTANA, leidos=11, nuevas=8, sin_cambios=0, corregidas=0,
-                reparseadas=0, lapidas=0, cuarentenados=3, reabiertas=1, sustituidas=7,
+                reparseadas=0, desplazadas=0, lapidas=0, cuarentenados=3, reabiertas=1,
+                sustituidas=7,
             )
         )
         linea = capsys.readouterr().out.strip()
@@ -1575,8 +1682,8 @@ class TestUnaFilaAbiertaPorRegistro:
         def falso_proyectar_ventana(conn, *, ventana):
             return ResultadoVentana(
                 ventana=ventana, leidos=10, nuevas=10, sin_cambios=0, corregidas=0,
-                reparseadas=0, lapidas=0, cuarentenados=0, reabiertas=0,
-                sustituidas=int(ventana[-1]),
+                reparseadas=0, desplazadas=0, lapidas=0, cuarentenados=0,
+                reabiertas=0, sustituidas=int(ventana[-1]),
             )
 
         monkeypatch.setattr(proyeccion, "proyectar_ventana", falso_proyectar_ventana)
@@ -1853,6 +1960,7 @@ class TestReconciliacion:
             + resultado.sin_cambios
             + resultado.corregidas
             + resultado.reparseadas
+            + resultado.desplazadas
             + resultado.cuarentenados
         )
         assert (resultado.nuevas, resultado.cuarentenados) == (2, 289)
@@ -1876,6 +1984,7 @@ class TestReconciliacion:
             + resultado.sin_cambios
             + resultado.corregidas
             + resultado.reparseadas
+            + resultado.desplazadas
             + resultado.cuarentenados
         )
         assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
@@ -2994,6 +3103,7 @@ def _plan_de_ventanas(monkeypatch, plan):
             sin_cambios=0,
             corregidas=0,
             reparseadas=0,
+            desplazadas=0,
             lapidas=0,
             cuarentenados=cuarentenados,
             reabiertas=0,
@@ -3310,6 +3420,7 @@ class TestElParteDeUnaCorridaParada:
             "sin_cambios": 0,
             "corregidas": 0,
             "reparseadas": 0,
+            "desplazadas": 0,
             "lapidas": 0,
             "cuarentenados": 200,
             "reabiertas": 0,

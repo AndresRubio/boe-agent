@@ -37,7 +37,7 @@ Ver PROGRESS.md §13 y .superpowers/sdd/unidad-4-l1/progress.md.
 
 import copy
 import socket
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -73,6 +73,9 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 #: tests/db/test_concesiones_versionadas.py, medidas sobre la fuente real.
 VENTANA = servidor_concesiones.DIA.isoformat()
 PAGE_SIZE = 200
+#: El instante de L0 que se da a la versión sembrada a mano (`observado_en_por_id`
+#: es obligatorio desde RV-3).
+INSTANTE_L0 = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
 SOURCE_URL_BASE = (
     "https://www.infosubvenciones.es/bdnstrans/api/concesiones/busqueda"
     "?page={pagina}&pageSize=200&fechaDesde=03%2F09%2F2026&fechaHasta=03%2F09%2F2026"
@@ -192,6 +195,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
         ventana=ventana,
         concesiones=[concesion],
         source_url_por_id={concesion.id: "https://fixture/manual"},
+        observado_en_por_id={concesion.id: INSTANTE_L0},
         cuarentenar=_rechazo_inesperado,
         ids_cuarentenados=(),
         merma_confirmada=False,
@@ -383,6 +387,7 @@ def _el_reparto_cuadra(contexto_historial, corregidas, sin_cambios):
         sin_cambios=sin_cambios,
         corregidas=corregidas,
         reparseadas=0,
+        desplazadas=0,
         lapidas=0,
         cuarentenados=0,
         reabiertas=0,
@@ -669,6 +674,7 @@ def _resultado_a_cero_sin_error(contexto_lote_vacio):
         sin_cambios=0,
         corregidas=0,
         reparseadas=0,
+        desplazadas=0,
         lapidas=0,
         cuarentenados=0,
         reabiertas=0,
