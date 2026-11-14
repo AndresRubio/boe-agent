@@ -1167,8 +1167,8 @@ Code read at `7474829`. Zero live requests and no SQL against 5433 or 5434.
 - DT2d-2. The bound is 21,600 one-second steps, about 6 h. A weekly run today takes about 1 h 20 min if each
   request costs the one second that `red/cliente.py` leaves between starts (`_ritmo`): the deep re-sweep's
   3,853 requests, the daily windows, and under 10 min of backup, recomputes and publication. That figure is a
-  floor, because BDNS's latency per page is not measured. Six hours still covers about 5.6 s per request on
-  average across the 3,853 requests. That leaves room for the queue to grow and for one or two maintenance breaks.
+  floor, because BDNS's latency per page is not measured. Six hours would give each of the deep re-sweep's
+  3,853 requests about 5.6 s, and somewhat less once the daily windows' requests and the other work count. That leaves room for the queue to grow and for one or two maintenance breaks.
   Watch the step seconds in `corrida.cuentas`: when a weekly run passes 3 h, raise the bound or shorten the
   run. Rejected: 2 h, which a catch-up after weeks off could reach; 24 h or more, which would let a hang
   swallow the next day's run.

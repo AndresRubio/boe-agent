@@ -1113,8 +1113,9 @@ class TestPersonaFisicaEnL1EsUnAbortoYNuncaUnContador:
 
 class TestSinRedEstructural:
     """**Cero peticiones, nunca**, y medido en vez de prometido. La unidad 4
-    tiene el equivalente para `comandos.proyeccion`; aquí falta menos, porque
-    el camino del BOE no arrastra `fuentes.bdns`."""
+    tiene el equivalente para `comandos.proyeccion`. Desde T2d el camino del BOE
+    carga `comandos.proyeccion` (por `_campos_del_evento`) y con él
+    `fuentes.bdns`, pero ni `httpx` ni la capa de red: lo mide el test de abajo."""
 
     PROHIBIDOS = ("httpx", "boe_agent.red.cliente", "boe_agent.red", "boe_agent.fuentes.boe")
 
@@ -1133,10 +1134,9 @@ class TestSinRedEstructural:
         llega aquí ya ha importado media librería del proyecto por otras
         razones.
 
-        `comandos.proyeccion` tiene este mismo test en `xfail(strict=True)`
-        porque arrastra `httpx` vía `fuentes.bdns`. Aquí **no** hay xfail: si
-        alguien introduce esa dependencia en el camino del BOE, esto se pone en
-        rojo."""
+        `comandos.proyeccion` tiene este mismo test (fue un `xfail(strict=True)`
+        hasta el 2026-10-14). Si alguien introduce `httpx` o la capa de red en
+        el camino del BOE, esto se pone en rojo."""
         import subprocess
         import sys as _sys
 

@@ -118,10 +118,13 @@ def dsn_de_una_base_limpia(conexion_bd, dsn_contenedor):
 def test_sin_el_intervalo_el_servidor_sigue_con_la_sentencia_y_guarda_el_cerrojo(
     dsn_de_una_base_limpia,
 ):
-    """El control: es la premisa de la prueba de abajo."""
+    """El control: es la premisa de la prueba de abajo.
+
+    Por qué 15 s: con el intervalo de la corrida el cerrojo queda libre a los 10 s más o menos,
+    así que mirar antes no distinguiría los dos casos. El `pg_sleep(120)` sigue a los 15 s."""
     _matar_un_cliente_dentro_de_una_sentencia(dsn_de_una_base_limpia, dsn_de_una_base_limpia)
 
-    time.sleep(2.0)
+    time.sleep(15.0)
     assert not _se_puede_tomar(dsn_de_una_base_limpia)
 
 

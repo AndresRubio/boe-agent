@@ -322,7 +322,8 @@ todas las siguientes sin decir nada. El envoltorio pone plazo a todo lo que llam
   despierto: el envoltorio cuenta pasos y no la hora, así que una noche con la tapa cerrada no gasta el
   plazo. Una corrida semanal hoy tarda unas 1 h 20 min si cada petición cuesta el segundo que `red/cliente.py`
   deja entre dos arranques; es un suelo, porque la latencia de BDNS por página no está medida. Seis horas
-  cubren unos 5,6 s por petición de media. Si `corrida.cuentas` enseña una semanal de más de 3 horas,
+  darían unos 5,6 s a cada una de las 3.853 peticiones del re-barrido profundo, y algo menos contando las de
+  las ventanas diarias y el resto del trabajo. Si `corrida.cuentas` enseña una semanal de más de 3 horas,
   conviene subir el plazo.
 - Cuando el plazo se agota, el envoltorio anota la línea en el registro del día, corre
   `docker stop -t 60 boe-tuberia` (la corrida recibe TERM y cierra su conexión; una sesión que estaba a mitad

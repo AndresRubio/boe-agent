@@ -2165,8 +2165,8 @@ wrapper lives, so before T2d a hung `docker info`, `docker run` or `pg_dump` sto
   `osascript` gets `BOE_TUBERIA_GRACIA` (60).
 - The run gets `BOE_TUBERIA_PLAZO` steps, 21,600 by default, about 6 h of awake time. Counting steps leaves out a
   night with the lid closed. A weekly run today takes about 1 h 20 min if each request costs the one second `red/cliente.py`
-  leaves between starts, a floor since BDNS's latency per page is not measured; six hours still covers about 5.6 s
-  per request on average (design DT2d-2).
+  leaves between starts, a floor since BDNS's latency per page is not measured; six hours would give each of the deep
+  re-sweep's 3,853 requests about 5.6 s, and somewhat less once the daily windows and the other work count (design DT2d-2).
 - When the steps run out, the wrapper logs it, runs `docker stop -t 60 boe-tuberia`, kills its own client if it is
   still alive, posts a notice and exits 124. It does the same on its own `TERM`, `INT` or `HUP`
   (`launchctl kickstart -k`, `bootout`, a Ctrl-C) and exits 128 plus the signal. The plist sets `ExitTimeOut` to
