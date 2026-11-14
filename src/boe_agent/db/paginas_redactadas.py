@@ -18,6 +18,7 @@ Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 """
 
 import json
+from collections.abc import Collection
 from datetime import datetime
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -90,6 +91,21 @@ _CHECKS_DE_ESTE_CODIGO = frozenset(
     }
 )
 
+#: El `fetched_at` más nuevo de las observaciones de una ventana (cualquier
+#: `page_size`) que declaran un `total_elements` distinto de uno dado: el
+#: instante del último cambio de total de la ventana, visto desde ese total;
+#: NULL si ninguna declara otro. Parámetros: fuente, endpoint, ventana, total.
+#: **Una sola definición**: la leen `guardar_pagina` (para no dar por
+#: `sin_cambios` una página que quedó atrás de un cambio de total) y
+#: `_recorte_vigente` (para negarse a leerla), y la copia SQL de `0043`
+#: (`recorte_l0`) la repite en su propio dialecto. Si divergen, la vista y el
+#: código contarían ventanas distintas.
+_ULTIMO_CAMBIO_DE_TOTAL = (
+    "SELECT max(fetched_at) FROM {t} "
+    "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+    "AND total_elements <> %s"
+)
+
 #: Nombre del contador de `comandos.ingesta_de_un_dia.ingerir_dia` para cada
 #: estado que devuelve
 #: `guardar_pagina`. Explícito para que un estado nuevo no se convierta en un
@@ -117,20 +133,34 @@ class CoberturaIrreconciliable(ErrorIngesta):
     """No se puede declarar la cobertura de una ventana, así que no se
     declara ningún número.
 
-    Tres situaciones lo provocan:
+    Cinco situaciones lo provocan:
 
     1. **La ventana no tiene ninguna observación.** "No la he ingerido" y "no
        tiene registros" son cosas distintas, y un 0 confiado las confunde.
     2. **Las páginas del recorte vigente declaran `total_elements` distintos**:
        conviven observaciones de dos estados de la fuente.
     3. **La suma de las páginas no llega (o se pasa) al `total_elements`
-       declarado**, que es lo que deja un día que encoge: la observación vieja
-       de una página que ya no existe sigue contando.
+       declarado**, que es lo que deja un día a medias: se pidieron unas
+       páginas y las demás no.
+    4. **La observación más nueva queda más allá del final que ella misma
+       declara** (`pagina * page_size >= total_elements`): la fuente se
+       contradice, y se rechaza aunque el recorte, ignorándola, cuadrase.
+    5. **Una página del recorte es anterior al último cambio de total de la
+       ventana**: otra observación declaró un total distinto después de
+       escribirse ella, así que el recorrido que fijó el total vigente no la
+       alcanzó. Es el día que encoge y vuelve a crecer con el recorrido cortado:
+       la página vieja, más allá del final mientras el día era pequeño, declara
+       otra vez el total recuperado y cuadraría con registros de antes del
+       encogimiento (diseño B6 §2.1, la revisión de puerta, N-2).
 
     Qué se cura re-paginando: un día que **crece** vuelve a cuadrar, porque
     `guardar_pagina` compara también el total declarado. Un día que **encoge
-    perdiendo una página entera** no, porque nadie vuelve a pedir esa página y
-    L0 no borra ni caduca nada.
+    perdiendo una página entera** también: su observación vieja queda más allá
+    del final que declara la observación más nueva, así que el recorte no la
+    lee (diseño B6 §2.1). Y un día que encoge y **vuelve a crecer**: el
+    recorrido completo re-observa cada página que alcanza, también la que vuelve
+    idéntica (`guardar_pagina`), y el recorte las lee todas. L0 no borra ni
+    caduca nada, y no hace falta.
 
     Por qué: toda cifra publicada tiene que poder declarar su propia cobertura,
     así que cuando lo almacenado no cuadra contra el universo que la fuente
@@ -263,15 +293,18 @@ def guardar_pagina(
 
     - `"nueva"`: no había ninguna observación previa de esta página.
     - `"sin_cambios"`: la última observación coincide en contenido, en
-      número de descartes **y** en el total declarado de la ventana. **No
-      se emite ninguna escritura**, ni siquiera para tocar `fetched_at`.
+      número de descartes **y** en el total declarado de la ventana, y ninguna
+      otra observación de la ventana declaró un total distinto después de ella.
+      **No se emite ninguna escritura**, ni siquiera para tocar `fetched_at`.
     - `"modificada"`: el contenido cambió; se añade una observación nueva y
       la anterior se conserva intacta.
     - `"recontada"`: el contenido es idéntico pero el número de personas
       físicas descartadas no. También añade una observación.
     - `"redeclarada"`: el contenido y los descartes son idénticos, y lo
       único que ha cambiado es el `total_elements` que la fuente declara
-      para la **ventana entera**. También añade una observación.
+      para la **ventana entera**, o que la ventana declaró otro total después
+      de la última observación de esta página y ahora vuelve a declarar el
+      mismo. También añade una observación.
 
     Lanza `PersonaFisicaEnL0` si el texto a escribir no está filtrado,
     `PaginaIncoherente` si la fila viola una CHECK que la fuente puede violar,
@@ -291,6 +324,17 @@ def guardar_pagina(
     cosa manda la afirmación más fuerte --contenido, luego descartes, luego
     total declarado--: decir `redeclarada` de una página cuyo contenido también
     cambió escondería la corrección.
+
+    **El segundo caso de `redeclarada` es el del día que encoge y vuelve a
+    crecer** (diseño B6 §2.1, la revisión de puerta, N-2): una página que quedó
+    más allá del final mientras el día era pequeño conserva su observación
+    antigua, que ya declaraba el total recuperado. Compararla sólo consigo misma
+    la daría por `sin_cambios`, y su `fetched_at`, anterior al cambio de total,
+    haría que `_recorte_vigente` se negase para siempre por mucho que el día se
+    re-paginase. Así un recorrido que cambia el total re-observa **todas** las
+    páginas que alcanza, que es lo que la regla del recorte da por supuesto. Una
+    sola consulta, la misma que lee la última observación, trae el instante de
+    ese cambio (`_ULTIMO_CAMBIO_DE_TOTAL`).
 
     Transacción: commitea por dentro -- una página, un commit --, y hace
     `rollback` tanto en el camino `sin_cambios` como ante cualquier excepción.
@@ -319,28 +363,46 @@ def guardar_pagina(
             # La última observación de *esta* página. El desempate por `id`
             # descendente hace falta: `now()` es el instante de inicio de la
             # transacción, así que dos observaciones podrían compartir
-            # `fetched_at` y "la última" quedaría sin definir.
+            # `fetched_at` y "la última" quedaría sin definir. Con ella, el
+            # instante del último cambio de total de la ventana respecto del que
+            # se declara ahora, en la misma consulta: es la ruta de cada página
+            # sin cambios de cada barrido y no merece una ida más a la base.
             cur.execute(
                 sql.SQL(
                     "SELECT content_hash, registros_descartados, "
-                    "total_elements FROM {t} "
+                    "total_elements, fetched_at, ("
+                    + _ULTIMO_CAMBIO_DE_TOTAL
+                    + ") FROM {t} "
                     "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                     "AND page_size = %s AND pagina = %s "
                     "ORDER BY fetched_at DESC, id DESC LIMIT 1"
                 ).format(t=sql.Identifier(TABLA)),
-                (fuente, endpoint, ventana, page_size, pagina),
+                (
+                    fuente, endpoint, ventana, total_elements,
+                    fuente, endpoint, ventana, page_size, pagina,
+                ),
             )
             anterior = cur.fetchone()
 
             if anterior is not None:
-                hash_anterior, descartados_anterior, total_anterior = anterior
+                (
+                    hash_anterior,
+                    descartados_anterior,
+                    total_anterior,
+                    visto_anterior,
+                    ultimo_cambio,
+                ) = anterior
                 # Las tres columnas que deciden si hay algo que escribir:
                 # dejar fuera cualquiera deja envejecer en disco una cifra
-                # que alguien publica.
+                # que alguien publica. Y una cuarta cosa: que la última
+                # observación de esta página no sea anterior a un cambio de
+                # total de la ventana (la página que el recorrido de un día
+                # que encogió no alcanzó). Ver el docstring.
                 if (
                     hash_anterior == hash_
                     and descartados_anterior == descartados
                     and total_anterior == total_elements
+                    and (ultimo_cambio is None or ultimo_cambio <= visto_anterior)
                 ):
                     # Cero escrituras: `fetched_at` está en el grano, así que
                     # un INSERT de más pasaría inadvertido y movería la fecha
@@ -453,6 +515,13 @@ def reanudacion_almacenada(
     4. **Lo almacenado no llega al total declarado**: la firma de un día
        interrumpido. Una ventana que ya suma su total no está a medias.
 
+    No mira el último cambio de total de la ventana, y no hace falta (diseño B6
+    §2.1, la revisión de puerta, N-2): la página de control se vuelve a pedir y
+    `guardar_pagina` la re-observa si quedó atrás de ese cambio, y las anteriores
+    a ella no pueden ser más viejas, porque un recorrido las escribe en orden.
+    Si algo las dejara atrás, `_recorte_vigente` se niega y el barrido siguiente
+    recorre el día entero.
+
     Transacción: del llamante, que esto lee y no cierra nada. No sale a la red.
 
     Por qué no hace falta esquema nuevo: "qué páginas de esta ventana tengo" es
@@ -529,14 +598,44 @@ def tiene_observaciones(
     return existe
 
 
+def ultima_pagina_vista(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> datetime | None:
+    """El `fetched_at` más nuevo de cualquier página de esta ventana, de
+    cualquier `page_size`, cuadre o no el recorte; `None` si L0 no guarda
+    ninguna.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué no mira el recorte: una decisión de una persona sobre el día se
+    compara con lo último que L0 recibió de él, y eso no depende de que el
+    recorte cuadre ni de qué `page_size` lo trajo (diseño B6 §2.3)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT max(fetched_at) FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana),
+        )
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+    return fila[0]
+
+
 def ventanas_tocadas(conn: psycopg.Connection, *, desde: datetime) -> list[str]:
     """Las ventanas de BDNS con alguna página guardada en L0 desde `desde`
     (incluido), en orden. `desde` lleva zona: uno sin ella se leería en la
     zona de la sesión. Transacción: del llamante. No sale a la red.
 
     Por qué basta `fetched_at`: `guardar_pagina` sólo escribe cuando cambió el
-    contenido, los descartes o el total declarado, así que una ventana sin
-    página nueva no puede proyectarse distinto. El error va hacia más días,
+    contenido, los descartes o el total declarado (o la página quedó atrás de un
+    cambio de total de su ventana), así que una ventana sin página nueva no puede
+    proyectarse distinto. El error va hacia más días,
     nunca hacia menos (diseño T1 §1.7 y §2.10, DT1-11)."""
     with conn.cursor() as cur:
         cur.execute(
@@ -631,15 +730,33 @@ def _recorte_vigente(
     """Qué filas de `l0_paginas` cuentan para una ventana ahora mismo, ya
     cuadradas; `None` si la ventana no tiene ninguna observación.
 
-    Tres pasos, ninguno prescindible:
+    Cuatro pasos, ninguno prescindible:
 
-    1. **El recorte vigente**: el `page_size` de la observación más reciente, y
-       las demás se ignoran. Una ventana puede haberse traído con más de un
-       `pageSize` y son particiones distintas de lo mismo, no versiones.
+    1. **El recorte vigente**: el `page_size` y el `total_elements` de la
+       observación más reciente, y las demás se ignoran. Una ventana puede
+       haberse traído con más de un `pageSize` y son particiones distintas de
+       lo mismo, no versiones. El total declarado fija además dónde acaba el
+       día: una página cuyo primer registro caería en `pagina * page_size >=
+       total_elements` queda fuera.
     2. **La última observación de cada página** de ese recorte, con
        `DISTINCT ON`: L0 es append-only y sumarlas todas cuenta de más.
     3. **Cuadrar contra `total_elements`**, no publicar la suma. Si no cuadra,
-       `CoberturaIrreconciliable`.
+       `CoberturaIrreconciliable`. El total del recorte es el de la observación
+       más nueva por construcción: está en el recorte y es la última fila de su
+       propia página, y las páginas del recorte tienen que declarar todas el
+       mismo. Antes de nada, esa observación tiene que caber en su propio
+       final (`pagina * page_size < total_elements`): una página más allá de
+       lo que ella misma declara es una contradicción de la fuente, y se
+       rechaza aunque el recorte, ignorándola, cuadrase por coincidencia.
+    4. **Ninguna página del recorte es anterior al último cambio de total de
+       la ventana** (`_ULTIMO_CAMBIO_DE_TOTAL`, de cualquier `page_size`): un
+       recorrido que cambia el total re-observa cada página que alcanza
+       (`guardar_pagina`), así que una página más vieja que ese cambio no la
+       alcanzó el recorrido que fijó el total vigente, aunque declare el mismo
+       total. Es lo que deja un día que encoge, pierde una página, vuelve a
+       crecer y se corta tras la página 0: la 1, de antes del encogimiento,
+       cuadraría con registros que ya no son los del día (diseño B6 §2.1, la
+       revisión de puerta, N-2). Re-paginar lo cura.
 
     `con_contenido` decide qué `SELECT` se ejecuta y **de qué tipo son las
     filas**: no hay ninguna fila con `contenido=None` circulando. Por defecto no
@@ -651,11 +768,18 @@ def _recorte_vigente(
     Por qué vive en un solo sitio: dos copias de la regla podrían divergir, y la
     que divergiera sería la que devuelve el contenido. Qué hacer con `None` no
     es común a los dos llamantes --"no se ha ingerido" y "no tiene registros"
-    son distintas-- así que se deja a cada uno."""
+    son distintas-- así que se deja a cada uno.
+
+    Por qué el recorte acaba donde acaba el día: un día que encoge perdiendo
+    una página entera deja su observación vieja declarando el total anterior, y
+    sin este corte convivirían dos totales para siempre. La observación no se
+    marca ni se borra, L0 es historia: el recorte, simplemente, no la lee
+    (diseño B6 §2.1). Un recorrido interrumpido dentro del nuevo rango sigue sin
+    cuadrar, que es lo que debe."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
-                "SELECT page_size FROM {t} "
+                "SELECT page_size, total_elements, pagina FROM {t} "
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                 "ORDER BY fetched_at DESC, id DESC LIMIT 1"
             ).format(t=sql.Identifier(TABLA)),
@@ -664,7 +788,27 @@ def _recorte_vigente(
         fila = cur.fetchone()
         if fila is None:
             return None
-        (page_size,) = fila
+        page_size, total_declarado, pagina_nueva = fila
+        # La observación más nueva tiene que caber en su propio final. Se mira
+        # aquí y no a través del recorte: una página más allá de lo que ella
+        # declara se contradice aunque otra más vieja declare el mismo total y
+        # la ventana cuadrase por coincidencia (diseño B6 §2.1).
+        if pagina_nueva * page_size >= total_declarado:
+            raise CoberturaIrreconciliable(
+                f"la ventana {ventana!r} a pageSize={page_size}: su "
+                f"observación más nueva es la página {pagina_nueva} y declara "
+                f"un total de {total_declarado}, así que empieza en el "
+                f"registro {pagina_nueva * page_size}, más allá de su propio "
+                f"final: la fuente se contradice y no hay una cobertura que "
+                f"declarar"
+            )
+        cur.execute(
+            sql.SQL(_ULTIMO_CAMBIO_DE_TOTAL).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana, total_declarado),
+        )
+        cambio_fila = cur.fetchone()
+        assert cambio_fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        ultimo_cambio = cambio_fila[0]
 
         if con_contenido:
             fila_cls: type[_FilaVigenteConContenido] | type[_FilaVigenteSinContenido] = (
@@ -682,22 +826,23 @@ def _recorte_vigente(
                 "SELECT DISTINCT ON (pagina) {columnas} "
                 "FROM {t} "
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
-                "AND page_size = %s "
+                "AND page_size = %s AND pagina * page_size < %s "
                 "ORDER BY pagina, fetched_at DESC, id DESC"
             ).format(t=sql.Identifier(TABLA), columnas=columnas),
-            (fuente, endpoint, ventana, page_size),
+            (fuente, endpoint, ventana, page_size, total_declarado),
         )
         filas = [fila_cls(*f) for f in cur.fetchall()]
 
     if not filas:
-        # No debería ser alcanzable, pero se comprueba igual: un `min()` sobre
-        # una lista vacía degradaría a `ValueError`, fuera de `ErrorIngesta`,
-        # y se llevaría el barrido entero en vez de anotar un día.
+        # Protege `min()`: la guarda de arriba garantiza que la observación más
+        # nueva está en el recorte, pero sobre una lista vacía `min()` lanzaría
+        # `ValueError`, fuera de `ErrorIngesta`, y se llevaría el barrido entero
+        # en vez de anotar un día.
         raise CoberturaIrreconciliable(
             f"la ventana {ventana!r} a pageSize={page_size} no tiene "
             f"ninguna fila vigente: no debería ser alcanzable, porque la "
-            f"observación que fijó ese page_size tendría que aparecer "
-            f"también en este recorte"
+            f"observación más nueva tendría que aparecer también en este "
+            f"recorte"
         )
 
     total_min = min(f.total_elements for f in filas)
@@ -711,6 +856,18 @@ def _recorte_vigente(
             f"declarar"
         )
 
+    if ultimo_cambio is not None:
+        vieja = next((f for f in filas if f.fetched_at < ultimo_cambio), None)
+        if vieja is not None:
+            raise CoberturaIrreconciliable(
+                f"la página {vieja.pagina} de la ventana {ventana!r} a "
+                f"pageSize={page_size} es de {vieja.fetched_at}, anterior al "
+                f"último cambio de total de la ventana ({ultimo_cambio}): el "
+                f"recorrido que fijó el total vigente de {total_min} no la "
+                f"alcanzó, y lo que guarda puede ser de antes. No hay una "
+                f"cobertura que declarar: re-paginar el día la vuelve a leer"
+            )
+
     registros = sum(f.registros for f in filas)
     descartados = sum(f.registros_descartados for f in filas)
     recibidos = registros + descartados
@@ -720,9 +877,8 @@ def _recorte_vigente(
             f"{recibidos} registros en sus {len(filas)} páginas vigentes "
             f"({registros} organizaciones + {descartados} personas "
             f"físicas) frente a los {total_max} que declara la fuente: no "
-            f"cuadra, así que no se publica ninguna cobertura. Un día que "
-            f"encoge deja observaciones de páginas que ya no existen; "
-            f"re-paginarlo es de la unidad 3"
+            f"cuadra, así que no se publica ninguna cobertura. Es lo que "
+            f"deja un recorrido interrumpido: re-paginar el día lo completa"
         )
 
     return _RecorteVigente(
@@ -873,3 +1029,127 @@ def leer_ventana(
             f"almacenado (ver `ContenidoAlterado`)"
         )
     return registros
+
+
+class Declaracion(NamedTuple):
+    """Lo que la fuente declaró para una ventana y cuándo se vio por última
+    vez: el `total_elements` del recorte, el `fetched_at` más nuevo de sus
+    páginas y el total que declaraba la observación anterior. Ver
+    `declaracion_vigente`.
+
+    `total_anterior` es el `total_elements` de una sola observación de esta
+    misma ventana: la más nueva de las que se hicieron antes que la página más
+    vieja del recorte. `None` si no hay ninguna.
+
+    Por qué las tres cifras juntas: la proyección confirma una merma cuando una
+    observación completa declara el total del recorte al menos
+    `ESPERA_PARA_CONFIRMAR` después de `observada_en`, y su cota parte del recorte
+    que leyó la última proyección (`db/mermas.py`). `total_anterior` es el ancla
+    de reserva de una ventana que ninguna proyección ha anotado todavía (diseño B6
+    §2.2)."""
+
+    total_elements: int
+    observada_en: datetime
+    total_anterior: int | None
+
+
+def declaracion_vigente(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> Declaracion | None:
+    """El total que declara el recorte vigente de una ventana y el instante de
+    su página más nueva; `None` si la ventana no tiene ninguna observación.
+
+    Lanza `CoberturaIrreconciliable` si el recorte no cuadra, igual que
+    `cobertura` y `leer_ventana`: una ventana que no cuadra no declara nada.
+    No trae `contenido`.
+
+    `total_anterior` es el `total_elements` de la observación más nueva de la
+    ventana (misma fuente y endpoint, cualquier `page_size`) cuyo `fetched_at`
+    es anterior al de la página más vieja del recorte; `None` si no hay
+    ninguna. Un recorrido que mueve el total escribe todas las páginas que
+    alcanza (`guardar_pagina`, que también re-observa la que vuelve idéntica tras
+    un cambio de total) y el recorte se niega si alguna es anterior a ese cambio
+    (diseño B6 §2.1, la revisión de puerta, N-2), así que lo anterior a la más
+    vieja del recorte es el estado que ese recorrido sustituyó. Tras encoger y
+    volver a crecer, `total_anterior` es el del día pequeño, menor que el del
+    recorte: no hay merma que confirmar, que es lo cierto para un día que volvió
+    a crecer.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué el máximo de `fetched_at` y no el de la página 0: el instante que
+    importa es cuándo se vio por última vez la ventana entera, y un recorrido
+    escribe sus páginas una a una (diseño B6 §2.1). Y por qué `total_anterior`
+    vive aquí: es una pregunta sobre L0 y esta capa no conoce el libro de
+    conteos; la regla que lo usa es de la proyección (diseño B6 §2.2)."""
+    recorte = _recorte_vigente(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
+    if recorte is None:
+        return None
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT total_elements FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "AND fetched_at < %s "
+                "ORDER BY fetched_at DESC, id DESC LIMIT 1"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana, min(f.fetched_at for f in recorte.filas)),
+        )
+        anterior = cur.fetchone()
+    return Declaracion(
+        recorte.total_elements,
+        max(f.fetched_at for f in recorte.filas),
+        None if anterior is None else anterior[0],
+    )
+
+
+def observaciones_de(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    ids: Collection[int],
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> dict[int, datetime] | None:
+    """Para cada uno de `ids` que está en el recorte cuadrado de la ventana, el
+    `fetched_at` de la página que lo guarda. Un `id` que no está, no aparece.
+
+    `None` si la ventana no tiene observaciones o su recorte no cuadra: L0 no
+    puede decir, para ese día, qué copia es más nueva. Lee **una sola ventana**:
+    quien compare dos días llama una vez por cada uno. Si un `id` está en dos
+    páginas del recorte gana la posterior, que se recorre después. Un registro sin
+    `id` lanza `KeyError`: no puede darse en las concesiones, que siempre lo
+    traen, y callarlo escondería un L0 que no es el que se cree.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué `None` y no la excepción ni un diccionario vacío: quien pregunta
+    tiene que distinguir "este día no guarda la concesión" de "este día no se
+    puede leer". En el segundo caso la proyección no escribe la ventana que
+    pregunta (`DiaAjenoIlegible`, diseño B6 §2.4). Y por qué sólo el recorte: una página vieja más allá del final no
+    sostiene nada, así que sus `id` no cuentan (diseño B6 §2.1)."""
+    try:
+        recorte = _recorte_vigente(
+            conn,
+            ventana=ventana,
+            fuente=fuente,
+            endpoint=endpoint,
+            con_contenido=True,
+        )
+    except CoberturaIrreconciliable:
+        return None
+    if recorte is None:
+        return None
+
+    buscados = set(ids)
+    vistas: dict[int, datetime] = {}
+    for fila in recorte.filas:
+        assert isinstance(fila, _FilaVigenteConContenido)  # lo pedido con `con_contenido=True`
+        for registro in json.loads(fila.contenido):
+            if registro["id"] in buscados:
+                vistas[registro["id"]] = fila.fetched_at
+    return vistas

@@ -28,6 +28,8 @@ from boe_agent.db.conteos import (
     ACCION_VACIA,
     ObservacionIncoherente,
     registrar_observacion,
+    TotalObservado,
+    totales_desde,
     ultima_observacion,
     reparto_del_rango,
     ventanas_no_verificadas_desde,
@@ -554,6 +556,60 @@ class TestUltimaObservacion:
         # y la del SELECT de arriba son la misma transacción salvo que se
         # haga un commit de por medio, así que tienen que coincidir.
         assert fila["observado_en"] == antes
+
+
+@pytest.mark.db
+class TestTotalesDesde:
+    """`totales_desde` (diseño B6 §2.2): lo que el libro vio de una ventana
+    después de un instante, en bruto, para que el conductor decida si una merma
+    está confirmada."""
+
+    VENTANA = "2026-09-03"
+
+    def _t(self, hora: int) -> datetime:
+        return datetime(2026, 9, 4, hora, 0, tzinfo=timezone.utc)
+
+    def test_devuelve_las_posteriores_en_orden_con_su_accion_y_la_fallida_como_none(
+        self, conn
+    ):
+        registrar_observacion(
+            conn, ventana=self.VENTANA, accion=ACCION_INGERIDA,
+            total_elements=10, observado_en=self._t(1),
+        )
+        # Escritas a propósito fuera de orden: el orden es el de `observado_en`,
+        # no el de inserción.
+        registrar_observacion(
+            conn, ventana=self.VENTANA, accion=ACCION_SIN_CAMBIOS,
+            total_elements=1, observado_en=self._t(9),
+        )
+        registrar_observacion(
+            conn, ventana=self.VENTANA, accion=ACCION_FALLO,
+            error="WAF", observado_en=self._t(5),
+        )
+        conn.commit()
+
+        assert totales_desde(conn, ventana=self.VENTANA, desde=self._t(1)) == [
+            TotalObservado(self._t(5), None, ACCION_FALLO),
+            TotalObservado(self._t(9), 1, ACCION_SIN_CAMBIOS),
+        ]
+
+    def test_una_fila_justo_en_desde_no_entra(self, conn):
+        registrar_observacion(
+            conn, ventana=self.VENTANA, accion=ACCION_INGERIDA,
+            total_elements=10, observado_en=self._t(1),
+        )
+        conn.commit()
+
+        assert totales_desde(conn, ventana=self.VENTANA, desde=self._t(1)) == []
+
+    def test_no_devuelve_las_de_otra_ventana(self, conn):
+        registrar_observacion(
+            conn, ventana="2026-09-04", accion=ACCION_SIN_CAMBIOS,
+            total_elements=7, observado_en=self._t(9),
+        )
+        conn.commit()
+
+        assert totales_desde(conn, ventana=self.VENTANA, desde=self._t(1)) == []
 
 
 @pytest.mark.db

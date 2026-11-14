@@ -2148,6 +2148,183 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 103. B6 with RV-3: the day that shrinks and the grant seen under two days. Built 2026-11-14, branch `claude/b6` (cut from `main` `11e951f`)
+
+The owner ordered T1, T2, T3, then this unit. T3 waits on O-11 and O-12, so B6 was built first. Nothing in it
+depends on T3 ([design](docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md),
+[plan](docs/superpowers/plans/2026-11-14-unidad-b6.md)). It closes B6, RV-3 and R-2, and adds two migrations,
+`0043` and `0044`, which are not applied anywhere.
+
+What was measured first, read-only on 5433. No day is stuck: the queue holds 678 `hecho` days per source and no
+`dead_letter`, the ledger has 721 rows with no `fallo` among them, and all 673 BDNS windows reconcile. Three days
+have shrunk before, each by one record (2025-01-22, 2025-01-28 and 2025-01-31, on 2026-09-23), and the code handled
+them. 32 grants have versions under two award dates. 31 of them sit in the current L0 cuts of two days, spread over
+27 windows. In every case the copy under the later date was fetched later and is the one L1 holds. Those 27 windows
+are exactly the 27 of `ventanas de L0 sin reflejo en L1` (27/673). Expanding every current cut's JSON to ids took
+12.5 s.
+
+What the unit does, by shape (design §1.1 and §2):
+
+- A day that loses a whole page reconciles. `_recorte_vigente` keeps only the pages that start before the newest
+  observation's declared total (`pagina * page_size < total_elements`), and it refuses a newest observation that
+  lies beyond its own end. The stale page stays in L0 as history. It also refuses a page observed before the
+  window's last total change: the walk that set the current total never reached that page. So that re-paging
+  cures it, `guardar_pagina` now re-observes such a page as `redeclarada` even when its content is identical.
+- A shrink past a fifth of a window (`VentanaMenguada`), or to an empty batch (`LoteVacio`), is applied once it is
+  confirmed, all or nothing, within a bound.
+  - The anchor is the total of the last cut a committed projection read. It is stored in `recorte_proyectado`
+    (`0044`, `db/mermas.py`), one row per changed cut. A window with no row yet falls back to the previous L0 total.
+  - The shrink is confirmed when the anchor is above the cut's total `T` and a complete ledger observation declares
+    `T` at least 12 h after the cut's newest page. Complete means `sin_cambios`, `repaginada` or `ingerida`
+    (`conteos.ACCIONES_COMPLETAS`). A `fallo` row cannot confirm. The newest ledger row with a total, whatever
+    its `accion`, must also declare `T`: a later probe that saw another total is the source's last word.
+  - The bound `lapidas_consentidas` is then the anchor minus `T`, and 0 otherwise.
+  - A day within 120 days confirms at the next daily run. An older one waits for the weekly deep re-sweep, up to a
+    week, and is listed in `sin_proyectar` meanwhile.
+- What the rule refuses, a person accepts for one day with `proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo"`
+  (`[writes]`, recorded in `merma_aceptada`).
+  - At the cut's total, the acceptance lifts the bound for one projection and is spent by it.
+  - At 0, the day projects empty whatever L0 holds. A 0 is accepted only after the ledger shows the source answered
+    0, and it expires once a complete observation with records is newer than it. The pipeline then projects
+    the day even if its L0 did not move (`mermas.ventanas_con_cero_caducado`).
+  - An acceptance is refused when a newer ledger total contradicts it.
+  - After an accepted 0, the sweep records the probe of 0 as `vacia`, so `cola reabrir` clears the dead letter.
+- RV-3: a grant under two days is held by its newer L0 copy.
+  - `guardar_concesiones` takes each record's provenance (`procedencia_por_id`: `source_url` and `fetched_at`).
+  - The older copy counts as `desplazada`, writes nothing, and its pending quarantine row closes as substituted.
+  - When the other day's cut cannot be read, the window raises `DiaAjenoIlegible` before writing and waits in
+    `sin_proyectar`.
+  - `ResultadoVentana`, the `resumen`, both projection events and the window's line carry `desplazadas`, and
+    `reprocesar_cuarentena` counts the displaced rows apart.
+- R-2: `0043` re-creates `v_cobertura` from `0040`'s body with one materialized CTE, `recorte_l0`, that applies the
+  code's cut. Its three L0 branches read it, and a window whose cut does not reconcile counts as unreflected.
+
+Checked on a throwaway clone (`pgvector/pgvector:pg16` on 127.0.0.1:55443, restored from `boe_demo.dump`, which holds
+5433's data). It was used twice and removed after each use.
+
+- Under `0043`, all 1,314 rows of `v_cobertura` were equal before and after, except the population text of the
+  reflection figure, which stays 27/673.
+- The grants coverage read with JIT off took 5.07, 4.98 and 5.05 s, against 5.65, 4.67 and 5.20 s for `0040`'s
+  body on the same clone.
+- With the final rule, `proyeccion 2025-01-08 2025-01-08` applied `0042`, `0043` and `0044`. It printed 3,142
+  `sin_cambios` and 1 `desplazadas`, and it wrote one anchor row.
+- `proyeccion 2025-01-01 2026-11-09` read 678 windows and 1,484,801 records: 1,484,062 `sin_cambios`, 31
+  `desplazadas` and 708 `cuarentenados`. `concesion` kept its 1,484,128 versions, and the run wrote 673 anchor
+  rows. A second run wrote none.
+- `--aceptar-merma 2026-10-11 0` buried that day's one grant, and a reprojection after it wrote nothing.
+  `--aceptar-merma 2026-10-12 5` was refused (the cut declares 50), and the command exited 1.
+
+Before this unit the same range wrote two false `corregida` per re-dated grant, as read from the code. No test fixed
+that old behaviour.
+
+Decisions and the owner's questions. The design's §4 holds DB6-1 to DB6-13, each with the alternative it rejects.
+The owner asked for the most logical answer to each open question so the loop would not wait. The ten answers are
+B6-Q1 to B6-Q10 in `pendientes.md` §3, each a default the owner can overturn before anything runs on 5433:
+
+- Q1, Q4, Q6 and Q8 were rewritten in the rework;
+- Q7, Q9 and Q10 are new.
+
+How it was built. One implementer and one reviewer per code task.
+
+- Sonnet at `high` built tasks 1 to 4 and the acceptance task.
+- Opus at `medium` built the anchored rule, because three Sonnet rounds had left holes in it.
+- Sonnet at `medium` or `high` reviewed the tasks. Opus reviewed the branch twice: at `medium` for the final review
+  and its re-review, and at `high` adversarially after the rework.
+- The lead wrote the documents and some of the fixes.
+- Every new test had one `tests/apoyo/mutar.py` check, and every check caught its mutation (exit 0), with three
+  exceptions:
+  - two mutations were equivalent and were replaced by ones that were caught;
+  - one, of the "equal totals" branch in task 2, survived its conductor test; a pure test catches that case.
+
+What each review found, and what changed:
+
+- Task 1: the empty-cut branch had no test, and a newest page beyond its own end could make the cut reconcile by
+  coincidence. Both are fixed: the branch has a test, and the newest page has a guard of its own.
+- Task 2: the first rule confirmed any stable window. The task had also dropped a `@pytest.mark.db` and left the
+  empty-cut path untested.
+- Task 3: a displaced coordinate counted as written, so its quarantine row would have closed as admitted.
+- Task 4: nothing to fix.
+- The final review: a yes-or-no confirmation left one-record shrinks unguarded, so it became a bound. Its re-review
+  found the bound from the previous total left two-step shrinks stuck for good, and the bound moved to the biggest
+  total ever declared.
+- The lead's review at `d6ffce3` (two reports): the rule anchored on L0's history still had holes, and the
+  coordinator asked for a different anchor rather than another patch. Item by item:
+  - one failed walk's ledger row blocked confirmation for good: fixed, since only complete observations count;
+  - 10, 3, 5 was never confirmed: fixed by the stored anchor, giving 5;
+  - the biggest-total bound allowed 110 for a shrink of 10, and kept both guards off after an applied shrink: fixed by
+    the stored anchor, which gives 10, and 0 after an applied shrink;
+  - "waits for a person" had no way out: fixed with `--aceptar-merma`;
+  - an unreadable other day let the older copy win (correctness S-4): fixed, the window now waits;
+  - `AGENTS.md` and DB6-10 had stale wording and did not say the exception is BDNS only (spec S3): fixed, one clause
+    that points to `06-validation.md`;
+  - "one run later" was wrong for days older than 120 days (S4): fixed in `04-sync.md`, `estado-actual.md` and here;
+  - the reprocess counted a closed displaced row as still in quarantine (S5): fixed;
+  - two maps with two guards (T1): fixed, one provenance mapping;
+  - nits fixed: `_Vigente` is a NamedTuple (T3); the check is renamed `_verificar_merma_no_cubierta` (T7); the storage
+    messages state only the bound (T2); the "not X but Y" sentences are gone (T8); the `total_anterior` docstring
+    (N-1); a comment on the empty-batch guard (N-3); `_proyectar_sin_transaccion` returns a NamedTuple (T6); the
+    design's convergence caveat (S6); the guard Task 1 added (S7); the stale opener in `04-sync.md` and the "both" row
+    in `06-validation.md` (S8); `0043`'s header on what the discard branches sum (S9); its line comments now cite
+    `0040` (S10).
+- The adversarial review after the rework (Opus at `high`) could not get a window stuck for good. It buried a grant
+  BDNS kept in three ways, all fixed with their scenarios as tests that failed first:
+  - an accepted 0 never expired when BDNS came back with the same total; it now expires;
+  - a 0 could be accepted on a day the source never declared empty; it is now refused;
+  - a grant was lost when the other day was unreadable and later tombstoned; the window now waits
+    (`DiaAjenoIlegible`).
+
+  It also found that an acceptance could contradict a newer ledger total; that is now refused. And it found that
+  windows with no anchor row repeat the 10, 3, 5 hole; the runbook now runs one full projection after the migrations
+  to anchor every window. Before the review, the lead made an acceptance of the cut's total single-use and refused a
+  cut that is already the anchor.
+
+Two implementers were stopped by the harness before committing review fixes. The lead finished and committed both
+rounds from the work they left in the tree (`ee8a4e4`, `f693cfe`).
+
+What stays, with the reason:
+
+- The bound counts natural persons with organisations, because the ledger and L0 declare totals that include them
+  (B6-Q10; the exact alternative rebuilds the anchor's cut from L0 and is the owner's call).
+- When the old day of a re-dated grant is re-swept and projected first, its tombstone stays and the new day writes
+  `nueva`, a true record of what each window said (B6-Q3, DB6-7).
+- A grant whose newer copy is withdrawn while a stale copy waits in an unswept day can come back as `nueva` from a
+  hand projection of that day, because the pipeline never projects a day whose L0 did not move (design §2.4).
+- A window with no anchor row keeps the fallback anchor until its first projection (DB6-11). The fallback can be
+  wider than what L1 reflects when a walk at a bigger total was never projected, so a second fault could bury within
+  it (the gate review's N-1). It stays because the runbook's full projection right after the migrations anchors
+  every window, and that step is now marked not to be skipped.
+- `reanudacion_almacenada` still requires one total over every page of a `page_size`, so a shrunk day that is also
+  interrupted walks again from page 0. That costs requests and is safe.
+- `barrido._ACCIONES_QUE_AFIRMAN_COBERTURA` lists the same three actions as `conteos.ACCIONES_COMPLETAS`, but for a
+  different question: what `completitud_del_rango` believes.
+- `declaracion_vigente` reads the cut a second time after `leer_ventana`, without `contenido`, which is cheap (T4).
+- The 27 windows read as unreflected until their days are re-swept.
+- Not measured: what BDNS serves when a day loses a whole page of grants. A live re-sweep of such a day would measure
+  it.
+
+A last scoped review of the adversarial fixes found nothing to fix before merge. It led to a sentence in
+`aceptacion_vigente`'s docstring (a `fallo` with a total does not expire an accepted 0) and a runbook note on
+`DiaAjenoIlegible`. Its three test-gap nits stay, because each piece they combine has its own test. The first is a row at the exact
+boundary instant; the mutations of the strict `>` bounds were caught. The second is one readable and one unreadable
+day in a batch; one test has several unreadable days, and another a readable day left unaffected. The third is a
+`vacia` row between an accepted 0 and a complete row; one test shows that `vacia` does not expire the 0, and another
+that a complete row does.
+
+The lead's gate review of `c7ea1b6` confirmed every earlier should-fix and asked for two more before merge, plus
+three nits. Its scenarios are now repo tests, and each was seen to fail by reverting its fix with `mutar`:
+- SF-1: a confirmation still counted after a newer probe had contradicted it (L1 10, cut 4, `sin_cambios(4)` at
+  +13 h, then `fallo(10)` at +20 h gave 6 tombstones). Fixed: the newest ledger row with a total must declare `T`.
+- SF-2: an accepted 0 that expired when BDNS came back with the same total was never projected again by the pipeline,
+  since its L0 had not moved. Fixed: `proyectar_fuente` also takes `FuenteDeCorrida.ventanas_por_reproyectar`, which
+  for BDNS lists the windows whose newest anchor is an expired 0.
+- N-1: the fallback anchor's safety gap. It stays, with the runbook step marked not to be skipped (above).
+- N-2: a partial regrow back to the old total brought withdrawn grants back through a pre-shrink page. Fixed in the
+  cut, in `guardar_pagina` and in `0043`'s `recorte_l0` (above). On 5433, read-only, no window has a cut page older
+  than its last total change: 9 windows have changed total, and none is affected.
+- N-3: design §7 said "one run after" the shrink; it now says when the shrink is confirmed.
+
+The full offline suite on the final tree (`uv run pytest -n auto`): 5,798 passed and 133 warnings in 127 s.
+
 ## 102. T2c: the web sees the runs, with a freshness line and a reload when the copy changes. Built 2026-11-14, branch `claude/t2c` (cut from `main` `345d66b`)
 
 T2c is the last of the three units the owner split T2 into

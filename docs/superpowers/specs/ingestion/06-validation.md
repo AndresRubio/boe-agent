@@ -29,7 +29,7 @@ Violation means **quarantine**, never best-effort admission.
 | per-entity totals reconcile against `grandesbeneficiarios` **by `ayuda_equivalente`, and the comparison publishes its coverage with a denominator** | BDNS |
 | `advertencia` field present on paged responses | BDNS |
 | **a failed count is never folded into a sum**; it is an explicit error state, not a zero | both |
-| **a suspiciously empty result is an error state, not data**; an empty batch is never applied | both |
+| **a suspiciously empty result is an error state, not data**; an empty batch is never applied | both (BDNS grants have one exception since 2026-11-14, unit B6: see the note under *Guard at both layers*) |
 | `finalidad` coverage on ingested concesiones is 100% | BDNS |
 
 ## Differential filter tests in CI
@@ -116,6 +116,25 @@ fail silently.**
 Guard at both layers: the source rejects an empty array from an endpoint that
 is never legitimately empty, and the loader refuses an empty batch before
 touching the database.
+
+*Note, 2026-11-14 (unit B6, design §2.2 and §2.3).* The refusal has one exception,
+for the projection of BDNS grants only; the BOE's guards are unchanged. A BDNS day
+whose batch came out empty, or whose tombstones would close more than a fifth of what
+L1 holds, is applied in two cases, all or nothing:
+
+- the shrink is confirmed. The total L1 was last projected against (the anchor, in
+  `recorte_proyectado`) is bigger than the cut's total, and a complete observation of
+  the ledger (`sin_cambios`, `repaginada` or `ingerida`) at least 12 h after the cut's
+  newest page declares the cut's total. Then at most `anchor - total` tombstones are
+  written. A `fallo` row neither confirms nor blocks;
+- a person who checked the source accepted it with
+  `proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo"`, at the cut's total (used
+  once, and refused if a newer ledger total contradicts it) or at 0. A 0 is accepted
+  only after the ledger shows the source answered 0, and it expires once a complete
+  observation with records is newer than it.
+
+Without either, the batch is still refused. A day the source declares at
+`totalElements: 0` is never applied automatically.
 
 ## Provenance must reproduce the fetch
 

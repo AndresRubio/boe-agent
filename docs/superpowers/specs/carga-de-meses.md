@@ -86,6 +86,27 @@ SELECT ventana, invariante, detalle, count(*) FROM cuarentena
 WHERE resuelta_en IS NULL GROUP BY 1, 2, 3 ORDER BY 1;
 ```
 
+Since unit B6 the line of each window also counts `desplazadas`: copies of a re-dated grant
+that a newer L0 observation under another day already speaks for, which write nothing. A
+`fallo` with `VentanaMenguada` or `LoteVacio` is a day that shrank and is not confirmed yet.
+Under the pipeline the day projects by itself once a complete observation at least 12 h after
+the walk finds the same smaller total: the next daily run for a day within 120 days, the weekly
+deep re-sweep for an older one. By hand, rerun `proyeccion` for that day after the next probe.
+The confirmation lets the tombstones through, all or none, only when they are no more than the
+records the source dropped since L1 was last projected, so a shrink that comes with additions,
+or a parser fault burying more, stays refused. A person who checked the source accepts it for
+one day with `proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo"`: `TOTAL` is the cut's total,
+or 0 for a day the source now declares empty (refused unless the ledger shows the source answered 0). After accepting a 0, `cola reabrir bdns AAAA-MM-DD
+AAAA-MM-DD` clears the day's dead letter (`2026-11-14-unidad-b6-dia-menguante-design.md` §2.2,
+§2.3).
+
+A `fallo` with `DiaAjenoIlegible` is a day holding a copy of a grant whose current version is
+dated another day that L0 cannot read now (its cut does not reconcile, or it has no page). The
+day waits and L1 is not touched. It clears by itself once that other day is re-swept to a cut
+that reconciles; if that day is stuck itself, re-sweep it (`cola reabrir` or `cola rebarrer
+bdns` for that day, `[live]`), then project both. The `proyeccion` line names the other days
+(design §2.4).
+
 Done when the summary shows 0 `fallos` and every quarantined row has a known cause. In §76 the
 89 rows were all `valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9 in
 `pendientes.md`. §78 added 488 of the same case and §81 129. A new cause goes into `pendientes.md` before step 4.
@@ -262,6 +283,50 @@ days of the range and queues the missing ones; `cola procesar` then re-probes ea
 re-pages BDNS only where the day's count moved. To ask BOE again for announcements already
 stored, `barrido_boe --re-observar $DESDE $HASTA` (outside the queue). Then steps 3 to 7, and
 8 to 11 if the figures moved.
+
+## Applying `0042`, `0043` and `0044` (the owner's step)
+
+Three migrations are merged and not applied on 5433:
+
+- `0042`, the runs table (T2);
+- `0043`, `v_cobertura` over the same L0 cut as the code (unit B6);
+- `0044`, the last projected cut of each window (`recorte_proyectado`) and a person's acceptances
+  (`merma_aceptada`) (unit B6).
+
+The first writing command applies all three, in order, and freezes them. Take a backup first
+(step 1). The command that shows the B6 change is a hand projection of one of the 27 days that
+hold a stale copy of a re-dated grant:
+
+```bash
+proyeccion 2025-01-08 2025-01-08
+```
+
+On a clone of 5433's data (2026-11-14) it applied the three migrations and printed `3142
+sin_cambios` and `1 desplazadas`, with no other count above zero. It wrote one row to
+`recorte_proyectado`, the cut it read, and nothing to `concesion`.
+
+Over every loaded day, `proyeccion 2025-01-01 2026-11-09` printed 678 windows, 1,484,062
+`sin_cambios`, 31 `desplazadas` and 708 `cuarentenados`. `concesion` kept its 1,484,128 versions.
+The run wrote one `recorte_proyectado` row for each of the 673 windows L0 holds, once: a second
+run wrote none. Before unit B6 the same projection wrote two false `corregida` per re-dated grant.
+
+**Do not skip this step.** Run that full projection once, right after the migrations:
+
+```bash
+proyeccion 2025-01-01 $AYER
+```
+
+It writes nothing to L1 where L0 did not move, and it records each window's anchor. Without it,
+a window the pipeline never touched meets its first shrink with no anchor and falls back to the
+previous L0 total. A shrink that partly recovers before it is confirmed then waits for a person,
+and an unprojected walk at a bigger total widens the bound past what L1 reflects, room a second
+fault could bury in (design §2.2, DB6-11).
+
+After the migrations, `v_cobertura` gives the same rows as before except the population text of
+`ventanas de L0 sin reflejo en L1`, which still reads 27/673. Those 27 are the days with a stale
+copy. They clear when the pipeline's weekly deep re-sweep, or `cola rebarrer bdns` over them
+(`[live]`), re-pages them. Then move the three lines into `CONGELADAS` in
+`tests/db/test_migraciones_congeladas.py`.
 
 ## Gotchas
 

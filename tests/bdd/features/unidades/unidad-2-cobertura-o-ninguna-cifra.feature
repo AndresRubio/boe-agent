@@ -42,8 +42,11 @@ Feature: Coverage is reconciled, or no figure is published
     Then it refuses as irreconcilable, distinguishing 'not ingested' from 'having no registros'
 
   @db
+  # Since B6 a day that shrinks and finishes its walk reconciles: the page that
+  # lies beyond the new end is outside the cut. What still has two states is a
+  # walk cut short inside the new range (design B6 section 2.1).
   Scenario: Pages declaring different totals are two states of the source, not one coverage
-    Given the day 2026-09-03 was ingested whole in pages of 200 and then re-ingested after shrinking to 380 records
+    Given the day 2026-09-03 was ingested whole in pages of 200 and then re-ingested after shrinking to 380 records with the walk blocked by the WAF on its second page
     When the coverage of that ventana is asked for
     Then it refuses as irreconcilable, naming both declared totals, 600 and 380
 

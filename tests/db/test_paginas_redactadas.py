@@ -12,6 +12,7 @@ Ver docs/superpowers/specs/ingestion/07-layers.md y 05-scope-rules.md.
 
 import hashlib
 import json
+from datetime import datetime
 
 import httpx
 import psycopg
@@ -30,8 +31,10 @@ from boe_agent.db.paginas_redactadas import (
     PersonaFisicaEnL0,
     RegistroL0,
     cobertura,
+    declaracion_vigente,
     guardar_pagina,
     leer_ventana,
+    observaciones_de,
     serializar_canonico,
 )
 from boe_agent.dominio.errores import ErrorIngesta
@@ -1084,18 +1087,18 @@ class TestLeerVentana:
         assert all(r.page_size == paginas_redactadas.PAGE_SIZE_POR_DEFECTO for r in registros)
         assert all(r.page_size != 200 for r in registros)
 
-    def test_una_ventana_con_una_pagina_fantasma_no_cuadra_lanza(self, conn):
-        """Reproducción de `TestCoberturaReconcilia`: el día encoge de 600
-        a 380 sin perder ninguna página observada -- la página 2 vieja se
-        queda declarando 600 en disco. `leer_ventana` no puede devolver
-        una lista corta con aplomo: se niega, igual que `cobertura`.
+    def test_una_ventana_con_una_pagina_vieja_mas_alla_del_final_se_lee_entera(self, conn):
+        """El día encoge de 600 a 380 y la página 2 vieja se queda declarando
+        600 en disco: `leer_ventana` la deja fuera del recorte y devuelve
+        sólo los registros de las páginas 0 y 1.
 
-        Esto ejercita el paso 2 de la reconciliación
-        (`total_min != total_max`, "totalElements distintos"), **no** el
-        paso 3 que nombra el test 4 del brief ("las páginas no suman
-        total_elements") -- son dos guardas distintas dentro de
-        `_recorte_vigente` y las dos hacen falta cubrirlas; la de la suma
-        la ejercita el test siguiente."""
+        Por qué: hasta B6 este escenario lanzaba `totalElements distintos`;
+        desde que el recorte acaba en el final que declara la observación más
+        nueva (diseño B6 §2.1) la página 2 queda fuera por aritmética y la
+        ventana cuadra. Lo que sigue sin cuadrar, un recorrido interrumpido
+        dentro del nuevo rango, lo cubre el test de `cobertura` homólogo.
+        La comprobación de la suma contra el total la ejercita el test
+        siguiente."""
         with cliente_con(servidor_concesiones.servidor()) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
 
@@ -1103,8 +1106,11 @@ class TestLeerVentana:
         with cliente_con(servidor_concesiones.servidor(encogido)) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
 
-        with pytest.raises(CoberturaIrreconciliable, match="totalElements distintos"):
-            leer_ventana(conn, ventana=VENTANA)
+        registros = leer_ventana(conn, ventana=VENTANA)
+
+        assert {r.pagina for r in registros} == {0, 1}
+        organizaciones = [r for r in encogido if not r["beneficiario"].startswith("*")]
+        assert [r.registro["id"] for r in registros] == [r["id"] for r in organizaciones]
 
     def test_una_ventana_cuya_suma_no_alcanza_el_total_lanza(self, conn):
         """El test 4 del brief en su forma mínima, y la que de verdad
@@ -1120,7 +1126,8 @@ class TestLeerVentana:
         lectura es la única que lo detecta.
 
         Encontrado por mutación: el test que había aquí antes (el día que
-        encoge de 600 a 380) dispara `totalElements distintos` antes de
+        encoge de 600 a 380; así era antes de diseño B6 §2.1, que hoy lo
+        deja cuadrar) disparaba `totalElements distintos` antes de
         llegar a la comprobación de la suma -- comprobado quitando esa
         comprobación por completo (`if recibidos != total_max:` ->
         `if False:`) y viendo que la tanda de `TestLeerVentana` seguía
@@ -1256,31 +1263,38 @@ class TestLeerVentana:
         Aquí hay **dos páginas y dos observaciones por página**, cada una
         con su propio `source_url` y su propio contenido, para que una
         coordenada cruzada -- de página a página, o de una observación
-        vieja a la vigente -- tenga algo con lo que no coincidir."""
+        vieja a la vigente -- tenga algo con lo que no coincidir.
+
+        Va a `page_size=2` y no a 200 porque el recorte acaba donde acaba el
+        día (diseño B6 §2.1): con 4 registros declarados, una página 1 de 200
+        empezaría más allá del final y no entraría en la lectura."""
         org_a = {"id": 9001, "beneficiario": "A90010000 ORG A"}
         org_b = {"id": 9002, "beneficiario": "A90020000 ORG B"}
         org_c = {"id": 9003, "beneficiario": "A90030000 ORG C"}
         org_d = {"id": 9004, "beneficiario": "A90040000 ORG D"}
 
-        # Página 0: una observación vieja (descartada por el recorte) y
-        # la vigente. `total_elements` de la vieja no tiene que cuadrar
-        # con nada -- no es la que cuenta.
+        # Cada página: una observación vieja (descartada por el recorte) y la
+        # vigente, con su propio contenido y su propia URL. `total_elements`
+        # de la vieja no tiene que cuadrar con nada -- no es la que cuenta.
+        # En el orden de dos recorridos de verdad, el viejo entero y luego el
+        # vigente entero: una vieja de la página 1 escrita después de la
+        # vigente de la 0 dejaría a ésta atrás del último cambio de total y el
+        # recorte se negaría (diseño B6 §2.1, la revisión de puerta, N-2).
         _guardar(
             conn, [org_a], pagina=0, descartados=0, total_elements=10,
-            source_url="https://x/pagina0-vieja",
+            source_url="https://x/pagina0-vieja", page_size=2,
+        )
+        _guardar(
+            conn, [org_c], pagina=1, descartados=0, total_elements=10,
+            source_url="https://x/pagina1-vieja", page_size=2,
         )
         _guardar(
             conn, [org_a, org_b], pagina=0, descartados=0, total_elements=4,
-            source_url="https://x/pagina0-vigente",
-        )
-        # Página 1: lo mismo, con su propio contenido y su propia URL.
-        _guardar(
-            conn, [org_c], pagina=1, descartados=0, total_elements=10,
-            source_url="https://x/pagina1-vieja",
+            source_url="https://x/pagina0-vigente", page_size=2,
         )
         _guardar(
             conn, [org_c, org_d], pagina=1, descartados=0, total_elements=4,
-            source_url="https://x/pagina1-vigente",
+            source_url="https://x/pagina1-vigente", page_size=2,
         )
 
         # La última observación de cada página, leída de la tabla real:
@@ -1304,6 +1318,189 @@ class TestLeerVentana:
             assert r.fetched_at == esperada["fetched_at"]
             assert r.registro == json.loads(esperada["contenido"])[r.posicion]
             assert isinstance(r, RegistroL0)
+
+
+def _paginas_con_sus_ids(conn) -> list[tuple[int, datetime, list[int]]]:
+    """Cada observación de `l0_paginas` a `page_size=200` en orden de escritura:
+    su página, su `fetched_at` y los `id` de los registros que guarda."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT pagina, fetched_at, contenido FROM l0_paginas "
+            "WHERE ventana = %s AND page_size = 200 ORDER BY id",
+            (VENTANA,),
+        )
+        return [
+            (pagina, fetched_at, [r["id"] for r in json.loads(contenido)])
+            for pagina, fetched_at, contenido in cur.fetchall()
+        ]
+
+
+@pytest.mark.db
+class TestUltimaPaginaVista:
+    """`ultima_pagina_vista`: el `fetched_at` más nuevo de cualquier página de la
+    ventana, cuadre o no el recorte (diseño B6 §2.3). Es con lo que se compara
+    la aceptación de una persona."""
+
+    def _fetched_at_mas_nuevo(self, conn, ventana: str):
+        with conn.cursor() as cur:
+            cur.execute("SELECT max(fetched_at) FROM l0_paginas WHERE ventana = %s", (ventana,))
+            (visto,) = cur.fetchone()
+        conn.rollback()
+        return visto
+
+    def test_una_ventana_sin_paginas_da_none(self, conn):
+        assert paginas_redactadas.ultima_pagina_vista(conn, ventana=VENTANA) is None
+
+    def test_es_el_fetched_at_mas_nuevo_de_cualquier_page_size(self, conn):
+        """Dos recorridos con `pageSize` distinto: el recorte vigente es el
+        segundo, pero la última página vista es la más nueva de las dos, y una
+        ventana que no cuadra también tiene la suya."""
+        _guardar(conn, [UNA_ORGANIZACION], page_size=200)
+        _guardar(conn, [UNA_ORGANIZACION], page_size=100, descartados=1)
+
+        visto = paginas_redactadas.ultima_pagina_vista(conn, ventana=VENTANA)
+
+        assert visto == self._fetched_at_mas_nuevo(conn, VENTANA)
+        assert visto is not None
+
+    def test_una_ventana_que_no_cuadra_tambien_tiene_ultima_pagina(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], total_elements=5)
+
+        assert paginas_redactadas.ultima_pagina_vista(conn, ventana=VENTANA) is not None
+
+    def test_la_pagina_de_otra_ventana_no_cuenta(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], ventana="2026-09-05")
+
+        assert paginas_redactadas.ultima_pagina_vista(conn, ventana=VENTANA) is None
+
+
+@pytest.mark.db
+class TestDeclaracionVigente:
+    """`declaracion_vigente`: el total que declara el recorte y cuándo se
+    observó (diseño B6 §2.1). Es lo que lee la proyección para decidir si una
+    merma está confirmada."""
+
+    def test_una_ventana_sin_observaciones_da_none(self, conn):
+        assert declaracion_vigente(conn, ventana=VENTANA) is None
+
+    def test_declara_el_total_y_la_pagina_mas_nueva_del_recorte(self, conn):
+        """`observada_en` es el máximo de `fetched_at` entre las páginas del
+        recorte: un `min(` lo pondría en la primera página."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_elements == servidor_concesiones.TOTAL
+        observaciones = _paginas_con_sus_ids(conn)
+        assert len({f for _, f, _ in observaciones}) == 3
+        assert declaracion.observada_en == max(f for _, f, _ in observaciones)
+        assert declaracion.observada_en != min(f for _, f, _ in observaciones)
+
+    def test_una_ventana_que_no_cuadra_lanza(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], total_elements=5)
+
+        with pytest.raises(CoberturaIrreconciliable):
+            declaracion_vigente(conn, ventana=VENTANA)
+
+    def _recorrer(self, conn, cuantos: int, *, page_size: int = 200) -> None:
+        with cliente_con(servidor_concesiones.servidor(dia_de(cuantos))) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=page_size)
+
+    def test_un_dia_recorrido_otra_vez_mas_pequeno_declara_el_total_anterior(self, conn):
+        """`total_anterior` es el de la observación **más nueva** anterior al
+        recorte, no el de la primera: tres recorridos, 300, 350 y 250."""
+        self._recorrer(conn, 300)
+        self._recorrer(conn, 350)
+        self._recorrer(conn, 250)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_elements == 250
+        assert declaracion.total_anterior == 350
+
+    def test_un_dia_recorrido_una_sola_vez_no_tiene_total_anterior(self, conn):
+        self._recorrer(conn, servidor_concesiones.TOTAL)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_anterior is None
+
+    def test_un_dia_que_crecio_declara_el_total_anterior_mas_pequeno(self, conn):
+        self._recorrer(conn, 380)
+        self._recorrer(conn, servidor_concesiones.TOTAL)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_elements == servidor_concesiones.TOTAL
+        assert declaracion.total_anterior == 380
+
+    def test_el_total_anterior_viene_de_cualquier_page_size(self, conn):
+        self._recorrer(conn, 300, page_size=100)
+        self._recorrer(conn, 250, page_size=200)
+
+        declaracion = declaracion_vigente(conn, ventana=VENTANA)
+
+        assert declaracion is not None
+        assert declaracion.total_anterior == 300
+
+
+@pytest.mark.db
+class TestObservacionesDe:
+    """`observaciones_de`: de cuándo es la página que sostiene cada `id` en el
+    recorte cuadrado de la ventana (diseño B6 §2.1). Es lo que decide qué
+    ventana habla cuando un mismo `id` aparece en dos días."""
+
+    def test_cada_id_lleva_el_fetched_at_de_su_pagina(self, conn):
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+        paginas = _paginas_con_sus_ids(conn)
+        primera, ultima = paginas[0], paginas[2]
+        id_primero, id_ultimo = primera[2][0], ultima[2][0]
+
+        vistos = observaciones_de(
+            conn, ventana=VENTANA, ids={id_primero, id_ultimo, -7}
+        )
+
+        assert vistos == {id_primero: primera[1], id_ultimo: ultima[1]}
+        assert primera[1] != ultima[1]
+
+    def test_un_id_que_no_esta_en_la_ventana_no_aparece(self, conn):
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        assert observaciones_de(conn, ventana=VENTANA, ids={-7}) == {}
+
+    def test_una_ventana_sin_observaciones_da_none(self, conn):
+        """`None`, distinto de un diccionario vacío: L0 no puede decir nada de
+        ese día, y la proyección deja L1 como está (diseño B6 §2.4)."""
+        assert observaciones_de(conn, ventana=VENTANA, ids={1, 2}) is None
+
+    def test_una_ventana_que_no_cuadra_da_none(self, conn):
+        """Una ventana cuyo recorte no cuadra queda fuera de la proyección, y
+        tampoco dice de cuándo es ninguna de sus copias: devolver las fechas de
+        una lectura que se niega haría hablar a un día que `leer_ventana` no deja
+        leer (diseño B6 §2.4)."""
+        _guardar(conn, [UNA_ORGANIZACION], total_elements=5)
+
+        assert observaciones_de(conn, ventana=VENTANA, ids={1}) is None
+
+    def test_una_pagina_vieja_mas_alla_del_final_no_se_lee(self, conn):
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+        paginas = _paginas_con_sus_ids(conn)
+        id_viejo, id_vivo = paginas[2][2][0], paginas[0][2][0]
+
+        with cliente_con(servidor_concesiones.servidor(dia_de(380))) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        vistos = observaciones_de(conn, ventana=VENTANA, ids={id_viejo, id_vivo})
+
+        assert set(vistos) == {id_vivo}
 
 
 @pytest.mark.db
@@ -1427,33 +1624,26 @@ class TestUnDiaMultipaginaQueCambiaDeTamano:
         segundo = self._sin_escrituras(conn, monkeypatch, crecido)
         assert segundo["sin_cambios"] == 3
 
-    def test_un_dia_que_encoge_perdiendo_una_pagina_sigue_sin_cuadrar(
+    def test_un_dia_que_encoge_perdiendo_una_pagina_vuelve_a_cuadrar(
         self, conn, monkeypatch
     ):
-        """**Límite conocido, medido y deliberadamente no arreglado.**
+        """600 registros en 3 páginas encogen a 380, que caben en 2: la
+        ventana vuelve a declarar su cobertura aunque la página 2 vieja siga
+        en la tabla.
 
-        600 registros en 3 páginas encogen a 380, que caben en 2. Las
-        páginas 0 y 1 reciben observación nueva declarando 380, pero la
-        página 2 ya no existe en la fuente: nadie la vuelve a pedir, así
-        que su última observación se queda en la tabla declarando 600. Las
-        páginas vigentes de la ventana no coinciden en el total y
-        `cobertura` se niega, igual que antes de meter `total_elements` en
-        la comparación.
+        Las páginas 0 y 1 reciben observación nueva declarando 380; la 2 ya
+        no existe en la fuente, nadie la vuelve a pedir y su última
+        observación se queda declarando 600. Hasta B6 eso dejaba dos totales
+        conviviendo y `cobertura` se negaba para siempre. Ahora el recorte
+        acaba donde la observación más nueva dice que acaba el día
+        (`pagina * page_size < total_elements`): la página 2 empieza en el
+        registro 400, más allá de los 380, y queda fuera por aritmética.
 
-        Meter el total en la comparación **no** arregla esto, y no podía:
-        el problema no es una página que no se reescribe, es una página que
-        ya no se pide. Arreglarlo exigiría que L0 supiera marcar como
-        caducada una observación de una capa que no borra nada, que es un
-        cambio de modelo de datos y no de esta corrección. El proyecto ya
-        se ha llevado un disgusto con un arreglo que amplió su propio
-        alcance.
-
-        Se fija con un test y no con un párrafo porque un límite descrito
-        en prosa envejece sin avisar: si alguien lo arregla de verdad, esto
-        se pone rojo y hay que sustituirlo por la versión que sí cuadra.
-        Encoger nunca se ha observado en vivo -- crecer sí --, y a
-        `pageSize=10000` un día solo llega aquí si pierde 10.000 registros
-        de golpe."""
+        Por qué no se marca nada en L0: L0 es append-only y esa observación
+        es historia de lo que la fuente declaró; basta con que el recorte no
+        la lea (diseño B6 §2.1). Por eso se comprueba que sigue en la tabla.
+        Si un interrumpido dentro del nuevo rango sigue sin cuadrar es otro
+        test, `test_un_recorrido_interrumpido_dentro_del_nuevo_rango_...`."""
         with cliente_con(servidor_concesiones.servidor()) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
 
@@ -1468,19 +1658,122 @@ class TestUnDiaMultipaginaQueCambiaDeTamano:
         assert resumen["modificadas"] == 1
         assert resumen["paginas"] == 2
 
-        with pytest.raises(CoberturaIrreconciliable) as excinfo:
-            cobertura(conn, ventana=VENTANA)
-        # El diagnóstico tiene que nombrar los dos estados que conviven:
-        # 380 es el día de hoy y 600 el que declara la página fantasma.
-        mensaje = str(excinfo.value)
-        assert "totalElements distintos" in mensaje
-        assert "380" in mensaje and "600" in mensaje
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            encogido, paginas=2, page_size=200
+        )
 
-        # Y no converge: re-paginarlo no mueve ya nada, así que insistir no
-        # lo cura. Es lo que justifica que el barrido re-pagine una sola
-        # vez y anote el fallo en vez de entrar en bucle.
-        self._sin_escrituras(conn, monkeypatch, encogido)
-        with pytest.raises(CoberturaIrreconciliable):
+        # Nada se borró ni se marcó: la página 2 vieja sigue ahí declarando 600.
+        vieja = [f for f in _filas(conn) if f["pagina"] == 2]
+        assert len(vieja) == 1
+        assert vieja[0]["total_elements"] == servidor_concesiones.TOTAL
+
+        # Y el día ya está quieto: volver a paginarlo no escribe nada.
+        segundo = self._sin_escrituras(conn, monkeypatch, encogido)
+        assert segundo["sin_cambios"] == 2
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            encogido, paginas=2, page_size=200
+        )
+
+    def test_un_recorrido_interrumpido_dentro_del_nuevo_rango_sigue_sin_cuadrar(
+        self, conn
+    ):
+        """El día encoge de 600 a 380 y el recorrido se corta tras la página
+        0: la 1, que sigue dentro del nuevo rango, declara todavía 600.
+
+        Por qué no cuadra: el recorte acaba en el registro 380, así que
+        incluye las páginas 0 y 1, y declaran totales distintos. Es la
+        guarda que impide que el corte de B6 esconda un día a medias
+        (diseño B6 §2.1)."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        primera = dia_de(380)[:200]
+        organizaciones = [r for r in primera if not r["beneficiario"].startswith("*")]
+        _guardar(
+            conn,
+            organizaciones,
+            pagina=0,
+            descartados=len(primera) - len(organizaciones),
+            total_elements=380,
+        )
+
+        with pytest.raises(CoberturaIrreconciliable, match="totalElements distintos"):
+            cobertura(conn, ventana=VENTANA)
+
+    def test_la_pagina_mas_nueva_mas_alla_de_su_propio_final_no_cuadra(self, conn):
+        """La página 0 declara 3 y 3 registros; después llega una observación
+        más nueva de la página 1 declarando un total de 2.
+
+        Por qué no cuadra: una página de `page_size=200` que empieza en el
+        registro 200 no cabe en un día de 2, así que la fuente se contradice.
+        Lo rechaza la guarda sobre la propia observación más nueva
+        (`pagina * page_size < total_elements`), antes de mirar el recorte
+        (diseño B6 §2.1)."""
+        tres = [
+            UNA_ORGANIZACION,
+            OTRA_ORGANIZACION,
+            {"id": 4, "beneficiario": "C28000002 ORG TRES", "importe": 1.0},
+        ]
+        _guardar(conn, tres, pagina=0)
+        _guardar(
+            conn,
+            [{"id": 5, "beneficiario": "D28000003 ORG CUATRO", "importe": 2.0}],
+            pagina=1,
+            total_elements=2,
+        )
+
+        with pytest.raises(
+            CoberturaIrreconciliable, match="más allá de su propio final"
+        ):
+            cobertura(conn, ventana=VENTANA)
+
+    def test_una_unica_pagina_mas_alla_de_su_propio_final_no_declara_cobertura(
+        self, conn
+    ):
+        """La única observación de la ventana es la página 1 a `page_size=200`
+        declarando un total de 2: empieza en el registro 200, más allá de su
+        propio final. `cobertura` se niega y `observaciones_de` no puede decir
+        nada.
+
+        Por qué: es el caso en que el recorte quedaría vacío. Lo para la
+        guarda sobre la observación más nueva, antes de la consulta del
+        recorte, así que lo que se comprueba es su mensaje (diseño B6 §2.1)."""
+        _guardar(
+            conn,
+            [UNA_ORGANIZACION],
+            pagina=1,
+            total_elements=2,
+        )
+
+        with pytest.raises(
+            CoberturaIrreconciliable, match="más allá de su propio final"
+        ):
+            cobertura(conn, ventana=VENTANA)
+        assert observaciones_de(conn, ventana=VENTANA, ids={1}) is None
+
+    def test_una_pagina_mas_nueva_fuera_de_su_final_no_cuadra_por_coincidencia(
+        self, conn
+    ):
+        """La página 0 declara 2 con 2 registros, y después llega la página 1
+        a `page_size=200` declarando también 2: el recorte (página 0) sumaría
+        2 de 2 y cuadraría, ignorando una observación más nueva que se
+        contradice.
+
+        Por qué se rechaza igual: que el total coincida no hace creíble una
+        página que empieza en el registro 200 de un día de 2. La guarda mira
+        la observación más nueva por sí misma, no a través del recorte
+        (diseño B6 §2.1)."""
+        _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], pagina=0)
+        _guardar(
+            conn,
+            [{"id": 5, "beneficiario": "D28000003 ORG CUATRO", "importe": 2.0}],
+            pagina=1,
+            total_elements=2,
+        )
+
+        with pytest.raises(
+            CoberturaIrreconciliable, match="más allá de su propio final"
+        ):
             cobertura(conn, ventana=VENTANA)
 
     def test_un_dia_que_encoge_sin_perder_ninguna_pagina_si_vuelve_a_cuadrar(
@@ -1496,9 +1789,11 @@ class TestUnDiaMultipaginaQueCambiaDeTamano:
         Antes de esta corrección tampoco cuadraba: las dos primeras se
         quedaban en `sin_cambios` declarando 600.
 
-        Dicho en una frase, porque es la forma precisa del límite y
+        Dicho en una frase, porque es la forma precisa del límite que había y
         conviene no exagerarlo en ninguna de las dos direcciones: lo que no
-        converge no es encoger, es **perder una página entera**."""
+        convergía no era encoger, era **perder una página entera**. Eso valía
+        antes del diseño B6 §2.1: ahora el recorte acaba donde acaba el total
+        declarado y un día que pierde una página también cuadra."""
         with cliente_con(servidor_concesiones.servidor()) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
 
@@ -1516,6 +1811,219 @@ class TestUnDiaMultipaginaQueCambiaDeTamano:
 
         segundo = self._sin_escrituras(conn, monkeypatch, encogido)
         assert segundo["sin_cambios"] == 3
+
+
+def _organizaciones(*ids: int) -> list[dict]:
+    """Una organización por `id`, distinta de las demás y sin ser persona física."""
+    return [
+        {"id": i, "beneficiario": f"A2810{i:04d} ORG {i}", "importe": float(i)}
+        for i in ids
+    ]
+
+
+@pytest.mark.db
+class TestUnDiaQueRegresaAlTotalViejo:
+    """Un día que encoge y vuelve a crecer (diseño B6 §2.1, la revisión de
+    puerta, N-2). Seis registros a `page_size=3` encogen a tres: su recorrido
+    reescribe la página 0 con el total 3 y la 1 queda más allá del final. Al
+    crecer otra vez a seis, la 1 vieja declara ya el total recuperado: sin una
+    regla más, un recorrido que se corta tras la página 0 deja un recorte de
+    una página nueva y una vieja que suma seis y cuadra, con registros de antes
+    del encogimiento. La regla: una página del recorte observada antes del
+    último cambio de total de la ventana no se alcanzó en el recorrido que fijó
+    el total vigente, y el recorte se niega."""
+
+    def _dia_encogido(self, conn) -> None:
+        """Seis registros en dos páginas de tres, y después el día de tres."""
+        _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=6)
+        _guardar(conn, _organizaciones(4, 5, 6), pagina=1, page_size=3, total_elements=6)
+        _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=3)
+        assert cobertura(conn, ventana=VENTANA)["total_elements"] == 3
+
+    def _regreso_parcial(self, conn) -> None:
+        """El día vuelve a seis y el recorrido se corta tras la página 0."""
+        self._dia_encogido(conn)
+        estado = _guardar(
+            conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=6
+        )
+        assert estado == "redeclarada"
+
+    def test_un_regreso_parcial_con_la_pagina_vieja_no_cuadra(self, conn):
+        self._regreso_parcial(conn)
+
+        with pytest.raises(CoberturaIrreconciliable, match="último cambio de total"):
+            cobertura(conn, ventana=VENTANA)
+        with pytest.raises(CoberturaIrreconciliable, match="último cambio de total"):
+            leer_ventana(conn, ventana=VENTANA)
+        with pytest.raises(CoberturaIrreconciliable, match="último cambio de total"):
+            declaracion_vigente(conn, ventana=VENTANA)
+        assert observaciones_de(conn, ventana=VENTANA, ids={4}) is None
+
+    def test_el_mensaje_nombra_la_pagina_y_el_instante_del_ultimo_cambio(self, conn):
+        self._regreso_parcial(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT fetched_at FROM l0_paginas WHERE ventana = %s "
+                "AND pagina = 0 AND total_elements = 3",
+                (VENTANA,),
+            )
+            (cambio,) = cur.fetchone()
+        conn.rollback()
+
+        with pytest.raises(CoberturaIrreconciliable) as excinfo:
+            cobertura(conn, ventana=VENTANA)
+
+        assert "página 1" in str(excinfo.value)
+        assert str(cambio) in str(excinfo.value)
+
+    def test_el_recorrido_completo_con_registros_nuevos_cuadra_y_solo_lee_los_nuevos(
+        self, conn
+    ):
+        """La página 1 vuelve distinta (7, 8 y 9): se escribe, y el recorte son
+        las dos páginas nuevas, sin rastro de 4, 5 y 6."""
+        self._regreso_parcial(conn)
+
+        estado = _guardar(
+            conn, _organizaciones(7, 8, 9), pagina=1, page_size=3, total_elements=6
+        )
+
+        assert estado == "modificada"
+        assert cobertura(conn, ventana=VENTANA)["registros"] == 6
+        assert [r.registro["id"] for r in leer_ventana(conn, ventana=VENTANA)] == [
+            1, 2, 3, 7, 8, 9
+        ]
+
+    def test_el_recorrido_completo_con_los_mismos_registros_tambien_cuadra(self, conn):
+        """La página 1 vuelve idéntica a la que ya había, con el mismo total que
+        declaraba: sin la regla de `guardar_pagina` quedaría `sin_cambios`, con su
+        `fetched_at` de antes del encogimiento, y el recorte se negaría por
+        mucho que se re-paginase. Se escribe una observación (`redeclarada`)."""
+        self._regreso_parcial(conn)
+
+        estado = _guardar(
+            conn, _organizaciones(4, 5, 6), pagina=1, page_size=3, total_elements=6
+        )
+
+        assert estado == "redeclarada"
+        assert cobertura(conn, ventana=VENTANA)["registros"] == 6
+        assert [r.registro["id"] for r in leer_ventana(conn, ventana=VENTANA)] == [
+            1, 2, 3, 4, 5, 6
+        ]
+        # Y ya está quieto: otra pasada no escribe nada.
+        assert (
+            _guardar(conn, _organizaciones(4, 5, 6), pagina=1, page_size=3, total_elements=6)
+            == "sin_cambios"
+        )
+
+    def test_un_dia_que_encoge_y_vuelve_a_crecer_re_paginado_entero_cuadra(self, conn):
+        """El mismo regreso por `ingerir_dia`, con la fixture de 600 en tres
+        páginas de 200: 600, 380, 600. La página 2 no se pide en el recorrido
+        pequeño y vuelve idéntica en el grande."""
+        for cuantos in (servidor_concesiones.TOTAL, 380, servidor_concesiones.TOTAL):
+            with cliente_con(servidor_concesiones.servidor(dia_de(cuantos))) as cliente:
+                resumen = ingerir_dia(
+                    conn, cliente, servidor_concesiones.DIA, page_size=200
+                )
+
+        # p0 y p2 sólo cambian de total, p1 vuelve a su contenido de antes.
+        assert resumen["redeclaradas"] == 2
+        assert resumen["modificadas"] == 1
+        assert resumen["sin_cambios"] == 0
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            dia_de(servidor_concesiones.TOTAL), paginas=3, page_size=200
+        )
+
+    def test_encoger_y_volver_a_recorrer_sin_cambiar_el_total_sigue_cuadrando(self, conn):
+        """Ninguna regla nueva sobra aquí: tras el encogimiento, un recorrido que
+        declara el mismo total escribe `sin_cambios` y el recorte, de una sola
+        página, cuadra sin que la 1 vieja entre."""
+        self._dia_encogido(conn)
+
+        estado = _guardar(
+            conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=3
+        )
+
+        assert estado == "sin_cambios"
+        assert cobertura(conn, ventana=VENTANA) == {
+            "paginas": 1, "page_size": 3, "total_elements": 3,
+            "registros": 3, "descartados": 0, "recibidos": 3,
+        }
+
+    def test_un_cambio_de_page_size_sigue_cuadrando(self, conn):
+        """El total no se mueve: de 3 a 2 y vuelta a 3 con seis registros, ninguna
+        observación declara otro total y nada queda atrás."""
+        _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=6)
+        _guardar(conn, _organizaciones(4, 5, 6), pagina=1, page_size=3, total_elements=6)
+        for pagina, ids in enumerate(((1, 2), (3, 4), (5, 6))):
+            _guardar(conn, _organizaciones(*ids), pagina=pagina, page_size=2, total_elements=6)
+        assert cobertura(conn, ventana=VENTANA)["page_size"] == 2
+
+        # Vuelta a 3: sus páginas ya estaban y no cambian, así que no se escribe
+        # nada y el recorte sigue siendo el de 2, el más nuevo, que cuadra.
+        assert (
+            _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=6)
+            == "sin_cambios"
+        )
+        assert (
+            _guardar(conn, _organizaciones(4, 5, 6), pagina=1, page_size=3, total_elements=6)
+            == "sin_cambios"
+        )
+        assert cobertura(conn, ventana=VENTANA)["page_size"] == 2
+        assert cobertura(conn, ventana=VENTANA)["recibidos"] == 6
+
+    def test_un_cambio_de_page_size_con_otro_total_de_por_medio_tambien_cuadra(self, conn):
+        """A page_size 3 con seis registros; el día pasa a cinco y se recorre a
+        page_size 2; vuelve a seis a page_size 3 con las mismas páginas. Las dos
+        páginas de 3 son anteriores al total de cinco y se re-observan."""
+        _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=6)
+        _guardar(conn, _organizaciones(4, 5, 6), pagina=1, page_size=3, total_elements=6)
+        for pagina, ids in enumerate(((1, 2), (3, 4), (5,))):
+            _guardar(conn, _organizaciones(*ids), pagina=pagina, page_size=2, total_elements=5)
+        assert cobertura(conn, ventana=VENTANA)["total_elements"] == 5
+
+        assert (
+            _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=6)
+            == "redeclarada"
+        )
+        assert (
+            _guardar(conn, _organizaciones(4, 5, 6), pagina=1, page_size=3, total_elements=6)
+            == "redeclarada"
+        )
+        assert cobertura(conn, ventana=VENTANA)["recibidos"] == 6
+
+    def test_otra_ventana_con_otro_total_no_cuenta(self, conn):
+        """El cambio de total es de la ventana: lo que declara otro día no
+        envejece las páginas de éste."""
+        _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=3)
+        _guardar(
+            conn, _organizaciones(4, 5), pagina=0, page_size=3, total_elements=2,
+            ventana="2026-09-04",
+        )
+        assert (
+            _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=3)
+            == "sin_cambios"
+        )
+        assert cobertura(conn, ventana=VENTANA)["registros"] == 3
+
+    def test_la_reanudacion_no_cambia_con_un_cambio_de_total_en_la_historia(self, conn):
+        """Un recorrido interrumpido tras un cambio de total se sigue reanudando:
+        sus páginas son posteriores al cambio y declaran un solo total."""
+        _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=3)
+        _guardar(conn, _organizaciones(1, 2, 3), pagina=0, page_size=3, total_elements=9)
+        _guardar(conn, _organizaciones(4, 5, 6), pagina=1, page_size=3, total_elements=9)
+
+        reanudacion = paginas_redactadas.reanudacion_almacenada(
+            conn,
+            ventana=VENTANA,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            page_size=3,
+        )
+
+        assert reanudacion is not None
+        assert reanudacion.pagina_control == 1
+        assert reanudacion.total_elements == 9
+        assert reanudacion.recibidos_antes == 3
 
 
 @pytest.mark.db

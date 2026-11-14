@@ -17,6 +17,7 @@ Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 
 from collections.abc import Sequence
 from datetime import datetime
+from typing import NamedTuple
 
 import psycopg
 from psycopg import sql
@@ -41,6 +42,14 @@ ACCION_FALLO = "fallo"
 ACCIONES = frozenset(
     {ACCION_INGERIDA, ACCION_REPAGINADA, ACCION_SIN_CAMBIOS, ACCION_VACIA, ACCION_FALLO}
 )
+
+#: Las acciones que cuentan como una observación COMPLETA del día: la sonda
+#: coincidió con un recorte de L0 que cuadra (`sin_cambios`) o un recorrido lo dejó
+#: cuadrado (`repaginada`, `ingerida`). Un `fallo` no escribió nada o no terminó y
+#: `vacia` no trae total. La única definición: de ella salen lo que confirma una
+#: merma (`comandos/proyeccion.py`) y lo que caduca el 0 que aceptó una persona
+#: (`db/mermas.py`, diseño B6 §2.2 y §2.3).
+ACCIONES_COMPLETAS = frozenset({ACCION_INGERIDA, ACCION_REPAGINADA, ACCION_SIN_CAMBIOS})
 
 #: Lo que cuenta como VERIFICACIÓN para `ventanas_no_verificadas_desde`:
 #: todo salvo `ACCION_FALLO`. `ACCION_VACIA` cuenta -- un día confirmado
@@ -202,6 +211,49 @@ def ultima_observacion(
         "accion",
     )
     return dict(zip(claves, fila, strict=True))
+
+
+class TotalObservado(NamedTuple):
+    """Una fila del libro tal cual la lee `totales_desde`: cuándo se sondó el
+    día, qué total declaró (`None` si la sonda falló) y qué hizo el barrido con
+    él (`accion`)."""
+
+    observado_en: datetime
+    total_elements: int | None
+    accion: str
+
+
+def totales_desde(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    desde: datetime,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> list[TotalObservado]:
+    """Las sondas de `ventana` observadas **después** de `desde`, la más vieja
+    primero, cada una con su total y su `accion`. El total es `None` en una
+    fila que no lo trae (una sonda que falló). Una fila exactamente en `desde`
+    no entra.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué las devuelve todas, también las que no traen total o acabaron en
+    `fallo`: este módulo no compara nada, y qué filas cuentan como una segunda
+    observación completa lo decide el conductor de la proyección
+    (`proyeccion.merma_confirmada`, diseño B6 §2.2, DB6-13). Y por qué `>` y no
+    `>=`: la observación de `desde` es la primera, la del propio recorrido, y no
+    puede confirmarse a sí misma."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT observado_en, total_elements, accion FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "AND observado_en > %s ORDER BY observado_en"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana, desde),
+        )
+        return [TotalObservado(*fila) for fila in cur.fetchall()]
 
 
 def ventanas_no_verificadas_desde(

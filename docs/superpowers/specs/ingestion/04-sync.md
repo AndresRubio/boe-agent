@@ -80,7 +80,7 @@ age, and the count ledger exists for exactly that. And **the sweep has no final
 photograph**: any figure it publishes ("L1 for 2025 holds N rows") carries a cut-off
 date or it is wrong the week after.
 
-**A day that shrinks is a case nobody has decided.** L0 is append-only, so records the
+**A day that shrinks is a case nobody has decided.** *(Decided 2026-11-14, unit B6: the note below.)* L0 is append-only, so records the
 source has withdrawn stay in our tables; whether that is a withdrawal to represent, a
 correction to ignore, or a contradiction to escalate is an open owner decision
 (`PROGRESS.md` §14b, D6-3). At 365 days, with December
@@ -97,6 +97,17 @@ losing 4,105 in two days, it will happen.
 > how to publish them was settled the same day by `migraciones/0022_retiradas.sql`: two
 > `v_cobertura` companions per libro, `registros retirados` and `dinero retirado`, over
 > everything ever seen, without claiming to tell the two apart.*
+>
+> *2026-11-14, unit B6 ([design](../2026-11-14-unidad-b6-dia-menguante-design.md)): a shrinking
+> day closes again. A day that loses a whole page reconciles, because the current cut ends
+> where the newest observation's declared total ends (§2.1). A shrink that would bury more than
+> a fifth of what L1 holds, or leave an empty batch, waits for a second complete observation
+> at least 12 h after the walk: the next daily run for a day within 120 days, the weekly deep
+> re-sweep (up to a week) for an older one. It is then applied, all or nothing, if its
+> tombstones are no more than the records the source dropped since L1 was last projected
+> (§2.2). A shrink mixed with additions, and a day that drops to `totalElements: 0`, wait for
+> a person, who accepts them with `proyeccion --aceptar-merma` (§2.3). A re-dated grant is held
+> by the newer of its two L0 copies (§2.4).*
 
 ## Pagination
 

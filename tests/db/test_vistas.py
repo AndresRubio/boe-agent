@@ -2535,7 +2535,8 @@ class TestUnaVentanaDeL0SinReflejoEnL1:
             Decimal("2"), Decimal("6"),
             "ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su"
             " recorte vigente con cuantos tiene L1, concesion vigente o cuarentena"
-            " abierta: dos errores que se compensan no se ven)",
+            " abierta: dos errores que se compensan no se ven, y una ventana cuyo recorte"
+            " no cuadra cuenta como sin reflejo)",
         )
 
     def test_va_sin_ventana_y_con_l0_vacio_es_cero_entre_cero(self, conn):

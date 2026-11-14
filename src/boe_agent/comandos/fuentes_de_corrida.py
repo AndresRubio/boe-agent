@@ -34,6 +34,7 @@ from boe_agent.db import (
     concesiones_versionadas,
     contratos,
     documentos_integros,
+    mermas,
     paginas_redactadas,
 )
 from boe_agent.db import convocantes as db_convocantes
@@ -67,6 +68,8 @@ class FuenteDeCorrida:
     - `proyectar`: proyecta `[desde, hasta]` de su libro y devuelve el resumen;
     - `ventanas_tocadas`: las ventanas de su L0 con algo guardado desde un
       instante;
+    - `ventanas_por_reproyectar`: las que hay que volver a proyectar aunque su
+      L0 no se haya movido (en BDNS, un 0 aceptado que caducó: diseño B6 §2.3);
     - `recomputos`: los recomputos de sus dimensiones, en orden, cada uno con
       el nombre de su paso."""
 
@@ -78,6 +81,7 @@ class FuenteDeCorrida:
     rebarrido_diario: bool
     proyectar: Callable[[psycopg.Connection, date, date], dict]
     ventanas_tocadas: Callable[[psycopg.Connection, datetime], list[str]]
+    ventanas_por_reproyectar: Callable[[psycopg.Connection], list[str]]
     recomputos: tuple[tuple[str, Callable[[psycopg.Connection], Reparto]], ...]
 
 
@@ -90,6 +94,7 @@ BDNS = FuenteDeCorrida(
     rebarrido_diario=True,
     proyectar=lambda conn, desde, hasta: proyeccion.proyectar(conn, desde, hasta),
     ventanas_tocadas=lambda conn, desde: paginas_redactadas.ventanas_tocadas(conn, desde=desde),
+    ventanas_por_reproyectar=lambda conn: mermas.ventanas_con_cero_caducado(conn),
     recomputos=(
         ("entidades", lambda conn: db_entidades.proyectar_entidades(conn)),
         ("convocantes", lambda conn: db_convocantes.proyectar_convocantes(conn)),
@@ -106,6 +111,7 @@ BOE = FuenteDeCorrida(
     rebarrido_diario=False,
     proyectar=lambda conn, desde, hasta: proyeccion_boe.proyectar(conn, desde, hasta),
     ventanas_tocadas=lambda conn, desde: documentos_integros.ventanas_tocadas(conn, desde=desde),
+    ventanas_por_reproyectar=lambda conn: [],
     recomputos=(("organos", lambda conn: db_organos.proyectar_organos(conn)),),
 )
 

@@ -169,6 +169,27 @@ CONSULTA_TEXTO = ("SELECT libro, figura, ventana, numerador::text, denominador::
                   " poblacion FROM {}")
 
 
+FIGURA_REFLEJO = "ventanas de L0 sin reflejo en L1"
+#: Lo que `0043` (R-2) añade a la `poblacion` de `FIGURA_REFLEJO`, y nada más.
+COLA_DE_LA_POBLACION = ", y una ventana cuyo recorte no cuadra cuenta como sin reflejo)"
+
+
+def con_la_poblacion_de_0043(filas) -> list:
+    """Las filas de una vista anterior de `v_cobertura` (`0032`, `0036`, `0040`)
+    con la única diferencia que `0043` introduce: el texto de la `poblacion` de
+    `FIGURA_REFLEJO`, que ahora dice qué pasa con una ventana cuyo recorte no
+    cuadra. Cada fila lleva la figura en la posición 1 y la `poblacion` al
+    final, sea cual sea la forma de la fila. Falla si el texto que cambia no es
+    el que `0040` y sus anteriores escribían: no disfraza otras diferencias."""
+    cambiadas = []
+    for fila in filas:
+        if fila[1] == FIGURA_REFLEJO:
+            assert fila[-1].count("no se ven)") == 1, fila[-1]
+            fila = (*fila[:-1], fila[-1].replace("no se ven)", "no se ven" + COLA_DE_LA_POBLACION))
+        cambiadas.append(tuple(fila))
+    return cambiadas
+
+
 def _por_clave(filas: list) -> dict:
     """`(libro, figura, ventana) -> (numerador, denominador, poblacion)`."""
     salida = {(l, f, v): (n, d, p) for l, f, v, n, d, p in filas}
@@ -435,7 +456,8 @@ class TestSinPeriodoLasFilasDe0032:
         # DA8b-1, como texto: `numeric` con su escala, `poblacion` entera.
         conn = con_un_contrato_sin_anuncio
         _crear_la_de_0032(conn)
-        antes = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura_0032")))
+        antes = Counter(con_la_poblacion_de_0043(
+            _leer(conn, CONSULTA_TEXTO.format("v_cobertura_0032"))))
         despues = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura")))
         # Las 33 sin ventana de `0032` y las 13 por ventana de `POR_VENTANA`.
         assert sum(antes.values()) == 33 + 13
@@ -583,7 +605,8 @@ class TestElPeriodoNoSobreviveASuTransaccion:
         assert _leer(conn, "SELECT count(*) FROM v_cobertura", ENERO)
         assert _leer(conn, "SELECT current_setting('boe.periodo_desde', true)") == [("",)]
         assert _leer(conn, "SELECT desde, hasta, marca FROM v_periodo") == [(None, None, "")]
-        antes = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura_0032")))
+        antes = Counter(con_la_poblacion_de_0043(
+            _leer(conn, CONSULTA_TEXTO.format("v_cobertura_0032"))))
         despues = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura")))
         assert despues - antes == Counter([FILA_NUEVA]) and not antes - despues
 
@@ -609,8 +632,9 @@ class TestLosRolesDeLaDemo:
         # sólo deja pasar un SELECT): su tarjeta lee lo de siempre.
         conn = con_un_contrato_sin_anuncio
         _crear_la_de_0032(conn)
-        antes = _leer(conn, "SELECT libro, figura, numerador, denominador, poblacion"
-                            " FROM v_cobertura_0032 WHERE ventana IS NULL")
+        antes = con_la_poblacion_de_0043(
+            _leer(conn, "SELECT libro, figura, numerador, denominador, poblacion"
+                        " FROM v_cobertura_0032 WHERE ventana IS NULL"))
         aplicar_roles(conn)
         chat = conectar(dsn_de_rol(dsn_contenedor, conn.info.dbname, esquema.ROL_CHAT))
         try:
