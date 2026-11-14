@@ -121,30 +121,47 @@ _CAFFEINATE = (
     + 'echo $$ > "$STUB_LLAMADAS/pid_caffeinate"\napuntar "$@"\nshift\n"$@"\nexit $?\n'
 )
 
-# Un `date` que, la primera vez que lo llama el envoltorio con la corrida ya en marcha, hace lo que
-# diga el fichero `gancho_fecha` (ver `Montaje.armar_gancho`) antes de dar la hora de verdad. Es la
-# forma de poner una señal o el fin de la corrida en un hueco que el envoltorio no puede esperar.
-_DATE = r"""#!/bin/bash
+# Un `date` falso con dos funciones. Una: la primera vez que se le llama con `docker inspect` ya
+# hecho (el envoltorio ha terminado de esperar a Docker), apunta los pasos de un segundo dados hasta
+# entonces en `pasos_al_pedir_la_hora`: con la corrida lanzada, esa llamada es la que hace el envoltorio
+# justo al agotarse el plazo, antes de tocar nada más. Otra: la primera vez que se le llama en ese
+# momento con un `gancho_fecha` armado (ver `Montaje.armar_gancho`), hace lo que diga el fichero antes
+# de dar la hora de verdad. Es la forma de poner una señal o el fin de la corrida en un hueco que el
+# envoltorio no puede esperar. El gancho espera a la condición que necesita (el fichero `corriendo` que
+# deja el `docker run` falso) y no a que pase un tiempo.
+_DATE = (
+    "#!/bin/bash\n"
+    + _PASOS
+    + r"""
 g="$STUB_LLAMADAS"
-if [ -f "$g/gancho_fecha" ] && [ -f "$g/corriendo" ]; then
-    accion=$(cat "$g/gancho_fecha")
-    rm -f "$g/gancho_fecha"
-    case "$accion" in
-        fin_de_la_corrida)
-            touch "$g/fin_de_run"
-            intentos=0
-            while kill -0 "$(cat "$g/pid_caffeinate")" 2> /dev/null && [ "$intentos" -lt 200 ]; do
-                /bin/sleep 0.05
-                intentos=$((intentos + 1))
-            done
-            ;;
-        senal_al_envoltorio)
-            kill -TERM "$(cat "$g/pid_envoltorio")"
-            ;;
-    esac
+if [ -f "$g/pasos_al_inspeccionar" ]; then
+    [ -f "$g/pasos_al_pedir_la_hora" ] || pasos > "$g/pasos_al_pedir_la_hora"
+    if [ -f "$g/gancho_fecha" ]; then
+        accion=$(cat "$g/gancho_fecha")
+        rm -f "$g/gancho_fecha"
+        intentos=0
+        while [ ! -f "$g/corriendo" ] && [ "$intentos" -lt 400 ]; do
+            /bin/sleep 0.05
+            intentos=$((intentos + 1))
+        done
+        case "$accion" in
+            fin_de_la_corrida)
+                touch "$g/fin_de_run"
+                intentos=0
+                while kill -0 "$(cat "$g/pid_caffeinate")" 2> /dev/null && [ "$intentos" -lt 200 ]; do
+                    /bin/sleep 0.05
+                    intentos=$((intentos + 1))
+                done
+                ;;
+            senal_al_envoltorio)
+                kill -TERM "$(cat "$g/pid_envoltorio")"
+                ;;
+        esac
+    fi
 fi
 exec /bin/date "$@"
 """
+)
 
 _OSASCRIPT = (
     "#!/bin/bash\nNOMBRE=osascript\n"
@@ -201,11 +218,10 @@ class Montaje:
         self.casa = tmp_path / "casa"
         self.casa.mkdir()
 
-    def correr(
-        self, ruta: str | None = None, **extra: str
-    ) -> subprocess.CompletedProcess[str]:
-        """Corre el envoltorio; `ruta` sustituye al PATH, que por omisión lleva los programas falsos primero."""
-        entorno = {
+    def _entorno_del_envoltorio(self, ruta: str | None, **extra: str) -> dict[str, str]:
+        """El entorno con que corre el envoltorio: `ruta` sustituye al PATH, que por omisión lleva los
+        programas falsos primero, y `extra` pisa lo demás."""
+        return {
             **os.environ,
             "PATH": ruta if ruta is not None else f"{self.bin}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(self.casa),
@@ -218,8 +234,17 @@ class Montaje:
             "STUB_LLAMADAS": str(self.llamadas),
             **extra,
         }
+
+    def correr(
+        self, ruta: str | None = None, **extra: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Corre el envoltorio y espera a que acabe; `ruta` sustituye al PATH."""
         return subprocess.run(
-            [str(BASH), str(self.script)], env=entorno, capture_output=True, text=True, timeout=60
+            [str(BASH), str(self.script)],
+            env=self._entorno_del_envoltorio(ruta, **extra),
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
 
     def llamadas_de(self, programa: str) -> list[list[str]]:
@@ -245,7 +270,8 @@ class Montaje:
         return [llamada for llamada in self.llamadas_de("docker") if llamada[0] == "run"]
 
     def instalar_date_con_gancho(self) -> None:
-        """Pone un `date` falso delante en el PATH que cumple el gancho armado con `armar_gancho`."""
+        """Pone un `date` falso delante en el PATH que cumple el gancho armado con `armar_gancho` y
+        apunta los pasos dados al pedirse la hora tras esperar a Docker."""
         programa = self.bin / "date"
         programa.write_text(_DATE)
         programa.chmod(0o755)
@@ -257,20 +283,7 @@ class Montaje:
 
     def lanzar(self, **extra: str) -> subprocess.Popen[bytes]:
         """Arranca el envoltorio sin esperarlo, con la gracia en 1 s, para mandarle señales."""
-        entorno = {
-            **os.environ,
-            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-            "HOME": str(self.casa),
-            "TMPDIR": str(self.temporal),
-            "BOE_TUBERIA_FICHERO_ENTORNO": str(self.entorno),
-            "BOE_TUBERIA_REGISTROS": str(self.registros),
-            # Por qué 30 y no 1: el sondeo de Docker tiene ahora el plazo de lo que queda de la
-            # espera, y con 1 un stub lento en una máquina cargada se cortaba y salía 69.
-            "BOE_TUBERIA_ESPERA": "30",
-            "BOE_TUBERIA_GRACIA": "1",
-            "STUB_LLAMADAS": str(self.llamadas),
-            **extra,
-        }
+        entorno = self._entorno_del_envoltorio(None, **{"BOE_TUBERIA_GRACIA": "1", **extra})
         return subprocess.Popen(
             [str(BASH), str(self.script)], env=entorno, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
@@ -620,16 +633,19 @@ def test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124(
     montaje: Montaje,
 ) -> None:
     montaje.instalar_sleep_que_cuenta()
+    montaje.instalar_date_con_gancho()
     resultado = montaje.correr(
         STUB_RUN_CUELGA="1", BOE_TUBERIA_PLAZO="2", BOE_TUBERIA_GRACIA="1"
     )
     assert resultado.returncode == 124
-    paradas = [llamada for llamada in montaje.llamadas_de("docker") if llamada[0] == "stop"]
-    assert paradas == [["stop", "-t", "1", "boe-tuberia"]]
-    # Dos pasos de un segundo entre la última orden de antes de la corrida (`docker inspect`) y la
-    # parada: ni uno más (`-ge`, no `-gt`) ni uno menos. Se cuenta desde `docker inspect` y no desde
-    # que arranca el `docker run` falso: en una máquina cargada este llega tarde y se perdería un paso.
-    assert montaje.numero("pasos_al_parar") - montaje.numero("pasos_al_inspeccionar") == 2
+    assert montaje.paradas() == [["stop", "-t", "1", "boe-tuberia"]]
+    # Dos pasos de un segundo entre la última orden de antes de la corrida (`docker inspect`) y el
+    # momento en que el plazo se agota: ni uno más (`-ge`, no `-gt`) ni uno menos. El segundo extremo
+    # lo apunta el `date` falso, que el envoltorio llama al agotarse el plazo y antes de parar nada, y no
+    # el `docker stop` falso: éste arranca cuando le toca y, tras cinco sondas de una décima, el
+    # envoltorio ya da otro paso, así que su cuenta dependería de lo rápido que arranque. Y se cuenta
+    # desde `docker inspect` y no desde el `docker run` falso, que en una máquina cargada llega tarde.
+    assert montaje.numero("pasos_al_pedir_la_hora") - montaje.numero("pasos_al_inspeccionar") == 2
     registro = montaje.registro().read_text()
     assert "se agotó el plazo de 2 pasos de un segundo con el Mac despierto; se para el contenedor" in registro
     assert registro.splitlines()[-1].endswith("tubería: fin con código 124")
