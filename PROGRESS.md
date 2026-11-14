@@ -2167,14 +2167,17 @@ What the unit does, by shape (design §1.1 and §2):
 
 - A day that loses a whole page reconciles. `_recorte_vigente` keeps only the pages that start before the newest
   observation's declared total (`pagina * page_size < total_elements`), and it refuses a newest observation that
-  lies beyond its own end. The stale page stays in L0 as history.
+  lies beyond its own end. The stale page stays in L0 as history. It also refuses a page observed before the
+  window's last total change: the walk that set the current total never reached that page. So that re-paging
+  cures it, `guardar_pagina` now re-observes such a page as `redeclarada` even when its content is identical.
 - A shrink past a fifth of a window (`VentanaMenguada`), or to an empty batch (`LoteVacio`), is applied once it is
   confirmed, all or nothing, within a bound.
   - The anchor is the total of the last cut a committed projection read. It is stored in `recorte_proyectado`
     (`0044`, `db/mermas.py`), one row per changed cut. A window with no row yet falls back to the previous L0 total.
   - The shrink is confirmed when the anchor is above the cut's total `T` and a complete ledger observation declares
     `T` at least 12 h after the cut's newest page. Complete means `sin_cambios`, `repaginada` or `ingerida`
-    (`conteos.ACCIONES_COMPLETAS`). A `fallo` row neither confirms nor blocks.
+    (`conteos.ACCIONES_COMPLETAS`). A `fallo` row cannot confirm. The newest ledger row with a total, whatever
+    its `accion`, must also declare `T`: a later probe that saw another total is the source's last word.
   - The bound `lapidas_consentidas` is then the anchor minus `T`, and 0 otherwise.
   - A day within 120 days confirms at the next daily run. An older one waits for the weekly deep re-sweep, up to a
     week, and is listed in `sin_proyectar` meanwhile.
@@ -2182,7 +2185,8 @@ What the unit does, by shape (design §1.1 and §2):
   (`[writes]`, recorded in `merma_aceptada`).
   - At the cut's total, the acceptance lifts the bound for one projection and is spent by it.
   - At 0, the day projects empty whatever L0 holds. A 0 is accepted only after the ledger shows the source answered
-    0, and it expires once a complete observation with records is newer than it.
+    0, and it expires once a complete observation with records is newer than it. The pipeline then projects
+    the day even if its L0 did not move (`mermas.ventanas_con_cero_caducado`).
   - An acceptance is refused when a newer ledger total contradicts it.
   - After an accepted 0, the sweep records the probe of 0 as `vacia`, so `cola reabrir` clears the dead letter.
 - RV-3: a grant under two days is held by its newer L0 copy.
@@ -2285,12 +2289,12 @@ What stays, with the reason:
   `nueva`, a true record of what each window said (B6-Q3, DB6-7).
 - A grant whose newer copy is withdrawn while a stale copy waits in an unswept day can come back as `nueva` from a
   hand projection of that day, because the pipeline never projects a day whose L0 did not move (design §2.4).
-- A window with a fetched shrink not yet projected when `0044` is applied keeps the fallback anchor until its first
-  projection (DB6-11).
+- A window with no anchor row keeps the fallback anchor until its first projection (DB6-11). The fallback can be
+  wider than what L1 reflects when a walk at a bigger total was never projected, so a second fault could bury within
+  it (the gate review's N-1). It stays because the runbook's full projection right after the migrations anchors
+  every window, and that step is now marked not to be skipped.
 - `reanudacion_almacenada` still requires one total over every page of a `page_size`, so a shrunk day that is also
   interrupted walks again from page 0. That costs requests and is safe.
-- A regrowth walk that stops exactly at the old shrunk end can leave a pre-shrink page in a cut that reconciles. The
-  old cut rule had the same mechanism (correctness N-2).
 - `barrido._ACCIONES_QUE_AFIRMAN_COBERTURA` lists the same three actions as `conteos.ACCIONES_COMPLETAS`, but for a
   different question: what `completitud_del_rango` believes.
 - `declaracion_vigente` reads the cut a second time after `leer_ventana`, without `contenido`, which is cheap (T4).
@@ -2306,7 +2310,20 @@ day in a batch; one test has several unreadable days, and another a readable day
 `vacia` row between an accepted 0 and a complete row; one test shows that `vacia` does not expire the 0, and another
 that a complete row does.
 
-The full offline suite on the final tree (`uv run pytest -n auto`): 5,778 passed and 133 warnings in 123 s.
+The lead's gate review of `c7ea1b6` confirmed every earlier should-fix and asked for two more before merge, plus
+three nits. Its scenarios are now repo tests, and each was seen to fail by reverting its fix with `mutar`:
+- SF-1: a confirmation still counted after a newer probe had contradicted it (L1 10, cut 4, `sin_cambios(4)` at
+  +13 h, then `fallo(10)` at +20 h gave 6 tombstones). Fixed: the newest ledger row with a total must declare `T`.
+- SF-2: an accepted 0 that expired when BDNS came back with the same total was never projected again by the pipeline,
+  since its L0 had not moved. Fixed: `proyectar_fuente` also takes `FuenteDeCorrida.ventanas_por_reproyectar`, which
+  for BDNS lists the windows whose newest anchor is an expired 0.
+- N-1: the fallback anchor's safety gap. It stays, with the runbook step marked not to be skipped (above).
+- N-2: a partial regrow back to the old total brought withdrawn grants back through a pre-shrink page. Fixed in the
+  cut, in `guardar_pagina` and in `0043`'s `recorte_l0` (above). On 5433, read-only, no window has a cut page older
+  than its last total change: 9 windows have changed total, and none is affected.
+- N-3: design §7 said "one run after" the shrink; it now says when the shrink is confirmed.
+
+The full offline suite on the final tree (`uv run pytest -n auto`): 5,798 passed and 133 warnings in 127 s.
 
 ## 102. T2c: the web sees the runs, with a freshness line and a reload when the copy changes. Built 2026-11-14, branch `claude/t2c` (cut from `main` `345d66b`)
 

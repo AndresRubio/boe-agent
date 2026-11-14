@@ -196,7 +196,10 @@ The anchor. Every projection of a BDNS window that commits records the cut it re
 append-only table, `recorte_proyectado` (migration `0044`): the cut's declared total and the
 `fetched_at` of its newest page. It writes one row per change, so a projection of the same cut
 writes nothing. The anchor of a window is its newest row there, the total L1 was last made to
-reflect. A window projected before this unit has no row yet. Until its first projection under
+reflect. A window projected before this unit has no row yet, and the runbook's full projection
+right after the migrations anchors every window (`carga-de-meses.md`). Skipping it costs safety
+as well as liveness: an unprojected walk at a bigger total can make the fallback wider than what
+L1 reflects, so a second fault could bury within it (the gate review's N-1). Until its first projection under
 this unit commits, its anchor is `Declaracion.total_anterior`, the total of the newest L0
 observation older than the cut (the rule that held up to `defc1e4`, right for a one-step shrink).
 DB6-11 says why the anchor is stored rather than derived.
@@ -207,6 +210,10 @@ The rule, in `comandos/proyeccion.py` as pure functions over values the conducto
   (`declaracion_vigente`);
 - the anchor `A` is known and `A > T`: the source declares fewer records than L1 was made to
   reflect;
+- the newest ledger row that carries a total, whatever its `accion`, declares `T`: a later
+  probe that saw another total, even one whose walk failed, is the source's last word, and the
+  shrink waits until a newer observation settles it *(added 2026-11-14 after the gate review,
+  SF-1; the manual acceptance already refused this)*;
 - some ledger row of the window observed at `t + ESPERA_PARA_CONFIRMAR` (12 h) or later is a
   complete observation declaring `T`. Complete means its `accion` is `sin_cambios`,
   `repaginada` or `ingerida`: the probe's total matched a reconciled cut, or a walk reconciled
@@ -288,7 +295,9 @@ newest L0 page:
   or a `fallo` whose cause is `VentanaVacia`), and it expires once a complete ledger observation
   with records is newer than the acceptance: the source is back, and the day reprojects from L0
   (its grants return as `nuevas`, a true record that the source took them away and gave them
-  back);
+  back). If the source came back with the same total, the sweep writes no page, so the
+  pipeline picks such a day on its own (`mermas.ventanas_con_cero_caducado`, through
+  `FuenteDeCorrida.ventanas_por_reproyectar`) *(added 2026-11-14 after the gate review, SF-2)*;
 - otherwise it does not apply, and the command refuses before writing anything. It also refuses
   a total that the newest ledger row with a total after the cut contradicts.
 
@@ -516,7 +525,8 @@ their values (27/673 for the latter, checked on a clone, §10). The 27 are RV-3'
 They are not errors of the projection, and they clear when their days are re-swept (§1.3).
 
 When a day shrinks after this unit: `registros retirados` and `dinero retirado` rise by its
-withdrawn grants one run after the shrink is first seen (§2.2), where before they stayed at
+withdrawn grants once the shrink is confirmed (§2.2: the next daily run for a day within 120
+days, up to a week for an older one), where before they stayed at
 their old value and the day sat in `dead_letter` or `sin_proyectar`. The grant totals of every
 metric view fall by the same grants.
 

@@ -310,16 +310,17 @@ Over every loaded day, `proyeccion 2025-01-01 2026-11-09` printed 678 windows, 1
 The run wrote one `recorte_proyectado` row for each of the 673 windows L0 holds, once: a second
 run wrote none. Before unit B6 the same projection wrote two false `corregida` per re-dated grant.
 
-Run that full projection once, right after the migrations:
+**Do not skip this step.** Run that full projection once, right after the migrations:
 
 ```bash
 proyeccion 2025-01-01 $AYER
 ```
 
 It writes nothing to L1 where L0 did not move, and it records each window's anchor. Without it,
-a window the pipeline never touched meets its first shrink with no anchor, falls back to the
-previous L0 total, and a shrink that partly recovers before it is confirmed waits for a person
-(design §2.2, DB6-11).
+a window the pipeline never touched meets its first shrink with no anchor and falls back to the
+previous L0 total. A shrink that partly recovers before it is confirmed then waits for a person,
+and an unprojected walk at a bigger total widens the bound past what L1 reflects, room a second
+fault could bury in (design §2.2, DB6-11).
 
 After the migrations, `v_cobertura` gives the same rows as before except the population text of
 `ventanas de L0 sin reflejo en L1`, which still reads 27/673. Those 27 are the days with a stale
