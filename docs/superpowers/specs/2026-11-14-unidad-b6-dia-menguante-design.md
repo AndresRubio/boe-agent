@@ -323,10 +323,14 @@ earlier one's signatures):
   more relation for `roles_demo.sql`, the chat's allowlists and the catalogue tests to
   classify); leaving unreconciled windows out of the figure (it would hide the one window that
   most needs a look).
-- DB6-9. The rule lives in the conductor, the readers in `db/`. Reversible. `conteos` "compares
-  nothing" (its docstring) and `paginas_redactadas` knows no ledger, so the comparison of the
-  two is the conductor's, beside `UMBRAL_CUARENTENA`. `guardar_concesiones` receives the
-  answer as a value, like `ids_cuarentenados`.
+- DB6-9. The shrink rule lives in the conductor, the readers in `db/`. Reversible. `conteos`
+  "compares nothing" (its docstring) and `paginas_redactadas` knows no ledger, so the
+  comparison of the two is the conductor's, beside `UMBRAL_CUARENTENA`. `guardar_concesiones`
+  receives that answer as a value, like `ids_cuarentenados`. RV-3's comparison is different:
+  `guardar_concesiones` makes it itself (§2.4), because only it knows which current versions
+  are dated elsewhere, and it reads L0 through `paginas_redactadas`, which it already imports.
+  It also returns the ids it counted as `desplazada` (`ids_desplazados`), so the conductor
+  closes their pending quarantine rows as substituted, not admitted.
 - DB6-10. `AGENTS.md`'s "An empty batch is refused, never applied" gains "until the source has
   declared the smaller day twice, 12 h apart (B6)". Reversible.
 

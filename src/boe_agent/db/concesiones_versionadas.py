@@ -993,9 +993,9 @@ def _separar_desplazadas(
     escribibles: list[Concesion],
     vigente_por_id: dict[int, _Vigente],
     observado_en_por_id: Mapping[int, datetime],
-) -> tuple[list[Concesion], int]:
-    """Parte las escribibles en `(las que se planifican, cuántas son
-    desplazadas)`. Una concesión es **desplazada** cuando L1 la guarda bajo
+) -> tuple[list[Concesion], set[int]]:
+    """Parte las escribibles en `(las que se planifican, los ids
+    desplazados)`. Una concesión es **desplazada** cuando L1 la guarda bajo
     otro día y L0 sostiene ese otro día con una observación igual de nueva o
     más que la copia de esta ventana: la copia de `dia` es la vieja y no se
     escribe.
@@ -1018,7 +1018,7 @@ def _separar_desplazadas(
         if anterior is not None and anterior[3] != dia:
             ids_por_dia_ajeno.setdefault(anterior[3], []).append(concesion.id)
     if not ids_por_dia_ajeno:
-        return escribibles, 0
+        return escribibles, set()
 
     desplazadas: set[int] = set()
     for dia_ajeno, ids in sorted(ids_por_dia_ajeno.items()):
@@ -1030,7 +1030,7 @@ def _separar_desplazadas(
             for id_ in ids
             if id_ in del_otro_dia and del_otro_dia[id_] >= observado_en_por_id[id_]
         )
-    return [c for c in escribibles if c.id not in desplazadas], len(desplazadas)
+    return [c for c in escribibles if c.id not in desplazadas], desplazadas
 
 
 def _valores_insertables(concesion: Concesion, source_url_por_id: dict[int, str]) -> tuple:
@@ -1177,7 +1177,10 @@ def guardar_concesiones(
 ) -> dict:
     """Deja en L1 la proyección de `ventana` y devuelve el reparto:
     `{'nuevas', 'sin_cambios', 'corregidas', 'reparseadas', 'desplazadas',
-    'lapidas', 'rechazos'}`.
+    'lapidas', 'rechazos', 'ids_desplazados'}`. `ids_desplazados` es el
+    conjunto de los ids que se contaron como `desplazada`: quien cierra las
+    cuarentenas de la ventana tiene que saber que esos registros no se
+    escribieron (diseño B6 §2.4).
 
     Para cada concesión escribible, frente a su versión vigente:
 
@@ -1281,9 +1284,11 @@ def guardar_concesiones(
     # forma, también en el camino del lote vacío.
     contadores: dict[str, Any] = dict.fromkeys(_CONTADOR.values(), 0)
     contadores["rechazos"] = []
+    contadores["ids_desplazados"] = set()
 
     # Las guardas que no necesitan la base, en este orden: `VentanaAjena`,
-    # `IdRepetido`, y después el espejo de fila y el `source_url`; todas antes
+    # `IdRepetido`, y después el espejo de fila, el `source_url` y el instante
+    # de L0 de cada fila; todas antes
     # de cualquier escritura. (`LoteVacio` tiene que mirar la tabla y va
     # dentro de la transacción.)
     _exigir_ventana_propia(concesiones, ventana, dia)
@@ -1316,7 +1321,8 @@ def guardar_concesiones(
                 observado_en_por_id=observado_en_por_id,
             )
             plan, sin_cambios = _planificar(a_planificar, vigente_por_id)
-            contadores[_CONTADOR[ESTADO_DESPLAZADA]] += desplazadas
+            contadores[_CONTADOR[ESTADO_DESPLAZADA]] += len(desplazadas)
+            contadores["ids_desplazados"] = desplazadas
             contadores[_CONTADOR[ESTADO_SIN_CAMBIOS]] += sin_cambios
             if plan:
                 _escribir_plan(cur, tabla, plan, source_url_por_id, contadores, rechazos)

@@ -458,8 +458,10 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
     2. la observación vigente de su página no es la suya, o su
        `parser_version` no es `PARSER_VERSION`: esta pasada ha juzgado el
        registro desde otra observación o con otro parser -- lo ha escrito, lo
-       ha vuelto a cuarentenar con el grano de hoy, o ya no está en la fuente
-       --, y la fila se cierra **sustituida** (`marcar_sustituida`);
+       ha vuelto a cuarentenar con el grano de hoy, lo ha dado por
+       `desplazada` porque otro día lo sostiene con una observación más nueva,
+       o ya no está en la fuente --, y la fila se cierra **sustituida**
+       (`marcar_sustituida`);
     3. si no, es el propio rechazo de esta pasada, y sigue abierta.
 
     Transacción: del llamante, la misma que la escritura que justifica la marca
@@ -706,11 +708,15 @@ def _proyectar_sin_transaccion(
     _verificar_tasa_de_cuarentena(
         ventana=ventana, leidos=len(registros), cuarentenados=cuarentenados
     )
-    ids_rechazados = {rechazo.id for rechazo in reparto["rechazos"]}
+    # Ni lo rechazado ni lo desplazado está escrito: una copia desplazada la
+    # juzgó esta pasada desde la observación más nueva de otro día, así que su
+    # fila de cuarentena pendiente se cierra sustituida y no admitida (diseño
+    # B6 §2.4).
+    no_escritos = {rechazo.id for rechazo in reparto["rechazos"]} | reparto["ids_desplazados"]
     escritas = {
         coordenada
         for id_, coordenada in coordenada_por_id.items()
-        if id_ not in ids_rechazados
+        if id_ not in no_escritos
     }
     sustituidas = _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
         conn, ventana=ventana, escritas=escritas, paginas_vigentes=paginas_vigentes
@@ -1011,7 +1017,8 @@ def _informar(resultado: ResultadoVentana) -> None:
         f"{resultado.ventana}: {resultado.leidos} leídos, "
         f"{resultado.nuevas} nuevas, {resultado.sin_cambios} sin_cambios, "
         f"{resultado.corregidas} corregidas, {resultado.reparseadas} reparseadas, "
-        f"{resultado.desplazadas} desplazadas, {resultado.lapidas} lapidas, {resultado.cuarentenados} cuarentenados, "
+        f"{resultado.desplazadas} desplazadas, {resultado.lapidas} lapidas, "
+        f"{resultado.cuarentenados} cuarentenados, "
         f"{resultado.reabiertas} reabiertas, {resultado.sustituidas} sustituidas"
     )
 

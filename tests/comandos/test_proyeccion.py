@@ -886,9 +886,10 @@ class TestVentanaMenguada:
 class TestDesplazadasEnElConductor:
     """RV-3 por el camino de verdad (diseño B6 §2.4 y §2.6): el mismo `id` en L0
     bajo dos días, el viejo observado antes, y una proyección a mano de todo el
-    rango, dos veces. Antes de la unidad la segunda pasada movía la concesión de
-    vuelta al día viejo y la tercera otra vez al nuevo: dos versiones falsas por
-    concesión y por pasada."""
+    rango, dos veces. Antes de la unidad, cada pasada del rango escribía dos
+    `corregida` por concesión (el día viejo la devolvía atrás y el nuevo la
+    volvía a traer), según la lectura del código del diseño B6 §1.3: ninguna
+    prueba fijó aquel comportamiento."""
 
     DIA_VIEJO = date(2026, 9, 4)
     DIA_NUEVO = date(2026, 9, 5)
@@ -941,6 +942,45 @@ class TestDesplazadasEnElConductor:
             (self.DIA_VIEJO.isoformat(), 1),
             (self.DIA_NUEVO.isoformat(), 0),
         ]
+
+    @pytest.mark.db
+    def test_la_cuarentena_pendiente_de_una_copia_desplazada_se_cierra_sustituida(
+        self, conn
+    ):
+        """Una fila de cuarentena abierta de otro parser sobre la copia vieja: la
+        pasada que la da por `desplazada` no la escribe, así que la fila se
+        cierra **sustituida** y no admitida (diseño B6 §2.4). Admitirla diría
+        que el registro está en `concesion` desde esa observación, y no lo está."""
+        id_x = self._l0_con_la_misma_concesion_bajo_dos_dias(conn)
+        proyectar(conn, self.DIA_VIEJO, self.DIA_NUEVO)
+        (copia_vieja,) = paginas_redactadas.leer_ventana(
+            conn, ventana=self.DIA_VIEJO.isoformat()
+        )
+        concesiones_versionadas.poner_en_cuarentena(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=self.DIA_VIEJO.isoformat(),
+            page_size=copia_vieja.page_size,
+            pagina=copia_vieja.pagina,
+            fetched_at=copia_vieja.fetched_at,
+            posicion=copia_vieja.posicion,
+            id_origen=id_x,
+            invariante="valor_fuera_de_rango",
+            detalle="sintetico, de un parser anterior",
+            parcial=None,
+            parser_version="concesiones/0",
+        )
+        conn.commit()
+        (pendiente,) = concesiones_versionadas.cuarentena_pendiente(
+            conn, ventana=self.DIA_VIEJO.isoformat()
+        )
+
+        resultado = proyectar_ventana(conn, ventana=self.DIA_VIEJO.isoformat())
+
+        assert resultado.desplazadas == 1
+        assert resultado.sustituidas == 1
+        _exigir_sustituida(conn, pendiente.id)
 
     @pytest.mark.db
     def test_los_eventos_del_conductor_llevan_las_desplazadas(self, conn):

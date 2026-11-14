@@ -292,6 +292,7 @@ REPARTO_CERO = {
     # filas que el esquema no admite y que por tanto no se escriben. Ver
     # `concesiones_versionadas.Rechazo` y `TestRechazoDeFilasInescribibles`.
     "rechazos": [],
+    "ids_desplazados": set(),
 }
 
 
