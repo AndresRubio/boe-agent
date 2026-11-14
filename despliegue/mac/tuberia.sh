@@ -7,7 +7,7 @@
 # reparar la copia local o al publicar con cualquier resultado; 2 rechazo por esquema
 # o variable ausente; 3 otra orden tenía el cerrojo), o 69 si el propio
 # envoltorio se niega a correr (falta el fichero de entorno, tiene un modo distinto
-# de 600, una de sus variables numéricas no es un entero positivo, o Docker o la base
+# de 600, una de sus variables numéricas no es válida, o Docker o la base
 # 5433 no estuvieron listos a tiempo), o 124 si la corrida pasó su plazo y el
 # envoltorio paró el contenedor, o 128 más el número de la señal (143, 130, 129) si
 # el envoltorio recibió TERM, INT o HUP y paró el contenedor antes de salir. Una señal
@@ -289,7 +289,7 @@ al_recibir() {
     registrar "== $(date '+%Y-%m-%d %H:%M:%S') tubería: señal $1 recibida; se para el contenedor"
     parar
     registrar_fin $((128 + $2))
-    avisar "La tubería se paró porque el envoltorio recibió la señal $1; no dejó fila y la próxima corrida cobra el día que tenía en curso; mira el registro $REGISTRO.$(quizas_sigue)"
+    avisar "La tubería se paró porque el envoltorio recibió la señal $1; si no llegó a escribir su fila, la tabla corrida no la tiene y la próxima corrida cobra el día que tenía en curso; mira el registro $REGISTRO.$(quizas_sigue)"
     exit $((128 + $2))
 }
 
@@ -312,7 +312,7 @@ if ! esperar "$pid_corrida" "$PLAZO"; then
         registrar "== $ahora tubería: se agotó el plazo de $PLAZO pasos de un segundo con el Mac despierto; se para el contenedor"
         parar
         registrar_fin 124
-        avisar "La tubería pasó su plazo de $PLAZO pasos de un segundo con el Mac despierto y se paró; no dejó fila y la próxima corrida cobra el día que tenía en curso; mira el registro $REGISTRO.$(quizas_sigue)"
+        avisar "La tubería pasó su plazo de $PLAZO pasos de un segundo con el Mac despierto y se paró; si no llegó a escribir su fila, la tabla corrida no la tiene y la próxima corrida cobra el día que tenía en curso; mira el registro $REGISTRO.$(quizas_sigue)"
         exit 124
     fi
     registrar "== $ahora tubería: la corrida terminó justo al agotarse el plazo; no se para nada"

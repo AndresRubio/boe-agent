@@ -280,9 +280,11 @@ a look:
 
 - DT2d-13, open for the owner: `cola.trabajo` and `barrido.dia` still carry `error`, the text the queue row
   and the ledger store. It holds no psycopg message, but an `ErrorFuente`'s message names our URL with its
-  query, and a `SumarioIlegible` can quote the element it did not understand. Carrying the class only would
+  query (the event catalogue, `2026-10-20-registro-design.md` §2, says no query string goes into a line),
+  and a `SumarioIlegible` can quote the element it did not understand. Carrying the class only would
   change two dashboards of the event catalogue.
-- DT2d-5: a run the bound stops writes no `corrida` row. The day's log, the notice and the web's late line
+- DT2d-5: a run the bound stops writes no `corrida` row, unless the stop came during the publication, after
+  the row was written. The day's log, the notice and the web's late line
   are its record.
 - DT2d-6: when Docker does not answer the `docker stop` either, `boe-tuberia` may keep running, and every
   next start fails on its name with code 125 and a notice until the owner stops it. The wrapper never

@@ -135,8 +135,8 @@ FICHERO_AVISO = "aviso.txt"
 #: Los segundos que una conexión de la corrida espera a que el servidor conteste.
 #: Por qué: sin plazo, `connect` espera lo que tarde el sistema operativo en rendirse, y
 #: una corrida sin nadie delante se quedaría ahí hasta que el envoltorio la parase y sin
-#: dejar fila (diseño T2 §13.2 punto 3, DT2d-9). Diez segundos sobran para un servidor
-#: en la misma máquina o en la red local.
+#: dejar fila (diseño T2 §13.2 punto 3, DT2d-9). Diez segundos es un margen elegido, no
+#: medido: el servidor está en la misma máquina (el Mac) o en su red local.
 PLAZO_DE_CONEXION = 10
 
 #: Lo que una sesión de la corrida espera un bloqueo de otra antes de fallar con
@@ -206,8 +206,10 @@ def _con_plazos_de_sesion(variable: str, dsn: str, entorno: Mapping[str, str]) -
     `options` del DSN, o de `PGOPTIONS` si el DSN no trae ninguna: `conectar` lee `PGOPTIONS`
     sólo cuando el DSN no trae `options`, y al ponérselas aquí taparía las de la variable.
     Postgres aplica la última de un mismo ajuste, así que el nuestro gana al de las
-    anteriores. `conectar` añade después su `-c jit=off`. Las herramientas
-    (`volcados.entorno`) sólo reciben las cinco variables `PG*`, no estas opciones.
+    anteriores. `conectar` añade después su `-c jit=off`. Las herramientas no las ven:
+    `volcados.entorno` les pasa el entorno del proceso con las cinco variables `PG*` del DSN,
+    y ni `options` ni `connect_timeout` están entre ellas (un `PGOPTIONS` del entorno sí les
+    llega, como antes).
 
     Lanza `ConfiguracionIncompleta` nombrando `variable` si `dsn` no se puede leer, sin
     repetir su texto."""

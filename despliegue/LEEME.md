@@ -323,8 +323,9 @@ todas las siguientes sin decir nada. El envoltorio pone plazo a todo lo que llam
   plazo. Una corrida semanal hoy tarda poco más de una hora en el peor caso. Si `corrida.cuentas` enseña
   una semanal de más de 3 horas, conviene subir el plazo.
 - Cuando el plazo se agota, el envoltorio anota la línea en el registro del día, corre
-  `docker stop -t 60 boe-tuberia` (la corrida recibe TERM, cierra su conexión y suelta el cerrojo; a
-  los 60 s Docker la mata), mata su propio cliente si sigue vivo, publica un aviso y sale con 124.
+  `docker stop -t 60 boe-tuberia` (la corrida recibe TERM y cierra su conexión; una sesión que estaba a mitad
+  de una sentencia guarda el cerrojo hasta que la sentencia acaba, como mucho los 5 minutos del
+  `lock_timeout` si esperaba un bloqueo; a los 60 s Docker la mata), mata su propio cliente si sigue vivo, publica un aviso y sale con 124.
   `BOE_TUBERIA_GRACIA` cambia esos 60 s; el plist pone `ExitTimeOut` en 300 para que un `bootout` o un
   `kickstart -k` dejen terminar esa parada, y una `GRACIA` mayor pide subirlo también.
 - Si Docker tampoco contesta al `docker stop`, el aviso dice que `boe-tuberia` puede seguir corriendo. La
@@ -332,7 +333,8 @@ todas las siguientes sin decir nada. El envoltorio pone plazo a todo lo que llam
   día, hasta que el dueño lo pare (`docker stop boe-tuberia`). El envoltorio no lo borra solo porque la
   corrida a mano usa el mismo nombre.
 
-Una corrida parada así no escribe su fila en `corrida`, y no hace falta nada a mano: la siguiente cobra un
+Una corrida parada así no deja su fila en `corrida` si se paró antes de escribirla (la escribe justo antes
+de publicar; una parada durante la publicación la deja escrita). En los dos casos no hace falta nada a mano: la siguiente cobra un
 intento al día que quedó `en_curso`, el cerrojo cae con la sesión, `reparar` deshace un cambio de base de
 5434 a medias, y la proyección lee L0 desde el corte de la última proyección terminada, así que proyecta lo
 que la corrida parada trajo. Sólo la primera corrida de todas no tiene ese corte (paso 5 de *La tubería a

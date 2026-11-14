@@ -1147,8 +1147,9 @@ Code read at `7474829`. Zero live requests and no SQL against 5433 or 5434.
    with `copia:VolcadoIlegible`, and a publication's own keys say which stage.
 3. The run's sessions: `tuberia.configuracion` adds `connect_timeout=10` and `-c lock_timeout=5min` to both DSNs.
    Every connection the run opens inherits them: `conectar` keeps the DSN's `options` and appends its own, and
-   `volcados` builds its DSNs from the one it receives. `pg_dump` and `pg_restore` get only the five `PG*`
-   variables (`volcados.entorno`), so neither changes.
+   `volcados` builds its DSNs from the one it receives. `pg_dump` and `pg_restore` get the process's
+   environment with the five `PG*` variables of the DSN (`volcados.entorno`), and neither `options` nor
+   `connect_timeout` is among them, so neither tool changes.
 4. The freshness line: `UltimaCorrida` gains `leida_en`, the database's `now()` read with the runs. When
    `al_dia_hasta` is more than two days before `hoy_en_madrid(leida_en)` (`frescura.ATRASO_TOLERADO`), the
    second sentence says so (§13.4).
@@ -1175,7 +1176,8 @@ Code read at `7474829`. Zero live requests and no SQL against 5433 or 5434.
 - DT2d-4. When the bound runs out, the container gets `docker stop`: SIGTERM, which ends the run through
   `SystemExit(143)` and its `finally` blocks, and SIGKILL from the daemon after `GRACIA` seconds. Rejected:
   killing only the `docker run` client, which leaves the container running and holding the run lock.
-- DT2d-5. A run the bound stops writes no row. The record is the day's log line, the notification, and the
+- DT2d-5. A run the bound stops writes no row, unless it was already publishing: `correr` writes the row
+  just before the publication (step 11), so a stop during publication leaves it written. The record is the day's log line, the notification, and the
   web's line, which keeps showing the previous run and now says the data is behind (DT2d-11). Rejected:
   catching the signal in `correr` to write a `fallida` row. The database may be what hangs, the grace would be
   spent waiting on it, and a row written from the middle of a step needs rules for what its source rows say.

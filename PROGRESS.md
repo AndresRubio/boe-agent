@@ -2169,7 +2169,8 @@ wrapper lives, so before T2d a hung `docker info`, `docker run` or `pg_dump` sto
   still alive, posts a notice and exits 124. It does the same on its own `TERM`, `INT` or `HUP`
   (`launchctl kickstart -k`, `bootout`, a Ctrl-C) and exits 128 plus the signal. The plist sets `ExitTimeOut` to
   300, so launchd lets that stop finish.
-- A run stopped this way writes no `corrida` row. The next run already recovers the rest: it charges an attempt to
+- A run stopped this way writes no `corrida` row, unless it was already publishing (the row is written just
+  before). The next run already recovers the rest: it charges an attempt to
   the day left `en_curso`, the lock dies with the session, `reparar` undoes a half-done switch on 5434, and the
   projection reads L0 from the last finished cutoff.
 - Inside the container, each `pg_dump` and `pg_restore` is killed after 1,800 s and raises `VolcadoIlegible`, so the
@@ -2199,7 +2200,13 @@ container bounds; Opus for the wrapper). The reviews found five things worth fix
   the bound counts awake steps, a hung `docker inspect` reported as an unhealthy 5433, two races that gave a false
   "may still run", a step-count test that could flake, and a nine-digit overflow.
 
-All were fixed. Every mutation the tasks ran was caught: 5 on the events, 4 on the line, 5 on the container bounds,
+All were fixed. A final review on Opus read `7474829...db9ca3b` against the design and the standards and found no
+blocker. It found one claim to fix: the notices and four documents said a stopped run leaves no row, which is false
+once it is publishing, since the row is written just before. It also found five nits: the lock a mid-statement
+session keeps, what the tools' environment holds, an unmeasured "ten seconds are plenty", the header's word for a
+bad variable, and the catalogue's "no query string" rule missing from DT2d-13's note. All six were fixed in
+wording. It ruled that DT2d-5, DT2d-6, DT2d-13, the unmeasured points and the unnamed test failure stay. Every
+mutation the tasks ran was caught: 5 on the events, 4 on the line, 5 on the container bounds,
 and 17 on the wrapper across its two rounds.
 
 Checked on this Mac's Docker. A copy of the wrapper ran with a shim that put a throwaway
