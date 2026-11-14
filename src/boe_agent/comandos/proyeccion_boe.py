@@ -36,6 +36,10 @@ from collections.abc import Callable
 from datetime import date
 from typing import NamedTuple, NoReturn
 
+# Un auxiliar puro de `comandos.proyeccion`, privado: se importa en vez de copiarse, porque dos
+# copias de la regla que deja el mensaje de un fallo fuera de un evento divergen (el mismo trato
+# que `barrido_boe` da a los de `barrido`). Importar `proyeccion` no carga `httpx`.
+from boe_agent.comandos.proyeccion import _campos_del_evento
 from boe_agent.db import contratos as db_contratos
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe
@@ -50,7 +54,7 @@ from boe_agent.parseo.concesiones import PersonaFisicaEnL1
 log = logging.getLogger("boe_agent.comandos.proyeccion_boe")  # no `__name__`: bajo `python -m` vale `__main__`
 
 #: Hasta dónde se copia el mensaje de un fallo de ventana en su evento, el mismo
-#: tope que `proyeccion.LARGO_DEL_ERROR` (sin importar el comando de BDNS por él).
+#: tope que `proyeccion.LARGO_DEL_ERROR`.
 LARGO_DEL_ERROR = 400
 
 #: La cuota de cuarentena de RANGO del BOE: perder una de cada cuatro
@@ -785,16 +789,6 @@ def _parte_parcial(resumen: dict) -> dict:
     parte["motivos_de_fallo"] = dict(resumen["motivos_de_fallo"])
     parte["vacias_por_la_fuente"] = dict(resumen["vacias_por_la_fuente"])
     return parte
-
-
-def _campos_del_evento(resumen: dict) -> dict:
-    """Los campos de un resumen para un evento: todos menos `motivos_de_fallo`.
-
-    Por qué: ese dict lleva el mensaje de cada excepción, y un mensaje puede
-    traer texto de la fuente. El evento dice la clase (`motivo`) y las ventanas
-    (`ventanas_con_fallo`); el mensaje queda en el resumen que el comando
-    imprime. No toca `resumen`."""
-    return {k: v for k, v in resumen.items() if k != "motivos_de_fallo"}
 
 
 def proyectar(

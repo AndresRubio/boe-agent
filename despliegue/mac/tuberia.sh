@@ -27,9 +27,9 @@
 # Las tres ESPERA, PLAZO y GRACIA son enteros de hasta 9 cifras (más largos desbordan la
 # aritmética de bash 3.2); PLAZO y GRACIA no pueden ser 0.
 # Por qué el plist pone `ExitTimeOut` en 300: launchd mata el grupo del trabajo ese número de
-# segundos después de su TERM, y una parada lenta gasta 4 veces GRACIA (`docker stop`, su
-# abandono, la espera al cliente y el aviso), 240 s con 60. Con una GRACIA mayor hay que
-# subir también el `ExitTimeOut` del plist.
+# segundos después de su TERM, y una parada lenta gasta unas 4 veces GRACIA y unos segundos más
+# (`docker stop` y su abandono, la espera al cliente y el aviso, más las sondas rápidas de cada
+# espera): unos 243 s con 60. Con una GRACIA mayor hay que subir también el `ExitTimeOut` del plist.
 
 set -u
 
@@ -184,34 +184,32 @@ if [ "$modo" != "600" ]; then
     negarse "La tubería no corrió: el fichero de entorno $FICHERO_ENTORNO debe tener modo 600 y tiene ${modo:-desconocido}."
 fi
 
-# Por qué se comprueba aquí: con `set -u`, una espera que no es un número entero hace
-# abortar la aritmética del bucle con la salida 1 y sin aviso.
-case "$ESPERA" in
-    ''|*[!0-9]*)
-        negarse "La tubería no corrió: BOE_TUBERIA_ESPERA debe ser un número entero de segundos, de hasta 9 cifras, y vale $ESPERA."
-        ;;
-esac
-# Por qué 9 cifras: con más, la aritmética de bash 3.2 puede desbordar a un número negativo.
-if [ "${#ESPERA}" -gt 9 ]; then
-    negarse "La tubería no corrió: BOE_TUBERIA_ESPERA debe ser un número entero de segundos, de hasta 9 cifras, y vale $ESPERA."
-fi
-# Por qué `10#`: bash lee `08` y `09` como octal inválido y falla en la aritmética del bucle.
-ESPERA=$((10#$ESPERA))
-
-# `BOE_TUBERIA_PLAZO` y `BOE_TUBERIA_GRACIA`: lo mismo, y además un 0 se rechaza (un plazo de 0
-# pasos pararía la corrida al arrancar, y una gracia de 0 mataría `docker stop` sin darle tiempo).
-validar_positivo() {
+# Por qué se comprueba aquí: con `set -u`, un número que no es entero hace abortar la
+# aritmética del bucle con la salida 1 y sin aviso.
+# `validar_entero NOMBRE VALOR QUE [sin_cero]`: VALOR son sólo dígitos y no más de 9 (con más, la
+# aritmética de bash 3.2 puede desbordar a un número negativo); con `sin_cero`, tampoco vale 0
+# (un plazo de 0 pasos pararía la corrida al arrancar, y una gracia de 0 mataría `docker stop` sin
+# darle tiempo). Si no, se niega diciendo que NOMBRE debe ser QUE.
+validar_entero() {
+    local malo=0
     case "$2" in
-        ''|*[!0-9]*)
-            negarse "La tubería no corrió: $1 debe ser un número entero positivo de hasta 9 cifras y vale $2."
-            ;;
+        ''|*[!0-9]*) malo=1 ;;
     esac
-    if [ "${#2}" -gt 9 ] || [ "$((10#$2))" -eq 0 ]; then
-        negarse "La tubería no corrió: $1 debe ser un número entero positivo de hasta 9 cifras y vale $2."
+    if [ "$malo" -eq 0 ] && [ "${#2}" -gt 9 ]; then
+        malo=1
+    fi
+    if [ "$malo" -eq 0 ] && [ "${4:-}" = sin_cero ] && [ "$((10#$2))" -eq 0 ]; then
+        malo=1
+    fi
+    if [ "$malo" -eq 1 ]; then
+        negarse "La tubería no corrió: $1 debe ser $3 y vale $2."
     fi
 }
-validar_positivo BOE_TUBERIA_PLAZO "$PLAZO_CRUDO"
-validar_positivo BOE_TUBERIA_GRACIA "$GRACIA_CRUDA"
+validar_entero BOE_TUBERIA_ESPERA "$ESPERA" "un número entero de segundos, de hasta 9 cifras,"
+# Por qué `10#`: bash lee `08` y `09` como octal inválido y falla en la aritmética del bucle.
+ESPERA=$((10#$ESPERA))
+validar_entero BOE_TUBERIA_PLAZO "$PLAZO_CRUDO" "un número entero positivo de hasta 9 cifras" sin_cero
+validar_entero BOE_TUBERIA_GRACIA "$GRACIA_CRUDA" "un número entero positivo de hasta 9 cifras" sin_cero
 PLAZO=$((10#$PLAZO_CRUDO))
 GRACIA=$((10#$GRACIA_CRUDA))
 
