@@ -8,12 +8,14 @@ Capa `comandos/`: es lo único que importa `web/`. **No aplica ninguna
 migración y no escribe nada**: lee la copia de la demo con sus dos roles.
 
 Invariantes:
-- Antes de servir: lee del catálogo el esquema del chat y de la copia las
-  listas cerradas que la revisión del SQL comprueba, con el rol de las
-  páginas el periodo de los datos (`web.app.leer_periodo_cargado`, B8: el
-  bloque con que acaba cada tarjeta del chat), carga los ejemplos y calienta
-  el modelo con el prompt fijo. Si el prompt no cabe en
-  `NUM_CTX` con `MARGEN` de holgura, sale con 2 sin servir nada: Ollama lo
+- Antes de servir: lee del catálogo el esquema del chat y, con `web.app.leer_cargado`,
+  lo que la web recarga si la copia cambia (T2c): el sello de la copia, con el rol de las
+  páginas el periodo de los datos (B8: el bloque con que acaba cada tarjeta del chat) y de
+  la copia las listas cerradas que la revisión del SQL comprueba; carga los ejemplos y
+  calienta el modelo con el prompt fijo. Después de servir, el periodo, las listas y los
+  NIF de `organo` pueden cambiar (`web.recarga`); el texto del esquema no (cambia con una
+  migración, y el modelo horneado ha de casar con él: hace falta reiniciar). Si el prompt
+  no cabe en `NUM_CTX` con `MARGEN` de holgura, sale con 2 sin servir nada: Ollama lo
   truncaría en silencio por el principio, que es el esquema.
 - Antes de calentar lee lo que el modelo trae horneado (`/api/show`, DW-19):
   si trae el mismo prompt que la app enviaría, el traductor envía sólo la
@@ -145,39 +147,32 @@ def _main(argv: list[str] | None = None, *,
     dsn_chat = os.environ["BOE_DEMO_DSN_CHAT"]
     url = os.environ.get("BOE_DEMO_MODELO_URL", URL_POR_DEFECTO)
 
-    try:
-        conn = conectar(dsn_chat)
-    except psycopg.OperationalError as exc:
-        _salir(f"no se puede conectar a la copia de la demo: {exc}")
-    try:
-        esquema_texto = esquema.texto_del_esquema(conn)
-        # Las listas cerradas que la revisión del SQL comprueba (D4): una vez, con el rol
-        # del chat, como el esquema; lo cargado no cambia mientras la copia sirve.
-        antes_de_las_listas = reloj()
-        listas = esquema.listas_cerradas(conn)
-        listas_s = round(reloj() - antes_de_las_listas, 3)
-    except EsquemaIncompleto as exc:
-        _salir(f"la copia de la demo no tiene el esquema: {exc}")
-    except psycopg.OperationalError as exc:
-        _salir(f"no se puede leer la copia de la demo: {exc}")
-    finally:
-        conn.close()
-    # El bloque del periodo, una vez y con el rol de las páginas (B8): lo cargado no
-    # cambia mientras la copia sirve, como el esquema.
     from boe_agent.web import app as web_app
 
+    # Las páginas primero y después el chat, y las dos se cierran pase lo que pase: una
+    # falla al conectar y deja la otra abierta si no se cierra aquí.
     try:
-        conn = conectar(dsn_paginas)
+        conn_paginas = conectar(dsn_paginas)
     except psycopg.OperationalError as exc:
         _salir(f"no se puede conectar a la copia de la demo: {exc}")
     try:
-        periodo = web_app.leer_periodo_cargado(conn)
+        conn_chat = conectar(dsn_chat)
     except psycopg.OperationalError as exc:
-        _salir(f"no se puede leer la copia de la demo: {exc}")
+        conn_paginas.close()
+        _salir(f"no se puede conectar a la copia de la demo: {exc}")
+    try:
+        esquema_texto = esquema.texto_del_esquema(conn_chat)
+        # Lo recargable, en la misma secuencia que luego usa cada recarga (el sello antes que
+        # el periodo y las listas, con el chat para las listas cerradas, D4): el texto del
+        # esquema se lee una vez, y esto puede cambiar con la copia.
+        cargado, listas_s = web_app.leer_cargado(conn_paginas, conn_chat, reloj=reloj)
     except EsquemaIncompleto as exc:
         _salir(f"la copia de la demo no tiene el esquema: {exc}")
+    except psycopg.OperationalError as exc:
+        _salir(f"no se puede leer la copia de la demo: {exc}")
     finally:
-        conn.close()
+        conn_paginas.close()
+        conn_chat.close()
     ejemplos = instrucciones.cargar_ejemplos()
     modelo = os.environ["BOE_DEMO_MODELO"]
     try:
@@ -210,7 +205,7 @@ def _main(argv: list[str] | None = None, *,
     log.info("web.listo", extra={"campos": {
         "modelo": traductor.nombre, "huella": instrucciones.huella(esquema_texto, ejemplos),
         "fichas": fichas, "num_ctx": NUM_CTX, "prompt_en_el_modelo": bool(omitir),
-        "periodo_lineas": len(periodo), "listas_s": listas_s,
+        "periodo_lineas": len(cargado.periodo), "listas_s": listas_s,
         "arranque_s": round(reloj() - inicio, 3), **limites}})
 
     import uvicorn
@@ -220,7 +215,8 @@ def _main(argv: list[str] | None = None, *,
         esquema_texto=esquema_texto, ejemplos=ejemplos,
         coste_maximo=limites["coste_maximo"],
         cupo=cupo.Cupo(por_minuto=limites["por_minuto"], por_dia=limites["por_dia"]),
-        cabecera_ip=limites["cabecera_ip"], periodo=periodo, listas_cerradas=listas))
+        cabecera_ip=limites["cabecera_ip"], periodo=cargado.periodo,
+        listas_cerradas=cargado.listas_cerradas, sello=cargado.sello))
     # Sin el registro de accesos de uvicorn (G1 §2.6): imprime la URL entera, con la
     # pregunta tecleada; la app imprime su propia línea, tapada.
     uvicorn.run(app, host=argumentos.host, port=PUERTO, access_log=False)

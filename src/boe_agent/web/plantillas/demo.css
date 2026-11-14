@@ -71,6 +71,10 @@ h1::first-letter { text-transform: uppercase; }
 .titulo-de-bloque h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .titulo-de-bloque h2::first-letter { text-transform: uppercase; }
 .titulo-de-bloque p { margin: 0; color: var(--suave); font-size: 13.5px; }
+/* La línea de frescura (T2c): una nota discreta bajo la descripción, no una línea del comando. */
+.frescura { margin: 0 0 24px; color: var(--suave); font-size: 12.5px; max-width: 75ch; }
+.sub + .frescura { margin-top: -16px; }
+.titulo-de-bloque .frescura { flex-basis: 100%; margin: 0; font-size: 12.5px; }
 .formulario-pagina { display: flex; align-items: center; gap: 10px; max-width: 760px; margin: 0 0 12px; padding: 6px 6px 6px 14px;
                      background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio);
                      box-shadow: var(--sombra); color: var(--tenue); }

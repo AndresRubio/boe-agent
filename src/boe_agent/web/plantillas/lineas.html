@@ -47,11 +47,17 @@
 <div class="titulo-de-bloque">
   <h2>{{ titulo }}</h2>
   <p>Los días y meses de cada fuente que ya están cargados. Fuera de ellos no hay ceros: hay datos sin mirar.</p>
+  {%- if frescura %}
+  <p class="frescura">{{ frescura }}</p>
+  {%- endif %}
 </div>
 {%- else %}
 <h1>{{ titulo }}</h1>
 {%- if descripciones[clave] %}
 <p class="sub">{{ descripciones[clave] }}</p>
+{%- endif %}
+{%- if frescura %}
+<p class="frescura">{{ frescura }}</p>
 {%- endif %}
 {%- endif %}
 {%- if formulario %}
