@@ -18,6 +18,7 @@ import psycopg
 import pytest
 from psycopg import errors
 
+from boe_agent.db import corridas
 from boe_agent.db.conexion import conectar
 from boe_agent.pregunta import esquema
 from tests.apoyo import ataques_demo as ataques
@@ -358,6 +359,32 @@ class TestLasColumnasFueraDelChat:
         admin.rollback()
 
 
+class TestLaCorridaDeLaWeb:
+    """T2c: las páginas leen cuatro columnas de `corrida` y ninguna más; el chat nada."""
+
+    def test_las_paginas_leen_las_columnas_de_la_web(self, base):
+        columnas = ", ".join(corridas.COLUMNAS_DE_LA_WEB)
+        assert _como(base["paginas"], f"SELECT {columnas} FROM corrida") == []
+
+    @pytest.mark.parametrize("columna", ("avisos", "cuentas", "imagen"))
+    def test_las_paginas_no_leen_las_demas(self, base, columna):
+        with pytest.raises(errors.InsufficientPrivilege):
+            _como(base["paginas"], f"SELECT {columna} FROM corrida")
+
+    @pytest.mark.parametrize("esquema_sql", ("public", "demo_chat"))
+    def test_el_chat_no_la_lee(self, base, esquema_sql):
+        with pytest.raises((errors.InsufficientPrivilege, errors.UndefinedTable)):
+            _como(base["chat"], f"SELECT id FROM {esquema_sql}.corrida")
+
+    def test_el_fichero_corre_en_una_base_sin_corrida(self, base):
+        admin = base["admin"]
+        admin.execute("DROP TABLE publicacion, corrida_fuente, corrida")
+        admin.commit()
+        aplicar_roles(admin)  # un GRANT incondicional a `corrida` pararía aquí
+        (fila,) = _privilegios(admin, "SELECT to_regclass('public.corrida')", ())
+        assert fila == (None,)
+
+
 class TestNadaMasQueLasListas:
     """Las dos preguntas que cierran el resto: ningún rol ve una relación o
     una función que su lista no nombra."""
@@ -378,7 +405,7 @@ class TestNadaMasQueLasListas:
         assert sobrantes == []
 
     @pytest.mark.parametrize("rol, permitidas", (
-        (esquema.ROL_PAGINAS, ()),
+        (esquema.ROL_PAGINAS, tuple(esquema.COLUMNAS_PAGINAS)),  # T2c: `corrida`, por columnas
         (esquema.ROL_CHAT, ()),
         # Desde B10 tampoco el definidor: el día de un anuncio lo lee en v_anuncio_publicado.
         (esquema.ROL_DEFINIDOR, ()),
