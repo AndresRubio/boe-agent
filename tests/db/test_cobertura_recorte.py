@@ -19,7 +19,9 @@ fija lo que su cabecera promete:
   sin reflejo en L1` aunque L1 tenga tantos registros como suma L0, y
   `paginas_redactadas.cobertura` se niega a declararla. Cada forma de no
   cuadrar tiene su caso: dos totales, una suma corta, una observación más allá
-  de su final y un recorte vacío.
+  de su final, una página anterior al último cambio de total (un día que
+  encoge y vuelve a crecer con el recorrido cortado, N-2 de la revisión de
+  puerta) y un recorte vacío.
 
 Las lecturas de la primera prueba van cada una en su propia transacción,
 deshecha al final (`_leer` de `tests/db/test_periodo.py`).
@@ -155,6 +157,14 @@ FORMAS_DE_NO_CUADRAR = {
     # que declara 2. Sin mirarlo, el recorte (la página 0) cuadra solo: 2 = 2.
     "pagina mas alla de su final": (
         [(0, 2, 2, "2026-09-14 10:00+00"), (1, 1, 2, "2026-09-14 11:00+00")], 2),
+    # Un día de 4 que encoge a 2 y vuelve a 4 con un recorrido cortado tras la
+    # página 0: la página 1 es de antes del encogimiento (las 11:00 declaran 2).
+    # Un solo total y 2 + 2 = 4, así que sin mirar el último cambio de total el
+    # recorte cuadraría con una página que el recorrido vigente no alcanzó
+    # (diseño B6 §2.1, la revisión de puerta, N-2).
+    "pagina anterior al ultimo cambio de total": (
+        [(0, 2, 4, "2026-09-14 10:00+00"), (1, 2, 4, "2026-09-14 10:00+00"),
+         (0, 2, 2, "2026-09-14 11:00+00"), (0, 2, 4, "2026-09-14 12:00+00")], 4),
 }
 
 
@@ -191,6 +201,31 @@ class TestUnaVentanaQueNoCuadra:
         esperada = cobertura(con_una_que_no_cuadra, ventana="2025-03-02")
         assert _fila(con_una_que_no_cuadra, "descartes de L0", "2025-03-02") == (
             esperada["descartados"], esperada["recibidos"])
+
+
+class TestUnDiaQueRegresaAlTotalViejo:
+    """El control de la forma `pagina anterior al ultimo cambio de total`: el
+    mismo día, pero con el recorrido completo (la página 1 vuelve a observarse
+    después del encogimiento). Cuadra y no cuenta en el numerador, y
+    `paginas_redactadas.cobertura` lo declara: la regla no puede negar un día que
+    sí se recorrió entero."""
+
+    @pytest.fixture
+    def recorrido_entero(self, conexion_migrada):
+        conn = conexion_migrada
+        for pagina, registros, total, instante in (
+            (0, 2, 4, "2026-09-14 10:00+00"), (1, 2, 4, "2026-09-14 10:00+00"),
+            (0, 2, 2, "2026-09-14 11:00+00"), (0, 2, 4, "2026-09-14 12:00+00"),
+            (1, 2, 4, "2026-09-14 12:30+00"),
+        ):
+            _recoger(conn, "2025-03-01", instante, registros=registros, total=total,
+                     pagina=pagina)
+        _en_l1(conn, "2025-03-01", 4, desde=910_000)
+        return conn
+
+    def test_cuadra_y_no_cuenta_en_el_numerador(self, recorrido_entero):
+        assert cobertura(recorrido_entero, ventana="2025-03-01")["recibidos"] == 4
+        assert _fila(recorrido_entero, FIGURA_REFLEJO, None) == (0, 1)
 
 
 class TestUnRecorteVacio:

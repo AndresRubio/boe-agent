@@ -3691,6 +3691,110 @@ class TestAceptarMerma:
 
 
 @pytest.mark.db
+class TestUnDiaQueEncogeYRegresaAlTotalViejo:
+    """Diseño B6 §2.1, la revisión de puerta (N-2). Un día de seis registros a
+    `page_size=3` (a, b, c | d, e, f) encoge a tres y la merma se confirma: d, e
+    y f quedan con lápida. Vuelve a seis con otros registros (x, y, z en la
+    página 1) y el recorrido se corta tras la página 0. El recorte sería la
+    página 0 nueva y la 1 de antes del encogimiento, que declara también seis y
+    cuadra: d, e y f volverían como nuevas y x, y y z no se leerían nunca. La
+    sonda siguiente declara seis, coincide con el recorte y no vuelve a pedir la
+    página 1. El recorte se niega hasta que un recorrido completo escribe la 1."""
+
+    def _organizaciones(self) -> list[dict]:
+        return [
+            {**r, "fechaConcesion": VENTANA_PEQUENA}
+            for r in servidor_concesiones.registros_del_dia()
+            if not es_persona_fisica(r)
+        ]
+
+    def _pagina(self, conn, *, pagina: int, total: int, registros: list[dict]) -> str:
+        estado = paginas_redactadas.guardar_pagina(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=VENTANA_PEQUENA,
+            page_size=3,
+            pagina=pagina,
+            total_elements=total,
+            registros=registros,
+            descartados=0,
+            source_url=SOURCE_URL_BASE.format(pagina=pagina),
+        )
+        conn.commit()
+        return estado
+
+    def _vigente(self, conn, id_: int) -> bool:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM concesion WHERE id = %s AND valid_to IS NULL", (id_,)
+            )
+            (cuantas,) = cur.fetchone()
+        conn.rollback()
+        return cuantas == 1
+
+    def _dia_encogido_y_confirmado(self, conn):
+        """Seis proyectados; el día encoge a tres, una sonda 13 h después lo
+        confirma y d, e y f se entierran. Devuelve `(abc, def, xyz)`."""
+        orgs = self._organizaciones()
+        abc, def_, xyz = orgs[0:3], orgs[3:6], orgs[6:9]
+        _cargar_taxonomia_instrumentos(conn)
+        self._pagina(conn, pagina=0, total=6, registros=abc)
+        self._pagina(conn, pagina=1, total=6, registros=def_)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        self._pagina(conn, pagina=0, total=3, registros=abc)
+        conteos.registrar_observacion(
+            conn,
+            ventana=VENTANA_PEQUENA,
+            accion=conteos.ACCION_SIN_CAMBIOS,
+            total_elements=3,
+            error_accion=None,
+            observado_en=_ultima_pagina_de(conn, VENTANA_PEQUENA) + timedelta(hours=13),
+        )
+        conn.commit()
+        assert proyectar_ventana(conn, ventana=VENTANA_PEQUENA).lapidas == 3
+        assert not any(self._vigente(conn, r["id"]) for r in def_)
+        return abc, def_, xyz
+
+    def test_un_regreso_parcial_no_resucita_lo_retirado(self, conn):
+        abc, def_, xyz = self._dia_encogido_y_confirmado(conn)
+
+        self._pagina(conn, pagina=0, total=6, registros=abc)
+
+        with pytest.raises(paginas_redactadas.CoberturaIrreconciliable):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        assert not any(self._vigente(conn, r["id"]) for r in def_)
+        assert not any(self._vigente(conn, r["id"]) for r in xyz)
+        assert all(self._vigente(conn, r["id"]) for r in abc)
+
+    def test_el_recorrido_completo_lee_x_y_z_y_deja_d_e_f_con_su_lapida(self, conn):
+        abc, def_, xyz = self._dia_encogido_y_confirmado(conn)
+        self._pagina(conn, pagina=0, total=6, registros=abc)
+        self._pagina(conn, pagina=1, total=6, registros=xyz)
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert resultado.nuevas == 3
+        assert resultado.lapidas == 0
+        assert all(self._vigente(conn, r["id"]) for r in abc + xyz)
+        assert not any(self._vigente(conn, r["id"]) for r in def_)
+
+    def test_si_vuelven_los_mismos_registros_el_recorrido_completo_los_devuelve(self, conn):
+        """Si d, e y f vuelven de verdad (la página 1 idéntica a la de antes), el
+        recorrido completo la re-observa (`redeclarada`, no `sin_cambios`) y la
+        proyección los pone como nuevos: la regla no deja el día negado para
+        siempre."""
+        abc, def_, _ = self._dia_encogido_y_confirmado(conn)
+        self._pagina(conn, pagina=0, total=6, registros=abc)
+        assert self._pagina(conn, pagina=1, total=6, registros=def_) == "redeclarada"
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert resultado.nuevas == 3
+        assert all(self._vigente(conn, r["id"]) for r in abc + def_)
+
+
+@pytest.mark.db
 class TestCLI:
     """El punto de entrada. Un script, no un CLI, igual que
     `barrido._main`/`paginas_redactadas._main`."""

@@ -23,8 +23,10 @@
 -- observación más nueva, la última observación de cada página de ese tamaño que
 -- empieza antes del total declarado (`pagina * page_size < total_elements`), y
 -- por ventana `cuadra`. Una ventana cuadra si su observación más nueva cabe en
--- su propio final, si todas las páginas del recorte declaran ese mismo total y
--- si la suma de `registros + registros_descartados` es ese total. Cuando la
+-- su propio final, si todas las páginas del recorte declaran ese mismo total, si
+-- ninguna es anterior al último cambio de total de la ventana (el párrafo de
+-- 2026-11-14, abajo) y si la suma de `registros + registros_descartados` es ese
+-- total. Cuando la
 -- observación más nueva queda más allá de su final, el recorte puede quedar
 -- vacío: la ventana sigue con una fila en `recorte_l0`, con las páginas a NULL,
 -- para que `ventanas de L0 sin reflejo en L1` la cuente.
@@ -42,6 +44,18 @@
 --   declarar el recuento de una ventana que no cuadra, y es la que más necesita
 --   que alguien la mire: dejarla fuera de la cifra la escondería. Su `poblacion`
 --   lo dice (diseño B6 §4, DB6-8, y la pregunta 5 del §9).
+--
+-- 2026-11-14, la revisión de puerta (N-2): un día que encoge perdiendo una página
+-- y vuelve a crecer, con el recorrido cortado tras la página 0, dejaba un recorte
+-- de una página nueva y una vieja de antes del encogimiento, que declara el
+-- total recuperado y cuadra. `_recorte_vigente` y esta copia lo rechazan ahora:
+-- el último cambio de total de la ventana es el `fetched_at` más nuevo entre sus
+-- observaciones (de cualquier `page_size`) que declaran un total distinto del de
+-- la observación más nueva, y una página del recorte observada antes que él no la
+-- alcanzó el recorrido que fijó el total vigente. Su `cuadra` es falso y la
+-- ventana cuenta en el numerador del reflejo, como `paginas_redactadas.cobertura`
+-- se niega. `guardar_pagina` re-observa una página idéntica cuyo total quedó
+-- atrás de un cambio, para que re-paginar el día lo cure.
 --
 -- La regla de Python y esta copia se comparan en `tests/db/test_cobertura_recorte.py`
 -- sobre las mismas ventanas: `paginas_redactadas.cobertura` y la fila de cada
@@ -111,16 +125,23 @@ WITH vigentes AS MATERIALIZED (                     -- 0040 (c): seis figuras, u
   SELECT ventana, registros, registros_descartados,
          (cabe
           AND bool_and(total_elements = total_declarado) OVER (PARTITION BY fuente, endpoint, ventana)
+          AND NOT coalesce(bool_or(vieja) OVER (PARTITION BY fuente, endpoint, ventana), false)  -- N-2: ninguna página anterior al último cambio de total
           AND sum(registros + registros_descartados) OVER (PARTITION BY fuente, endpoint, ventana)
               = total_declarado) AS cuadra
     FROM (SELECT DISTINCT ON (n.fuente, n.endpoint, n.ventana, p.pagina)
                  n.fuente, n.endpoint, n.ventana, n.total_elements AS total_declarado,
                  n.pagina * n.page_size < n.total_elements AS cabe,
-                 p.registros, p.registros_descartados, p.total_elements
-            FROM (SELECT DISTINCT ON (fuente, endpoint, ventana)
-                         fuente, endpoint, ventana, page_size, total_elements, pagina
-                    FROM l0_paginas
-                   ORDER BY fuente, endpoint, ventana, fetched_at DESC, id DESC) AS n
+                 p.registros, p.registros_descartados, p.total_elements,
+                 p.fetched_at < n.ultimo_cambio AS vieja
+            FROM (SELECT u.fuente, u.endpoint, u.ventana, u.page_size, u.total_elements, u.pagina,
+                         (SELECT max(o.fetched_at)      -- el último cambio de total: la observación más nueva de la ventana con otro total
+                            FROM l0_paginas o
+                           WHERE o.fuente = u.fuente AND o.endpoint = u.endpoint
+                             AND o.ventana = u.ventana AND o.total_elements <> u.total_elements) AS ultimo_cambio
+                    FROM (SELECT DISTINCT ON (fuente, endpoint, ventana)
+                                 fuente, endpoint, ventana, page_size, total_elements, pagina
+                            FROM l0_paginas
+                           ORDER BY fuente, endpoint, ventana, fetched_at DESC, id DESC) AS u) AS n
             LEFT JOIN l0_paginas p
                    ON p.fuente = n.fuente AND p.endpoint = n.endpoint AND p.ventana = n.ventana
                   AND p.page_size = n.page_size

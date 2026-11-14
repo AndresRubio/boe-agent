@@ -147,6 +147,26 @@ older page declaring the same total could otherwise make the cut reconcile by co
 means "walk the day from page 0". That costs requests only for a shrunk day that is also
 interrupted, and it is safe, so it stays.
 
+*(Added 2026-11-14 after the gate review, N-2.)* The cut also refuses a page that is older than
+the window's last total change. A day of six records at `page_size` 3 shrinks to three: its walk
+rewrites page 0 at total 3, and page 1 now lies beyond the end. If the day regrows to six and
+the walk stops after page 0, the cut is page 0 (new, total 6) plus page 1 (the pre-shrink
+observation, also total 6). They agree on one total and sum to it, so the cut reconciles with
+records from before the shrink, and the next probe matches and never fetches page 1 again.
+A walk that changes the total rewrites every page it reaches, so a page of the cut observed
+before the newest observation of the window that declares a different total (any `page_size`,
+the same fuente, endpoint and window) was not reached by the walk that set the current total.
+`_recorte_vigente` raises `CoberturaIrreconciliable` for it, naming the page and the instant of
+the last total change, and the next sweep re-pages the day. For that to hold, `guardar_pagina`
+no longer reports `sin_cambios` for a page whose last observation is older than a different-total
+observation of its window: it writes an observation (`redeclarada`), since an identical page
+that comes back after the total moved is exactly the page the rule would otherwise refuse for
+good. Both read the same definition (`_ULTIMO_CAMBIO_DE_TOTAL`), and `recorte_l0` in `0043`
+repeats it: `cuadra` is false when a kept page's `fetched_at` is older than the newest
+`fetched_at` among the window's observations whose total differs from the newest observation's.
+`reanudacion_almacenada` is unchanged: its control page is fetched again and so is re-observed,
+and the pages before it are written in order. `total_anterior` (§2.2) is unaffected.
+
 Two readers are added to `db/paginas_redactadas.py`, both built on `_recorte_vigente`:
 
 - `declaracion_vigente(conn, *, ventana) -> Declaracion | None`: the cut's declared
