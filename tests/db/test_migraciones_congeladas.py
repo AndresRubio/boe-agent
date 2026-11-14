@@ -30,8 +30,9 @@ del dueño, con `migraciones.aplicar` (PROGRESS §79); su huella, igual a la de 
 41 filas, `0001`--`0041`, desde que Claude aplicó `0041` (O-10) el 2026-10-28, a la palabra
 del dueño, con `migraciones.aplicar` (PROGRESS §83); su huella, igual a la de la tabla en el
 5433 y en la copia de la demo (5434).
-44 filas, `0001`--`0044`, desde que el dueño aplicó `0042`, `0043` y `0044` (T2a y B6) el
-2026-11-14, desde `main` en `7474829`; sus tres huellas, iguales a las de la tabla en el 5433.
+44 filas, `0001`--`0044`, desde que Claude aplicó `0042`, `0043` y `0044` (T2a y B6, O-18) el
+2026-11-14, a la palabra del dueño, con `migraciones.aplicar` desde `main` en `7474829`; sus tres
+huellas, iguales a las de la tabla en el 5433.
 La copia de la demo (5434) aún no las tiene: las recibe con el volcado de la tubería.
 
 **La política** (`AGENTS.md`, "Migrations are checksummed"):

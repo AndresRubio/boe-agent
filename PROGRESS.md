@@ -2150,8 +2150,10 @@ mode this repository's phase-1 post-mortem identified:
 
 ## 105. `0042` a `0044` congeladas. Built 2026-11-15, branch `claude/congeladas-0044` (cut from `main` `7bad927`)
 
-The owner applied `0042` (the runs table, T2a), `0043` (`v_cobertura` over the L0 cut of the code, B6) and
-`0044` (`recorte_proyectado` and `merma_aceptada`, B6) on 5433 on 2026-11-14, from `main` at `7474829`. This unit
+Claude applied `0042` (the runs table, T2a), `0043` (`v_cobertura` over the L0 cut of the code, B6) and
+`0044` (`recorte_proyectado` and `merma_aceptada`, B6) on 5433 on 2026-11-14 at the owner's word, with
+`migraciones.aplicar` from `main` at `7474829` after a full backup. The full projection that anchors every window
+has not run yet (O-18 stays open for it). This unit
 records them as frozen. It changes no migration and no code under `src/`.
 
 - `CONGELADAS` in `tests/db/test_migraciones_congeladas.py` gained three lines, 44 in all. Their sha256, computed
@@ -2168,7 +2170,7 @@ records them as frozen. It changes no migration and no code under `src/`.
   directory, a behavioural test). The two `Path.read_text` guards in `test_mermas.py` and
   `test_corridas_solo_insertan.py` read Python modules, not migrations.
 - State pages: `estado-actual.md` says `0001`-`0044` are frozen, the next is `0045`, and the demo copy on 5434 gets
-  them from the pipeline's next dump. `pendientes.md` marks O-18 done and R-2 applied. `carga-de-meses.md` loses
+  them from the pipeline's next dump. `pendientes.md` turns O-18 into the step still open, the full projection, and marks R-2 applied. `carga-de-meses.md` loses
   its "then move the three lines" step.
 - Suite: `uv run pytest -n auto`: 5854 passed, 133 warnings in 181.59s (0:03:01).
 
