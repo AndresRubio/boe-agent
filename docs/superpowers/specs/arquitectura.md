@@ -44,7 +44,9 @@ order, **twenty-three of them**: `comandos.taxonomias` (1),
 `comandos.ficha` (17, read-only, applies no migration),
 `comandos.evaluar_ruta` (18, read-only, applies no migration, opens no connection),
 `comandos.rutas` (19, writes `ruta_convocatoria`, applies migrations, makes no request),
-`comandos.web` (20, read-only, applies no migration: the demo's FastAPI app),
+`comandos.web` (20, read-only, applies no migration: the demo's FastAPI app; since T2c it
+reloads the period block, the closed lists and the `organo` NIFs when the copy changes, through
+`web/recarga.py`, and shows the last run on `/` and `/cobertura` through `web/frescura.py`),
 `comandos.evaluar_preguntas` (21, read-only, applies no migration: scores a model
 on the demo questions against a local Ollama),
 `comandos.modelfile` (22, read-only, applies no migration: prints the Modelfile

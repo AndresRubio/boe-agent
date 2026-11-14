@@ -79,6 +79,8 @@ the ones that take dates, source names and flags do.
 | `web.listo` | INFO | `comandos/web.py` | `modelo`, `huella`, `fichas`, `num_ctx`, `prompt_en_el_modelo`, `periodo_lineas` (how many lines the period block has; §91 took the lines out, since they are formatted from `v_cobertura`), `listas_s` (the seconds in `esquema.listas_cerradas`), `arranque_s` (from the start of `_main` to this event), the chat limits |
 | `web.peticion` | INFO; ERROR on 5xx | `web/app.py`, middleware | `metodo`, `ruta` (template or `sin_ruta`), `estado`, `ms` |
 | `web.error` | ERROR | `web/app.py`, the three exception handlers | `ruta`, `excepcion` |
+| `web.recarga` | INFO | `web/recarga.py`, when the copy's `sello` changed (T2c, T2 design §12) | `cambio` (the parts of the `sello` that changed: `arranque`, `base`, `corrida`), `periodo_lineas`, `listas_s`, `segundos` |
+| `web.recarga_fallida` | WARNING | `web/recarga.py` | `paso` (`sello`, `lectura`, `hilo`), `excepcion` (the class only), `espera_s` (the wait before the next check, doubled after each failure in a row) |
 | `chat.pregunta` | INFO on `filas` that found something, WARNING otherwise (a `vacia` answer too, since §77) | `web/app.py` | `pregunta` and `sql` masked, `resultado`, `filas`, `vacia` (no row, or only zeros and NULLs; §77), `segundos`, `modelo`, `intento`, `revisiones`, `advertencias` (§77), `libros` |
 | `chat.rechazo` | WARNING | `web/app.py` | `motivo` (`pregunta_larga`, `sin_modelo`, `ocupado`, `cupo_minuto`, `cupo_dia`), `estado` |
 

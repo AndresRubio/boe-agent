@@ -181,8 +181,7 @@ phases run at the next run.
 
 T2a, the run against 5433, was built on 2026-11-13 (`PROGRESS.md` §99) and merged into `main` as pull
 request 5 the same day; `0042` is still unapplied on 5433. T2b, the Mac around the run, was built on
-2026-11-13 (`PROGRESS.md` §101) on branch `claude/quizzical-swartz-62a5b8` and waits for the owner's word to
-merge. It adds a checked backup before the run writes, publishes `boe_demo.dump` and the copy on 5434 when the
+2026-11-13 (`PROGRESS.md` §101) and merged into `main` as pull request 8 (`345d66b`). It adds a checked backup before the run writes, publishes `boe_demo.dump` and the copy on 5434 when the
 gate holds, and brings the `tuberia` image target, the launchd job and the `AGENTS.md` exception. After the
 merge the owner's steps are in `despliegue/LEEME.md`. *La tubería a mano*: a backup by hand, applying `0042` on
 5433, creating `boe_tuberia` with `rol_tuberia.sql` as `boe` and setting its password with `\password`, and a
@@ -195,7 +194,16 @@ the notification appears. If that first run dies before writing its row (its `av
 finish and `corrida` stays empty), the owner projects by hand the days it fetched, with `proyeccion` and
 `proyeccion_boe` over the days its output listed: the next run reads L0 only from its own start, BOE's days
 are already `hecho`, and an unchanged BDNS day stores no new page, so nothing else would project them. T2c
-(the freshness line and the web reload) comes next. Three points T2a left: the BDNS event
+(the freshness line and the web reload) was built on 2026-11-14 (`PROGRESS.md` §102) on branch `claude/t2c`
+and waits to merge; it adds no migration. Its owner-facing choices are the eleven decisions DT2c-1 to DT2c-11
+of the T2 design §12.3, each with the alternative it rejected, for the owner to overturn. Once it merges, the
+web and the `tuberia` image should come from the same commit: an image built before T2c restores 5434 with a
+`roles_demo.sql` that gives the pages role nothing on `corrida`, and the line then says the copy does not let
+the web read its runs. After a migration reaches the copy the web still needs a restart, as before (DT2c-5). One point
+binds T3: on a copy whose pages role cannot read `corrida`, the web's `sello` never sees a new run, so
+in AWS, where the run writes the database the web serves, only a restore or a restart would reload it;
+T3 restores with T2c's `roles_demo.sql` or later.
+Three points T2a left: the BDNS event
 `proyeccion.ventana_fallida` (and its BOE twin) still carries `str(exc)[:400]` of an `ErrorIngesta`, our own
 text but able to quote a source value, and `motivo` already holds the class, so `error` can go; two runs on
 the same day (login, then 09:00) both re-sweep BDNS's 120 days, about 120 extra probes, which the two weeks
@@ -204,7 +212,8 @@ of `dias_repaginados` rows can size; and the `entidades` recompute took 74 s of 
 
 What T2b leaves, from its final review (2026-11-13). Nothing bounds a run that hangs: `docker info`,
 `docker run` and `pg_dump` have no timeout, launchd starts no new run while one is still running, and an
-`al_dia` run posts nothing, so until T2c's freshness line a hang looks like quiet good days. Two points bind
+`al_dia` run posts nothing. Since T2c the line on `/` and `/cobertura` shows the last run's end, so a hang
+shows there as an old date, but nothing ends the hung run and the line does not judge the date's age. Two points bind
 T3's restore command, which reuses the switch: `volcados.cambiar` does not check that `<base>_nueva` exists
 before it closes `<base>` (the run always restores first, and the failure is undone), and `reparar` takes no
 lock (nothing but the run switches 5434 today). Unverified: the AWS boot installs `docker.io` and

@@ -18,6 +18,7 @@ from collections import defaultdict
 from psycopg import errors
 from psycopg.sql import SQL, Identifier, Literal
 
+from boe_agent.db import corridas
 from boe_agent.db.migraciones import EsquemaIncompleto
 
 ROL_PAGINAS = "boe_demo_paginas"
@@ -124,6 +125,12 @@ RELACIONES_PAGINAS = (
     "v_retraso_publicacion",
     "v_ruta_convocatoria", "v_ventanas_barridas",
 )
+
+#: Las tablas de las que las páginas leen sólo unas columnas, con esas columnas. Por qué
+#: columnas: `corrida` guarda `avisos` y `cuentas`, que la web no enseña (DT2c-1). Por qué la
+#: concesión es condicional (`bloque_de_permisos`): `roles_demo.sql` corre también sobre copias
+#: sin `0042`, y un `GRANT` a una tabla que no existe pararía el fichero (DT2c-2).
+COLUMNAS_PAGINAS = {"corrida": corridas.COLUMNAS_DE_LA_WEB}
 
 #: Las funciones que las vistas permitidas y las páginas llaman. Un test las
 #: compara con lo que `pg_depend` dice que llaman las vistas.
@@ -301,6 +308,10 @@ def bloque_de_permisos() -> str:
     `DO` no recibe argumentos, y así lee la lista sin que nadie la copie."""
     lineas = [f"GRANT SELECT ON public.{r} TO {ROL_PAGINAS};"
               for r in sorted(RELACIONES_PAGINAS)]
+    lineas.extend(
+        f"DO $$ BEGIN IF to_regclass('public.{t}') IS NOT NULL THEN"
+        f" GRANT SELECT ({', '.join(c)}) ON public.{t} TO {ROL_PAGINAS}; END IF; END $$;"
+        for t, c in sorted(COLUMNAS_PAGINAS.items()))
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_PAGINAS};"
                   for f in FUNCIONES)
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_CHAT};"

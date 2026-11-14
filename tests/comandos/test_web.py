@@ -1,9 +1,12 @@
 """El punto de entrada de la demo, sin servir nada (diseño §5.4)."""
 
+from datetime import UTC, datetime
+
 import psycopg
 import pytest
 
 from boe_agent.comandos import web
+from boe_agent.db import corridas
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import instrucciones
 from tests.apoyo.registro import capturado
@@ -60,8 +63,15 @@ def test_calentar_deja_pasar_que_el_modelo_no_responde():
 # --- `_main` con la base, el modelo y el servidor sustituidos --------------------------------
 
 
+#: El sello que "lee" la copia de los tests de `_main`.
+SELLO = corridas.Sello(arranque=datetime(2026, 11, 14, 8, 0, tzinfo=UTC), base=16384, corrida=5)
+
+
 class _Conexion:
     cerrada = False
+
+    def rollback(self):
+        pass
 
     def close(self):
         self.cerrada = True
@@ -80,6 +90,7 @@ def entorno(monkeypatch):
     monkeypatch.setattr(web, "prompt_del_modelo", lambda url, modelo: ("", ()))  # nada horneado
     from boe_agent.web import app as web_app
     monkeypatch.setattr(web_app, "leer_periodo_cargado", lambda conn: ("## periodo: x",))
+    monkeypatch.setattr(corridas, "sello", lambda conn: SELLO)
     return conexion
 
 
@@ -180,7 +191,7 @@ def test_web_listo_cuenta_las_lineas_del_periodo_y_no_las_lleva(entorno, monkeyp
     [listo] = eventos.de("web.listo")
     assert listo["periodo_lineas"] == 3 and "periodo" not in listo
     assert not any(linea in eventos.texto for linea in bloque)
-    assert configuraciones[0].periodo == bloque
+    assert configuraciones[0].cargado.periodo == bloque
 
 
 def test_main_pasa_los_limites_del_entorno_a_la_app(entorno, monkeypatch):
@@ -201,7 +212,7 @@ def test_main_pasa_los_limites_del_entorno_a_la_app(entorno, monkeypatch):
     assert (config.coste_maximo, config.cabecera_ip) == (5.0, "X-Real-IP")
     assert (config.cupo.por_minuto, config.cupo.por_dia) == (2, 3)
     # D4: las listas cerradas, leídas de la copia al arrancar, llegan a la app.
-    assert config.listas_cerradas == {"nivel1": {"concesion": frozenset({"ESTADO"})}}
+    assert config.cargado.listas_cerradas == {"nivel1": {"concesion": frozenset({"ESTADO"})}}
 
 
 def test_los_limites_por_defecto_y_uno_mal_escrito():
@@ -357,7 +368,7 @@ def test_main_lee_el_periodo_una_vez_con_el_rol_de_las_paginas(entorno, monkeypa
                         lambda conn: lecturas.append(conn) or ("## periodo: leído",))
     web._main([])
     (config,) = configuraciones
-    assert config.periodo == ("## periodo: leído",)
+    assert config.cargado.periodo == ("## periodo: leído",)
     (paginas,) = [conn for dsn, conn in abiertas if dsn == "dsn-paginas"]
     assert lecturas == [paginas] and paginas.cerrada
 
@@ -383,3 +394,83 @@ def test_main_sale_con_dos_si_el_periodo_no_se_puede_leer(entorno, monkeypatch, 
     assert exc.value.code == 2
     assert mensaje in capsys.readouterr().err
     assert entorno.cerrada
+
+
+# --- T2c: el sello de la copia se lee antes que el periodo y llega a la app ------------------
+
+
+def test_main_lee_el_sello_con_las_paginas_antes_del_periodo_y_lo_pasa_a_la_app(
+        entorno, monkeypatch):
+    # Por qué antes: lo que se lee después del sello sólo puede ser más nuevo que él, y la
+    # recarga compara sellos; un sello leído después del periodo podría esconder un cambio.
+    from boe_agent.web import app as web_app
+
+    _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 6000))
+    configuraciones = _configuraciones(monkeypatch)
+    abiertas = []
+
+    def conectar(dsn):
+        abiertas.append((dsn, _Conexion()))
+        return abiertas[-1][1]
+
+    orden = []
+    monkeypatch.setattr(web, "conectar", conectar)
+    monkeypatch.setattr(corridas, "sello", lambda conn: orden.append(("sello", conn)) or SELLO)
+    monkeypatch.setattr(web_app, "leer_periodo_cargado",
+                        lambda conn: orden.append(("periodo", conn)) or ("## periodo: leído",))
+    web._main([])
+    (config,) = configuraciones
+    assert config.cargado.sello == SELLO
+    (paginas,) = [conn for dsn, conn in abiertas if dsn == "dsn-paginas"]
+    assert orden == [("sello", paginas), ("periodo", paginas)]
+
+
+def test_main_abre_las_paginas_antes_que_el_chat_y_cierra_las_dos(entorno, monkeypatch):
+    _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 6000))
+    _configuraciones(monkeypatch)
+    abiertas = []
+
+    def conectar(dsn):
+        abiertas.append((dsn, _Conexion()))
+        return abiertas[-1][1]
+
+    monkeypatch.setattr(web, "conectar", conectar)
+    web._main([])
+    assert [dsn for dsn, _ in abiertas] == ["dsn-paginas", "dsn-chat"]
+    assert all(conn.cerrada for _, conn in abiertas)
+
+
+def test_main_si_el_chat_no_conecta_cierra_las_paginas_y_sale_con_dos(entorno, monkeypatch,
+                                                                      capsys):
+    paginas = _Conexion()
+
+    def conectar(dsn):
+        if dsn == "dsn-chat":
+            raise psycopg.OperationalError("connection refused")
+        return paginas
+
+    monkeypatch.setattr(web, "conectar", conectar)
+    with pytest.raises(SystemExit) as exc:
+        web._main([])
+    assert exc.value.code == 2 and paginas.cerrada
+    assert "no se puede conectar a la copia de la demo" in capsys.readouterr().err
+
+
+def test_main_si_falla_la_lectura_del_sello_sale_con_dos_y_cierra_las_dos(entorno, monkeypatch,
+                                                                         capsys):
+    abiertas = []
+
+    def conectar(dsn):
+        abiertas.append(_Conexion())
+        return abiertas[-1]
+
+    def cae(conn):
+        raise psycopg.OperationalError("server closed the connection")
+
+    monkeypatch.setattr(web, "conectar", conectar)
+    monkeypatch.setattr(corridas, "sello", cae)
+    with pytest.raises(SystemExit) as exc:
+        web._main([])
+    assert exc.value.code == 2
+    assert "no se puede leer la copia de la demo" in capsys.readouterr().err
+    assert len(abiertas) == 2 and all(conn.cerrada for conn in abiertas)

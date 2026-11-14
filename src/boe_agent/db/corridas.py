@@ -6,7 +6,8 @@ Capa `db/`. `registrar` escribe una corrida con una fila por fuente que tocó,
 demo, y los lectores devuelven lo que la corrida siguiente necesita: el bloqueo de hoy,
 el corte de la última proyección terminada, los días por proyectar, los avisos
 de la vez anterior, los días en que paró cada fuente y si la fase semanal ya
-corrió.
+corrió. `sello` y `ultima_corrida` los lee también la web de la demo
+(DT2c-1, DT2c-6), con el rol de las páginas.
 
 Por qué: las tres tablas son de sólo inserciones. Cada corrida lleva hacia
 delante lo que no cerró (`sin_proyectar`), así que la fila más nueva de una
@@ -26,12 +27,12 @@ Invariantes:
   lanzan; los lectores son del llamante y no escriben nada.
 
 Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
-(§2.1, §2.3 y §11).
+(§2.1, §2.3, §11 y, para los lectores de la web, §12).
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -60,6 +61,15 @@ DESTINO_COPIA_LOCAL = "copia_local"
 
 DESTINOS = (DESTINO_VOLCADO, DESTINO_COPIA_LOCAL)
 
+#: Las columnas de `corrida` que lee la web, y las únicas que `roles_demo.sql` concede
+#: al rol de las páginas (diseño T2 §12.2).
+COLUMNAS_DE_LA_WEB = ("id", "hoy", "acabada_en", "resultado")
+
+#: Por qué un lector no devuelve la corrida (`SinCorridas.motivo`).
+SIN_TABLA = "sin_tabla"  # la copia no tiene 0042
+SIN_PERMISO = "sin_permiso"  # el rol no puede leer COLUMNAS_DE_LA_WEB
+VACIA = "vacia"  # la tabla existe y no tiene filas
+
 
 @dataclass(frozen=True)
 class Corrida:
@@ -75,6 +85,34 @@ class Corrida:
     copia_de_seguridad: str | None
     avisos: tuple[str, ...]
     cuentas: dict[str, object]
+
+
+@dataclass(frozen=True)
+class Sello:
+    """Lo que cambia cuando la copia que sirve la web se sustituye o crece:
+    el arranque del clúster, el oid de la base y la última corrida. `corrida`
+    es `None` sin tabla, sin permiso o sin filas."""
+
+    arranque: datetime
+    base: int
+    corrida: int | None
+
+
+@dataclass(frozen=True)
+class UltimaCorrida:
+    """La corrida más nueva, como la enseña la web. `al_dia_hasta` es el último
+    día que cubrió la corrida `al_dia` más nueva, o `None` si no hubo ninguna."""
+
+    acabada_en: datetime
+    resultado: str
+    al_dia_hasta: date | None
+
+
+@dataclass(frozen=True)
+class SinCorridas:
+    """No hay corrida que enseñar; `motivo` es `SIN_TABLA`, `SIN_PERMISO` o `VACIA`."""
+
+    motivo: str
 
 
 @dataclass(frozen=True)
@@ -279,3 +317,67 @@ def semanal_hecha_desde(conn: psycopg.Connection, *, domingo: date) -> bool:
     ).fetchone()
     assert fila is not None
     return bool(fila[0])
+
+
+def _motivo_de_no_leer(conn: psycopg.Connection) -> str | None:
+    """`SIN_TABLA` o `SIN_PERMISO` si la web no puede leer `COLUMNAS_DE_LA_WEB`
+    de `corrida`, `None` si puede.
+
+    Por qué antes de seleccionar: un `SELECT` sin permiso lanza
+    `InsufficientPrivilege` y haría de `/` un 500; una copia restaurada por una
+    imagen anterior a T2c tiene la tabla y no la concesión."""
+    fila = conn.execute(
+        "SELECT bool_and(has_column_privilege(to_regclass('public.corrida'), c, 'SELECT'))"
+        " FROM unnest(%s::text[]) AS c",
+        (list(COLUMNAS_DE_LA_WEB),),
+    ).fetchone()
+    assert fila is not None
+    if fila[0] is None:
+        return SIN_TABLA
+    return None if fila[0] else SIN_PERMISO
+
+
+def sello(conn: psycopg.Connection) -> Sello:
+    """El `Sello` de la copia a la que apunta `conn`: arranque del clúster, oid de
+    la base y `id` de la corrida más nueva (`None` si no se puede leer o no hay).
+
+    Por qué: la web compara dos sellos para saber si la copia cambió (una
+    restauración cambia el oid, una corrida nueva el `id`). La transacción es del
+    llamante."""
+    fila = conn.execute(
+        "SELECT pg_postmaster_start_time(),"
+        " (SELECT oid::bigint FROM pg_database WHERE datname = current_database())"
+    ).fetchone()
+    assert fila is not None
+    corrida = None
+    if _motivo_de_no_leer(conn) is None:
+        maximo = conn.execute("SELECT max(id) FROM corrida").fetchone()
+        assert maximo is not None
+        corrida = maximo[0]
+    return Sello(arranque=fila[0], base=fila[1], corrida=corrida)
+
+
+def ultima_corrida(conn: psycopg.Connection) -> UltimaCorrida | SinCorridas:
+    """La corrida de `id` mayor, con el último día que cubrió la `al_dia` más
+    nueva, o `SinCorridas` con su motivo. Nunca lanza por falta de tabla o de
+    permiso. La transacción es del llamante.
+
+    Por qué `hoy - 1`: las ventanas de una corrida terminan en su `ayer`
+    (`comandos/tuberia.py`, `_planear`), así que una corrida al día de `hoy`
+    cubre hasta el día anterior."""
+    motivo = _motivo_de_no_leer(conn)
+    if motivo is not None:
+        return SinCorridas(motivo)
+    ultima = conn.execute(
+        "SELECT acabada_en, resultado FROM corrida ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if ultima is None:
+        return SinCorridas(VACIA)
+    al_dia = conn.execute(
+        "SELECT hoy FROM corrida WHERE resultado = %s ORDER BY id DESC LIMIT 1", (AL_DIA,)
+    ).fetchone()
+    return UltimaCorrida(
+        acabada_en=ultima[0],
+        resultado=ultima[1],
+        al_dia_hasta=al_dia[0] - timedelta(days=1) if al_dia else None,
+    )

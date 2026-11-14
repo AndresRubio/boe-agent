@@ -20,27 +20,29 @@ import json
 import logging
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import psycopg
-from fastapi import FastAPI, Request
+from psycopg.conninfo import make_conninfo
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import escape
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
+from boe_agent.db import corridas
 from boe_agent.db import ficha as db_ficha
 from boe_agent.db.conexion import conectar
 from boe_agent.db.lectura import leer, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
-from boe_agent.pregunta import coste, flujo, revision
-from boe_agent.web import cupo, enlaces, maqueta
+from boe_agent.pregunta import coste, esquema, flujo, revision
+from boe_agent.web import cupo, enlaces, frescura, maqueta, recarga
 from boe_agent.web.cupo import Cupo
 from boe_agent.web.forma import formar
 
@@ -227,7 +229,7 @@ def _tapadas(lineas) -> list[str]:
 
 
 def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formulario=None,
-                       valor="", estado=200) -> dict:
+                       valor="", estado=200, linea_de_frescura=None) -> dict:
     """Lo que `lineas.html` pinta: las líneas del comando, con las personas
     físicas tapadas (`_tapadas`), en bloques (`forma`) y en tarjetas
     (`maqueta`), la clave de la página (su descripción fija) y la entrada
@@ -237,7 +239,11 @@ def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formul
     Por qué una función y no dentro de `pagina`: las pruebas pintan la
     plantilla con líneas sin base y sin petición, y han de ver el mismo
     contexto que la app. `sin_enlace` no tiene valor por defecto, por lo
-    mismo que los filtros: olvidarlo enlazaría los órganos en silencio."""
+    mismo que los filtros: olvidarlo enlazaría los órganos en silencio.
+
+    `linea_de_frescura` es la de `web.frescura.linea` de `/` y `/cobertura` (T2c, diseño
+    §12.4), o `None` en las demás: mobiliario de la página, no una de las líneas del
+    comando (§4.1), así que no entra en `lineas` ni se tapa ni se reparte en tarjetas."""
     lineas = _tapadas(lineas)
     valor = enlaces.enmascarar_personas(valor)
     bloques = formar(lineas)
@@ -245,7 +251,7 @@ def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formul
     tarjetas = reparto(bloques) if reparto else maqueta.por_cabecera(bloques, frozenset())
     return {"titulo": titulo, "lineas": lineas, "bloques": bloques, "tarjetas": tarjetas,
             "clave": clave, "activo": activo, "formulario": formulario, "valor": valor,
-            "estado": estado, "sin_enlace": sin_enlace}
+            "estado": estado, "sin_enlace": sin_enlace, "frescura": linea_de_frescura}
 
 
 #: Lo más largo que puede ser una pregunta. Por qué: el prompt fijo deja `MARGEN`
@@ -385,15 +391,41 @@ def leer_periodo_cargado(conn) -> tuple[str, ...]:
     a la copia le falta una tabla. No cierra `conn`; la transacción se deshace.
 
     Por qué al arrancar y no con cada pregunta (B8): el chat no dice el
-    periodo en el prompt, y lo cargado no cambia mientras la copia sirve; lo
-    lee `comandos.web` una vez, como el texto del esquema, y va en
-    `Configuracion.periodo`."""
+    periodo en el prompt; lo lee `leer_cargado` al arrancar y en cada recarga
+    (T2c: la copia puede cambiar bajo la web, `web.recarga`) y se sirve de
+    `Recarga.actual`, no se lee con la pregunta. `Configuracion.periodo` es
+    sólo el valor inicial."""
     filas = leer_varias(
         conn, tablas=cobertura.TABLAS_EXIGIDAS,
         consultas={"periodo": (db_ficha.CONSULTA_PERIODO,
                                {"figuras": list(db_ficha.FIGURAS_DE_PERIODO)})},
     )["periodo"]
     return tuple(metricas.lineas_del_periodo(filas, None))
+
+
+def leer_cargado(conn_paginas, conn_chat, *,
+                 reloj: Callable[[], float] = time.monotonic) -> tuple[recarga.Cargado, float]:
+    """Lo que la web lee de la copia y puede cambiar, en la única secuencia que
+    se usa al arrancar (`comandos.web`) y en cada recarga (`web.recarga`): el sello
+    con las páginas, el periodo con las páginas y las listas cerradas con el chat.
+    Devuelve el `Cargado` y los segundos que tardaron las listas, con tres decimales.
+    No cierra ninguna conexión; las transacciones se deshacen.
+
+    Por qué el sello primero: lo que se lee después sólo puede ser más nuevo que él.
+    Si se leyera al final, un cambio entre las dos lecturas quedaría escondido tras un
+    sello nuevo y la web serviría datos viejos sin saberlo. Por qué el `rollback`: el
+    sello deja abierta la transacción de `conn_paginas` y `leer_periodo_cargado` abre
+    la suya, de sólo lectura y con la instantánea fija.
+
+    Las dos lecturas se llaman por el nombre del módulo, para que las pruebas las
+    sustituyan donde ya lo hacen."""
+    sello = corridas.sello(conn_paginas)
+    conn_paginas.rollback()
+    periodo = leer_periodo_cargado(conn_paginas)
+    antes = reloj()
+    listas = esquema.listas_cerradas(conn_chat)
+    listas_s = round(reloj() - antes, 3)
+    return recarga.Cargado(sello=sello, periodo=periodo, listas_cerradas=listas), listas_s
 
 
 def periodo_de_la_peticion(desde: str, hasta: str) -> metricas.Periodo | None:
@@ -411,6 +443,22 @@ def periodo_de_la_peticion(desde: str, hasta: str) -> metricas.Periodo | None:
     return metricas.leer_periodo([valor for valor in (desde, hasta) if valor])
 
 
+#: Los parámetros de libpq de las dos conexiones de una recarga (revisión del líder, N-2):
+#: diez segundos para conectar, y una conexión muda se da por muerta tras unos 60 s
+#: (30 s sin tráfico y tres sondas de 10 s). Por qué: la recarga corre en su hilo y no
+#: hay otra mientras dure; una red que pierde paquetes sin cortar (una conmutación de
+#: RDS) la tendría esperando el keepalive del sistema, unas dos horas, sin un evento.
+#: Una consulta lenta la cortan los `statement_timeout` de la base (30 s las páginas,
+#: `esquema.LIMITE_LISTAS` las listas), y un servidor vivo contesta a las sondas.
+CONEXION_DE_LA_RECARGA = {"connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30,
+                          "keepalives_interval": 10, "keepalives_count": 3}
+
+
+def conectar_para_recargar(dsn: str) -> psycopg.Connection:
+    """Una conexión a `dsn` con `CONEXION_DE_LA_RECARGA` añadidos a lo que `dsn` traiga."""
+    return conectar(make_conninfo(dsn, **CONEXION_DE_LA_RECARGA))
+
+
 @dataclass(frozen=True)
 class Configuracion:
     """Lo que la app necesita, leído del entorno por `comandos/web.py`.
@@ -418,8 +466,10 @@ class Configuracion:
     `cupo` es un `cupo.Cupo` (G1 §2.3), o `None` para uno con los valores por
     defecto; `cabecera_ip`, la cabecera de la que leer la dirección del
     cliente cuando hay un proxy de confianza delante (vacía: la de la
-    conexión, y un cliente no elige la suya); `periodo`, el bloque con que
-    acaba cada tarjeta del chat (`leer_periodo_cargado`, B8), vacío sin él."""
+    conexión, y un cliente no elige la suya); `cargado`, lo leído de la copia con
+    que arranca la app (`leer_cargado`: el sello, el bloque del periodo con que acaba
+    cada tarjeta del chat, B8, y las listas cerradas de la revisión del SQL, D4), que
+    `Recarga` sustituye si la copia cambia (T2c)."""
 
     dsn_paginas: str
     dsn_chat: str
@@ -431,10 +481,12 @@ class Configuracion:
     # `Cupo` y no `cupo.Cupo`: dentro de la clase, `cupo` es este campo.
     cupo: Cupo | None = None
     cabecera_ip: str = ""
-    periodo: tuple[str, ...] = ()
-    #: Las listas cerradas que la revisión del SQL comprueba (`esquema.listas_cerradas`,
-    #: diseño 2026-10-25, D4); vacías, no se comprueban.
-    listas_cerradas: Mapping[str, Mapping[str, frozenset[str]]] = field(default_factory=dict)
+    #: Por defecto sin sello, sin periodo y sin listas (que entonces no se comprueban). Sin
+    #: sello la app no vigila la copia y sirve siempre lo de la configuración (DT2c-10): un
+    #: valor por defecto que vigilara haría que cada app de prueba recargara su periodo
+    #: de la base a espaldas del test.
+    cargado: recarga.Cargado = field(default_factory=lambda: recarga.Cargado(
+        sello=None, periodo=(), listas_cerradas={}))
 
 
 def _tapar_valores(valor):
@@ -484,10 +536,17 @@ def registrar_rechazo(motivo: str, estado: int) -> None:
     log.warning("chat.rechazo", extra={"campos": {"motivo": motivo, "estado": estado}})
 
 
-def crear_app(config: Configuracion) -> FastAPI:
-    """La app con sus rutas. No conecta hasta la primera petición."""
-    app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(Cronometro)
+def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monotonic,
+              iniciar: Callable[[Callable[[], None]], None] = recarga.en_hilo) -> FastAPI:
+    """La app con sus rutas. No conecta hasta la primera petición.
+
+    `reloj` e `iniciar` son las costuras de la recarga (`web.recarga.Recarga`): las
+    pruebas dan un reloj que mueven ellas y un `iniciar` que corre la comprobación en
+    el acto; en producción son el reloj monótono y un hilo demonio.
+
+    Por qué cada petición llama a `copia.tocar` (una dependencia global): la
+    comprobación del sello y la recarga corren en un hilo y la visita no espera (DT2c-4);
+    el chat y los órganos leen lo que `copia.actual` sirve en ese momento."""
 
     @contextmanager
     def conexion():
@@ -497,34 +556,69 @@ def crear_app(config: Configuracion) -> FastAPI:
         finally:
             conn.close()
 
-    organos_de_compra: dict[str, frozenset[str]] = {}
+    def leer_sello() -> corridas.Sello:
+        conn = conectar_para_recargar(config.dsn_paginas)
+        try:
+            return corridas.sello(conn)
+        finally:
+            conn.close()
+
+    def leer_todo() -> tuple[recarga.Cargado, float]:
+        conn_paginas = conectar_para_recargar(config.dsn_paginas)
+        try:
+            conn_chat = conectar_para_recargar(config.dsn_chat)
+            try:
+                return leer_cargado(conn_paginas, conn_chat, reloj=reloj)
+            finally:
+                conn_chat.close()
+        finally:
+            conn_paginas.close()
+
+    copia = recarga.Recarga(
+        config.cargado,
+        leer_sello=leer_sello, leer=leer_todo, reloj=reloj, iniciar=iniciar)
+    app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None,
+                  dependencies=[Depends(copia.tocar)])
+    app.add_middleware(Cronometro)
+
+    organos_de_compra: dict[str, tuple[corridas.Sello | None, frozenset[str]]] = {}
 
     def sin_enlace() -> frozenset[str]:
         """Los NIF de `organo` (DW-17), leídos con el rol de las páginas la
-        primera vez que una página los pide y guardados mientras viva la app
-        (si no salen vacíos).
+        primera vez que una página los pide y guardados mientras el sello que sirve la
+        recarga (`copia.actual.sello`) sea el mismo con que se leyeron (si no
+        salen vacíos).
+
+        Por qué el sello: una recarga detecta que la copia cambió, y los órganos de
+        la copia vieja no valen para la nueva. Se lee el sello antes que los NIF, y
+        con él se guardan: si la recarga sustituye `actual` mientras se leen, quedan
+        etiquetados con el sello viejo y la página siguiente los lee otra vez. Sin
+        sello (`None`: la app no vigila la copia) se leen una vez, como siempre.
 
         Por qué perezoso: crear la app no conecta, y los 503 han de poder
         pintarse con la copia caída. Si la lectura falla no se guarda nada, y
         el error sigue su camino por los manejadores de abajo."""
-        if "nifs" not in organos_de_compra:
-            with conexion() as conn:
-                filas = leer(
-                    conn, tablas=("organo",), consulta="SELECT nif_organo FROM organo")
-            nifs = frozenset(fila[0].upper() for fila in filas if fila[0])
-            # Un `organo` vacío (la copia aún sin proyectar) no se guarda: si
-            # se guardara, todos los órganos saldrían enlazados mientras viva
-            # la app. Se vuelve a leer en la página siguiente.
-            if not nifs:
-                return nifs
-            organos_de_compra["nifs"] = nifs
-        return organos_de_compra["nifs"]
+        sello = copia.actual.sello
+        guardado = organos_de_compra.get("nifs")
+        if guardado is not None and guardado[0] == sello:
+            return guardado[1]
+        with conexion() as conn:
+            filas = leer(
+                conn, tablas=("organo",), consulta="SELECT nif_organo FROM organo")
+        nifs = frozenset(fila[0].upper() for fila in filas if fila[0])
+        # Un `organo` vacío (la copia aún sin proyectar) no se guarda: si
+        # se guardara, todos los órganos saldrían enlazados mientras viva
+        # la app. Se vuelve a leer en la página siguiente.
+        if not nifs:
+            return nifs
+        organos_de_compra["nifs"] = (sello, nifs)
+        return nifs
 
     def pagina(request, titulo, lineas, *, clave, activo=None, formulario=None, valor="",
-               estado=200, con_enlaces=True):
+               estado=200, con_enlaces=True, linea_de_frescura=None):
         """`clave` elige la descripción fija y el reparto en tarjetas;
         `activo`, la entrada de la navegación resaltada (ninguna en las de
-        error)."""
+        error); `linea_de_frescura`, la de `/` y `/cobertura` (`web.frescura`)."""
         # Las páginas de error no leen la base para decidir qué se enlaza: la
         # copia puede ser justo lo que falla.
         sin = sin_enlace() if lineas and con_enlaces else frozenset()
@@ -533,7 +627,7 @@ def crear_app(config: Configuracion) -> FastAPI:
             "lineas.html",
             contexto_de_pagina(titulo, lineas, clave=clave, activo=activo,
                                formulario=formulario, valor=valor, estado=estado,
-                               sin_enlace=sin),
+                               sin_enlace=sin, linea_de_frescura=linea_de_frescura),
             status_code=estado,
         )
 
@@ -589,9 +683,11 @@ def crear_app(config: Configuracion) -> FastAPI:
     def inicio(request: Request):
         with conexion() as conn:
             filas = cobertura.leer_cobertura(conn)
+            ultima = corridas.ultima_corrida(conn)
         periodo = [fila for fila in filas if fila[1] in db_ficha.FIGURAS_DE_PERIODO]
         return pagina(request, "qué hay cargado", cobertura.lineas(periodo),
-                      clave="inicio", activo="inicio")
+                      clave="inicio", activo="inicio",
+                      linea_de_frescura=frescura.linea(ultima))
 
     @app.get("/cobertura", response_class=HTMLResponse)
     def pagina_cobertura(request: Request, desde: str = "", hasta: str = ""):
@@ -602,8 +698,10 @@ def crear_app(config: Configuracion) -> FastAPI:
                           clave="error", estado=400, con_enlaces=False)
         with conexion() as conn:
             filas = cobertura.leer_cobertura(conn, periodo)
+            ultima = corridas.ultima_corrida(conn)
         return pagina(request, "cobertura", cobertura.lineas_cobertura(filas, periodo),
-                      clave="cobertura", activo="cobertura")
+                      clave="cobertura", activo="cobertura",
+                      linea_de_frescura=frescura.linea(ultima))
 
     @app.get("/retrasos", response_class=HTMLResponse)
     def pagina_retrasos(request: Request):
@@ -709,7 +807,8 @@ def crear_app(config: Configuracion) -> FastAPI:
                 return valor.split(",")[0].strip()
         return request.client.host if request.client else ""
 
-    def respuesta_del_chat(request, texto, r, *, sin=frozenset(), estado=200, espera=None):
+    def respuesta_del_chat(request, texto, r, *, cargado, sin=frozenset(), estado=200,
+                           espera=None):
         lineas = []
         # Sin cobertura (se pasó del límite, CH-2) no hay compañeras: sólo la cabecera
         # vacía de cada libro, y el aviso de la respuesta ya dice por qué.
@@ -723,23 +822,28 @@ def crear_app(config: Configuracion) -> FastAPI:
             r = replace(r, pregunta=enlaces.enmascarar_personas(r.pregunta))
         return PLANTILLAS.TemplateResponse(
             request, "preguntar.html",
-            contexto_del_chat(valor, r, lineas, sin_enlace=sin, periodo=config.periodo),
+            contexto_del_chat(valor, r, lineas, sin_enlace=sin, periodo=cargado.periodo),
             status_code=estado, headers=cabeceras)
 
     @app.get("/preguntar", response_class=HTMLResponse)
     def pagina_preguntar(request: Request, q: str = ""):
+        # Una sola lectura de lo recargable por petición: el periodo de la tarjeta y las
+        # listas de la revisión salen del mismo `Cargado`, aunque una recarga lo sustituya.
+        cargado = copia.actual
         texto = q.strip()
         if len(texto) > LARGO_MAXIMO_PREGUNTA:
             # Ni modelo ni base: no hay nada que preguntar con eso.
             registrar_rechazo("pregunta_larga", 200)
             return respuesta_del_chat(
-                request, texto, flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA))
+                request, texto, flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA),
+                cargado=cargado)
         if not texto:
-            return respuesta_del_chat(request, texto, None)
+            return respuesta_del_chat(request, texto, None, cargado=cargado)
         if config.traductor is None:
             registrar_rechazo("sin_modelo", 200)
             return respuesta_del_chat(
-                request, texto, flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo"))
+                request, texto, flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo"),
+                cargado=cargado)
         # La plaza y el cupo (G1 §2.3), antes de tocar el modelo: lo que no
         # entra no cuesta nada y lo sabe en el acto. La plaza primero: un 503,
         # por plaza ocupada o por la copia caída, no gasta el minuto ni el día.
@@ -748,7 +852,7 @@ def crear_app(config: Configuracion) -> FastAPI:
                 registrar_rechazo("ocupado", 503)
                 return respuesta_del_chat(
                     request, texto, flujo.Respuesta("", "ocupado", error=MENSAJE_OCUPADO),
-                    estado=503, espera=cupo.ESPERA_DE_LA_PLAZA)
+                    cargado=cargado, estado=503, espera=cupo.ESPERA_DE_LA_PLAZA)
             # Antes de gastar el cupo y el tiempo del modelo: si la copia no
             # responde, el 503 sale ya, y sólo cuenta lo que llegaría al modelo.
             sin = sin_enlace()
@@ -759,14 +863,14 @@ def crear_app(config: Configuracion) -> FastAPI:
                 registrar_rechazo(f"cupo_{rechazo.motivo}", 429)
                 return respuesta_del_chat(
                     request, texto, flujo.Respuesta("", "cupo", error=mensaje),
-                    estado=429, espera=rechazo.espera)
+                    cargado=cargado, estado=429, espera=rechazo.espera)
             r = flujo.preguntar(
                 texto, traductor=config.traductor,
                 conectar_chat=lambda: conectar(config.dsn_chat),
                 esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
                 presupuesto=config.presupuesto, coste_maximo=config.coste_maximo,
-                listas_cerradas=config.listas_cerradas)
+                listas_cerradas=cargado.listas_cerradas)
             registrar_pregunta(r)
-        return respuesta_del_chat(request, texto, r, sin=sin)
+        return respuesta_del_chat(request, texto, r, cargado=cargado, sin=sin)
 
     return app

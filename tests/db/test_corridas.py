@@ -6,6 +6,8 @@ limpias."""
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
@@ -226,3 +228,99 @@ def test_las_constantes_son_los_check_de_0042(conexion_migrada):
     assert corridas.DESTINOS == (corridas.DESTINO_VOLCADO, corridas.DESTINO_COPIA_LOCAL)
     # `aws` es de T3; la tubería de T2 sólo escribe `mac`.
     assert corridas.MAQUINA_MAC in literales(definicion("corrida_maquina_en_el_conjunto"))
+
+
+# --- T2c: los lectores de la web ------------------------------------------------------
+
+
+def test_ultima_corrida_sin_tabla(conexion_bd):
+    assert corridas.ultima_corrida(conexion_bd) == corridas.SinCorridas(corridas.SIN_TABLA)
+    assert corridas.sello(conexion_bd).corrida is None
+
+
+def test_ultima_corrida_sin_filas(conexion_migrada):
+    assert corridas.ultima_corrida(conexion_migrada) == corridas.SinCorridas(corridas.VACIA)
+
+
+def test_ultima_corrida_es_la_de_id_mayor_y_al_dia_hasta_viene_de_la_al_dia_mas_nueva(
+    conexion_migrada,
+):
+    conn = conexion_migrada
+    _registrar(conn, _corrida(hoy=date(2026, 11, 12)))
+    _registrar(conn, _corrida(hoy=date(2026, 11, 13)))
+    _registrar(conn, _corrida(hoy=date(2026, 11, 14), resultado=corridas.INCOMPLETA))
+    (acabada_en,) = conn.execute(
+        "SELECT acabada_en FROM corrida ORDER BY id DESC LIMIT 1").fetchone()
+    ultima = corridas.ultima_corrida(conn)
+    assert ultima == corridas.UltimaCorrida(
+        acabada_en=acabada_en, resultado=corridas.INCOMPLETA, al_dia_hasta=date(2026, 11, 12))
+
+
+def test_ultima_corrida_sin_ninguna_al_dia(conexion_migrada):
+    _registrar(conexion_migrada, _corrida(resultado=corridas.INCOMPLETA))
+    ultima = corridas.ultima_corrida(conexion_migrada)
+    assert isinstance(ultima, corridas.UltimaCorrida) and ultima.al_dia_hasta is None
+
+
+@contextmanager
+def _rol_con_columnas(conn, nombre: str, columnas: tuple[str, ...]) -> Iterator[None]:
+    """Un rol sin login con `USAGE` en `public` y `SELECT` sólo en `columnas` de `corrida`,
+    creado y confirmado antes de entrar y borrado al salir, también si la prueba falla.
+
+    Por qué se confirma antes: un rol es del clúster, y si la creación se deshiciera con
+    la transacción de la prueba, el borrado del `finally` fallaría y taparía el error."""
+    conn.execute(f"DROP ROLE IF EXISTS {nombre}")
+    conn.execute(f"CREATE ROLE {nombre} NOLOGIN")
+    conn.execute(f"GRANT USAGE ON SCHEMA public TO {nombre}")
+    if columnas:
+        conn.execute(f"GRANT SELECT ({', '.join(columnas)}) ON public.corrida TO {nombre}")
+    conn.commit()
+    try:
+        yield
+    finally:
+        conn.rollback()
+        conn.execute(f"DROP OWNED BY {nombre}")
+        conn.execute(f"DROP ROLE {nombre}")
+        conn.commit()
+
+
+@pytest.mark.parametrize("columnas", (
+    (),
+    ("id",),
+    # Todas menos una: `bool_and` y no `bool_or` (revisión de la tarea 1).
+    corridas.COLUMNAS_DE_LA_WEB[:-1],
+), ids=("ninguna", "una", "todas_menos_una"))
+def test_sin_permiso_de_columnas_no_lanza(conexion_migrada, columnas):
+    conn = conexion_migrada
+    _registrar(conn, _corrida())
+    with _rol_con_columnas(conn, "rol_t2c_sin_permiso", columnas):
+        conn.execute("SET LOCAL ROLE rol_t2c_sin_permiso")
+        assert corridas.ultima_corrida(conn) == corridas.SinCorridas(corridas.SIN_PERMISO)
+        assert corridas.sello(conn).corrida is None
+
+
+def test_con_la_concesion_por_columnas_el_rol_lee(conexion_migrada):
+    conn = conexion_migrada
+    nuevo = _registrar(conn, _corrida())
+    with _rol_con_columnas(conn, "rol_t2c_con_permiso", corridas.COLUMNAS_DE_LA_WEB):
+        conn.execute("SET LOCAL ROLE rol_t2c_con_permiso")
+        assert corridas.sello(conn).corrida == nuevo
+        assert isinstance(corridas.ultima_corrida(conn), corridas.UltimaCorrida)
+
+
+def test_sello_sigue_a_la_ultima_corrida(conexion_migrada):
+    antes = corridas.sello(conexion_migrada)
+    assert antes.corrida is None
+    nuevo = _registrar(conexion_migrada, _corrida())
+    despues = corridas.sello(conexion_migrada)
+    assert despues.corrida == nuevo
+    assert (despues.arranque, despues.base) == (antes.arranque, antes.base)
+
+
+def test_sello_distingue_dos_bases_del_cluster(conexion_migrada, dsn_contenedor):
+    otra = conectar(dsn_de_la_base(dsn_contenedor, "postgres"))
+    try:
+        assert corridas.sello(otra).base != corridas.sello(conexion_migrada).base
+        assert corridas.sello(otra).arranque == corridas.sello(conexion_migrada).arranque
+    finally:
+        otra.close()

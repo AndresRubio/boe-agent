@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+from boe_agent.db import corridas
 from boe_agent.pregunta import esquema
 
 ROLES_SQL = Path(__file__).parents[2] / "despliegue" / "roles_demo.sql"
@@ -51,11 +52,32 @@ def _concesiones_y_lista(bloque: str) -> tuple[list[str], list[str]]:
     return lineas[:inicio], lineas[inicio + 1:-1]
 
 
+def _concesion_de_columnas(tabla: str, columnas: tuple[str, ...]) -> str:
+    return (f"DO $$ BEGIN IF to_regclass('public.{tabla}') IS NOT NULL THEN"
+            f" GRANT SELECT ({', '.join(columnas)}) ON public.{tabla}"
+            f" TO {esquema.ROL_PAGINAS}; END IF; END $$;")
+
+
+def test_la_web_lee_de_corrida_sus_columnas_y_ninguna_mas():
+    assert esquema.COLUMNAS_PAGINAS["corrida"] == corridas.COLUMNAS_DE_LA_WEB
+    assert set(esquema.COLUMNAS_PAGINAS) == {"corrida"}
+    assert "corrida" not in esquema.RELACIONES_PAGINAS
+
+
+def test_el_bloque_lleva_una_linea_condicional_por_tabla_de_columnas():
+    concesiones, _ = _concesiones_y_lista(esquema.bloque_de_permisos())
+    lineas = [l for l in concesiones if l.startswith("DO $$")]
+    assert lineas == [_concesion_de_columnas(t, c) for t, c in esquema.COLUMNAS_PAGINAS.items()]
+    assert "IF to_regclass('public.corrida') IS NOT NULL" in lineas[0]
+    assert "GRANT SELECT (id, hoy, acabada_en, resultado) ON public.corrida" in lineas[0]
+
+
 def test_el_bloque_no_concede_nada_fuera_de_las_listas():
     concesiones, _ = _concesiones_y_lista(esquema.bloque_de_permisos())
     permitidas = {
         *(f"GRANT SELECT ON public.{r} TO {esquema.ROL_PAGINAS};"
           for r in esquema.RELACIONES_PAGINAS),
+        *(_concesion_de_columnas(t, c) for t, c in esquema.COLUMNAS_PAGINAS.items()),
         *(f"GRANT EXECUTE ON FUNCTION public.{f} TO {esquema.ROL_PAGINAS};"
           for f in esquema.FUNCIONES),
         # El chat no lee nada de public (DW-22): sólo ejecuta lo que sus vistas llaman.

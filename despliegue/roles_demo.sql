@@ -408,6 +408,7 @@ GRANT SELECT ON public.v_retraso_convocante TO boe_demo_paginas;
 GRANT SELECT ON public.v_retraso_publicacion TO boe_demo_paginas;
 GRANT SELECT ON public.v_ruta_convocatoria TO boe_demo_paginas;
 GRANT SELECT ON public.v_ventanas_barridas TO boe_demo_paginas;
+DO $$ BEGIN IF to_regclass('public.corrida') IS NOT NULL THEN GRANT SELECT (id, hoy, acabada_en, resultado) ON public.corrida TO boe_demo_paginas; END IF; END $$;
 GRANT EXECUTE ON FUNCTION public.buscar_adjudicatarios(text) TO boe_demo_paginas;
 GRANT EXECUTE ON FUNCTION public.buscar_convocantes(text) TO boe_demo_paginas;
 GRANT EXECUTE ON FUNCTION public.buscar_convocatorias(text) TO boe_demo_paginas;
