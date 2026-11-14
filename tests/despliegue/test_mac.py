@@ -625,7 +625,7 @@ def test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124(
     )
     assert resultado.returncode == 124
     paradas = [llamada for llamada in montaje.llamadas_de("docker") if llamada[0] == "stop"]
-    assert paradas == [["stop", "--time", "1", "boe-tuberia"]]
+    assert paradas == [["stop", "-t", "1", "boe-tuberia"]]
     # Dos pasos de un segundo entre la última orden de antes de la corrida (`docker inspect`) y la
     # parada: ni uno más (`-ge`, no `-gt`) ni uno menos. Se cuenta desde `docker inspect` y no desde
     # que arranca el `docker run` falso: en una máquina cargada este llega tarde y se perdería un paso.
@@ -686,7 +686,7 @@ def test_una_senal_al_envoltorio_para_el_contenedor_y_sale_con_128_mas_su_numero
     finally:
         _terminar(proceso)
     assert proceso.returncode == codigo
-    assert montaje.paradas() == [["stop", "--time", "1", "boe-tuberia"]]
+    assert montaje.paradas() == [["stop", "-t", "1", "boe-tuberia"]]
     (texto,) = montaje.avisos()
     assert f"señal {senal.name.removeprefix('SIG')}" in texto
     assert montaje.procesos_vivos() == []
@@ -705,7 +705,7 @@ def test_una_segunda_senal_durante_la_parada_no_la_repite(montaje: Montaje) -> N
     finally:
         _terminar(proceso)
     assert proceso.returncode == 143
-    assert montaje.paradas() == [["stop", "--time", "1", "boe-tuberia"]]
+    assert montaje.paradas() == [["stop", "-t", "1", "boe-tuberia"]]
     assert len(montaje.avisos()) == 1
     assert montaje.procesos_vivos() == []
     assert list(montaje.temporal.iterdir()) == []

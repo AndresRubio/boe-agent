@@ -323,7 +323,7 @@ todas las siguientes sin decir nada. El envoltorio pone plazo a todo lo que llam
   plazo. Una corrida semanal hoy tarda poco más de una hora en el peor caso. Si `corrida.cuentas` enseña
   una semanal de más de 3 horas, conviene subir el plazo.
 - Cuando el plazo se agota, el envoltorio anota la línea en el registro del día, corre
-  `docker stop --time 60 boe-tuberia` (la corrida recibe TERM, cierra su conexión y suelta el cerrojo; a
+  `docker stop -t 60 boe-tuberia` (la corrida recibe TERM, cierra su conexión y suelta el cerrojo; a
   los 60 s Docker la mata), mata su propio cliente si sigue vivo, publica un aviso y sale con 124.
   `BOE_TUBERIA_GRACIA` cambia esos 60 s; el plist pone `ExitTimeOut` en 300 para que un `bootout` o un
   `kickstart -k` dejen terminar esa parada, y una `GRACIA` mayor pide subirlo también.

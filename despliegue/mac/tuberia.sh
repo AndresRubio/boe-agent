@@ -230,7 +230,7 @@ while ! listo; do
 done
 
 # Para el contenedor y el cliente de `docker run`. Lo comparten el plazo y las señales.
-# `docker stop --time GRACIA` manda TERM y, pasada la gracia, KILL; si el demonio no contesta
+# `docker stop -t GRACIA` manda TERM y, pasada la gracia, KILL; si el demonio no contesta
 # en el doble de la gracia se le abandona. Después se espera al cliente `GRACIA` pasos y,
 # si sigue vivo, se le mata con sus hijos. Deja en `parada_fallida` un 1 si `docker stop` falló.
 pid_corrida=""
@@ -239,7 +239,7 @@ parando=0
 parada_fallida=0
 parar() {
     parando=1
-    con_plazo $((2 * GRACIA)) docker stop --time "$GRACIA" "$CONTENEDOR_TUBERIA" >> "$REGISTRO" 2>&1
+    con_plazo $((2 * GRACIA)) docker stop -t "$GRACIA" "$CONTENEDOR_TUBERIA" >> "$REGISTRO" 2>&1
     parada=$?
     registrar "docker stop salió con código $parada."
     if [ "$parada" -ne 0 ]; then

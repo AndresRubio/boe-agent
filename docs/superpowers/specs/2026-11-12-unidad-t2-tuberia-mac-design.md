@@ -1233,3 +1233,40 @@ corrida ha quedado al día todavía.`
 | `tests/web/test_frescura.py` | no | two days behind is not late, three is; the day is Madrid's, across midnight | `>` to `>=` |
 | `tests/db/test_corridas.py` | yes | `ultima_corrida` returns `leida_en` from the database | return the run's end |
 | `tests/comandos/test_proyeccion*.py` | yes | `proyeccion.ventana_fallida` has no `error`; `proyeccion.rango` and `proyeccion.parada` have no `motivos_de_fallo`, which the returned summary keeps | put `error` back |
+
+### 13.6 What building T2d changed, 2026-11-14
+
+Eleven departures from §13.2 and §13.3, found while building and reviewing, each checked against the code.
+
+1. `con_plazo` makes five uncounted polls a tenth of a second apart before its counted steps, so a quick
+   `docker info` does not cost a whole second. The bound is the counted steps plus about half a second.
+2. Each probe of the wait gets what is left of `ESPERA` but at least five steps (`SONDA_MINIMA`), where §13.2
+   said one. With one, the last probe of the wait was cut on a loaded machine: the wrapper's tests failed with
+   69 under `-n 10`. A probe can therefore overrun `ESPERA` by five steps plus its `TERM` and `KILL`.
+3. The stop is `docker stop -t GRACIA`. `--time` works but Docker now prints that it is deprecated.
+4. The plist sets `ExitTimeOut` to 300. A slow stop spends about four times `GRACIA` (the stop, its bound, the
+   wait for the client and the notice), 240 s at the default, and launchd kills the job's process group that
+   many seconds after its `TERM`. Without the key, a `bootout` or a `kickstart -k` could cut the stop short.
+   This replaces DT2d-7's "a `bootout` that kills the wrapper after launchd's `ExitTimeOut` still leaves the
+   daemon's stop running", which nobody measured.
+5. A signal that arrives once the run has ended, or a run that ends during the bound's last step, stops
+   nothing: the wrapper logs it and exits with the run's own code, and never says the container may still run.
+   So the signal traps stay set until the wrapper exits. A second signal during a stop does not repeat it.
+6. `BOE_TUBERIA_ESPERA`, `BOE_TUBERIA_PLAZO` and `BOE_TUBERIA_GRACIA` longer than nine digits are refused:
+   bash 3.2's arithmetic wraps them to negative numbers.
+7. Every path that ran the container ends the day's log with `fin con código N`, and the log says when the
+   client of `docker run` had to be killed. The log and the notice speak of steps of one awake second, not of
+   seconds.
+8. A `docker inspect` that hangs is reported as Docker not answering, not as an unhealthy 5433.
+9. The run's DSNs keep a `PGOPTIONS` the environment sets when the DSN has no `options` of its own: putting
+   `-c lock_timeout` into the DSN would otherwise hide it from `conectar`. An owner's own `lock_timeout` there
+   is overridden, since ours goes last; an owner's `connect_timeout` in the DSN wins over ours.
+10. A DSN psycopg cannot parse is a refusal (`ConfiguracionIncompleta`, exit 2) naming the variable and never
+    its text. Before, the run failed later with exit 1.
+11. Measured on this Mac's Docker on 2026-11-14, with a copy of the wrapper, a shim that ran a throwaway
+    `ghcr.io/astral-sh/uv:0.11-python3.12-trixie-slim` (`--network none`, a Python that sleeps) in place of
+    `boe-tuberia:fijada`, the real `docker inspect` of `boe-agent-db-1` and the real `caffeinate`, and an
+    `osascript` shim that recorded instead of posting. With `BOE_TUBERIA_PLAZO=8` the wrapper stopped the
+    container nine seconds into the run and exited 124 after 11 s in all; with a `TERM` to the wrapper it
+    exited 143 one second later. Both times the container was gone, `--rm` removed it, the marker was deleted
+    and the notice was recorded.
