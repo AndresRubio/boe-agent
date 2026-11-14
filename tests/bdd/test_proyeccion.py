@@ -194,6 +194,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
         source_url_por_id={concesion.id: "https://fixture/manual"},
         cuarentenar=_rechazo_inesperado,
         ids_cuarentenados=(),
+        merma_confirmada=False,
     )
     conn.commit()
     with conn.cursor() as cur:

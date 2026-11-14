@@ -12,6 +12,9 @@ Invariantes:
   Una ventana a medias no puede quedar confirmada.
 - Los `id` que el parser apartó se le nombran a `guardar_concesiones`
   (`ids_cuarentenados`), o su paso de lápidas entierra lo vigente por ausente.
+- Una merma (un día que pierde más de lo que `guardar_concesiones` consiente, o todo)
+  sólo se aplica si la fuente la declaró dos veces con 12 h de por medio
+  (`merma_confirmada`, diseño B6 §2.2); este conductor lo decide, el almacén recibe el valor.
 - La cuarentena de un registro se escribe al descubrirlo, en esa misma transacción.
 - Tras proyectar una ventana, cada registro suyo tiene un solo juicio vivo: lo
   pendiente de otra observación o de otro parser se cierra sustituido (B3).
@@ -23,15 +26,15 @@ Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 
 import logging
 import sys
-from collections.abc import Callable
-from datetime import date, datetime
+from collections.abc import Callable, Sequence
+from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
 import psycopg
 
-from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db import conteos, paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.escritura import abrir
-from boe_agent.db.paginas_redactadas import RegistroL0
+from boe_agent.db.paginas_redactadas import Declaracion, RegistroL0
 from boe_agent.dominio.calendario import dias_del_rango, describir
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
@@ -59,6 +62,15 @@ LARGO_DEL_ERROR = 400
 #: el día de aceptación que se confirma a propósito, 289 de 291 cuarentenados. El
 #: techo real es `⌊0,995·n⌋/n`: a n grande la ventana pierde casi todo y se confirma.
 UMBRAL_CUARENTENA = 0.995
+
+#: Cuánto tiene que pasar entre el recorrido que dejó un día más pequeño y una
+#: sonda posterior que declara el mismo total para dar la merma por confirmada.
+#: 12 h y no 24: un re-barrido diario que arranca unos minutos antes que el de
+#: ayer se quedaría a esos minutos de la segunda observación; y no "dos días
+#: del calendario", que un barrido a las 23:59 y otro a las 00:01 cumplirían
+#: sin que la fuente se hubiera dejado ver más de dos minutos (diseño B6 §2.2,
+#: DB6-3).
+ESPERA_PARA_CONFIRMAR = timedelta(hours=12)
 
 #: El nombre de la población de `UMBRAL_CUARENTENA`, literal y en el mensaje: toda
 #: cifra publicada lleva su denominador. No son "los registros del día" -- las
@@ -468,6 +480,41 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
     return sustituidas
 
 
+def merma_confirmada(
+    declaracion: Declaracion | None,
+    totales: Sequence[tuple[datetime, int | None]],
+) -> bool:
+    """Si la fuente ha declarado dos veces, con `ESPERA_PARA_CONFIRMAR` de por
+    medio, el día más pequeño que L0 sostiene ahora: lo que deja a
+    `guardar_concesiones` poner lápidas por encima de `UMBRAL_MERMA` o sobre un
+    lote vacío.
+
+    `declaracion` es la del recorte vigente (`declaracion_vigente`, `None` si la
+    ventana no tiene observaciones) y `totales` las filas del libro posteriores
+    a `declaracion.observada_en`, tal cual las da `conteos.totales_desde`. Pura:
+    no lee nada.
+
+    Es `False` sin declaración. Si no, de las filas **con total**, `False` si
+    alguna declara otro distinto del de `declaracion` --L0 va por detrás de la
+    fuente y esa merma no es la última palabra--, y `True` si alguna se observó
+    a `declaracion.observada_en + ESPERA_PARA_CONFIRMAR` o más tarde.
+
+    Por qué el recorrido propio es la primera observación y la sonda posterior
+    la segunda: el barrido que dejó ese recorte ya vio el total, y que otra
+    sonda lo vea igual doce horas después es lo que un momento malo de la
+    fuente no suele dar. Y por qué una fila sin total ni cuenta ni bloquea: una
+    sonda que falló, o que contestó 0, no dice nada de este día más pequeño
+    (diseño B6 §2.2)."""
+    if declaracion is None:
+        return False
+    con_total = [(en, total) for en, total in totales if total is not None]
+    if any(total != declaracion.total_elements for _, total in con_total):
+        return False
+    return any(
+        en >= declaracion.observada_en + ESPERA_PARA_CONFIRMAR for en, _ in con_total
+    )
+
+
 def _proyectar_sin_transaccion(
     conn: psycopg.Connection, ventana: str
 ) -> tuple[dict, int, int, int, int, set[_Coordenada], dict[int, tuple[int, datetime]]]:
@@ -493,6 +540,17 @@ def _proyectar_sin_transaccion(
     antes de mirar `escritas` que la observación que la fila señaló ya no es la
     vigente, así que la posición no significa lo mismo."""
     registros = paginas_redactadas.leer_ventana(conn, ventana=ventana)
+    # Después de `leer_ventana`, que ya rechazó un recorte que no cuadra: la
+    # declaración no puede lanzar `CoberturaIrreconciliable` aquí.
+    declaracion = paginas_redactadas.declaracion_vigente(conn, ventana=ventana)
+    confirmada = merma_confirmada(
+        declaracion,
+        []
+        if declaracion is None
+        else conteos.totales_desde(
+            conn, ventana=ventana, desde=declaracion.observada_en
+        ),
+    )
     if not registros:
         reparto = concesiones_versionadas.guardar_concesiones(
             conn,
@@ -501,6 +559,7 @@ def _proyectar_sin_transaccion(
             source_url_por_id={},
             cuarentenar=_cuarentenar_inalcanzable,
             ids_cuarentenados=(),
+            merma_confirmada=confirmada,
         )
         # Una ventana cuya observación vigente no trae ningún registro también
         # se ha juzgado: lo pendiente de una observación anterior está
@@ -605,6 +664,7 @@ def _proyectar_sin_transaccion(
         source_url_por_id=source_url_por_id,
         cuarentenar=_cuarentenar_rechazo,
         ids_cuarentenados=ids_cuarentenados,
+        merma_confirmada=confirmada,
     )
     cuarentenados = cuarentenados_del_parser + len(reparto["rechazos"])
     # Con el numerador ya completo -- parser y almacén -- y todavía dentro

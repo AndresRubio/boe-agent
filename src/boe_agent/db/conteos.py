@@ -204,6 +204,38 @@ def ultima_observacion(
     return dict(zip(claves, fila, strict=True))
 
 
+def totales_desde(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    desde: datetime,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> list[tuple[datetime, int | None]]:
+    """Las sondas de `ventana` observadas **después** de `desde`, la más vieja
+    primero, como `(observado_en, total_elements)`. El total es `None` en una
+    fila que no lo trae (una sonda que falló). Una fila exactamente en `desde`
+    no entra.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué las devuelve todas, también las que no traen total: este módulo no
+    compara nada, y qué filas cuentan como una segunda observación de lo mismo
+    lo decide el conductor de la proyección (`proyeccion.merma_confirmada`,
+    diseño B6 §2.2). Y por qué `>` y no `>=`: la observación de `desde` es la
+    primera, la del propio recorrido, y no puede confirmarse a sí misma."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT observado_en, total_elements FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "AND observado_en > %s ORDER BY observado_en"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana, desde),
+        )
+        return [(fila[0], fila[1]) for fila in cur.fetchall()]
+
+
 def ventanas_no_verificadas_desde(
     conn: psycopg.Connection,
     *,

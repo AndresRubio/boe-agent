@@ -33,7 +33,7 @@ import json
 import re
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -45,8 +45,8 @@ from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import proyeccion
-from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
-from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
+from boe_agent.db import conteos, paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db.paginas_redactadas import Declaracion, hash_canonico, serializar_canonico
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
@@ -57,7 +57,9 @@ from boe_agent.parseo.concesiones import (
     parsear,
 )
 from boe_agent.comandos.proyeccion import (
+    ESPERA_PARA_CONFIRMAR,
     ResultadoVentana,
+    merma_confirmada,
     proyectar,
     proyectar_ventana,
     reprocesar_cuarentena,
@@ -284,6 +286,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
         source_url_por_id={concesion.id: "https://fixture/manual"},
         cuarentenar=_rechazo_inesperado,
         ids_cuarentenados=(),
+        merma_confirmada=False,
     )
     conn.commit()
 
@@ -626,6 +629,51 @@ class TestUnaCuarentenaDelParserNoEntierraElRegistro:
         assert id_contaminado in {f["id"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
 
 
+class TestMermaConfirmada:
+    """`merma_confirmada` (diseño B6 §2.2), la regla pura: la fuente declaró el
+    mismo total en dos observaciones con `ESPERA_PARA_CONFIRMAR` de por medio."""
+
+    T0 = datetime(2026, 11, 14, 8, 0, tzinfo=timezone.utc)
+    DECLARACION = Declaracion(total_elements=1, observada_en=T0)
+
+    def test_la_espera_son_doce_horas(self):
+        """La cifra del diseño (DB6-3): 24 h perdería a un re-barrido diario que
+        arranca unos minutos antes que el de ayer."""
+        assert ESPERA_PARA_CONFIRMAR == timedelta(hours=12)
+
+    def test_una_sonda_con_el_mismo_total_doce_horas_despues_confirma(self):
+        assert merma_confirmada(self.DECLARACION, [(self.T0 + timedelta(hours=13), 1)])
+
+    def test_justo_a_las_doce_horas_confirma_y_un_segundo_antes_no(self):
+        justo = (self.T0 + ESPERA_PARA_CONFIRMAR, 1)
+        antes = (self.T0 + ESPERA_PARA_CONFIRMAR - timedelta(seconds=1), 1)
+        assert merma_confirmada(self.DECLARACION, [justo])
+        assert not merma_confirmada(self.DECLARACION, [antes])
+
+    def test_la_unica_sonda_posterior_demasiado_pronto_no_confirma(self):
+        assert not merma_confirmada(
+            self.DECLARACION, [(self.T0 + timedelta(minutes=1), 1)]
+        )
+
+    def test_una_sonda_con_otro_total_bloquea_aunque_haya_otra_que_confirme(self):
+        """L0 va por detrás de la fuente: esa merma no es la última palabra."""
+        filas = [
+            (self.T0 + timedelta(hours=13), 1),
+            (self.T0 + timedelta(hours=14), 5),
+        ]
+        assert not merma_confirmada(self.DECLARACION, filas)
+
+    def test_una_fila_sin_total_ni_cuenta_ni_bloquea(self):
+        fallida = (self.T0 + timedelta(hours=13), None)
+        buena = (self.T0 + timedelta(hours=14), 1)
+        assert not merma_confirmada(self.DECLARACION, [fallida])
+        assert merma_confirmada(self.DECLARACION, [fallida, buena])
+
+    def test_sin_declaracion_o_sin_filas_no_confirma(self):
+        assert not merma_confirmada(None, [(self.T0 + timedelta(hours=13), 1)])
+        assert not merma_confirmada(self.DECLARACION, [])
+
+
 @pytest.mark.db
 class TestVentanaMenguada:
     """La red que acompaña al arreglo de Critical 1, hermana de
@@ -648,6 +696,55 @@ class TestVentanaMenguada:
         assert "9 de las 10" in str(excinfo.value)
         # Y no se escribe nada: la ventana se queda como estaba, con sus
         # diez vigentes, no con una.
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+
+    def _ultima_pagina_vista(self, conn) -> datetime:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT max(fetched_at) FROM l0_paginas WHERE ventana = %s",
+                (VENTANA_PEQUENA,),
+            )
+            (visto,) = cur.fetchone()
+        return visto
+
+    def _sondar(self, conn, *, visto: datetime, despues: timedelta, total: int) -> None:
+        conteos.registrar_observacion(
+            conn,
+            ventana=VENTANA_PEQUENA,
+            accion=conteos.ACCION_SIN_CAMBIOS,
+            total_elements=total,
+            observado_en=visto + despues,
+        )
+        conn.commit()
+
+    def test_una_merma_confirmada_pone_sus_lapidas(self, conn):
+        """Diseño B6 §2.2: el recorrido propio es la primera observación y una
+        sonda 13 h después que declara lo mismo, la segunda."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
+        visto = self._ultima_pagina_vista(conn)
+        self._sondar(conn, visto=visto, despues=timedelta(minutes=1), total=1)
+        self._sondar(conn, visto=visto, despues=timedelta(hours=13), total=1)
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert resultado.lapidas == 9
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 1
+
+    def test_una_merma_vista_una_vez_no_entierra(self, conn):
+        """Sólo la sonda de un minuto después: no hay segunda observación."""
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
+        visto = self._ultima_pagina_vista(conn)
+        self._sondar(conn, visto=visto, despues=timedelta(minutes=1), total=1)
+
+        with pytest.raises(concesiones_versionadas.VentanaMenguada):
+            proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
 
     def test_una_desaparicion_ordinaria_sigue_poniendo_su_lapida(self, conn):

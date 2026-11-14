@@ -47,6 +47,7 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
+from boe_agent.comandos.proyeccion import ESPERA_PARA_CONFIRMAR
 from boe_agent.dominio import mascara
 from boe_agent.db import concesiones_versionadas
 from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
@@ -154,6 +155,7 @@ def _guardar(
     ventana: str = VENTANA,
     cuarentenar=None,
     ids_cuarentenados: Collection[int] = (),
+    merma_confirmada: bool = False,
 ) -> dict:
     return guardar_concesiones(
         conn,
@@ -162,6 +164,7 @@ def _guardar(
         source_url_por_id={c.id: SOURCE_URL for c in concesiones},
         cuarentenar=Recolector() if cuarentenar is None else cuarentenar,
         ids_cuarentenados=ids_cuarentenados,
+        merma_confirmada=merma_confirmada,
     )
 
 
@@ -795,6 +798,7 @@ class TestLoteVacio:
                 source_url_por_id={},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
+                merma_confirmada=False,
             )
         # Sin `rollback()` -- y eso es el test (revisión, N-1). La guarda
         # lanza antes de tocar la base, así que la transacción no queda
@@ -823,6 +827,7 @@ class TestLoteVacio:
             source_url_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
+            merma_confirmada=False,
         )
         conn.commit()
 
@@ -848,6 +853,7 @@ class TestLoteVacio:
             source_url_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
+            merma_confirmada=False,
         )
         conn.commit()
 
@@ -869,11 +875,105 @@ class TestLoteVacio:
             source_url_por_id={},
             cuarentenar=Recolector(),
             ids_cuarentenados=(),
+            merma_confirmada=False,
         )
         conn.commit()
 
         assert reparto == REPARTO_CERO
         assert len(vigentes(conn, ventana=VENTANA)) == 3
+
+
+@pytest.mark.db
+class TestMermaConfirmada:
+    """`merma_confirmada` (diseño B6 §2.2): el veredicto del conductor, recibido
+    como un valor, que deja pasar un día que mengua o un lote vacío al paso de
+    lápidas. Sin él, las dos guardas se comportan como siempre."""
+
+    def test_una_merma_confirmada_pone_las_lapidas_que_antes_rechazaba(self, conn):
+        _guardar(conn, _parsear(_organizaciones(10)))
+        conn.commit()
+
+        reparto = _guardar(
+            conn, _parsear(_organizaciones(1)), merma_confirmada=True
+        )
+        conn.commit()
+
+        assert reparto["lapidas"] == 9
+        assert len(vigentes(conn, ventana=VENTANA)) == 1
+
+    def test_sin_confirmar_la_misma_merma_lanza_y_dice_que_la_confirma(self, conn):
+        _guardar(conn, _parsear(_organizaciones(10)))
+        conn.commit()
+
+        with pytest.raises(VentanaMenguada) as excinfo:
+            _guardar(conn, _parsear(_organizaciones(1)), merma_confirmada=False)
+        conn.rollback()
+
+        assert "no se da por confirmada" in str(excinfo.value)
+        assert len(vigentes(conn, ventana=VENTANA)) == 10
+
+    def test_un_lote_vacio_confirmado_pone_lapida_a_todo_lo_vigente(self, conn):
+        _guardar(conn, _parsear(_organizaciones(5)))
+        conn.commit()
+
+        reparto = _guardar(conn, [], merma_confirmada=True)
+        conn.commit()
+
+        assert reparto["lapidas"] == 5
+        assert vigentes(conn, ventana=VENTANA) == []
+        assert len(_filas(conn)) == 5  # lápidas, nunca un DELETE
+
+    def test_un_lote_vacio_sin_confirmar_lanza_y_dice_que_la_confirma(self, conn):
+        _guardar(conn, _parsear(_organizaciones(5)))
+        conn.commit()
+
+        with pytest.raises(LoteVacio) as excinfo:
+            _guardar(conn, [], merma_confirmada=False)
+        conn.commit()
+
+        assert "no se da por confirmada" in str(excinfo.value)
+        assert len(vigentes(conn, ventana=VENTANA)) == 5
+
+    def test_un_lote_vacio_confirmado_sobre_una_ventana_vacia_no_escribe_nada(self, conn):
+        reparto = _guardar(conn, [], merma_confirmada=True)
+        conn.commit()
+
+        assert reparto == REPARTO_CERO
+        assert _filas(conn) == []
+
+    def test_los_ids_cuarentenados_siguen_vivos_con_el_lote_vacio_confirmado(self, conn):
+        """Confirmar una merma no entierra lo que la fuente sigue publicando: un
+        `id` apartado por el parser entra en `vistos` también por esta puerta."""
+        registros = _organizaciones(5)
+        _guardar(conn, _parsear(registros))
+        conn.commit()
+        apartado = registros[0]["id"]
+
+        reparto = _guardar(
+            conn, [], ids_cuarentenados={apartado}, merma_confirmada=True
+        )
+        conn.commit()
+
+        assert reparto["lapidas"] == 4
+        (fila,) = _filas(conn, apartado)
+        assert fila["valid_to"] is None
+
+    def test_los_mensajes_dicen_las_horas_que_pide_el_conductor(self, conn):
+        """Esta capa no importa `comandos/`, así que las 12 h están escritas en el
+        texto de sus mensajes; esto las ata a `ESPERA_PARA_CONFIRMAR`."""
+        horas = ESPERA_PARA_CONFIRMAR / timedelta(hours=1)
+        assert horas == int(horas)
+        _guardar(conn, _parsear(_organizaciones(10)))
+        conn.commit()
+        with pytest.raises(VentanaMenguada) as menguada:
+            _guardar(conn, _parsear(_organizaciones(1)))
+        conn.rollback()
+        with pytest.raises(LoteVacio) as vacio:
+            _guardar(conn, [])
+        conn.rollback()
+
+        assert f"al menos {int(horas)} h" in str(menguada.value)
+        assert f"al menos {int(horas)} h" in str(vacio.value)
 
 
 @pytest.mark.db
@@ -1280,6 +1380,7 @@ class TestElDestinoDeLosRechazosEsObligatorio:
                 concesiones=concesiones,
                 source_url_por_id={c.id: SOURCE_URL for c in concesiones},
                 ids_cuarentenados=(),
+                merma_confirmada=False,
             )
         assert "cuarentenar" in str(excinfo.value)
         assert _filas(conn) == []
@@ -1374,8 +1475,25 @@ class TestIdsCuarentenadosEsObligatorio:
                 concesiones=concesiones,
                 source_url_por_id={c.id: SOURCE_URL for c in concesiones},
                 cuarentenar=Recolector(),
+                merma_confirmada=False,
             )
         assert "ids_cuarentenados" in str(excinfo.value)
+        assert _filas(conn) == []
+
+    def test_olvidarse_de_merma_confirmada_es_un_typeerror(self, conn):
+        """Lo que enterrar un día pide saber no tiene un valor por defecto que
+        nadie haya elegido (diseño B6 §2.2)."""
+        concesiones = _parsear(_organizaciones(1))
+        with pytest.raises(TypeError) as excinfo:
+            guardar_concesiones(
+                conn,
+                ventana=VENTANA,
+                concesiones=concesiones,
+                source_url_por_id={c.id: SOURCE_URL for c in concesiones},
+                cuarentenar=Recolector(),
+                ids_cuarentenados=(),
+            )
+        assert "merma_confirmada" in str(excinfo.value)
         assert _filas(conn) == []
 
 
@@ -2057,6 +2175,7 @@ class TestElOrdenDeLasGuardasDeLote:
                 source_url_por_id={},  # el otro defecto del mismo lote
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
+                merma_confirmada=False,
             )
         conn.commit()  # sin rollback: revisión, N-1
 
@@ -2088,6 +2207,7 @@ class TestUsoDeLaApi:
                 source_url_por_id={concesiones[0].id: SOURCE_URL},
                 cuarentenar=Recolector(),
                 ids_cuarentenados=(),
+                merma_confirmada=False,
             )
         conn.rollback()
 
