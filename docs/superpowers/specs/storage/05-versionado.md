@@ -35,10 +35,12 @@ Distinguishing a genuine withdrawal from a correction that changed the record's 
 > *2026-11-14, unit B6 ([design](../2026-11-14-unidad-b6-dia-menguante-design.md) §2.2, §2.4).
 > A tombstone pass that would close more than a fifth of a window's current versions
 > (`VentanaMenguada`), or an empty batch over a window L1 holds (`LoteVacio`), is applied once
-> the shrink is confirmed: the observation before the cut declared a bigger day, and a ledger
-> row at least 12 h after the cut's newest page declares the same smaller total. Even then it
-> is applied, all or nothing, only if its tombstones are no more than the records fewer that the
-> source declared against its biggest earlier day (`lapidas_consentidas`). A grant whose
+> the shrink is confirmed: the total L1 was last projected against (`recorte_proyectado`) is
+> bigger than the cut's, and a complete ledger observation at least 12 h after the cut's newest
+> page declares the cut's total. Even then it is applied, all or nothing, only if its tombstones
+> are no more than the records the source dropped since that projection
+> (`lapidas_consentidas`). What the rule refuses, a person can accept for one day
+> (`proyeccion --aceptar-merma`, recorded in `merma_aceptada`). A grant whose
 > `fechaConcesion` moved sits in the current cuts of two days; the newer L0 observation (by
 > `fetched_at`) speaks for it, and the older copy counts as a fifth outcome, `desplazada`,
 > which writes nothing. A hand projection over unchanged L0 therefore writes no version.*

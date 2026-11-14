@@ -33,7 +33,10 @@
 --
 -- - `descartes de L0`, la global y la de cada ventana, suman sobre las páginas
 --   del recorte. Una página más allá del final deja de contar. La de cada
---   ventana no saca la fila de una ventana sin páginas en el recorte.
+--   ventana no saca la fila de una ventana sin páginas en el recorte. Suman
+--   también las páginas de una ventana que no cuadra, que
+--   `paginas_redactadas.cobertura` rechaza: son un denominador de descartes, y
+--   la ventana que no cuadra ya la señala la figura del reflejo.
 -- - `ventanas de L0 sin reflejo en L1` cuenta una ventana en el numerador si
 --   `cuadra` es falso o si su recuento de L0 difiere del de L1. L0 no puede
 --   declarar el recuento de una ventana que no cuadra, y es la que más necesita
@@ -53,13 +56,13 @@
 -- valían (la siembra de `tests/db/test_cobertura_periodo.py` da las mismas filas
 -- con la vista de `0040` y con ésta, sin periodo y con cada periodo). Como las
 -- ramas de `0040`, `recorte_l0` agrupa por `(fuente, endpoint, ventana)` y no
--- filtra por fuente. Los comentarios de línea que citan (b) a (e) son los de la
--- cabecera de `0040`. Ni otra relación ni un dato escrito: es `CREATE OR REPLACE
+-- filtra por fuente. Los comentarios de línea que citan `0040 (b)` a `0040 (e)`
+-- remiten a la cabecera de `0040`. Ni otra relación ni un dato escrito: es `CREATE OR REPLACE
 -- VIEW` con las mismas columnas, así que los permisos y las vistas que dependen
 -- de ella siguen donde estaban.
 
 CREATE OR REPLACE VIEW v_cobertura (libro, figura, ventana, numerador, denominador, poblacion) AS
-WITH vigentes AS MATERIALIZED (                     -- (c): seis figuras, una lectura
+WITH vigentes AS MATERIALIZED (                     -- 0040 (c): seis figuras, una lectura
   SELECT count(*) AS vigentes,
          count(*) FILTER (WHERE c.nif_beneficiario IS NULL) AS sin_nif,
          coalesce(sum(c.ayuda_equivalente), 0) AS euros,
@@ -76,7 +79,7 @@ WITH vigentes AS MATERIALIZED (                     -- (c): seis figuras, una le
      AND ((SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)   -- sin periodo, sin índice
           OR (c.fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
           AND c.fecha_concesion < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)))
-), retirados AS MATERIALIZED (                          -- (d): las dos figuras, una lectura
+), retirados AS MATERIALIZED (                          -- 0040 (d): las dos figuras, una lectura
   SELECT count(*) FILTER (WHERE NOT vigente) AS retirados,
          count(*) AS vistos,
          coalesce(sum(ayuda_equivalente) FILTER (WHERE NOT vigente), 0) AS euros_retirados,
@@ -86,7 +89,7 @@ WITH vigentes AS MATERIALIZED (                     -- (c): seis figuras, una le
             FROM concesion ORDER BY cod_concesion, valid_from DESC, version_id DESC) AS u
    WHERE fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
      AND fecha_concesion < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)
-), rutas AS MATERIALIZED (                              -- (e): las dos figuras, una lectura
+), rutas AS MATERIALIZED (                              -- 0040 (e): las dos figuras, una lectura
   SELECT count(*) FILTER (WHERE clase IS NULL) AS sin_ruta,
          count(*) AS convocatorias,
          coalesce(sum(euros) FILTER (WHERE clase IS NULL), 0) AS euros_sin_ruta,
@@ -137,7 +140,7 @@ SELECT 'concesiones', 'cuarentena', NULL::text,          -- `0032` (B3): un regi
                    AND ((SELECT hasta FROM v_periodo) IS NULL
                         OR ventana < to_char((SELECT hasta FROM v_periodo), 'YYYY-MM-DD') COLLATE "C")
                ) AS abiertos)::numeric,
-       ((SELECT count(*)                                -- (b) 1: las vigentes, una por `id`
+       ((SELECT count(*)                                -- 0040 (b) 1: las vigentes, una por `id`
            FROM concesion
           WHERE valid_to IS NULL
             AND fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
@@ -198,15 +201,15 @@ SELECT 'concesiones', 'cuarentena con concesion vigente', NULL,  -- `0032` (B3):
        'registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1)'
        || (SELECT marca FROM v_periodo)
 UNION ALL
-SELECT 'concesiones', 'no atribuidos', NULL,                  -- (c): `vigentes`
+SELECT 'concesiones', 'no atribuidos', NULL,                  -- 0040 (c): `vigentes`
        (SELECT sin_nif FROM vigentes)::numeric, (SELECT vigentes FROM vigentes)::numeric,
        'concesiones vigentes' || (SELECT marca FROM v_periodo)
 UNION ALL
-SELECT 'concesiones', 'dinero no atribuido', NULL,            -- (c): `vigentes`
+SELECT 'concesiones', 'dinero no atribuido', NULL,            -- 0040 (c): `vigentes`
        (SELECT euros_sin_nif FROM vigentes)::numeric, (SELECT euros FROM vigentes)::numeric,
        'euros de ayuda_equivalente vigentes' || (SELECT marca FROM v_periodo)
 UNION ALL
-SELECT 'concesiones', 'bandera blanda', NULL,                 -- (c): `vigentes`
+SELECT 'concesiones', 'bandera blanda', NULL,                 -- 0040 (c): `vigentes`
        (SELECT bandera FROM vigentes)::numeric, (SELECT vigentes FROM vigentes)::numeric,
        'concesiones vigentes' || (SELECT marca FROM v_periodo)
 UNION ALL
@@ -240,7 +243,7 @@ SELECT 'concesiones', 'ventanas de L0 sin reflejo en L1', NULL,  -- `0032` (B4):
   FROM (SELECT ventana, bool_and(cuadra) AS cuadra, sum(registros) AS registros
           FROM recorte_l0
          GROUP BY ventana) AS en_l0
-  LEFT JOIN (SELECT ventana, sum(registros) AS registros   -- (b) 2: A + B - A∩B por ventana
+  LEFT JOIN (SELECT ventana, sum(registros) AS registros   -- 0040 (b) 2: A + B - A∩B por ventana
                FROM (SELECT to_char(fecha_concesion, 'YYYY-MM-DD') AS ventana, count(*) AS registros
                        FROM concesion WHERE valid_to IS NULL
                       GROUP BY fecha_concesion
@@ -405,16 +408,16 @@ SELECT 'concesiones', 'beneficiario sin tipo de entidad', NULL,   -- sin periodo
        'entidades con NIF'
   FROM entidad WHERE nif IS NOT NULL
 UNION ALL
-SELECT 'concesiones', 'dinero de beneficiario sin tipo', NULL, -- (c): `vigentes`
+SELECT 'concesiones', 'dinero de beneficiario sin tipo', NULL, -- 0040 (c): `vigentes`
        (SELECT euros_sin_tipo FROM vigentes)::numeric, (SELECT euros_con_fila FROM vigentes)::numeric,
        'euros de ayuda_equivalente vigentes con fila en entidad' || (SELECT marca FROM v_periodo)
 UNION ALL
-SELECT 'concesiones', 'beneficiario sin fila en entidad', NULL, -- (c): `vigentes`
+SELECT 'concesiones', 'beneficiario sin fila en entidad', NULL, -- 0040 (c): `vigentes`
        (SELECT sin_fila FROM vigentes)::numeric, (SELECT con_nif FROM vigentes)::numeric,
        'concesiones vigentes con NIF' || (SELECT marca FROM v_periodo)
 -- ------------------------------------------ retraso de publicación (0017, P2)
 UNION ALL
-SELECT 'concesiones', 'retraso negativo', NULL,               -- (c): `vigentes`
+SELECT 'concesiones', 'retraso negativo', NULL,               -- 0040 (c): `vigentes`
        (SELECT retraso_negativo FROM vigentes)::numeric, (SELECT vigentes FROM vigentes)::numeric,
        'concesiones vigentes' || (SELECT marca FROM v_periodo)
 UNION ALL
@@ -444,7 +447,7 @@ SELECT 'contratos', 'contrato sin comprador', NULL,
                          WHERE fecha >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
                            AND fecha < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date))
 -- --------------------------- el contrato sin fecha de publicación (0036, A8b)
--- La fila de (e): sin periodo, y siempre sobre todos los contratos vigentes.
+-- La fila de 0040 (e): sin periodo, y siempre sobre todos los contratos vigentes.
 -- Un `LEFT JOIN` a los anuncios distintos y no un `NOT EXISTS`: correlado,
 -- PostgreSQL leería `v_anuncio_publicado` una vez por contrato (medido en
 -- 5433, 2026-10-17: 570-650 ms frente a unos 10).
@@ -484,11 +487,11 @@ SELECT 'contratos', 'dias en dead_letter', NULL,
         OR ventana < to_char((SELECT hasta FROM v_periodo), 'YYYY-MM-DD') COLLATE "C")
 -- --------------------------------------------- lo retirado (0022, D6-3)
 UNION ALL
-SELECT 'concesiones', 'registros retirados', NULL,            -- (d): `retirados`
+SELECT 'concesiones', 'registros retirados', NULL,            -- 0040 (d): `retirados`
        (SELECT retirados FROM retirados)::numeric, (SELECT vistos FROM retirados)::numeric,
        'registros de BDNS vistos alguna vez (cod_concesion distintos)' || (SELECT marca FROM v_periodo)
 UNION ALL
-SELECT 'concesiones', 'dinero retirado', NULL,                -- (d): `retirados`
+SELECT 'concesiones', 'dinero retirado', NULL,                -- 0040 (d): `retirados`
        (SELECT euros_retirados FROM retirados)::numeric, (SELECT euros FROM retirados)::numeric,
        'euros de ayuda_equivalente de la ultima version de cada registro visto' || (SELECT marca FROM v_periodo)
 UNION ALL
@@ -548,15 +551,15 @@ SELECT 'contratos', 'lote sin procedimiento', NULL,    -- `0029` (S9c): por lote
                          WHERE fecha >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
                            AND fecha < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date))
 -- ------------------------------------------ la ruta de concesión (0027, P5b)
--- Dos brazos, ver (c) y (d): sin periodo, `v_ruta_convocatoria` como en `0032`;
+-- Dos brazos, ver 0040 (c) y (d): sin periodo, `v_ruta_convocatoria` como en `0032`;
 -- con él, las concesiones del periodo reagrupadas por convocatoria y `nivel1`
 -- después de filtrarlas, con la `clase` de `v_ruta_convocatoria`.
 UNION ALL
-SELECT 'concesiones', 'convocatoria sin ruta clasificada', NULL, -- (e): `rutas`
+SELECT 'concesiones', 'convocatoria sin ruta clasificada', NULL, -- 0040 (e): `rutas`
        (SELECT sin_ruta FROM rutas)::numeric, (SELECT convocatorias FROM rutas)::numeric,
        'convocatorias con concesiones vigentes' || (SELECT marca FROM v_periodo)
 UNION ALL
-SELECT 'concesiones', 'dinero de convocatoria sin ruta', NULL, -- (e): `rutas`
+SELECT 'concesiones', 'dinero de convocatoria sin ruta', NULL, -- 0040 (e): `rutas`
        (SELECT euros_sin_ruta FROM rutas)::numeric, (SELECT euros FROM rutas)::numeric,
        'euros de ayuda_equivalente vigentes' || (SELECT marca FROM v_periodo)
 -- ----------------------------------------- el importe a 0,00 (0028, S9b)

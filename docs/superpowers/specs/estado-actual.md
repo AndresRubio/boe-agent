@@ -73,7 +73,7 @@ updates this section together with its `PROGRESS.md` section.
   on 5433 and 5434 on 2026-10-28 at the owner's word, the same way (O-10): `/metricas` on the
   demo copy went from 49-57 s to 27.3 s warm. `0001`–`0041` are frozen. `0042` (the runs table,
   unit T2a) is written and not applied: the owner applies it on 5433. `0043` (unit B6: `v_cobertura` reads
-  the same L0 cut as the code) is written on branch `claude/b6` and not applied; it goes with `0042` (O-18). Since §79 `db/conexion.conectar` starts every
+  the same L0 cut as the code) and `0044` (unit B6: the last projected cut of each window and a person's acceptances) are written on branch `claude/b6` and not applied; they go with `0042` (O-18). Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
@@ -125,13 +125,16 @@ updates this section together with its `PROGRESS.md` section.
   role gets four columns of `corrida` from `roles_demo.sql`, only where the table exists.
 - The day that shrinks and the grant seen under two days, unit B6 with RV-3 and R-2: built on
   2026-11-14 (`PROGRESS.md` §103, [the design](2026-11-14-unidad-b6-dia-menguante-design.md)) on
-  branch `claude/b6`, not merged. A BDNS day that loses a page reconciles; a shrink past a fifth of
-  a window, or to an empty batch, is applied one run later, once a probe at least 12 h after the
-  walk finds the same smaller total; a re-dated grant is held by its newer L0 copy, and the older
-  copy counts as `desplazada` and writes nothing. Migration `0043` makes `v_cobertura` read the same
-  cut. On 5433 no day was stuck, and 31 grants sit under two days in 27 windows, which are the 27 of
-  `ventanas de L0 sin reflejo en L1`. Its six owner questions were answered by default
-  (`pendientes.md`, B6-Q1 to B6-Q6).
+  branch `claude/b6`, not merged. A BDNS day that loses a page reconciles. A shrink past a fifth
+  of a window, or to an empty batch, is applied once a complete observation at least 12 h after
+  the walk confirms it (the next daily run within 120 days, the weekly deep re-sweep beyond),
+  within the records the source dropped since the window was last projected. What that rule
+  refuses, a person accepts for one day with `proyeccion --aceptar-merma`. A re-dated grant is
+  held by its newer L0 copy, and the older copy counts as `desplazada` and writes nothing.
+  Migration `0043` makes `v_cobertura` read the same cut, and `0044` stores the last projected cut
+  of each window and the acceptances. On 5433 no day was stuck, and 31 grants sit under two days
+  in 27 windows, which are the 27 of `ventanas de L0 sin reflejo en L1`. Its nine owner questions
+  were answered by default (`pendientes.md`, B6-Q1 to B6-Q9).
 - What waits, and every open owner decision: [`pendientes.md`](pendientes.md), the one
   register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
@@ -216,7 +219,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | T2a | the scheduled run against 5433, by hand until T2b: `python -m boe_agent.comandos.tuberia` refuses on a schema it does not expect (exit 2), charges an attempt to days a dead process left `en_curso`, queues the new days, re-sweeps BDNS's last 120, fills both sources in passes of 1,000 requests that repeat while they close days, stops a source after three failed days in a row, runs the weekly phases once a week (reopen temporary dead letters, taxonomies, the deep re-sweep), projects only the days L0 moved and carries the ones it could not, recomputes the dimensions, judges the run (`al_dia`, `incompleta`, `fallida`, `parada_dura`, `rechazada`) and writes it to `0042`'s runs table with its report items and `aviso.txt`; the role `boe_tuberia` (`despliegue/rol_tuberia.sql`) writes rows and no schema; migration `0042`, not applied (§99, 2026-11-13, merged as pull request 5) | `migraciones/0042_corridas.sql`, `db/corridas.py`, `db/cola.py`, `comandos/cola.py`, `comandos/tuberia.py`, `comandos/proyeccion_de_corrida.py`, `comandos/avisos_de_corrida.py`, `dominio/tipo_entidad.py`, `despliegue/rol_tuberia.sql` |
 | T2b | the Mac around the run: before it writes, the run backs up 5433 whole, reads the file back in full and keeps seven; when the gate holds it publishes `boe_demo.dump` (without `chunk` and without privileges) and rebuilds the copy on 5434 beside it, compares counts and migrations, and switches names under the run lock; a switch a crash left half done is repaired at the next run; 5434 counts as stopped only when nothing listens on its port; the `tuberia` image target with the PostgreSQL 16 client; the wrapper `despliegue/mac/tuberia.sh` and the launchd job `es.boe-agent.tuberia` at 09:00 and at login, with a macOS notification; the `AGENTS.md` exception; no migration (§101, 2026-11-13, merged as pull request 8) | `db/volcados.py`, `red/sonda.py`, `comandos/copias_de_corrida.py`, `comandos/lecturas_de_corrida.py`, `comandos/tuberia.py`, `db/corridas.py`, `despliegue/Dockerfile`, `despliegue/mac/` |
 | T2c | the web sees the runs: a line on `/` and `/cobertura` with the last run's end in Madrid time, its result and the day the data is complete up to (the day before `hoy` of the newest `al_dia` run), or that the copy records no run or does not let the web read them; the web reloads the chat's period block, the closed lists and the `organo` NIFs when the copy's `sello` (server start, database oid, newest run) changes, checked at most once a minute in a daemon thread; `web.recarga` and `web.recarga_fallida`; the pages role reads four columns of `corrida`, granted only where the table exists; no migration (§102, 2026-11-14, merged as pull request 9) | `db/corridas.py`, `pregunta/esquema.py`, `despliegue/roles_demo.sql`, `web/recarga.py`, `web/frescura.py`, `web/app.py`, `web/plantillas/`, `comandos/web.py` |
-| B6 | the day that shrinks and the grant seen under two days: the L0 cut ends where the newest observation's declared total ends, so a day that loses a page reconciles; `VentanaMenguada` and `LoteVacio` let a shrink through once the source declared it twice at least 12 h apart after declaring a bigger day (`conteos.totales_desde`, `proyeccion.merma_confirmada`), and only when its tombstones are no more than the records fewer it declared against its biggest earlier day (`lapidas_consentidas`, all or nothing); a grant under two days is held by its newer L0 copy and the older one counts as `desplazada`; `0043` makes `v_cobertura`'s three L0 branches read the same cut (§103, 2026-11-14, not merged) | `db/paginas_redactadas.py`, `db/conteos.py`, `db/concesiones_versionadas.py`, `comandos/proyeccion.py`, `migraciones/0043_recorte_de_l0.sql` |
+| B6 | the day that shrinks and the grant seen under two days: the L0 cut ends where the newest observation's declared total ends, so a day that loses a page reconciles; `VentanaMenguada` and `LoteVacio` let a shrink through, all or nothing, once a complete ledger observation 12 h after the walk confirms it, within the records the source dropped since the last projection (`recorte_proyectado`, `proyeccion.lapidas_consentidas`); a person accepts what that refuses (`proyeccion --aceptar-merma`, `merma_aceptada`); a grant under two days is held by its newer L0 copy and the older one counts as `desplazada`; `0043` makes `v_cobertura`'s three L0 branches read the same cut (§103, 2026-11-14, not merged) | `db/paginas_redactadas.py`, `db/conteos.py`, `db/mermas.py`, `db/concesiones_versionadas.py`, `comandos/proyeccion.py`, `comandos/barrido.py`, `migraciones/0043_recorte_de_l0.sql`, `migraciones/0044_merma_anclada.sql` |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
