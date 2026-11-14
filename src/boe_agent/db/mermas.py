@@ -284,7 +284,9 @@ def aceptacion_vigente(
     ninguna página, así que L0 no se mueve y sin esta comprobación el 0 enterraría el
     día para siempre (diseño B6 §2.3). Al caducar, el día se vuelve a proyectar desde
     L0 y sus concesiones vuelven como `nuevas`: el historial dice que la fuente las
-    retiró y las devolvió."""
+    retiró y las devolvió. Un `fallo` con total no caduca el 0: su recorrido no
+    terminó, y la siguiente barrida que sí termine (una fila completa, o páginas
+    nuevas en L0) lo caduca."""
     aceptada = ultima_merma_aceptada(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
     if aceptada is None:
         return None

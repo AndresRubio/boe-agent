@@ -2298,7 +2298,15 @@ What stays, with the reason:
 - Not measured: what BDNS serves when a day loses a whole page of grants. A live re-sweep of such a day would measure
   it.
 
-The full offline suite on the final tree (`uv run pytest -n auto`): 5,778 passed and 133 warnings in 132 s.
+A last scoped review of the adversarial fixes found nothing to fix before merge. It led to a sentence in
+`aceptacion_vigente`'s docstring (a `fallo` with a total does not expire an accepted 0) and a runbook note on
+`DiaAjenoIlegible`. Its three test-gap nits stay, because each piece they combine has its own test. The first is a row at the exact
+boundary instant; the mutations of the strict `>` bounds were caught. The second is one readable and one unreadable
+day in a batch; one test has several unreadable days, and another a readable day left unaffected. The third is a
+`vacia` row between an accepted 0 and a complete row; one test shows that `vacia` does not expire the 0, and another
+that a complete row does.
+
+The full offline suite on the final tree (`uv run pytest -n auto`): 5,778 passed and 133 warnings in 123 s.
 
 ## 102. T2c: the web sees the runs, with a freshness line and a reload when the copy changes. Built 2026-11-14, branch `claude/t2c` (cut from `main` `345d66b`)
 

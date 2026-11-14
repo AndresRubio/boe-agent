@@ -100,6 +100,13 @@ or 0 for a day the source now declares empty (refused unless the ledger shows th
 AAAA-MM-DD` clears the day's dead letter (`2026-11-14-unidad-b6-dia-menguante-design.md` §2.2,
 §2.3).
 
+A `fallo` with `DiaAjenoIlegible` is a day holding a copy of a grant whose current version is
+dated another day that L0 cannot read now (its cut does not reconcile, or it has no page). The
+day waits and L1 is not touched. It clears by itself once that other day is re-swept to a cut
+that reconciles; if that day is stuck itself, re-sweep it (`cola reabrir` or `cola rebarrer
+bdns` for that day, `[live]`), then project both. The `proyeccion` line names the other days
+(design §2.4).
+
 Done when the summary shows 0 `fallos` and every quarantined row has a known cause. In §76 the
 89 rows were all `valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9 in
 `pendientes.md`. §78 added 488 of the same case and §81 129. A new cause goes into `pendientes.md` before step 4.
