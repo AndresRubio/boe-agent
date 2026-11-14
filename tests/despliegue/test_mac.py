@@ -74,6 +74,7 @@ case "${1:-}" in
         ;;
     inspect)
         [ -n "${STUB_INSPECT_CUELGA:-}" ] && colgar
+        pasos > "$STUB_LLAMADAS/pasos_al_inspeccionar"
         echo "${STUB_SALUD:-healthy}"
         exit 0
         ;;
@@ -84,6 +85,7 @@ case "${1:-}" in
         exit 0
         ;;
     run)
+        touch "$STUB_LLAMADAS/corriendo"
         montaje=""
         anterior=""
         for argumento in "$@"; do
@@ -95,8 +97,12 @@ case "${1:-}" in
         fi
         if [ -n "${STUB_RUN_CUELGA:-}" ]; then
             echo $$ > "$STUB_LLAMADAS/pid_run"
-            pasos > "$STUB_LLAMADAS/pasos_al_arrancar"
             colgar
+        fi
+        if [ -n "${STUB_RUN_HASTA_FIN:-}" ]; then
+            echo $$ > "$STUB_LLAMADAS/pid_run"
+            while [ ! -f "$STUB_LLAMADAS/fin_de_run" ]; do /bin/sleep 0.05; done
+            exit "${STUB_CODIGO:-0}"
         fi
         echo "salida del contenedor"
         echo "error del contenedor" >&2
@@ -107,7 +113,38 @@ exit 0
 """
 )
 
-_CAFFEINATE = "#!/bin/bash\nNOMBRE=caffeinate\n" + _APUNTAR + 'apuntar "$@"\nshift\nexec "$@"\n'
+# Como el `caffeinate` real, corre la orden como hijo en lugar de reemplazarse por ella: así una
+# prueba ve si el envoltorio mata también a los hijos del cliente de `docker run`.
+_CAFFEINATE = (
+    "#!/bin/bash\nNOMBRE=caffeinate\n"
+    + _APUNTAR
+    + 'echo $$ > "$STUB_LLAMADAS/pid_caffeinate"\napuntar "$@"\nshift\n"$@"\nexit $?\n'
+)
+
+# Un `date` que, la primera vez que lo llama el envoltorio con la corrida ya en marcha, hace lo que
+# diga el fichero `gancho_fecha` (ver `Montaje.armar_gancho`) antes de dar la hora de verdad. Es la
+# forma de poner una señal o el fin de la corrida en un hueco que el envoltorio no puede esperar.
+_DATE = r"""#!/bin/bash
+g="$STUB_LLAMADAS"
+if [ -f "$g/gancho_fecha" ] && [ -f "$g/corriendo" ]; then
+    accion=$(cat "$g/gancho_fecha")
+    rm -f "$g/gancho_fecha"
+    case "$accion" in
+        fin_de_la_corrida)
+            touch "$g/fin_de_run"
+            intentos=0
+            while kill -0 "$(cat "$g/pid_caffeinate")" 2> /dev/null && [ "$intentos" -lt 200 ]; do
+                /bin/sleep 0.05
+                intentos=$((intentos + 1))
+            done
+            ;;
+        senal_al_envoltorio)
+            kill -TERM "$(cat "$g/pid_envoltorio")"
+            ;;
+    esac
+fi
+exec /bin/date "$@"
+"""
 
 _OSASCRIPT = (
     "#!/bin/bash\nNOMBRE=osascript\n"
@@ -204,6 +241,45 @@ class Montaje:
 
     def corridas(self) -> list[list[str]]:
         return [llamada for llamada in self.llamadas_de("docker") if llamada[0] == "run"]
+
+    def instalar_date_con_gancho(self) -> None:
+        """Pone un `date` falso delante en el PATH que cumple el gancho armado con `armar_gancho`."""
+        programa = self.bin / "date"
+        programa.write_text(_DATE)
+        programa.chmod(0o755)
+
+    def armar_gancho(self, accion: str) -> None:
+        """La próxima llamada a `date` con la corrida en marcha hace `accion`: `fin_de_la_corrida`
+        (la corrida falsa termina y se espera a que se recoja) o `senal_al_envoltorio` (un TERM)."""
+        (self.llamadas / "gancho_fecha").write_text(accion)
+
+    def lanzar(self, **extra: str) -> subprocess.Popen[bytes]:
+        """Arranca el envoltorio sin esperarlo, con la gracia en 1 s, para mandarle señales."""
+        entorno = {
+            **os.environ,
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.casa),
+            "TMPDIR": str(self.temporal),
+            "BOE_TUBERIA_FICHERO_ENTORNO": str(self.entorno),
+            "BOE_TUBERIA_REGISTROS": str(self.registros),
+            "BOE_TUBERIA_ESPERA": "1",
+            "BOE_TUBERIA_GRACIA": "1",
+            "STUB_LLAMADAS": str(self.llamadas),
+            **extra,
+        }
+        return subprocess.Popen(
+            [str(BASH), str(self.script)], env=entorno, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+
+    def esperar_fichero(self, nombre: str, segundos: float = 15) -> bool:
+        """Espera a que un programa falso deje el fichero `nombre` en el directorio de llamadas."""
+        limite = time.monotonic() + segundos
+        while not (self.llamadas / nombre).exists() and time.monotonic() < limite:
+            time.sleep(0.02)
+        return (self.llamadas / nombre).exists()
+
+    def paradas(self) -> list[list[str]]:
+        return [llamada for llamada in self.llamadas_de("docker") if llamada[0] == "stop"]
 
     def instalar_sleep_que_cuenta(self) -> None:
         """Pone un `sleep` falso delante en el PATH que apunta sus argumentos, para contar pasos."""
@@ -379,7 +455,9 @@ def test_rechaza_un_fichero_de_entorno_con_modo_644(montaje: Montaje) -> None:
     assert "600" in texto
 
 
-@pytest.mark.parametrize("espera", ["abc", "5s", "-1", "1.5"])
+@pytest.mark.parametrize(
+    "espera", ["abc", "5s", "-1", "1.5", "1234567890", "9223372036854775808"]
+)
 def test_rechaza_una_espera_que_no_son_digitos(montaje: Montaje, espera: str) -> None:
     resultado = montaje.correr(BOE_TUBERIA_ESPERA=espera)
     assert resultado.returncode == 69
@@ -526,7 +604,8 @@ def test_un_docker_inspect_colgado_se_corta_con_la_espera_y_no_deja_procesos(
     assert resultado.returncode == 69
     assert montaje.corridas() == []
     (texto,) = montaje.avisos()
-    assert "boe-agent-db-1 no estaba healthy" in texto
+    assert "Docker no contestó a docker inspect tras 2 s" in texto
+    assert "healthy" not in texto
     assert montaje.colgados() != []
     assert montaje.procesos_vivos() == []
 
@@ -541,11 +620,15 @@ def test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124(
     assert resultado.returncode == 124
     paradas = [llamada for llamada in montaje.llamadas_de("docker") if llamada[0] == "stop"]
     assert paradas == [["stop", "--time", "1", "boe-tuberia"]]
-    # Dos pasos de un segundo entre el arranque y la parada: ni uno más (`-ge`, no `-gt`) ni uno menos.
-    assert montaje.numero("pasos_al_parar") - montaje.numero("pasos_al_arrancar") == 2
-    assert "plazo de 2 s agotado; se para el contenedor" in montaje.registro().read_text()
+    # Dos pasos de un segundo entre la última orden de antes de la corrida (`docker inspect`) y la
+    # parada: ni uno más (`-ge`, no `-gt`) ni uno menos. Se cuenta desde `docker inspect` y no desde
+    # que arranca el `docker run` falso: en una máquina cargada este llega tarde y se perdería un paso.
+    assert montaje.numero("pasos_al_parar") - montaje.numero("pasos_al_inspeccionar") == 2
+    registro = montaje.registro().read_text()
+    assert "se agotó el plazo de 2 pasos de un segundo con el Mac despierto; se para el contenedor" in registro
+    assert registro.splitlines()[-1].endswith("tubería: fin con código 124")
     (texto,) = montaje.avisos()
-    assert "2 s" in texto
+    assert "plazo de 2 pasos de un segundo con el Mac despierto" in texto
     assert str(montaje.registro()) in texto
     assert "puede seguir corriendo" not in texto
     assert montaje.procesos_vivos() == []
@@ -567,6 +650,20 @@ def test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_se
     (texto,) = montaje.avisos()
     assert "boe-tuberia puede seguir corriendo" in texto
     assert montaje.procesos_vivos() == []
+    registro = montaje.registro().read_text()
+    # El cliente de `docker run` no paró en la gracia: se le mató, y el registro lo dice.
+    assert "El cliente de docker run seguía vivo al acabar la gracia (BOE_TUBERIA_GRACIA=1); se le mató con sus hijos." in registro
+    assert registro.splitlines()[-1].endswith("tubería: fin con código 124")
+
+
+def _terminar(proceso: subprocess.Popen[bytes]) -> None:
+    """Espera al envoltorio y, si no sale, lo mata para que la prueba no lo deje vivo."""
+    try:
+        proceso.communicate(timeout=30)
+    finally:
+        if proceso.poll() is None:
+            proceso.kill()
+            proceso.wait()
 
 
 @pytest.mark.parametrize(
@@ -576,44 +673,88 @@ def test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_se
 def test_una_senal_al_envoltorio_para_el_contenedor_y_sale_con_128_mas_su_numero(
     montaje: Montaje, senal: signal.Signals, codigo: int
 ) -> None:
-    entorno = {
-        **os.environ,
-        "PATH": f"{montaje.bin}{os.pathsep}{os.environ['PATH']}",
-        "HOME": str(montaje.casa),
-        "TMPDIR": str(montaje.temporal),
-        "BOE_TUBERIA_FICHERO_ENTORNO": str(montaje.entorno),
-        "BOE_TUBERIA_REGISTROS": str(montaje.registros),
-        "BOE_TUBERIA_ESPERA": "1",
-        "BOE_TUBERIA_GRACIA": "1",
-        "STUB_LLAMADAS": str(montaje.llamadas),
-        "STUB_RUN_CUELGA": "1",
-    }
-    proceso = subprocess.Popen(
-        [str(BASH), str(montaje.script)], env=entorno, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
+    proceso = montaje.lanzar(STUB_RUN_CUELGA="1")
     try:
-        limite = time.monotonic() + 15
-        while not (montaje.llamadas / "pid_run").exists() and time.monotonic() < limite:
-            time.sleep(0.05)
-        assert (montaje.llamadas / "pid_run").exists()
+        assert montaje.esperar_fichero("pid_run")
         proceso.send_signal(senal)
-        proceso.communicate(timeout=30)
     finally:
-        if proceso.poll() is None:
-            proceso.kill()
-            proceso.wait()
+        _terminar(proceso)
     assert proceso.returncode == codigo
-    assert [llamada for llamada in montaje.llamadas_de("docker") if llamada[0] == "stop"] == [
-        ["stop", "--time", "1", "boe-tuberia"]
-    ]
+    assert montaje.paradas() == [["stop", "--time", "1", "boe-tuberia"]]
     (texto,) = montaje.avisos()
     assert f"señal {senal.name.removeprefix('SIG')}" in texto
     assert montaje.procesos_vivos() == []
     assert list(montaje.temporal.iterdir()) == []
+    assert montaje.registro().read_text().splitlines()[-1].endswith(f"tubería: fin con código {codigo}")
+
+
+def test_una_segunda_senal_durante_la_parada_no_la_repite(montaje: Montaje) -> None:
+    """La parada ya empezó: un INT tras el TERM no manda otro `docker stop` ni otro aviso."""
+    proceso = montaje.lanzar(STUB_RUN_CUELGA="1", STUB_STOP_CUELGA="1")
+    try:
+        assert montaje.esperar_fichero("pid_run")
+        proceso.send_signal(signal.SIGTERM)
+        assert montaje.esperar_fichero("pasos_al_parar")
+        proceso.send_signal(signal.SIGINT)
+    finally:
+        _terminar(proceso)
+    assert proceso.returncode == 143
+    assert montaje.paradas() == [["stop", "--time", "1", "boe-tuberia"]]
+    assert len(montaje.avisos()) == 1
+    assert montaje.procesos_vivos() == []
+    assert list(montaje.temporal.iterdir()) == []
+
+
+def test_una_corrida_que_termina_al_agotarse_el_plazo_no_se_para_y_sale_con_su_codigo(
+    montaje: Montaje,
+) -> None:
+    """El hueco entre el último paso y la parada: la corrida acaba ahí (el `date` falso la termina
+    justo en ese hueco). No hay contenedor que parar, ni aviso de que pueda seguir, ni 124."""
+    montaje.instalar_date_con_gancho()
+    montaje.armar_gancho("fin_de_la_corrida")
+    resultado = montaje.correr(
+        STUB_RUN_HASTA_FIN="1", STUB_CODIGO="5", BOE_TUBERIA_PLAZO="1", BOE_TUBERIA_GRACIA="5"
+    )
+    assert resultado.returncode == 5
+    assert montaje.paradas() == []
+    registro = montaje.registro().read_text()
+    assert "la corrida terminó justo al agotarse el plazo; no se para nada" in registro
+    assert registro.splitlines()[-1].endswith("tubería: fin con código 5")
+    (texto,) = montaje.avisos()
+    assert "código 5" in texto
+    assert "puede seguir corriendo" not in texto
+    assert montaje.procesos_vivos() == []
+
+
+def test_una_senal_con_la_corrida_ya_terminada_se_anota_y_sale_con_el_codigo_de_la_corrida(
+    montaje: Montaje,
+) -> None:
+    """Llega cuando `wait` ya devolvió (el `date` falso la manda al escribir la línea de fin): el
+    envoltorio no para nada, la deja en el registro y sale con el código de la corrida."""
+    montaje.instalar_date_con_gancho()
+    proceso = montaje.lanzar(STUB_RUN_HASTA_FIN="1", STUB_CODIGO="1")
+    try:
+        assert montaje.esperar_fichero("corriendo")
+        (montaje.llamadas / "pid_envoltorio").write_text(str(proceso.pid))
+        montaje.armar_gancho("senal_al_envoltorio")
+        (montaje.llamadas / "fin_de_run").touch()
+    finally:
+        _terminar(proceso)
+    assert proceso.returncode == 1
+    assert montaje.paradas() == []
+    registro = montaje.registro().read_text()
+    assert "señal TERM recibida con la corrida ya terminada; no hay contenedor que parar" in registro
+    assert "tubería: fin con código 1" in registro
+    (texto,) = montaje.avisos()
+    assert "código 1" in texto
+    assert "puede seguir corriendo" not in texto
+    assert list(montaje.temporal.iterdir()) == []
 
 
 @pytest.mark.parametrize("variable", ["BOE_TUBERIA_PLAZO", "BOE_TUBERIA_GRACIA"])
-@pytest.mark.parametrize("valor", ["x", "0", "00", "-1", "1.5"])
+@pytest.mark.parametrize(
+    "valor", ["x", "0", "00", "-1", "1.5", "1234567890", "9223372036854775808"]
+)
 def test_rechaza_un_plazo_o_una_gracia_que_no_es_un_entero_positivo(
     montaje: Montaje, variable: str, valor: str
 ) -> None:
@@ -654,6 +795,9 @@ def test_el_plist_de_launchd_arranca_a_las_nueve_y_al_entrar() -> None:
     assert datos["Label"] == "es.boe-agent.tuberia"
     assert datos["StartCalendarInterval"] == {"Hour": 9, "Minute": 0}
     assert datos["RunAtLoad"] is True
+    # launchd mata el grupo 300 s después de su TERM: cubre las cuatro esperas de una parada lenta
+    # (4 por la gracia de 60 s, ver la cabecera del envoltorio).
+    assert datos["ExitTimeOut"] == 300
     assert datos["ProgramArguments"] == ["/bin/bash", "@REPOSITORIO@/despliegue/mac/tuberia.sh"]
     assert datos["StandardOutPath"] == "@REGISTROS@/launchd.log"
     assert datos["StandardErrorPath"] == "@REGISTROS@/launchd.log"
