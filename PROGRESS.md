@@ -2148,32 +2148,66 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 106. RV-2: a BOE quarantine row closes once its announcement no longer awards anything. Built 2026-11-16, branch `worktree-ingesta-tres-defectos` (cut from `main` `86b72df`)
+## 106. RV-2 and R-9: a BOE announcement that no longer awards anything closes its quarantine rows and retires its contracts. Built 2026-11-16, branch `worktree-ingesta-tres-defectos` (cut from `main` `86b72df`)
 
 The brief named three ingestion defects from the review of 2026-10-25. Two were already fixed on `main` when the
-unit started: RV-1 by T1a (§96) and RV-3 by B6 (§103). This unit fixes RV-2 and checks that the other two still
-hold. No migration.
+unit started: RV-1 by T1a (§96) and RV-3 by B6 (§103). This unit fixes RV-2, checks that the other two still
+hold, and fixes R-9, a related gap it found and the owner asked to fix the same day. No migration.
 
-- RV-2. When an announcement's latest L0 observation reads as `NoEsUnaFormalizacion` and the announcement has no
-  current contract, `proyeccion_boe.proyectar_ventana` now closes its `contrato_cuarentena` rows and counts them in
-  `resueltas`. It closes only the rows pending when the pass started, the set the written path already uses, so a
-  tender that never had a row costs no statement. The row said "this formalisation is not understood", and once the
+Both fixes live in the `NoEsUnaFormalizacion` branch of `proyeccion_boe.proyectar_ventana`, which runs when an
+announcement's latest L0 observation does not read as a formalisation (a new observation with different bytes, or
+a parser that reads it differently). Before the unit that branch only counted the announcement in
+`sin_adjudicacion` and moved on. Both act only when the reading says the announcement awards nothing: its modality
+is one of `anuncios.MODALIDADES_SIN_ADJUDICACION`, `Licitación` or `Otros`. The parser raises the same exception
+for a missing tag, an empty one or an unknown value, and nothing at the BOE edge prevents that
+(`fuentes/boe.py::exigir_documento` only checks the root), so the exception now carries the modality it read
+(`modalidad`, `None` without the tag) and says whether it is one of those two (`dice_que_no_adjudica`). On any
+other reading the branch still only counts the announcement. The message the exception carries is unchanged, and
+`PARSER_VERSION` stays `anuncios_l1/7`, since no contract changes.
+
+- R-9. On a no-award reading the branch calls `db_contratos.cerrar_ausentes(conn, documento_id, [])`: a reading
+  with no lots closes every current contract of the announcement, the S9c rule for a lot the reading no longer
+  brings, and the closed rows count in `retirados`. `cerrar_ausentes` reads before it writes, so a tender with no
+  contracts issues no write, only a `SELECT` and a `ROLLBACK` per pass (the written path already calls it once
+  per formalisation). Closing sets `valid_to`; the rows stay, and a later reading that awards again writes the same
+  contracts back as new versions. Before the fix those contracts stayed current for good. The S9c design's closing
+  rules gain this case. Nothing bounds these closures: the scheduled pipeline's shrink gate
+  (`proyeccion_de_corrida.menguadas`) subtracts `retirados` as closures made on purpose
+  (`fuentes_de_corrida.BOE.cerradas_del_resumen`), so it lets them through too. A parser change that misread many
+  modalities would retire those contracts, show only in `retirados`, and still publish the demo copy. Whether to
+  bound them is R-10 in `pendientes.md`.
+- RV-2. After closing the contracts, the branch closes the announcement's `contrato_cuarentena` rows that were
+  pending when the pass started, the set the written path already uses, and counts them in `resueltas`; a tender
+  that never had a row costs no statement. The row said "this formalisation is not understood", and once the
   reading says the announcement awards nothing that stops being true. Before the fix the row stayed pending for
-  good, the report named it on every run, and `v_cobertura` counted it in `contratos / cuarentena`. An announcement
-  that still has current contracts keeps its row: this branch does not close those contracts (R-9), and the row is
-  the only thing that still names the announcement in the report and in `v_cobertura`. The docstrings of
-  `Resultado.resueltas` and `db/contratos.py::marcar_cuarentena_resuelta` name the new case and its condition.
-- Its tests, `TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra` in `tests/comandos/test_proyeccion_boe.py`, store
-  a new observation of BOE-B-2025-8960 whose modality is a tender and project again. Two start from the announcement
-  in quarantine and were red before the fix: `resueltas` was 0 and `v_cobertura` read 1/29; now they read 1 and
-  0/28. The third, that one more pass issues no write, passed before and after; it guards against a fix that closes
-  rows for every tender. The fourth starts from the announcement written, then quarantined by a broken reading, and
-  checks that its row stays pending; it was red against the first version of the fix. `mutar --lote` ran five
-  mutations of the new branch (the guard set to `False`, once against each of the first two tests; the guard set to
-  `True`; the count dropped; the contracts check dropped): 5 caught.
-- A fresh review of the diff (Opus, before the commit) found two things, both fixed here: the first version closed
-  the row of an announcement that still had current contracts, and R-9 stated as fact that the BOE publishes
-  corrections as new documents, which is `recogida_boe`'s stated premise and has not been measured.
+  good, the report named it on every run, and `v_cobertura` counted it in `contratos / cuarentena`.
+- Docstrings: `NoEsUnaFormalizacion`, `MODALIDADES_SIN_ADJUDICACION`, `Resultado.retirados` and
+  `Resultado.resueltas`, `proyectar_ventana`, `db/contratos.py::cerrar_ausentes` and
+  `db/contratos.py::marcar_cuarentena_resuelta` name the new cases.
+- Tests. In `tests/comandos/test_proyeccion_boe.py` each stores a new observation of BOE-B-2025-8960 with another
+  modality and projects again. `TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra` (RV-2) has four. Two start from
+  the announcement in quarantine and were red before the fix: `resueltas` was 0 and `v_cobertura` read 1/29; now
+  they read 1 and 0/28. The third, that one more pass issues no write, passed before and after; it guards against
+  a fix that writes for every tender. The fourth starts from the announcement written and then quarantined by a
+  broken reading, and checks that its contracts are retired and its row closed; it was red before R-9's fix.
+  `TestUnAnuncioQueYaNoAdjudicaRetiraSusContratos` (R-9) has two: the contracts close, count in `retirados`, keep
+  their rows, and no other announcement is touched (red before the fix); and a reading that awards again brings
+  the same contracts back (it passed before the fix only because nothing had been closed).
+  `TestUnaLecturaQueNoDiceQueNoAdjudicaNoCierraNada` has six, three readings (tag removed, empty, `Adjudicación`)
+  times two starts (written, quarantined): contracts stay current and the row stays pending; all six were red
+  before the modality check. In `tests/parseo/test_anuncios.py`, one test over five modalities checks what the
+  exception carries; all five were red before. `mutar --lote` ran fourteen mutations (the modality check removed,
+  against two tests; `Otros`, then `Licitación`, dropped from the list; `dice_que_no_adjudica` as "anything but a
+  formalisation", against two tests; a missing tag read as empty; the close removed, against two tests; its count
+  dropped; the pending check set to `False`, against two tests, and to `True`; the resolved count dropped): 14
+  caught.
+- Two fresh reviews (Opus, before each commit). The first found that the first version closed the row of an
+  announcement that still had current contracts, which hid them, and that R-9 stated as fact that the BOE
+  publishes corrections as new documents, which is `recogida_boe`'s stated premise and has not been measured. The
+  second, after R-9's fix, found that a missing modality tag would retire contracts (now the allowlist), that the
+  docs wrongly said no guard reads `retirados` (now the gate sentence above), and that the S9c design lacked the
+  new case. It also noted, as a nit, that a tender now costs one `SELECT` per pass where `AGENTS.md` says an
+  unchanged record issues zero SQL; the module already reads before it writes, and no write is issued.
 - RV-1 still holds. A summary that is not JSON raises `RespuestaInvalida`, `barrido_boe` records it as the day's
   failure, and `cola procesar` fails the day and claims the next
   (`test_un_sumario_que_no_es_json_falla_el_dia_con_respuesta_invalida_y_sigue`); the fifth failure is
@@ -2188,10 +2222,16 @@ hold. No migration.
   record. The fetch order is also the only order that converges whatever order the windows are projected in. One
   mutation, `_separar_desplazadas`' comparison replaced by `False`, is caught by
   `TestDesplazadasEnElConductor::test_una_segunda_proyeccion_a_mano_del_rango_no_escribe_nada`.
-- Found in passing and not fixed: an announcement whose contracts were written, and whose latest observation later
-  reads as a tender, keeps those contracts current, because nothing calls `cerrar_ausentes` on that path. A scratch
-  test on testcontainers reproduced it. It is R-9 in `pendientes.md`, for the owner to decide.
-- Suite: `uv run pytest -n auto`: 5858 passed, 133 warnings in 198.81s (0:03:18). `ruff check` and `mypy` pass.
+- Measured on 5433 on 2026-11-16, read-only, over each announcement's latest L0 observation (the queries are in
+  `hechos-medidos.md`, *BOE announcement modalities on 5433*). The 25,894
+  announcements carry 17,968 `Formalización contrato`, 7,308 `Licitación`, 609 `Otros`, 5 `Adjudicación` and 4
+  empty modalities, and none lacks the tag (`PATRON_MODALIDAD`). The 7,926 that `anuncios.parsear` reads as
+  non-formalisations have no current contract, and none of the 31 announcements with pending BOE quarantine rows
+  reads as one. So neither fix changes a figure there today. A full projection pays 7,917 extra `SELECT`s for R-9,
+  one per `Licitación` or `Otros`. Whether the 5 `Adjudicación` announcements award a contract was not read; they
+  count in `sin_adjudicacion` as before (R-11 in `pendientes.md`).
+- Suite: `uv run pytest -n auto`: 5871 passed, 133 warnings in 200.91s (0:03:20). `ruff check` and `mypy` pass. An
+  earlier run of this branch took 424.85s with the machine at a load average of 63 from other processes.
 
 ---
 

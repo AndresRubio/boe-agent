@@ -203,6 +203,22 @@ A missing procedure is published as `<procedimiento codigo=""/>` and stored as `
   €2,157,000.00: 86.6 % of that day's €2,491,588.51 over the 7 current `contrato` rows (the
   design's measurement). One day is an anecdote, not a rate.
 
+## BOE announcement modalities on 5433, measured 2026-11-16 (PROGRESS §106)
+
+Read-only on 5433 from a Python script with the code of PROGRESS §106 (`anuncios.PATRON_MODALIDAD`
+and `anuncios.parsear`). Population: each BOE announcement's latest L0 observation, `SELECT
+DISTINCT ON (ventana, documento_id) documento_id, contenido FROM l0_documentos WHERE fuente =
+'boe' AND endpoint = 'anuncio' ORDER BY ventana, documento_id, fetched_at DESC`, 25,894
+announcements.
+
+- Modality, the stripped text of `PATRON_MODALIDAD`'s first match: `Formalización contrato`
+  17,968, `Licitación` 7,308, `Otros` 609, `Adjudicación` 5, empty 4. None lacks the tag.
+- `anuncios.parsear` raises `NoEsUnaFormalizacion` for 7,926, all but the 17,968. For those,
+  `SELECT documento_id, count(*) FROM contrato WHERE valid_to IS NULL AND documento_id = ANY(…)
+  GROUP BY documento_id` returns no row: none has a current contract.
+- `SELECT DISTINCT ventana, documento_id FROM contrato_cuarentena WHERE resuelta_en IS NULL`
+  gives 31 announcements, and none of their latest observations raises `NoEsUnaFormalizacion`.
+
 ## The dev database's loads — measured 2026-09-28 to 2026-10-05 (PROGRESS §38, §40–§44)
 
 *(2026-10-25: March–June were added; the next section has the six-month figures, §76.)*

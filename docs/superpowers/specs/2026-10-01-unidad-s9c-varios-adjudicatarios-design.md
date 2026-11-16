@@ -75,6 +75,12 @@ can only be 0, and a winner a correction drops would stay current forever.
   result and the range summary report them as `retirados`, and separately as `sustituidos`
   those in a lot where the same pass inserted a new key. Closing is the table's usual
   `SET valid_to = now()`; nothing is deleted.
+- *(Added 2026-11-16, `PROGRESS.md` §106, R-9.)* An announcement whose latest reading has a
+  modality that says it awards nothing (`anuncios.MODALIDADES_SIN_ADJUDICACION`: `Licitación`,
+  `Otros`) brings no lot, so `cerrar_ausentes` with no keys closes every current row of it, and
+  they count as `retirados`. A modality that is missing, empty or unknown closes nothing: the
+  reading says the announcement is not a formalisation it understands, not that it awards
+  nothing.
 - A key change is a new row plus a closed one, not `modificado`: name-only to NIF, a fixed
   typo in a name-only winner, a NIF that loses its mask. It shows as `sustituidos`. So the
   parser must not change how `lote`, `adjudicatario_raw` or `nif_adjudicatario` are extracted;

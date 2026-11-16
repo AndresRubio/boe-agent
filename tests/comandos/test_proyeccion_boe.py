@@ -1824,26 +1824,32 @@ MODALIDAD_DE_FORMALIZACION = '<modalidad codigo="F">Formalización contrato</mod
 MODALIDAD_DE_LICITACION = '<modalidad codigo="L">Licitación</modalidad>'
 
 
+def _fixtura_cambiada(identificador: str, viejo: str, nuevo: str) -> str:
+    """La fixtura de `identificador` con `viejo` cambiado por `nuevo`; falla si
+    no cambia nada, porque una observación igual a la última no se guarda."""
+    cambiada = _fixtura(identificador).replace(viejo, nuevo)
+    assert cambiada != _fixtura(identificador), f"la fixtura ya no trae {viejo!r}"
+    return cambiada
+
+
+def _como_licitacion(identificador: str) -> str:
+    return _fixtura_cambiada(identificador, MODALIDAD_DE_FORMALIZACION, MODALIDAD_DE_LICITACION)
+
+
 @pytest.mark.db
 class TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra:
     """RV-2 (`pendientes.md`). Un anuncio en cuarentena cuya última observación
     de L0 ya no es una formalización: una observación nueva, con otros bytes,
     trae la modalidad de una licitación. La fila de `contrato_cuarentena` decía
     "esta formalización no se entiende", y eso ha dejado de ser cierto, así que
-    esta pasada la cierra, salvo que el anuncio tenga contratos vigentes (R-9).
+    esta pasada la cierra, después de cerrar los contratos que el anuncio
+    tuviera vigentes (R-9).
 
     Antes del arreglo la rama `NoEsUnaFormalizacion` de `proyectar_ventana`
     seguía de largo: la fila quedaba pendiente para siempre, el parte la seguía
     nombrando y `v_cobertura` la contaba en `contratos / cuarentena`."""
 
     ROTO = "BOE-B-2025-8960"
-
-    def _cambiada(self, viejo: str, nuevo: str) -> str:
-        """La fixtura de `ROTO` con `viejo` cambiado por `nuevo`; falla si no
-        cambia nada, porque una observación igual no se guarda."""
-        cambiada = _fixtura(self.ROTO).replace(viejo, nuevo)
-        assert cambiada != _fixtura(self.ROTO), f"la fixtura ya no trae {viejo!r}"
-        return cambiada
 
     def _en_cuarentena_y_despues_licitacion(self, conn):
         def romper(identificador, texto):
@@ -1854,31 +1860,30 @@ class TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra:
         _cargar_l0(conn, transformar=romper)
         primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
 
-        _guardar_anuncio(
-            conn, self.ROTO, self._cambiada(MODALIDAD_DE_FORMALIZACION, MODALIDAD_DE_LICITACION)
-        )
+        _guardar_anuncio(conn, self.ROTO, _como_licitacion(self.ROTO))
         segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
         return primera, segunda
 
-    def test_con_contratos_vigentes_la_fila_sigue_pendiente(self, conn):
-        # El caso de R-9: el anuncio se escribió, una lectura posterior lo puso en
-        # cuarentena sin cerrar sus contratos, y hoy se lee como licitación. Sus
-        # contratos siguen vigentes, y la fila pendiente es lo único que lo señala
-        # en el parte y en `v_cobertura`; cerrarla lo dejaría como resuelto.
+    def test_con_contratos_vigentes_los_retira_y_cierra_la_fila(self, conn):
+        # El anuncio se escribió, una lectura posterior lo puso en cuarentena sin
+        # cerrar sus contratos (el camino del parser no cierra nada), y hoy se lee
+        # como licitación: sus contratos se retiran y la fila deja de ser cierta.
         _cargar_l0(conn)
         proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        _guardar_anuncio(conn, self.ROTO, self._cambiada("Adjudicatarios", "Agraciados"))
+        _guardar_anuncio(
+            conn, self.ROTO, _fixtura_cambiada(self.ROTO, "Adjudicatarios", "Agraciados")
+        )
         en_cuarentena = proyeccion_boe.proyectar_ventana(conn, VENTANA)
         assert en_cuarentena.cuarentenados == 1
-        assert contratos.vigentes(conn, self.ROTO) != []
+        vigentes_antes = contratos.vigentes(conn, self.ROTO)
+        assert vigentes_antes != []
 
-        _guardar_anuncio(
-            conn, self.ROTO, self._cambiada(MODALIDAD_DE_FORMALIZACION, MODALIDAD_DE_LICITACION)
-        )
+        _guardar_anuncio(conn, self.ROTO, _como_licitacion(self.ROTO))
         licitacion = proyeccion_boe.proyectar_ventana(conn, VENTANA)
 
-        assert licitacion.resueltas == 0
-        assert [fila[0] for fila in contratos.cuarentena_pendiente(conn, VENTANA)] == [self.ROTO]
+        assert (licitacion.retirados, licitacion.resueltas) == (len(vigentes_antes), 1)
+        assert contratos.vigentes(conn, self.ROTO) == []
+        assert contratos.cuarentena_pendiente(conn, VENTANA) == []
 
     def test_la_fila_pendiente_se_cierra_y_cuenta_como_resuelta(self, conn):
         primera, segunda = self._en_cuarentena_y_despues_licitacion(conn)
@@ -1917,6 +1922,116 @@ class TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra:
 
         assert tercera.resueltas == 0
         assert anotada.escrituras() == []
+
+
+@pytest.mark.db
+class TestUnAnuncioQueYaNoAdjudicaRetiraSusContratos:
+    """R-9 (`pendientes.md`). Un anuncio escrito cuya última observación de L0
+    se lee como licitación. La lectura dice que no adjudica nada, así que no
+    trae ningún lote, y cada contrato vigente suyo se cierra y cuenta en
+    `retirados`: la regla de S9c para un lote que la lectura ya no trae.
+
+    Antes del arreglo la rama `NoEsUnaFormalizacion` no los tocaba, y seguían
+    vigentes aunque L0 ya no adjudicara nada."""
+
+    ESCRITO = "BOE-B-2025-8960"
+
+    def _escrito_y_despues_licitacion(self, conn):
+        _cargar_l0(conn)
+        proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        vigentes_antes = contratos.vigentes(conn, self.ESCRITO)
+        assert vigentes_antes != []
+
+        _guardar_anuncio(conn, self.ESCRITO, _como_licitacion(self.ESCRITO))
+        licitacion = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        return vigentes_antes, licitacion
+
+    def test_sus_contratos_se_cierran_y_cuentan_como_retirados(self, conn):
+        vigentes_antes, licitacion = self._escrito_y_despues_licitacion(conn)
+
+        assert (licitacion.retirados, licitacion.sustituidos) == (len(vigentes_antes), 0)
+        assert contratos.vigentes(conn, self.ESCRITO) == []
+        # Cerrar es poner `valid_to`: las filas siguen ahí, y son las únicas
+        # cerradas de la tabla, así que ningún otro anuncio del día se tocó.
+        with conn.cursor() as cur:
+            cur.execute("SELECT DISTINCT documento_id FROM contrato WHERE valid_to IS NOT NULL")
+            assert cur.fetchall() == [(self.ESCRITO,)]
+            cur.execute(
+                "SELECT count(*) FROM contrato WHERE documento_id = %s", (self.ESCRITO,)
+            )
+            assert cur.fetchone() == (len(vigentes_antes),)
+
+    def test_si_vuelve_a_adjudicar_sus_contratos_vuelven(self, conn):
+        # Lo retirado no se pierde: una lectura que vuelve a ser formalización
+        # escribe otra vez los mismos contratos, como versiones nuevas.
+        vigentes_antes, _ = self._escrito_y_despues_licitacion(conn)
+
+        _guardar_anuncio(conn, self.ESCRITO, _fixtura(self.ESCRITO))
+        de_vuelta = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert de_vuelta.retirados == 0
+        assert contratos.vigentes(conn, self.ESCRITO) == vigentes_antes
+
+
+#: Lecturas que no son una formalización y tampoco dicen que el anuncio no
+#: adjudique: la etiqueta de modalidad quitada, vacía, o con una modalidad fuera
+#: de `anuncios.MODALIDADES_SIN_ADJUDICACION`.
+LECTURAS_QUE_NO_DICEN_QUE_NO_ADJUDICA = [
+    pytest.param("", id="sin-etiqueta"),
+    pytest.param('<modalidad codigo="F"></modalidad>', id="vacia"),
+    pytest.param('<modalidad codigo="A">Adjudicación</modalidad>', id="adjudicacion"),
+]
+
+
+@pytest.mark.db
+class TestUnaLecturaQueNoDiceQueNoAdjudicaNoCierraNada:
+    """La revisión de §106: `parsear` lanza `NoEsUnaFormalizacion` también
+    cuando falta la etiqueta de modalidad, viene vacía o trae una que no
+    conocemos, y nada en el borde del BOE lo impide (`exigir_documento` sólo
+    mira la raíz). Esa lectura no dice que el anuncio no adjudique, así que ni
+    R-9 ni RV-2 actúan: los contratos siguen vigentes y la fila pendiente sigue
+    pendiente, como antes de la unidad. El anuncio cuenta en `sin_adjudicacion`,
+    como siempre."""
+
+    ANUNCIO = "BOE-B-2025-8960"
+
+    @pytest.mark.parametrize("etiqueta", LECTURAS_QUE_NO_DICEN_QUE_NO_ADJUDICA)
+    def test_sus_contratos_siguen_vigentes(self, conn, etiqueta):
+        _cargar_l0(conn)
+        proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        vigentes_antes = contratos.vigentes(conn, self.ANUNCIO)
+        assert vigentes_antes != []
+
+        _guardar_anuncio(
+            conn, self.ANUNCIO,
+            _fixtura_cambiada(self.ANUNCIO, MODALIDAD_DE_FORMALIZACION, etiqueta),
+        )
+        resultado = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert resultado.sin_adjudicacion == ANUNCIOS_DEL_DIA - FORMALIZACIONES_DEL_DIA + 1
+        assert resultado.retirados == 0
+        assert contratos.vigentes(conn, self.ANUNCIO) == vigentes_antes
+
+    @pytest.mark.parametrize("etiqueta", LECTURAS_QUE_NO_DICEN_QUE_NO_ADJUDICA)
+    def test_su_fila_de_cuarentena_sigue_pendiente(self, conn, etiqueta):
+        def romper(identificador, texto):
+            if identificador == self.ANUNCIO:
+                return texto.replace("Adjudicatarios", "Agraciados")
+            return texto
+
+        _cargar_l0(conn, transformar=romper)
+        proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        _guardar_anuncio(
+            conn, self.ANUNCIO,
+            _fixtura_cambiada(self.ANUNCIO, MODALIDAD_DE_FORMALIZACION, etiqueta),
+        )
+        resultado = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert resultado.resueltas == 0
+        assert [fila[0] for fila in contratos.cuarentena_pendiente(conn, VENTANA)] == [
+            self.ANUNCIO
+        ]
 
 
 # ---------------------------------------------------------------------------

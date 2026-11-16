@@ -112,26 +112,44 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 | id | Finding | Where |
 |---|---|---|
 | RV-1 | *(Done 2026-11-12, unit T1a, §96: `recoger_dia` raises `RespuestaInvalida` for a summary that is not JSON, and `cola procesar` fails a day whose sweep raised unexpectedly and claims the next, so that day no longer stays `en_curso`.)* A BOE summary that is not JSON crashes `recogida_boe` (`json.loads` unguarded, ~line 110) and `cola._procesar_uno` catches only `BUGS_QUE_NO_SE_ANOTAN`, so the day's queue row stays `en_curso` with 0 attempts until a person reopens it. Reproduced with a scratch test on testcontainers. | `comandos/recogida_boe.py`, `comandos/cola.py` |
-| RV-2 | *(Done 2026-11-16, §106: when an announcement's latest L0 observation reads as `NoEsUnaFormalizacion` and it has no current contract, `proyectar_ventana` closes its quarantine rows that were pending when the pass started and counts them in `resueltas`; a tender with no pending row costs no statement. An announcement that still has current contracts keeps its row pending, because nothing else flags it; those contracts are R-9.)* `proyeccion_boe` never resolves a quarantine row once the announcement stops parsing as a formalisation: the `NoEsUnaFormalizacion` branch (~lines 436–444) `continue`s without touching `contrato_cuarentena`. Reproduced. | `comandos/proyeccion_boe.py` |
+| RV-2 | *(Done 2026-11-16, §106: when an announcement's latest L0 observation has a modality that says it awards nothing (`Licitación` or `Otros`), `proyectar_ventana` retires its current contracts (R-9), then closes its quarantine rows that were pending when the pass started and counts them in `resueltas`; a tender with no pending row costs no statement. A missing, empty or unknown modality closes nothing.)* `proyeccion_boe` never resolves a quarantine row once the announcement stops parsing as a formalisation: the `NoEsUnaFormalizacion` branch (~lines 436–444) `continue`s without touching `contrato_cuarentena`. Reproduced. | `comandos/proyeccion_boe.py` |
 | RV-3 | *(Built 2026-11-14, unit B6, §103, merged as pull request 10: the newer L0 observation speaks for an `id` seen under two days, and the older copy counts as `desplazada` and writes nothing. On a clone of 5433's data a hand `proyeccion` of every loaded day wrote nothing and counted 31.)* *(2026-11-12, unit T1b, §98: still open. T2 will project only the days whose L0 moved, which avoids the repeat; a hand `proyeccion` over a range still writes the false versions. The fix decides which L0 observation speaks for an `id` seen under two days, and goes with B6 after T3, design T1 §2.10.)* A grant whose `fechaConcesion` moved between two L0 days gets a new `corregida` version on every projection, from unchanged L0: `_planificar` and `_vigentes_por_id` disagree on which row is current. Reproduced. | `db/concesiones_versionadas.py` |
 | RV-4 | *(2026-11-12, unit T1b, §98: still open for the hand commands. T2's pipeline never projects a day L0 does not hold, design T1 §2.10.)* Reasoning only, not reproduced: `proyeccion` of a range with never-ingested days exits 0; one `DocumentoInesperado` aborts the rest of a BOE day; a probe-0 day is accepted as `vacia` with no human confirmation. | `comandos/proyeccion.py`, `comandos/recogida_boe.py`, `comandos/barrido.py` |
 | RV-5 | *(Done 2026-10-28, unit remates-demo, §84: with a period, `cobertura` and `/cobertura` end with one line per stretch of requested months without data, per book, the same `no hay ceros, hay datos sin mirar` wording as `metricas`' period block, computed from the windowed rows already read.)* `/cobertura?desde=` for an unloaded month prints its `0/0 = sin denominador` rows and never says the month is unloaded; `/metricas` for the same month says it. | `comandos/cobertura.py`, `web/app.py` |
 | RV-6 | *(Done 2026-10-28, unit remates-demo, §84: the ficha line-builders take `en_la_web` and the page's next step names the page (the search box, the linked claves) instead of a shell command; a `StarletteHTTPException` handler answers the HTML error page, 404 included, without echoing the typed path; `retrasos.ETIQUETA_RECORTE` is written once and `forma.ETIQUETAS_NEUTRAS` imports it, with a binding test.)* Web pages print a shell command as the next step (`python -m boe_agent.comandos.ficha <NIF>`, `comandos/ficha.py` ~lines 59 and 239); an unknown URL answers JSON `{"detail":"Not Found"}` instead of the HTML error page; `web/forma.py` ~line 99 hard-codes "concesiones en las 20 filas" while `retrasos.MAXIMO_FILAS` builds it, with no binding test. | `web/` |
 | RV-7 | *(Done 2026-10-28, unit remates-demo, §84: `leer_busqueda` reads the five corpora in one `leer_varias` snapshot; `/ficha` answers 404 when nothing matches and 200 otherwise, from the code `lineas_salida` already returned; `_main` calls `medidas()` once and `_medir` is gone, so the month-file pairs are written once.)* Small: `buscar.leer_busqueda` reads in five transactions where `ficha` and `metricas` use one snapshot; `metricas._main` calls `medidas()` twice; `ficha`'s status code is dropped by the page. | `comandos/`, `web/app.py` |
 
-### Left by §106 (found while fixing RV-2, not fixed)
+### Found by §106 while fixing RV-2
 
-- **R-9** (§106, reproduced with a scratch test on testcontainers) A BOE announcement whose
+- R-9 *(Done 2026-11-16, §106, at the owner's word: when the modality says the announcement
+  awards nothing (`anuncios.MODALIDADES_SIN_ADJUDICACION`), the `NoEsUnaFormalizacion` branch
+  calls `cerrar_ausentes` with no keys, so every current contract of the announcement closes and
+  counts in `retirados`, and a later reading that awards again writes them back as new versions. A
+  missing, empty or unknown modality closes nothing. Nothing bounds these closures: R-10. On 5433,
+  0 of the 7,926 announcements that read as non-formalisations had a current contract.)*
+  (§106, reproduced with a scratch test on testcontainers) A BOE announcement whose
   contracts were written, and whose latest L0 observation later reads as `NoEsUnaFormalizacion`,
   keeps those contracts current: the `NoEsUnaFormalizacion` branch of
   `proyeccion_boe.proyectar_ventana` never calls `cerrar_ausentes`, so they stay in `contrato`
-  with `valid_to` null. When such an announcement has a pending quarantine row, §106 leaves the
-  row pending, so the report still names the announcement. Only a parser change or a
-  `--re-observar` that brings different bytes leads here: `recogida_boe` skips stored
-  announcements on the premise, stated in its module docstring and not measured, that the BOE
-  publishes corrections as new documents. How often it happens is unmeasured. Closing the
-  contracts would count them in `retirados`; whether a reading change may retire a contract is
+  with `valid_to` null. Only a parser change or a `--re-observar` that brings different bytes
+  leads here: `recogida_boe` skips stored announcements on the premise, stated in its module
+  docstring and not measured, that the BOE publishes corrections as new documents. Closing the
+  contracts would count them in `retirados`; whether a reading change may retire a contract was
   the owner's call.
+- R-10 (§106's second review, read in the code) Whether R-9's closures need a bound. The
+  scheduled pipeline's shrink gate (`proyeccion_de_corrida.menguadas`) subtracts `retirados` as
+  closures made on purpose (`fuentes_de_corrida.BOE.cerradas_del_resumen`), and no guard of
+  `proyeccion_boe` reads it. So a parser change that misread many modalities as `Licitación` or
+  `Otros` would retire those contracts, show only in the report's `retirados`, and still publish
+  the demo copy. Options: leave it, since a parser change is a reviewed code change and the closures
+  are undone by re-projecting with a fixed parser; count R-9's closures apart from `retirados`, so
+  the gate sees them as an unexplained shrink and holds the publication for a person; or stop a
+  window whose R-9 closures pass a threshold, a number nobody has measured. (Claude's pick: leave
+  it; 0 contracts would be retired on 5433 today.)
+- R-11 (§106, measured on 5433) 5 BOE announcements carry the modality `Adjudicación` and 4 an
+  empty one. `anuncios.parsear` reads all 9 as non-formalisations, so they count in
+  `sin_adjudicacion` and are never written; whether an `Adjudicación` announcement awards a
+  contract that belongs in `contrato` was not read.
 
 ### Unit B6's questions, answered by default (2026-11-14, `PROGRESS.md` §103)
 

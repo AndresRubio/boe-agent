@@ -71,6 +71,16 @@ PARSER_VERSION = "anuncios_l1/7"
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
 
+#: Las modalidades que dicen que el anuncio **no adjudica nada**. Una lista
+#: blanca: una etiqueta que falta, vacía o con otro texto tampoco es una
+#: formalización, pero no lo dice, y sobre ella el conductor no cierra
+#: contratos ni cuarentenas (R-9, RV-2). Medido el 2026-11-16 sobre la última
+#: observación de los 25.894 anuncios de L0 en 5433: 17.968 `Formalización
+#: contrato`, 7.308 `Licitación`, 609 `Otros`, 5 `Adjudicación` y 4 vacías (la
+#: consulta, en `docs/superpowers/specs/hechos-medidos.md`, *BOE announcement
+#: modalities on 5433*).
+MODALIDADES_SIN_ADJUDICACION = frozenset({"Licitación", "Otros"})
+
 #: Dónde se lee la modalidad: el texto del primer `<modalidad …>` hasta el `<`
 #: siguiente, que `parsear` compara con `MODALIDAD_ADJUDICA` tras quitarle los
 #: blancos. Constante y no un literal dentro de `parsear` porque `v_cobertura`
@@ -122,7 +132,22 @@ class NoEsUnaFormalizacion(ErrorIngesta):
     Por qué: un documento que legítimamente no trae lo que buscamos no puede
     llegar por la misma puerta que uno que no entendemos, así que es una
     señal propia y no una cuarentena ni una lista vacía.
+
+    `modalidad` es el texto leído sin blancos, o `None` si el documento no
+    trae la etiqueta. `dice_que_no_adjudica` sólo es cierto para una de
+    `MODALIDADES_SIN_ADJUDICACION`: sobre una etiqueta que falta o que no
+    conocemos, la señal dice que el anuncio no se lee como formalización, no
+    que no adjudique, y quien cierra contratos o cuarentenas por ella (el
+    conductor, R-9 y RV-2) necesita distinguirlo.
     """
+
+    def __init__(self, mensaje: str, *, modalidad: str | None) -> None:
+        super().__init__(mensaje)
+        self.modalidad = modalidad
+
+    @property
+    def dice_que_no_adjudica(self) -> bool:
+        return self.modalidad in MODALIDADES_SIN_ADJUDICACION
 
 
 class ContratoEnCuarentena(NamedTuple):
@@ -405,12 +430,14 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     except ET.ParseError as exc:
         return ContratoEnCuarentena(documento_id, "xml_ilegible", str(exc), None)
 
-    modalidad = re.search(PATRON_MODALIDAD, texto)
-    if modalidad is None or modalidad.group(1).strip() != MODALIDAD_ADJUDICA:
+    encontrada = re.search(PATRON_MODALIDAD, texto)
+    modalidad = encontrada.group(1).strip() if encontrada else None
+    if modalidad != MODALIDAD_ADJUDICA:
         raise NoEsUnaFormalizacion(
             f"{documento_id}: modalidad "
-            f"{modalidad.group(1).strip() if modalidad else 'ausente'!r}, "
-            f"no {MODALIDAD_ADJUDICA!r}"
+            f"{modalidad if modalidad is not None else 'ausente'!r}, "
+            f"no {MODALIDAD_ADJUDICA!r}",
+            modalidad=modalidad,
         )
 
     adjudicatarios = _bloque(texto, ETIQUETA_ADJUDICATARIOS)

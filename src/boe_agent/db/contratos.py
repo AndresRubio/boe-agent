@@ -465,11 +465,12 @@ def marcar_cuarentena_resuelta(conn, *, ventana: str, documento_id: str) -> int:
     son, porque allí la coordenada es `(pagina, posicion)` de un recorte que se
     repagina.
 
-    **Y cuando esta pasada lo ha leído como uno que no adjudica**
-    (`NoEsUnaFormalizacion`, RV-2) **y no le queda ningún contrato vigente**.
-    La fila decía que una formalización no se entendía, y ya no hay
-    formalización. Con contratos vigentes no: esa rama no los cierra (R-9), y
-    la fila es lo único que sigue señalando el anuncio.
+    **Y cuando esta pasada lo ha leído como uno que no adjudica**: una
+    modalidad de `parseo/anuncios.py::MODALIDADES_SIN_ADJUDICACION` (RV-2).
+    La fila decía que una formalización no se
+    entendía, y ya no hay formalización. Esa rama cierra antes los contratos
+    vigentes del anuncio (`cerrar_ausentes` sin claves, R-9), así que no queda
+    nada escrito de él que la fila tuviera que seguir señalando.
 
     Sin esto, `contrato_cuarentena.resuelta_en` no lo escribía **nadie**: la
     columna existía desde `0010` y el índice parcial
@@ -562,7 +563,9 @@ def cerrar_ausentes(
     salvo que su lote esté en `lotes_rechazados`:
 
     - en un lote que sigue en el anuncio, las claves que faltan se cierran;
-    - un lote que ya no aparece cierra todas sus filas;
+    - un lote que ya no aparece cierra todas sus filas, así que sin ninguna
+      clave leída se cierra todo lo vigente del anuncio: es lo que pide el
+      conductor cuando el anuncio se lee como uno que no adjudica (R-9);
     - **un lote con una fila rechazada (S9b) no se toca**: una fila que la
       base no admitió no es una fila ausente, y su lote no se puede juzgar.
 
