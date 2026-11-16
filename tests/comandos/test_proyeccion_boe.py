@@ -1818,6 +1818,107 @@ class TestUnCambioDelParserSobreUnAnuncioQueSigueRoto:
         ]
 
 
+#: La modalidad de la fixtura y la de una licitación: cambiar la una por la otra
+#: es lo que hace que `anuncios.parsear` lance `NoEsUnaFormalizacion`.
+MODALIDAD_DE_FORMALIZACION = '<modalidad codigo="F">Formalización contrato</modalidad>'
+MODALIDAD_DE_LICITACION = '<modalidad codigo="L">Licitación</modalidad>'
+
+
+@pytest.mark.db
+class TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra:
+    """RV-2 (`pendientes.md`). Un anuncio en cuarentena cuya última observación
+    de L0 ya no es una formalización: una observación nueva, con otros bytes,
+    trae la modalidad de una licitación. La fila de `contrato_cuarentena` decía
+    "esta formalización no se entiende", y eso ha dejado de ser cierto, así que
+    esta pasada la cierra, salvo que el anuncio tenga contratos vigentes (R-9).
+
+    Antes del arreglo la rama `NoEsUnaFormalizacion` de `proyectar_ventana`
+    seguía de largo: la fila quedaba pendiente para siempre, el parte la seguía
+    nombrando y `v_cobertura` la contaba en `contratos / cuarentena`."""
+
+    ROTO = "BOE-B-2025-8960"
+
+    def _cambiada(self, viejo: str, nuevo: str) -> str:
+        """La fixtura de `ROTO` con `viejo` cambiado por `nuevo`; falla si no
+        cambia nada, porque una observación igual no se guarda."""
+        cambiada = _fixtura(self.ROTO).replace(viejo, nuevo)
+        assert cambiada != _fixtura(self.ROTO), f"la fixtura ya no trae {viejo!r}"
+        return cambiada
+
+    def _en_cuarentena_y_despues_licitacion(self, conn):
+        def romper(identificador, texto):
+            if identificador == self.ROTO:
+                return texto.replace("Adjudicatarios", "Agraciados")
+            return texto
+
+        _cargar_l0(conn, transformar=romper)
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        _guardar_anuncio(
+            conn, self.ROTO, self._cambiada(MODALIDAD_DE_FORMALIZACION, MODALIDAD_DE_LICITACION)
+        )
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        return primera, segunda
+
+    def test_con_contratos_vigentes_la_fila_sigue_pendiente(self, conn):
+        # El caso de R-9: el anuncio se escribió, una lectura posterior lo puso en
+        # cuarentena sin cerrar sus contratos, y hoy se lee como licitación. Sus
+        # contratos siguen vigentes, y la fila pendiente es lo único que lo señala
+        # en el parte y en `v_cobertura`; cerrarla lo dejaría como resuelto.
+        _cargar_l0(conn)
+        proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        _guardar_anuncio(conn, self.ROTO, self._cambiada("Adjudicatarios", "Agraciados"))
+        en_cuarentena = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        assert en_cuarentena.cuarentenados == 1
+        assert contratos.vigentes(conn, self.ROTO) != []
+
+        _guardar_anuncio(
+            conn, self.ROTO, self._cambiada(MODALIDAD_DE_FORMALIZACION, MODALIDAD_DE_LICITACION)
+        )
+        licitacion = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert licitacion.resueltas == 0
+        assert [fila[0] for fila in contratos.cuarentena_pendiente(conn, VENTANA)] == [self.ROTO]
+
+    def test_la_fila_pendiente_se_cierra_y_cuenta_como_resuelta(self, conn):
+        primera, segunda = self._en_cuarentena_y_despues_licitacion(conn)
+
+        assert (primera.formalizaciones, primera.cuarentenados) == (FORMALIZACIONES_DEL_DIA, 1)
+        assert (segunda.formalizaciones, segunda.cuarentenados) == (FORMALIZACIONES_DEL_DIA - 1, 0)
+        assert segunda.resueltas == 1
+        assert contratos.cuarentena_pendiente(conn, VENTANA) == []
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM contrato_cuarentena"
+                " WHERE documento_id = %s AND resuelta_en IS NOT NULL",
+                (self.ROTO,),
+            )
+            assert cur.fetchone() == (1,)
+
+    def test_v_cobertura_deja_de_contarla(self, conn):
+        # 28 formalizaciones con contrato vigente y ninguna en cuarentena. Antes
+        # del arreglo: 1/29, la fila pendiente sumando arriba y abajo.
+        self._en_cuarentena_y_despues_licitacion(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT numerador, denominador FROM v_cobertura"
+                " WHERE libro = 'contratos' AND figura = 'cuarentena'"
+                "   AND ventana IS NULL"
+            )
+            assert cur.fetchall() == [(Decimal("0"), Decimal("28"))]
+
+    def test_una_pasada_mas_no_escribe_nada(self, conn):
+        # Cerrar sólo lo pendiente al empezar: una licitación que nunca estuvo en
+        # cuarentena (17 en el día) no puede costar un UPDATE por pasada.
+        self._en_cuarentena_y_despues_licitacion(conn)
+        anotada = _ConexionQueAnota(conn)
+
+        tercera = proyeccion_boe.proyectar_ventana(anotada, VENTANA)
+
+        assert tercera.resueltas == 0
+        assert anotada.escrituras() == []
+
+
 # ---------------------------------------------------------------------------
 # S9b: el importe 0,00 se guarda, y un lote que la base rechaza no tira la ventana
 # ---------------------------------------------------------------------------

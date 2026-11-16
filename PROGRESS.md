@@ -2148,6 +2148,53 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 106. RV-2: a BOE quarantine row closes once its announcement no longer awards anything. Built 2026-11-16, branch `worktree-ingesta-tres-defectos` (cut from `main` `86b72df`)
+
+The brief named three ingestion defects from the review of 2026-10-25. Two were already fixed on `main` when the
+unit started: RV-1 by T1a (§96) and RV-3 by B6 (§103). This unit fixes RV-2 and checks that the other two still
+hold. No migration.
+
+- RV-2. When an announcement's latest L0 observation reads as `NoEsUnaFormalizacion` and the announcement has no
+  current contract, `proyeccion_boe.proyectar_ventana` now closes its `contrato_cuarentena` rows and counts them in
+  `resueltas`. It closes only the rows pending when the pass started, the set the written path already uses, so a
+  tender that never had a row costs no statement. The row said "this formalisation is not understood", and once the
+  reading says the announcement awards nothing that stops being true. Before the fix the row stayed pending for
+  good, the report named it on every run, and `v_cobertura` counted it in `contratos / cuarentena`. An announcement
+  that still has current contracts keeps its row: this branch does not close those contracts (R-9), and the row is
+  the only thing that still names the announcement in the report and in `v_cobertura`. The docstrings of
+  `Resultado.resueltas` and `db/contratos.py::marcar_cuarentena_resuelta` name the new case and its condition.
+- Its tests, `TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra` in `tests/comandos/test_proyeccion_boe.py`, store
+  a new observation of BOE-B-2025-8960 whose modality is a tender and project again. Two start from the announcement
+  in quarantine and were red before the fix: `resueltas` was 0 and `v_cobertura` read 1/29; now they read 1 and
+  0/28. The third, that one more pass issues no write, passed before and after; it guards against a fix that closes
+  rows for every tender. The fourth starts from the announcement written, then quarantined by a broken reading, and
+  checks that its row stays pending; it was red against the first version of the fix. `mutar --lote` ran five
+  mutations of the new branch (the guard set to `False`, once against each of the first two tests; the guard set to
+  `True`; the count dropped; the contracts check dropped): 5 caught.
+- A fresh review of the diff (Opus, before the commit) found two things, both fixed here: the first version closed
+  the row of an announcement that still had current contracts, and R-9 stated as fact that the BOE publishes
+  corrections as new documents, which is `recogida_boe`'s stated premise and has not been measured.
+- RV-1 still holds. A summary that is not JSON raises `RespuestaInvalida`, `barrido_boe` records it as the day's
+  failure, and `cola procesar` fails the day and claims the next
+  (`test_un_sumario_que_no_es_json_falla_el_dia_con_respuesta_invalida_y_sigue`); the fifth failure is
+  `dead_letter` (`test_el_quinto_fallo_es_dead_letter_y_sale_1`). Two mutations: `RespuestaInvalida` swapped for
+  `ValueError` in `recogida_boe`, caught by the non-JSON test; `_procesar_uno`'s catch-all re-raising instead of
+  failing the day, caught by `tests/comandos/test_cola.py` but not by the non-JSON test, because `barrido_boe`
+  handles that summary before it reaches the catch-all. The brief asked the catch-all to re-raise after `fallar`.
+  T1a chose to fail the day and claim the next (design T1 §2.3), and this unit leaves that as it is.
+- RV-3 still holds, by B6's rule. For a grant seen under two days, the L0 observation with the newer `fetched_at`
+  speaks and a tie keeps L1 as it is (DB6-5); the older copy counts as `desplazada` and writes nothing (DB6-6). The
+  brief proposed quarantining the older copy as a conflict, which DB6-6 rejected because nothing is wrong with the
+  record. The fetch order is also the only order that converges whatever order the windows are projected in. One
+  mutation, `_separar_desplazadas`' comparison replaced by `False`, is caught by
+  `TestDesplazadasEnElConductor::test_una_segunda_proyeccion_a_mano_del_rango_no_escribe_nada`.
+- Found in passing and not fixed: an announcement whose contracts were written, and whose latest observation later
+  reads as a tender, keeps those contracts current, because nothing calls `cerrar_ausentes` on that path. A scratch
+  test on testcontainers reproduced it. It is R-9 in `pendientes.md`, for the owner to decide.
+- Suite: `uv run pytest -n auto`: 5858 passed, 133 warnings in 198.81s (0:03:18). `ruff check` and `mypy` pass.
+
+---
+
 ## 105. `0042` a `0044` congeladas. Built 2026-11-15, branch `claude/congeladas-0044` (cut from `main` `7bad927`)
 
 Claude applied `0042` (the runs table, T2a), `0043` (`v_cobertura` over the L0 cut of the code, B6) and

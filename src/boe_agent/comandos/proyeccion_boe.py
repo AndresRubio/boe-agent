@@ -292,9 +292,11 @@ class Resultado(NamedTuple):
 
     `resueltas` no es un destino más: cuántas filas de `contrato_cuarentena`
     **pendientes al empezar esta pasada** han quedado cerradas porque esta misma
-    pasada escribió sus contratos. Cuenta filas y no anuncios, al revés que
-    `cuarentena_pendiente`: un anuncio con dos filas pendientes (dos versiones
-    del parser que no lo entendieron) sale como dos resueltas.
+    pasada escribió sus contratos, o leyó el anuncio como uno que no adjudica
+    (`NoEsUnaFormalizacion`, RV-2) y no le quedaban contratos vigentes. Cuenta
+    filas y no anuncios, al revés que `cuarentena_pendiente`: un anuncio con
+    dos filas pendientes (dos versiones del parser que no lo entendieron) sale
+    como dos resueltas.
 
     `reabiertas` es su inverso y **es un subconjunto de `cuarentenados`**, no un
     destino aparte: de los anuncios que hoy van a cuarentena, cuántos ya se
@@ -442,6 +444,20 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
             salida = anuncios.parsear(contenido, documento_id)
         except anuncios.NoEsUnaFormalizacion:
             sin_adjudicacion += 1
+            # RV-2: una fila pendiente decía "esta formalización no se
+            # entiende", y la lectura de hoy dice que el anuncio no adjudica
+            # (una observación nueva con otros bytes, o un parser que lo lee
+            # mejor). Lo que la fila afirmaba ya no es cierto. Sólo lo
+            # pendiente al empezar, como en el camino escrito: una licitación
+            # sin fila no cuesta ni una sentencia. Y no si el anuncio aún tiene
+            # contratos vigentes (R-9): esta rama no los cierra, y la fila es
+            # lo único que lo señala en el parte y en `v_cobertura`.
+            if documento_id in pendientes_al_empezar and not db_contratos.vigentes(
+                conn, documento_id
+            ):
+                resueltas += db_contratos.marcar_cuarentena_resuelta(
+                    conn, ventana=ventana, documento_id=documento_id
+                )
             continue
 
         formalizaciones += 1
