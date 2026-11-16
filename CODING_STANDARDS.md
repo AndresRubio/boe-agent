@@ -26,6 +26,12 @@ When a broad `except` (`Exception`, or any base a `psycopg.Error` inherits) writ
 
 Example, 2026-11-12: the new `except Exception` of `cola procesar` copied `describir(exc)` into the `cola.trabajo` event and the queue row, so a psycopg error's message reached both (pull request 2, fixed in `bfa0d1d` with its test). The task review missed it, and the whole-branch review found it.
 
+## Rows closed on a parser's signal
+
+When a diff closes, retires, tombstones or resolves stored rows because a parser raised or returned a signal, list every input that produces that signal: find each raise or return site and read its condition. Rows close only on an input that states the fact the closure records, such as a modality that names a tender. A missing tag, an empty field, an unknown value or a cut-off document closes nothing, because `AGENTS.md` treats a suspiciously empty result as an error state, and a test feeds each of those inputs and asserts the current rows stay. The pipeline's shrink gate lets a wrong closure through: `menguadas` in `comandos/proyeccion_de_corrida.py` subtracts each source's `cerradas_del_resumen` (`comandos/fuentes_de_corrida.py`: BOE's `retirados`, BDNS's `lapidas`), so closures counted there never mark a ledger as shrunk, and the run can still publish (`_resultado` in `comandos/tuberia.py`).
+
+Example, 2026-11-16: the RV-2 and R-9 fixes resolved quarantine rows and retired contracts whenever `anuncios.parsear` raised `NoEsUnaFormalizacion`, and it raised that for a missing or empty `<modalidad>` tag as well, so one announcement without the tag would have retired all its contracts. The author missed it twice and so did the first review; the second review found it (PROGRESS §106, fixed with `MODALIDADES_SIN_ADJUDICACION`).
+
 ## Unused branches
 
 The YAGNI rule in `AGENTS.md` also covers branches no current caller reaches, such as handling for a data shape the code never produces. A branch that only a test reaches by patching the producer is such a branch.
