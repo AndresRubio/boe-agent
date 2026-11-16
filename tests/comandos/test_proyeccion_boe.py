@@ -1914,7 +1914,8 @@ class TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra:
 
     def test_una_pasada_mas_no_escribe_nada(self, conn):
         # Cerrar sólo lo pendiente al empezar: una licitación que nunca estuvo en
-        # cuarentena (17 en el día) no puede costar un UPDATE por pasada.
+        # cuarentena (15 en el día; los 2 `Otros` no mandan ni una sentencia) no
+        # puede costar un UPDATE por pasada.
         self._en_cuarentena_y_despues_licitacion(conn)
         anotada = _ConexionQueAnota(conn)
 
@@ -1975,19 +1976,22 @@ class TestUnAnuncioQueYaNoAdjudicaRetiraSusContratos:
 
 #: Lecturas que no son una formalización y tampoco dicen que el anuncio no
 #: adjudique: la etiqueta de modalidad quitada, vacía, o con una modalidad fuera
-#: de `anuncios.MODALIDADES_SIN_ADJUDICACION`.
+#: de `anuncios.MODALIDADES_SIN_ADJUDICACION`. `Otros` es el cajón de sastre del
+#: BOE, y en 5433 guarda una formalización y correcciones de formalizaciones.
 LECTURAS_QUE_NO_DICEN_QUE_NO_ADJUDICA = [
     pytest.param("", id="sin-etiqueta"),
     pytest.param('<modalidad codigo="F"></modalidad>', id="vacia"),
     pytest.param('<modalidad codigo="A">Adjudicación</modalidad>', id="adjudicacion"),
+    pytest.param('<modalidad codigo="O">Otros</modalidad>', id="otros"),
 ]
 
 
 @pytest.mark.db
 class TestUnaLecturaQueNoDiceQueNoAdjudicaNoCierraNada:
     """La revisión de §106: `parsear` lanza `NoEsUnaFormalizacion` también
-    cuando falta la etiqueta de modalidad, viene vacía o trae una que no
-    conocemos, y nada en el borde del BOE lo impide (`exigir_documento` sólo
+    cuando falta la etiqueta de modalidad, viene vacía, trae una que no
+    conocemos o trae `Otros`, el cajón de sastre del BOE, y nada en el borde
+    del BOE lo impide (`exigir_documento` sólo
     mira la raíz). Esa lectura no dice que el anuncio no adjudique, así que ni
     R-9 ni RV-2 actúan: los contratos siguen vigentes y la fila pendiente sigue
     pendiente, como antes de la unidad. El anuncio cuenta en `sin_adjudicacion`,

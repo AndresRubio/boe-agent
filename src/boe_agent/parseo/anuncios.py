@@ -76,10 +76,15 @@ MODALIDAD_ADJUDICA = "Formalización contrato"
 #: formalización, pero no lo dice, y sobre ella el conductor no cierra
 #: contratos ni cuarentenas (R-9, RV-2). Medido el 2026-11-16 sobre la última
 #: observación de los 25.894 anuncios de L0 en 5433: 17.968 `Formalización
-#: contrato`, 7.308 `Licitación`, 609 `Otros`, 5 `Adjudicación` y 4 vacías (la
-#: consulta, en `docs/superpowers/specs/hechos-medidos.md`, *BOE announcement
-#: modalities on 5433*).
-MODALIDADES_SIN_ADJUDICACION = frozenset({"Licitación", "Otros"})
+#: contrato`, 7.308 `Licitación`, 609 `Otros`, 5 `Adjudicación` y 4 vacías.
+#: Ninguna `Licitación` trae bloque `Adjudicatarios`, y las 35 que nombran la
+#: formalización en el título hablan de cuándo empezará el contrato. `Otros` es
+#: el cajón de sastre y se queda fuera: entre sus anuncios hay una formalización
+#: y una corrección de un adjudicatario, las dos con bloque `Adjudicatarios`, y
+#: seis correcciones de una formalización anterior (las consultas, en
+#: `docs/superpowers/specs/hechos-medidos.md`, *BOE announcement modalities on
+#: 5433*).
+MODALIDADES_SIN_ADJUDICACION = frozenset({"Licitación"})
 
 #: Dónde se lee la modalidad: el texto del primer `<modalidad …>` hasta el `<`
 #: siguiente, que `parsear` compara con `MODALIDAD_ADJUDICA` tras quitarle los
@@ -126,8 +131,8 @@ FRASE_PYME = "El adjudicatario es una PYME"
 
 
 class NoEsUnaFormalizacion(ErrorIngesta):
-    """El documento no adjudica nada, y eso es legítimo (una licitación
-    convoca, no adjudica).
+    """El documento no se lee como una formalización. Para una licitación eso
+    es legítimo: convoca, no adjudica.
 
     Por qué: un documento que legítimamente no trae lo que buscamos no puede
     llegar por la misma puerta que uno que no entendemos, así que es una
@@ -135,8 +140,8 @@ class NoEsUnaFormalizacion(ErrorIngesta):
 
     `modalidad` es el texto leído sin blancos, o `None` si el documento no
     trae la etiqueta. `dice_que_no_adjudica` sólo es cierto para una de
-    `MODALIDADES_SIN_ADJUDICACION`: sobre una etiqueta que falta o que no
-    conocemos, la señal dice que el anuncio no se lee como formalización, no
+    `MODALIDADES_SIN_ADJUDICACION`: sobre una etiqueta que falta, vacía,
+    `Otros` o que no conocemos, la señal dice que el anuncio no se lee como formalización, no
     que no adjudique, y quien cierra contratos o cuarentenas por ella (el
     conductor, R-9 y RV-2) necesita distinguirlo.
     """

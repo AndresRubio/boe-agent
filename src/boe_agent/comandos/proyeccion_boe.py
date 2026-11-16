@@ -431,7 +431,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
       (`anuncios.MODALIDADES_SIN_ADJUDICACION`) sí lo dice, todo: no trae
       ningún lote, así que `cerrar_ausentes` cierra todo lo vigente suyo y
       cuenta en `retirados` (R-9). Una modalidad que falta, vacía o
-      desconocida no cierra nada."""
+      desconocida no cierra nada, y `Otros` tampoco."""
     filas = docs.anuncios_de(conn, ventana)
     if not filas:
         _por_que_esta_vacia(conn, ventana)
@@ -452,10 +452,11 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
         except anuncios.NoEsUnaFormalizacion as senal:
             sin_adjudicacion += 1
             if not senal.dice_que_no_adjudica:
-                # Sin etiqueta de modalidad, vacía o con una que no conocemos:
-                # la lectura no se entiende como formalización, pero no dice que
-                # el anuncio no adjudique. Cerrar por ella sería tomar un
-                # documento que no dice nada por uno que dice "nada".
+                # Sin etiqueta de modalidad, vacía, `Otros` (el cajón de sastre)
+                # o una que no conocemos: la lectura no se entiende como
+                # formalización, pero no dice que el anuncio no adjudique.
+                # Cerrar por ella sería tomar un documento que no dice nada
+                # por uno que dice "nada".
                 continue
             # R-9: la lectura de hoy dice que el anuncio no adjudica (una
             # observación nueva con otros bytes, o un parser que lo lee

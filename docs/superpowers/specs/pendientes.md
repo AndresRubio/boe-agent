@@ -112,7 +112,7 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 | id | Finding | Where |
 |---|---|---|
 | RV-1 | *(Done 2026-11-12, unit T1a, §96: `recoger_dia` raises `RespuestaInvalida` for a summary that is not JSON, and `cola procesar` fails a day whose sweep raised unexpectedly and claims the next, so that day no longer stays `en_curso`.)* A BOE summary that is not JSON crashes `recogida_boe` (`json.loads` unguarded, ~line 110) and `cola._procesar_uno` catches only `BUGS_QUE_NO_SE_ANOTAN`, so the day's queue row stays `en_curso` with 0 attempts until a person reopens it. Reproduced with a scratch test on testcontainers. | `comandos/recogida_boe.py`, `comandos/cola.py` |
-| RV-2 | *(Done 2026-11-16, §106: when an announcement's latest L0 observation has a modality that says it awards nothing (`Licitación` or `Otros`), `proyectar_ventana` retires its current contracts (R-9), then closes its quarantine rows that were pending when the pass started and counts them in `resueltas`; a tender with no pending row costs no statement. A missing, empty or unknown modality closes nothing.)* `proyeccion_boe` never resolves a quarantine row once the announcement stops parsing as a formalisation: the `NoEsUnaFormalizacion` branch (~lines 436–444) `continue`s without touching `contrato_cuarentena`. Reproduced. | `comandos/proyeccion_boe.py` |
+| RV-2 | *(Done 2026-11-16, §106: when an announcement's latest L0 observation has a modality that says it awards nothing (`Licitación`), `proyectar_ventana` retires its current contracts (R-9), then closes its quarantine rows that were pending when the pass started and counts them in `resueltas`; a tender with no pending row costs no statement. A missing, empty or unknown modality closes nothing, and so does `Otros`, which on 5433 holds a formalisation and corrections of formalisations.)* `proyeccion_boe` never resolves a quarantine row once the announcement stops parsing as a formalisation: the `NoEsUnaFormalizacion` branch (~lines 436–444) `continue`s without touching `contrato_cuarentena`. Reproduced. | `comandos/proyeccion_boe.py` |
 | RV-3 | *(Built 2026-11-14, unit B6, §103, merged as pull request 10: the newer L0 observation speaks for an `id` seen under two days, and the older copy counts as `desplazada` and writes nothing. On a clone of 5433's data a hand `proyeccion` of every loaded day wrote nothing and counted 31.)* *(2026-11-12, unit T1b, §98: still open. T2 will project only the days whose L0 moved, which avoids the repeat; a hand `proyeccion` over a range still writes the false versions. The fix decides which L0 observation speaks for an `id` seen under two days, and goes with B6 after T3, design T1 §2.10.)* A grant whose `fechaConcesion` moved between two L0 days gets a new `corregida` version on every projection, from unchanged L0: `_planificar` and `_vigentes_por_id` disagree on which row is current. Reproduced. | `db/concesiones_versionadas.py` |
 | RV-4 | *(2026-11-12, unit T1b, §98: still open for the hand commands. T2's pipeline never projects a day L0 does not hold, design T1 §2.10.)* Reasoning only, not reproduced: `proyeccion` of a range with never-ingested days exits 0; one `DocumentoInesperado` aborts the rest of a BOE day; a probe-0 day is accepted as `vacia` with no human confirmation. | `comandos/proyeccion.py`, `comandos/recogida_boe.py`, `comandos/barrido.py` |
 | RV-5 | *(Done 2026-10-28, unit remates-demo, §84: with a period, `cobertura` and `/cobertura` end with one line per stretch of requested months without data, per book, the same `no hay ceros, hay datos sin mirar` wording as `metricas`' period block, computed from the windowed rows already read.)* `/cobertura?desde=` for an unloaded month prints its `0/0 = sin denominador` rows and never says the month is unloaded; `/metricas` for the same month says it. | `comandos/cobertura.py`, `web/app.py` |
@@ -139,8 +139,8 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 - R-10 (§106's second review, read in the code) Whether R-9's closures need a bound. The
   scheduled pipeline's shrink gate (`proyeccion_de_corrida.menguadas`) subtracts `retirados` as
   closures made on purpose (`fuentes_de_corrida.BOE.cerradas_del_resumen`), and no guard of
-  `proyeccion_boe` reads it. So a parser change that misread many modalities as `Licitación` or
-  `Otros` would retire those contracts, show only in the report's `retirados`, and still publish
+  `proyeccion_boe` reads it. So a parser change that misread many modalities as `Licitación`
+  would retire those contracts, show only in the report's `retirados`, and still publish
   the demo copy. Options: leave it, since a parser change is a reviewed code change and the closures
   are undone by re-projecting with a fixed parser; count R-9's closures apart from `retirados`, so
   the gate sees them as an unexplained shrink and holds the publication for a person; or stop a
@@ -149,7 +149,11 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 - R-11 (§106, measured on 5433) 5 BOE announcements carry the modality `Adjudicación` and 4 an
   empty one. `anuncios.parsear` reads all 9 as non-formalisations, so they count in
   `sin_adjudicacion` and are never written; whether an `Adjudicación` announcement awards a
-  contract that belongs in `contrato` was not read.
+  contract that belongs in `contrato` was not read. The same holds for `Otros` (609), and there
+  it was read in part: one is a formalisation (BOE-B-2026-32655), one corrects an awardee
+  (BOE-B-2025-20663), both with an `Adjudicatarios` block, and six correct an earlier
+  formalisation (`hechos-medidos.md`, *BOE announcement modalities on 5433*). Their contracts
+  never reach `contrato`, as before §106.
 
 ### Unit B6's questions, answered by default (2026-11-14, `PROGRESS.md` §103)
 

@@ -218,6 +218,28 @@ announcements.
   GROUP BY documento_id` returns no row: none has a current contract.
 - `SELECT DISTINCT ventana, documento_id FROM contrato_cuarentena WHERE resuelta_en IS NULL`
   gives 31 announcements, and none of their latest observations raises `NoEsUnaFormalizacion`.
+- What `Licitación` and `Otros` announcements say, measured the same day in `psql` (read-only
+  session) over the same population, with the modality as `btrim(substring(contenido from
+  '<modalidad[^>]*>([^<]*)<'))`, the title as `substring(contenido from '<titulo>([^<]*)<')`,
+  and a body counted when `contenido ~ 'Adjudicatarios'`:
+
+  | modality | announcements | title `~* 'formaliza'` | title `~* 'adjudicatari'` | body with `Adjudicatarios` |
+  |---|---|---|---|---|
+  | `Licitación` | 7,308 | 35 | 4 | 0 |
+  | `Otros` | 609 | 11 | 1 | 2 |
+
+  The 35 `Licitación` titles were read: each gives the contract's term "from the date of
+  formalisation" (BOE-B-2025-10306, for example), and the 4 that match `adjudicatari` describe
+  the future awardee (BOE-B-2026-24952). The 37 `Otros` titles that match `adjudica|formaliza`
+  were read too, by their full titles. One is a formalisation ("Anuncio de formalización de
+  contratos…", BOE-B-2026-32655) and one corrects an awardee's details (BOE-B-2025-20663); these
+  two are the `Otros` bodies with an `Adjudicatarios` block. Six correct or rectify an earlier
+  formalisation announcement ("Corrección de errores del anuncio de formalización…",
+  BOE-B-2025-18296, -19624, -20798, -44656, BOE-B-2026-12759, -30809), each published as a new
+  document with its own id. The other 29 are withdrawals, decisions not to award, new dates or
+  criteria for a procedure, a correction to a design contest, and notices about FEDER funding
+  of contracts already formalised. So `Licitación` states that an announcement awards nothing
+  and `Otros` does not (`PROGRESS.md` §106).
 
 ## The dev database's loads — measured 2026-09-28 to 2026-10-05 (PROGRESS §38, §40–§44)
 

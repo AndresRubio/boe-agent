@@ -185,7 +185,7 @@ class TestUnaLicitacionNoEsUnDefecto:
         [
             pytest.param('<modalidad codigo="L">Licitación</modalidad>', "Licitación", True,
                          id="licitacion"),
-            pytest.param('<modalidad codigo="O">Otros</modalidad>', "Otros", True, id="otros"),
+            pytest.param('<modalidad codigo="O">Otros</modalidad>', "Otros", False, id="otros"),
             pytest.param('<modalidad codigo="A">Adjudicación</modalidad>', "Adjudicación", False,
                          id="adjudicacion"),
             pytest.param('<modalidad codigo="F"></modalidad>', "", False, id="vacia"),
@@ -197,7 +197,9 @@ class TestUnaLicitacionNoEsUnDefecto:
     ):
         # R-9 y RV-2 cierran contratos y cuarentenas sólo si la lectura dice que
         # el anuncio no adjudica. Una etiqueta que falta, vacía o desconocida no
-        # lo dice: sólo dice que no se lee como formalización.
+        # lo dice: sólo dice que no se lee como formalización. `Otros` tampoco:
+        # en 5433, entre sus 609 anuncios hay una formalización y correcciones
+        # de formalizaciones (`hechos-medidos.md`, modalidades del BOE).
         formalizacion = "BOE-B-2025-8960"
         original = _anuncio(formalizacion)
         texto = original.replace(

@@ -456,8 +456,8 @@ def marcar_cuarentena_resuelta(conn, *, ventana: str, documento_id: str) -> int:
     """Cierra las cuarentenas pendientes de un anuncio y confirma. Devuelve
     cuántas cerró.
 
-    **Se llama sólo cuando esta pasada ha escrito de verdad los contratos de
-    ese anuncio**, nunca porque su `id` esté vigente -- el proxy que la
+    **Se llama cuando esta pasada ha escrito de verdad los contratos de ese
+    anuncio**, nunca porque su `id` esté vigente -- el proxy que la
     unidad 4 midió mintiendo para BDNS. Aquí el grano lo hace fácil y hay que
     decir por qué: la cuarentena del BOE se ancla al `documento_id`, que es el
     documento entero, así que "este anuncio se ha escrito" y "la fila que lo
