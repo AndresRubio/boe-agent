@@ -32,6 +32,12 @@ When a diff closes, retires, tombstones or resolves stored rows because a parser
 
 Example, 2026-11-16: the RV-2 and R-9 fixes resolved quarantine rows and retired contracts whenever `anuncios.parsear` raised `NoEsUnaFormalizacion`, and it raised that for a missing or empty `<modalidad>` tag as well, so one announcement without the tag would have retired all its contracts. The author missed it twice and so did the first review; the second review found it (PROGRESS §106, fixed with `MODALIDADES_SIN_ADJUDICACION`).
 
+## Specs that describe the old behaviour
+
+`AGENTS.md` makes `docs/superpowers/specs/` the source of truth, so a spec that still describes what the diff changed will lead the next agent to change the code back. For each behaviour the diff changes, search the specs for the function, table, column or rule it touches and read every hit, in other units' designs as well as the one the diff implements. A spec the diff makes false gets a dated note in the same diff, placed where the old text sits and naming the unit, as in `*(Added 2026-11-16, PROGRESS.md §106, R-9.)*`. Plans under `docs/superpowers/plans/`, `PROGRESS.md` sections and the dated measurements in `hechos-medidos.md` record their own date and stay as written.
+
+Example, 2026-11-16: R-9 made `cerrar_ausentes` close every current contract of an announcement whose modality says it awards nothing. The S9c design (`2026-10-01-unidad-s9c-varios-adjudicatarios-design.md`) lists each case in which that function closes rows, and the diff left it without the new one. R-9 had no design of its own, and the gap was found only because the review prompt named S9c.
+
 ## Unused branches
 
 The YAGNI rule in `AGENTS.md` also covers branches no current caller reaches, such as handling for a data shape the code never produces. A branch that only a test reaches by patching the producer is such a branch.
