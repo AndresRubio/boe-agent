@@ -24,6 +24,7 @@ import pytest
 
 from boe_agent.db import contratos
 from boe_agent.db.convocantes import proyectar_convocantes
+from boe_agent.db.entidades import EntidadHundida, proyectar_entidades
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.dominio.mascara import contiene_mascara
 from boe_agent.parseo import anuncios
@@ -393,6 +394,8 @@ class TestSolapamiento:
     def test_un_nif_en_minusculas_en_el_boe_se_encuentra_con_su_entidad(self, conn):
         # P7b-C2. Mutación: quitar `upper()` del SELECT o del GROUP BY de
         # `0025` -> la fila minúscula no se une a `entidad` o sale aparte.
+        # Desde `0046` (ALM-2) la vista no se une a `entidad`: la fila
+        # minúscula tiene que unirse a la concesión del mismo NIF.
         _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS", "empresa")
         _sembrar_concesiones(
             conn,
@@ -410,6 +413,49 @@ class TestSolapamiento:
         assert _todo(conn, "SELECT * FROM v_metrica_solapamiento") == [
             ("contratos", "A08435356", 2, Decimal("1007"), 1, Decimal("40"), Decimal("0")),
         ]
+
+
+class TestSolapamientoExigeUnaConcesionVigente:
+    """ALM-2 de la revisión local del 2026-11-13 (`0046`). `entidad` conserva la
+    fila de un NIF cuyas concesiones desaparecen (`db/entidades.py`), y hasta
+    `0046` la vista decidía "en los dos libros" uniéndose a `entidad`: sin
+    periodo listaba ese NIF con 0 concesiones y 0 euros, y con periodo no. Diez
+    concesiones de otro NIF mantienen la dimensión por encima de su guarda de
+    merma cuando la de B84840685 se retira."""
+
+    RETIRADO = "B84840685"
+
+    @pytest.fixture
+    def con_la_concesion_retirada(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [_g(i, nif_beneficiario="Q2866001G") for i in range(10)]
+            + [_g(10, nif_beneficiario=self.RETIRADO, id_persona=4242,
+                  importe=Decimal("1000"), ayuda_equivalente=Decimal("1000"))],
+        )
+        _sembrar_contratos(conn, [{"nif_adjudicatario": self.RETIRADO}])
+        proyectar_entidades(conn)
+        conn.commit()
+        assert _todo(conn, "SELECT nif FROM v_metrica_solapamiento") == [(self.RETIRADO,)]
+        _lapida(conn, "concesion", "id = 910010")
+        with pytest.warns(EntidadHundida):
+            proyectar_entidades(conn)
+        conn.commit()
+        return conn
+
+    def test_entidad_conserva_la_fila(self, con_la_concesion_retirada):
+        """La premisa: el NIF sigue en `entidad` sin ninguna concesión vigente."""
+        assert _todo(con_la_concesion_retirada,
+                     "SELECT clave FROM entidad WHERE nif = %s", (self.RETIRADO,)) == [
+            (f"nif:{self.RETIRADO}",)]
+
+    @pytest.mark.parametrize("periodo", (None, ("2025-01-01", "2026-01-01")), ids=str)
+    def test_el_nif_no_sale(self, con_la_concesion_retirada, periodo):
+        # Aquí y no arriba: `test_periodo` importa `_g` de este fichero.
+        from tests.db.test_periodo import _leer
+
+        assert _leer(con_la_concesion_retirada,
+                     "SELECT * FROM v_metrica_solapamiento", periodo) == []
 
 
 def _p(documento_id: str, lote, importe: str, codigo, texto, nif="A08435356") -> dict:
@@ -639,15 +685,20 @@ class TestElDineroDeUnLoteCompartidoCuentaUnaVez:
     def test_el_solapamiento_lleva_cada_lote_compartido_una_vez(self, conn):
         # A: cinco filas; propio 1.000 + 0; compartidos 500 + 250 + 0, cada
         # lote por su importe de lote. B: cinco filas; propio 300;
-        # compartidos 500 + 250 (no sus 200) + 0 + 800.
-        _sembrar_entidad(conn, "A08435356", "EMPRESA ALFA", "empresa")
-        _sembrar_entidad(conn, "B96863766", "EMPRESA BETA", "empresa")
+        # compartidos 500 + 250 (no sus 200) + 0 + 800. Desde `0046` (ALM-2)
+        # un NIF sale sólo con una concesión vigente: una para cada uno.
+        _sembrar_concesiones(conn, [
+            _g(0, nif_beneficiario="A08435356", importe=Decimal("40"),
+               ayuda_equivalente=Decimal("40")),
+            _g(1, nif_beneficiario="B96863766", importe=Decimal("7"),
+               ayuda_equivalente=Decimal("7")),
+        ])
         _sembrar_cada_caso(conn)
         conn.commit()
         assert _todo(conn, "SELECT * FROM v_metrica_solapamiento ORDER BY nif") == [
-            ("contratos", "A08435356", 5, Decimal("1000.00"), 0, Decimal("0"),
+            ("contratos", "A08435356", 5, Decimal("1000.00"), 1, Decimal("40"),
              Decimal("750.00")),
-            ("contratos", "B96863766", 5, Decimal("300.00"), 0, Decimal("0"),
+            ("contratos", "B96863766", 5, Decimal("300.00"), 1, Decimal("7"),
              Decimal("1550.00")),
         ]
 
@@ -716,3 +767,4 @@ class TestElDineroDeUnLoteCompartidoCuentaUnaVez:
             ("BOE-B-2025-1075", Decimal("26255000.00")),
             ("BOE-B-2025-2696", Decimal("216960000.00")),
         ]
+
