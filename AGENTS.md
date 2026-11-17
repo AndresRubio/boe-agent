@@ -47,6 +47,7 @@ uv run mypy                                                                     
 git config core.hooksPath .githooks                                              # runs ruff and mypy before each commit; once per clone
 scripts/check.sh                                                                 # every offline check: ruff, mypy and the smoke layer, all steps run, failed ones listed; a passed tree is remembered, `--force` reruns
 uv run python -m tests.apoyo.mutar FICHERO VIEJO NUEVO -- tests/x.py -q          # mutation check: exit 0 a test went red, 1 none did, 2 it proved nothing; what to mutate: `pruebas.md`
+uv run python -m tests.apoyo.mismo_codigo BASE [RUTA ...]                        # comment-only check: exit 0 the code of every changed `.py` equals BASE's, docstrings aside; 1 one differs; 2 nothing to compare
 uv run python -m boe_agent.comandos.taxonomias                                   # [live, writes] load the 8 taxonomies
 uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # [live, writes] ingest one day into L0
 uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # [live, writes] sweep a day range
@@ -247,8 +248,9 @@ table takes a new migration; editing a frozen one would break its checksum.
   where `.superpowers/sdd/X` resolves at `notas-citadas/X`. Cite tracked files only; a
   decision or a measurement that matters goes into a tracked doc.
 - **Prose follows the humanizer rules** ([blader/humanizer](https://github.com/blader/humanizer)),
-  whichever agent writes it: docs, specs, `PROGRESS.md` sections, commit messages and PR bodies,
-  in Spanish as in English. Lead with the point, in plain sentences that name who acts. Join
+  whichever agent writes it: docs, specs, `PROGRESS.md` sections, commit messages, PR bodies,
+  and the comments and docstrings in the code (what a comment may hold:
+  [`CODING_STANDARDS.md`](CODING_STANDARDS.md)), in Spanish as in English. Lead with the point, in plain sentences that name who acts. Join
   clauses with a period, comma, colon or parentheses instead of a dash, and leave out contrasts
   against a claim nobody made, one-line closers, stock AI words and decorative bold. A rewrite
   changes prose only: every number, date, migration number, hash, code span, path, link and
