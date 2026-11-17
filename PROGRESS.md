@@ -2148,6 +2148,68 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 109. ING-1: un día cuyas páginas se solapan ya no se da por completo. Built 2026-11-17, branch `claude/revision-paginacion` (cut from `main` `3d8afc2`)
+
+The local review of 2026-11-13 (§107) found that `recorrer_dia` compared only the first id of each page with the first
+ids of earlier pages. A grant added at the front of the id-descending order and another withdrawn further down, both
+during one pass, leave `totalElements` as it was and shift every later page by one record. The next page then
+starts with the last record of the page before, no first id repeats, the lengths still add up, and the day passed as
+complete with one id twice and the new grant missing. `recorrer_grandes_beneficiarios` fingerprinted pages the same
+way. Both walks now keep every key received in the pass and raise `PaginacionIncompleta` on any repeat, before
+`al_recibir` writes the page. No migration.
+
+- `fuentes/bdns.py`: `_sin_repetidos` (guard 4 of `PaginacionIncompleta`) takes the keys of a page, adds them to a set
+  for the pass and raises on the first one already there. `_ids_de_la_pagina` replaces `_primer_id` and requires an
+  integer `id` on every record, where `_primer_id` read only the first. `_claves_de_grandes_beneficiarios` does the same with
+  `(idPersona, ejercicio)`. The message names no id: the page is unfiltered and the text ends in
+  `conteos_dia.error_accion`. The `paginas` of both summaries is a counter, no longer `len(primeros)`. A resumed pass
+  starts with an empty set, so it does not see the pages stored before its control page; the control page's hash is
+  what answers for them (`recorrer_dia`'s docstring says so).
+- A set, not the cheaper check. The review offered requiring each page's first id to be below the previous page's
+  last id. That equals the set only if every page is strictly id-descending, and no spec states the order or the
+  request asks for it. Measured on 5433: 1,484,801 stored records over 672 windows, none out of strict descent, but
+  those are the survivors of the filter and the order stays an observation. A source that changed its order would turn
+  the cheap check into false failures on healthy days. The set costs 137 MB (tracemalloc, 2,199,126 integers) at the
+  largest day, 2025-11-03 (`hechos-medidos.md`, `04-sync.md`). The aggregate endpoint has 148,916 rows in all
+  (`06-validation.md`).
+- `db/concesiones_versionadas.py`: `_ids_del_lote`'s docstring no longer calls the case "reachable by inference". It
+  names the mechanism, the guard now in place, and says the check stays for whatever L0 already held.
+- Tests, each seen to fail first with `DID NOT RAISE`: in `tests/fuentes/test_bdns.py`
+  `TestUnaPaginaQueSeSolapaConLasAnteriores` (the review's day of 6 records at page size 3, adding id 2000 and dropping
+  996 between page 0 and page 1, with only page 0 delivered; a repeat inside one page; a record without `id` that
+  is not first; and the neighbouring-ids case that must pass), and the same shift for the aggregate plus a same-entity,
+  different-year case that must pass in `test_bdns_grandes_beneficiarios.py`. At the sweep,
+  `TestUnDiaQueSeDesplazaAMitadDePasada` in `test_barrido.py` (the day is `fallo` with the message in
+  `error_accion`, only page 0 reaches L0, a second sweep fails again and never records `sin_cambios`) and one in
+  `test_cola.py` (the day ends `fallido` with its motive, not `hecho`). `barrido.py` and `cola.py` needed no change:
+  the exception was already an `ErrorIngesta` that `_barrer_dia` turns into `fallo`.
+- Mutation checks, all caught: reading only the first id of each page (4 reds in `test_bdns.py`; 1 in the
+  aggregate file; 3 at the sweep and queue), and dropping `vistos.add` (6 reds).
+- `06-validation.md` gains the invariant. `pendientes.md` strikes the ING-1 row and adds ING-3 for what the guard
+  cannot see: the mirror case. A grant withdrawn from a page already fetched, plus one with an older id entering
+  below the boundary (for example a grant whose `fechaConcesion` was corrected into the day), shifts the pages
+  between them left, so the first record of the next page is never seen. Nothing repeats and the total holds, so no
+  id check sees it, and the stored count then equals the probe (`sin_cambios`). The aggregate, ordered by
+  `beneficiario`, is exposed the same way. It needs a second look at the source and stays open.
+- Suite: `uv run pytest -n 4` under the load of five parallel agents: 5863 passed, 1 failed, 127 warnings in 998.78s
+  (0:16:38). The failure is the statement-timeout test
+  `tests/pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco_es_un_error_de_postgres`, in a package this unit
+  does not touch; alone it passes (15 of 15 in that file). The clean `-n auto` run on a quiet machine is owed before
+  merge: the lead runs it and updates this line.
+
+### Open for the owner
+
+- **No stored BDNS window holds a repeated id.** Read-only on 5433, over the current cut of every window (latest
+  `page_size`, latest observation per page, as `_recorte_vigente` reads it): 672 windows, 1,484,801 records, 0 not
+  strictly descending, so 0 repeats. It sees survivors only, which is what L0 stores. No re-sweep is needed for this
+  finding.
+- A pass that fails now does so loudly on a day that used to pass. Under the daily re-sweep of recent days an alta and
+  a baja in the same window can make a day `fallido` once and heal on the retry; a second occurrence on the same day
+  is the case worth looking at.
+- The skip is not covered and is ING-3 in `pendientes.md` (see above).
+
+---
+
 ## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
 
 The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,

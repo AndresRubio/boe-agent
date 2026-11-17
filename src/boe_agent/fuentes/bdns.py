@@ -15,7 +15,7 @@ Spec: docs/superpowers/specs/ingestion/02-api-bdns.md
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Hashable, Iterable
 from datetime import date
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -211,9 +211,10 @@ def recorrer_grandes_beneficiarios(
 
     Las cuatro comprobaciones son las de `recorrer_dia`, por las mismas
     razones y con las mismas excepciones; léanse allí. Sólo cambia la
-    **huella de página**: aquí es `(idPersona, ejercicio)` del primer
-    registro, porque este endpoint no trae `id` y ese par es la clave
-    natural.
+    **clave del registro**: aquí es `(idPersona, ejercicio)`, porque este
+    endpoint no trae `id` y ese par es la clave natural. Como en
+    `recorrer_dia`, la guarda 4 mira todas las claves recibidas en la pasada,
+    no sólo la del primer registro de cada página.
 
     **Un `totalElements` de 0 se rechaza**, aunque un `nifCif` inexistente lo
     produzca legítimamente: para preguntar «¿cuántas filas tiene esta
@@ -239,8 +240,10 @@ def recorrer_grandes_beneficiarios(
     numero = 0
     total: int | None = None
     recibidos = 0
-    #: huella del primer registro de cada página ya vista -> nº de página.
-    primeros: dict[tuple, int] = {}
+    paginas = 0
+    #: `(idPersona, ejercicio)` de cada fila recibida en esta pasada. Ver el
+    #: punto 4 de `PaginacionIncompleta`.
+    vistos: set[tuple] = set()
 
     while True:
         sobre, url = cliente.get_json_con_url(
@@ -272,19 +275,14 @@ def recorrer_grandes_beneficiarios(
             )
 
         if contenido:
-            huella = _huella_grande_beneficiario(contenido[0], numero, url)
-            if huella in primeros:
-                raise PaginacionIncompleta(
-                    # Sin la huella: la página está sin filtrar y su primera
-                    # fila puede ser de una persona física, a la que su
-                    # `idPersona` señala en BDNS.
-                    f"la página {numero} empieza por la misma fila "
-                    f"que la página {primeros[huella]}: se está "
-                    f"devolviendo la misma página una y otra vez, y la suma "
-                    f"de longitudes llegaría igualmente a {total} con el "
-                    f"agregado a medias"
-                )
-            primeros[huella] = numero
+            _sin_repetidos(
+                vistos,
+                _claves_de_grandes_beneficiarios(contenido, numero, url),
+                numero=numero,
+                donde=url_base,
+                total=total,
+            )
+            paginas += 1
 
             if nif_pedido is not None:
                 _verificar_nif(contenido, nif_pedido, numero, url)
@@ -308,31 +306,74 @@ def recorrer_grandes_beneficiarios(
         )
 
     return {
-        "paginas": len(primeros),
+        "paginas": paginas,
         "recibidos": recibidos,
         "total_elements": total,
     }
 
 
-def _huella_grande_beneficiario(fila: dict, numero: int, url: str) -> tuple:
-    """`(idPersona, ejercicio)` de una fila: la clave natural del
-    endpoint, y lo único con lo que se puede detectar una página
-    repetida cuando no hay `id`."""
-    id_persona = fila.get("idPersona")
-    ejercicio = fila.get("ejercicio")
-    if not isinstance(id_persona, int) or isinstance(id_persona, bool):
-        raise RespuestaInvalida(
-            f"la primera fila de la página {numero} de {url} no trae un "
-            f"'idPersona' entero; sin él no se puede comprobar que las "
-            f"páginas no se repitan"
-        )
-    if not isinstance(ejercicio, int) or isinstance(ejercicio, bool):
-        raise RespuestaInvalida(
-            f"la primera fila de la página {numero} de {url} no trae un "
-            f"'ejercicio' entero; sin él no se puede comprobar que las "
-            f"páginas no se repitan"
-        )
-    return (id_persona, ejercicio)
+def _claves_de_grandes_beneficiarios(
+    contenido: list[dict], numero: int, url: str
+) -> list[tuple[int, int]]:
+    """`(idPersona, ejercicio)` de cada fila de la página: la clave natural
+    del endpoint, y lo único con lo que se puede detectar un registro
+    repetido cuando no hay `id`."""
+    claves = []
+    for fila in contenido:
+        id_persona = fila.get("idPersona")
+        ejercicio = fila.get("ejercicio")
+        if not isinstance(id_persona, int) or isinstance(id_persona, bool):
+            raise RespuestaInvalida(
+                f"una fila de la página {numero} de {url} no trae un "
+                f"'idPersona' entero; sin él no se puede comprobar que los "
+                f"registros no se repitan"
+            )
+        if not isinstance(ejercicio, int) or isinstance(ejercicio, bool):
+            raise RespuestaInvalida(
+                f"una fila de la página {numero} de {url} no trae un "
+                f"'ejercicio' entero; sin él no se puede comprobar que los "
+                f"registros no se repitan"
+            )
+        claves.append((id_persona, ejercicio))
+    return claves
+
+
+def _sin_repetidos[C: Hashable](
+    vistos: set[C], claves: Iterable[C], *, numero: int, donde: str, total: int
+) -> None:
+    """Añade las `claves` de la página `numero` a `vistos`; si alguna ya
+    estaba, `PaginacionIncompleta` antes de que la página llegue a
+    `al_recibir`. Es la guarda 4 de esa excepción.
+
+    Mira **cada** clave y no sólo la del primer registro de la página, porque
+    el solapamiento que importa no empieza por el primero: un alta con la
+    clave más alta delante y una baja más abajo, con el total intacto,
+    desplazan una posición todas las páginas siguientes, y la siguiente
+    empieza por el último registro de la anterior sin que ningún primer
+    registro se repita. Que las longitudes sumen el total no lo delata, y la
+    ventana se daría por completa con un registro dos veces y otro sin ver
+    (ING-1, `2026-11-13-revision-local.md`).
+
+    Un `set` y no la comparación de fronteras (el primero de cada página
+    contra el último de la anterior) a propósito: esa solo vale si la fuente
+    ordena estrictamente por clave, un orden que ninguna especificación
+    garantiza ni la petición pide. Medido: 2,199,126 enteros, el día más
+    grande de 2025 (`hechos-medidos.md`), ocupan unos 137 MB en un `set`.
+
+    Sin la clave en el mensaje: la página está sin filtrar, el registro
+    puede ser de una persona física y el mensaje acaba en
+    `conteos_dia.error_accion`."""
+    for clave in claves:
+        if clave in vistos:
+            raise PaginacionIncompleta(
+                f"la página {numero} de {donde} trae un registro que ya "
+                f"había llegado en esta pasada, el mismo registro dos veces: "
+                f"o se devuelve la misma página una y otra vez, o el "
+                f"conjunto se desplazó mientras se paginaba (un alta y una "
+                f"baja con el total intacto). La suma de longitudes "
+                f"llegaría igualmente a {total} con lo recorrido a medias"
+            )
+        vistos.add(clave)
 
 
 def _verificar_nif(contenido: list[dict], nif: str, numero: int, url: str) -> None:
@@ -415,12 +456,16 @@ class PaginacionIncompleta(ErrorIngesta):
        significar nada, porque compararía el recorrido de un estado contra
        el tamaño de otro (un día puede ganar o perder registros entre dos
        peticiones).
-    4. Una página empieza por el mismo registro que otra anterior: la forma
-       que tomaría un `page` descartado en silencio. El servidor devolvería
-       tres veces la página 0, la suma daría exactamente `totalElements` y
-       la guarda 1 pasaría **mientras faltan dos tercios del día**. Una
-       guarda satisfecha mientras la propiedad que protege se incumple es
-       el modo de fallo característico de este proyecto.
+    4. Un registro llega dos veces en la misma pasada. Dos formas. Un `page`
+       descartado en silencio: el servidor devolvería tres veces la página 0,
+       la suma daría exactamente `totalElements` y la guarda 1 pasaría
+       **mientras faltan dos tercios del día**. Y un día que se desplaza: un
+       alta con el id más alto delante y una baja más abajo, con el total
+       intacto, corren una posición las páginas siguientes, y una empieza por
+       el último registro de la anterior (ING-1, revisión local del
+       2026-11-13). En las dos las longitudes suman el total. Una guarda
+       satisfecha mientras la propiedad que protege se incumple es el modo
+       de fallo característico de este proyecto.
     """
 
 
@@ -605,15 +650,18 @@ def _verificar_dia(contenido: list[dict], dia_iso: str, numero: int, url: str) -
             )
 
 
-def _primer_id(contenido: list[dict], numero: int, url: str) -> int:
-    primero = contenido[0].get("id")
-    if not isinstance(primero, int) or isinstance(primero, bool):
-        raise RespuestaInvalida(
-            f"el primer registro de la página {numero} de {url} no trae un "
-            f"'id' entero; sin él no se puede comprobar que las páginas no "
-            f"se repitan"
-        )
-    return primero
+def _ids_de_la_pagina(contenido: list[dict], numero: int, url: str) -> list[int]:
+    ids = []
+    for registro in contenido:
+        id_ = registro.get("id")
+        if not isinstance(id_, int) or isinstance(id_, bool):
+            raise RespuestaInvalida(
+                f"un registro de la página {numero} de {url} no trae un "
+                f"'id' entero; sin él no se puede comprobar que los "
+                f"registros no se repitan"
+            )
+        ids.append(id_)
+    return ids
 
 
 def recorrer_dia(
@@ -650,11 +698,13 @@ def recorrer_dia(
     **Lo que la reanudación NO relaja.** Ninguna de las cuatro guardas de
     `PaginacionIncompleta` se apaga. La comparación final es contra
     `recibidos_antes + recibidos`, así que sigue midiendo la ventana entera y
-    no el trozo traído ahora; y aunque el diccionario de primeros registros
-    arranque casi vacío, la página de control entra en él, de modo que un
-    `page` descartado en silencio --que devolvería la página 0 una y otra vez--
-    no coincide con la de control, abandona la reanudación y se estrella contra
-    la guarda 4 en la pasada completa.
+    no el trozo traído ahora; y aunque el conjunto de ids vistos arranque
+    vacío, un `page` descartado en silencio --que devolvería la página 0 una
+    y otra vez-- no coincide con la de control, abandona la reanudación y se
+    estrella contra la guarda 4 en la pasada completa. Lo que esa guarda no ve
+    en una pasada reanudada son las páginas anteriores a la de control, que
+    vienen de otra pasada: que la de control siga idéntica a la almacenada es
+    lo que responde por ellas.
 
     **No es un generador a propósito.** Las comprobaciones que hacen
     falsificable "la paginación es completa" sólo pueden hacerse al terminar, y
@@ -688,9 +738,10 @@ def recorrer_dia(
     recibidos = 0
     registros = 0
     descartados = 0
-    #: id del primer registro de cada página ya vista -> número de página.
-    #: Ver el punto 4 de `PaginacionIncompleta`.
-    primeros: dict[int, int] = {}
+    paginas = 0
+    #: ids de todos los registros recibidos en esta pasada. Ver el punto 4 de
+    #: `PaginacionIncompleta` y `_sin_repetidos`.
+    vistos: set[int] = set()
 
     while True:
         sobre, url = cliente.get_json_con_url(
@@ -732,7 +783,8 @@ def recorrer_dia(
                 recibidos = 0
                 registros = 0
                 descartados = 0
-                primeros = {}
+                paginas = 0
+                vistos = set()
                 continue
 
         if total is None:
@@ -746,19 +798,14 @@ def recorrer_dia(
             )
 
         if contenido:
-            primero = _primer_id(contenido, numero, url)
-            if primero in primeros:
-                raise PaginacionIncompleta(
-                    # Sin el `id`: la página está sin filtrar, su primer
-                    # registro puede ser de una persona física, y el mensaje
-                    # acaba en `conteos_dia.error_accion`.
-                    f"la página {numero} de {dia_iso} empieza por el mismo "
-                    f"registro que la página "
-                    f"{primeros[primero]}: se está devolviendo la misma "
-                    f"página una y otra vez, y la suma de longitudes "
-                    f"llegaría igualmente a {total} con el día a medias"
-                )
-            primeros[primero] = numero
+            _sin_repetidos(
+                vistos,
+                _ids_de_la_pagina(contenido, numero, url),
+                numero=numero,
+                donde=dia_iso,
+                total=total,
+            )
+            paginas += 1
 
             _verificar_dia(contenido, dia_iso, numero, url)
 
@@ -799,7 +846,7 @@ def recorrer_dia(
         )
 
     return {
-        "paginas": len(primeros),
+        "paginas": paginas,
         "desde_pagina": desde_pagina,
         "recibidos": recibidos,
         "registros": registros,

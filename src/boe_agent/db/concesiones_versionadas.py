@@ -814,9 +814,15 @@ def _ids_del_lote(concesiones: list[Concesion], ventana: str) -> set[int]:
     mismo `SELECT` inicial, los dos van al `executemany` y
     `concesion_id_actual_idx` rechaza el segundo, sin escribir nada.
 
-    Que el caso sea alcanzable es inferencia, no medición: nada en L0 lo
-    impediría, porque un registro repetido en dos páginas cuadra contra
-    `total_elements` igual que dos distintos.
+    El caso tiene un mecanismo: un día que se desplaza a mitad de pasada (un
+    alta con el id más alto delante y una baja más abajo, con el total
+    intacto) repite en la página siguiente el último registro de la anterior,
+    y eso cuadra contra `total_elements` igual que dos registros distintos.
+    Desde ING-1 `bdns.recorrer_dia` lo rechaza con `PaginacionIncompleta`
+    antes de que la página llegue a L0, así que esta guarda ya no debería
+    saltar con L0 escrita por el código actual. Sigue ahí por lo que L0 ya
+    tuviera de antes (ninguna ventana almacenada en el 5433 lo tenía, medido
+    el 2026-11-17) y porque el esquema no impide que lo tenga.
 
     Por qué: lo que la guarda cambia es qué se le cuenta a quien depura. Sin
     ella el mensaje manda a mirar el parser y el esquema cuando lo que pasó es
