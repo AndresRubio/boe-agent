@@ -10,12 +10,17 @@ Una persona física es un NIF con forma de persona **y al menos un dígito**
 casan con palabras de nueve letras (`MOVILIDAD`, `MUNICIPAL`, `LANZAROTE`), y
 una palabra no es un NIF ni se enmascara ni se enlaza.
 
+La máscara sólo tapa lo que se pinta. Lo que un visitante busca en `/buscar` y
+`/ficha?q=` lo mira antes `es_busqueda_de_persona` (DEM-1, 2026-11-17): la búsqueda
+casa el texto crudo, y una cifra adivinada no ha de confirmarse.
+
 La línea de registro del chat lleva una máscara más ancha,
 `enmascarar_para_el_registro`: también los correos, teléfonos e IBAN que el
 visitante teclee (2026-11-03). La pantalla y la base no la usan.
 """
 
 import re
+import unicodedata
 from collections.abc import Callable
 
 from markupsafe import Markup, escape
@@ -192,6 +197,87 @@ def enmascarar_personas(texto) -> str:
         return m.group("prefijo") + _enmascarado(valor.upper())
 
     return _TOKEN_A_TAPAR.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
+
+
+#: El cuerpo de un DNI o de un NIE sin su letra, suelto y con un `_PREFIJO` delante
+#: si lo lleva: ocho cifras, con puntos entre ellas o sin ellos (`12345678`,
+#: `12.345.678`); la `X`, `Y` o `Z` del NIE y sus siete (`X1234567`, `x-1234567`); o
+#: esas siete solas, sin puntos (`1234567`). Sólo para `es_busqueda_de_persona`: no
+#: tapa nada. Siete cifras con puntos no, porque así se escriben los millones
+#: (`1.234.567`); ocho con puntos sí, y se rechaza de más una cifra de decenas de
+#: millones (`12.345.678,90`).
+_CUERPO_SIN_LETRA = re.compile(
+    rf"(?<![0-9A-Za-z])(?:{_PREFIJO})?"
+    r"(?:[XYZxyz][-. ]?[0-9](?:\.?[0-9]){6}|[0-9](?:\.?[0-9]){7}|[0-9]{7})"
+    r"(?![0-9A-Za-z])")
+
+
+def _pliegue(c: str) -> str:
+    """`c` como lo lee la búsqueda al casar, por exceso: un carácter ASCII se queda;
+    uno que sin sus tildes y en mayúsculas es un solo carácter ASCII pasa a serlo
+    (`á` → `A`, `ı` → `I`, `ſ` → `S`, el signo del kelvin → `K`; sólo letras dan una
+    letra o cifra); y cualquier otro es un espacio, un borde.
+
+    Por qué (DEM-1, 2026-11-17): `normalizar_busqueda` (0018) y el analizador de
+    PostgreSQL convierten dieciséis caracteres que no son ASCII en una letra ASCII
+    (las vocales con tilde y diéresis, `ı`, `İ`, `ſ` y el signo del kelvin, medido en
+    `postgres:16` y `postgres:16-alpine`), así que `12345678á` casa con `12345678A`.
+    Plegar de más sólo hace rechazar de más. Lo que no se puede es unir dos trozos que
+    la base separa, y la de Alpine separa en algunas letras modernas que la
+    descomposición de compatibilidad daría por ASCII (`ꟲ`, U+A7F2, sería una `C`): por
+    eso sólo vale la canónica (`NFD`), que deja como borde el ancho completo y las
+    letras de modificador. `test_enlaces_busqueda.py` lo comprueba con cada carácter
+    del plano básico contra la base de las pruebas."""
+    if c.isascii():
+        return c
+    plegado = "".join(
+        x for x in unicodedata.normalize("NFD", c) if not unicodedata.combining(x)).upper()
+    return plegado if len(plegado) == 1 and plegado.isascii() else " "
+
+
+#: Los dos caracteres que `normalizar_busqueda` (0018) cambia por uno que acaba en
+#: ASCII: `Ã‰` pasa a `É` y luego a `E`, así que `K1234Ã‰67L` casa con `K1234E67L`.
+#: Sus otros reemplazos (`&XD1`, `Ã‘`, `Ã¿`, `Ã?`, `Ð` y el `¿` entre letras) dan una
+#: `Ñ`, que une lo que toca en un lexema que ningún NIF tiene, y `_pliegue` sólo
+#: parte más que la base.
+_REEMPLAZO_A_ASCII = ("Ã‰", "É")
+
+
+def es_busqueda_de_persona(texto) -> bool:
+    """`True` si `texto`, buscado en `buscar_*` (0018, 0024), podría casar con el NIF
+    de una persona física que la página enseña tapado. Pura; no abre nada, así que
+    contesta lo mismo, y en lo mismo, sea buena o mala la cifra. `None` es `False`.
+
+    Lo es si, con `_REEMPLAZO_A_ASCII` hecho y cada carácter plegado como la
+    búsqueda (`_pliegue`), `texto`
+    entero es un NIF de persona para `/ficha` (`es_nif_de_persona`), si lleva algo que
+    `enmascarar_personas` taparía (un DNI, un NIE o un `K`/`L`/`M` con su letra, con
+    prefijo, separadores, en cualquier caja y entre otras palabras), o si lleva siete
+    u ocho cifras sueltas (`_CUERPO_SIN_LETRA`).
+
+    Por qué esas tres (DEM-1, el remedio provisional que el dueño eligió el
+    2026-11-17): la búsqueda casa lexemas enteros de `to_tsvector`, ni prefijos ni
+    subcadenas, así que sólo confirma un NIF quien escribe uno de sus lexemas. Un NIF
+    pegado a su letra es un lexema (`12345678z`), que la máscara reconoce. Escrito con
+    un guion, un punto o un espacio ante la letra, la base lo parte y guarda el cuerpo
+    solo (`12345678`, `12.345.678`, el `1234567` de `X 1234567 L`), que la máscara no
+    reconoce y estas cifras sueltas sí. Pegado a otra palabra (`MARCA12345678Z`) es
+    otro lexema, y no hace falta rechazarlo.
+
+    Lo que deja pasar, a propósito, porque rechazarlo rompería búsquedas normales:
+    un NIF escrito en grupos (`1234 5678Z`, `12 345 678Z`) da lexemas de dos a cuatro
+    cifras (`1234`), y una letra suelta tras el cuerpo (`12345678 Q`) da un lexema de
+    una letra, que dice la letra de control. Medido en 5433 el 2026-11-17, en el texto
+    que las cinco búsquedas leen: ningún NIF con su letra de control buena está escrito
+    en grupos, y el único escrito con la letra aparte la tiene en `A`, `E`, `O` o `Y`,
+    que la búsqueda descarta como palabras vacías (PROGRESS §112)."""
+    texto = "" if texto is None else str(texto)
+    plegado = "".join(_pliegue(c) for c in texto.replace(*_REEMPLAZO_A_ASCII))
+    return (
+        es_nif_de_persona(plegado)
+        or enmascarar_personas(plegado) != plegado
+        or _CUERPO_SIN_LETRA.search(plegado) is not None
+    )
 
 
 def _tapar_iban(m: re.Match[str]) -> str:

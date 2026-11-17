@@ -449,6 +449,25 @@ types in the chat relations are `text` and `character`. The design:
 (typed, or resolved from text by `resolver`) has the form of a natural person, the page says
 *la demo no muestra fichas de personas físicas* and reads nothing more.
 
+*(2026-11-17, DEM-1, the owner's stop-gap; the C1-C8 design's OD-1 has the decision.)* The pages
+search raw text (`public.buscar_*`), and the mask of OD-1 (b) covers only what they print, so a
+guess at the hidden digits of a NIF shown masked found a row when right and none when wrong. Before
+they connect, `/buscar` and `/ficha?q=` (and `/ficha/{texto}`) now ask
+`enlaces.es_busqueda_de_persona`. It flags an input that, read the way `normalizar_busqueda` and
+`to_tsvector` read it, holds a lexeme of a masked NIF: the whole input a natural person's NIF as
+`clasificar` reads it; a token the page mask would hide (a DNI, NIE or `K`/`L`/`M` with its letter,
+with a prefix or separators, in any case, among other words); or seven or eight loose digits, the body
+Postgres keeps as a lexeme of its own when the letter is written apart (`12345678-Z`, `12.345.678-Z`,
+`X 1234567 L`). A non-ASCII letter counts as the ASCII one the search folds it to (`á`, `ı`, `ſ`, the
+kelvin sign), and a test checks that fold against the database for every character of the basic
+plane. The one sequence `normalizar_busqueda` replaces by an ASCII letter, `Ã‰` (it becomes `É`, then
+`E`), is replaced first. `/buscar` then prints *la demo no busca NIF de personas físicas, ni siete u ocho cifras
+seguidas que puedan ser parte de uno*, and `/ficha` its natural-person message, both with status 200
+and the same lines for a right and a wrong guess. The commands are unchanged. Left open, because
+refusing them would refuse years and initials: a NIF written in digit groups (`1234 5678Z` gives
+the lexeme `1234`) and a check letter written apart. The owner accepted both on 2026-11-17;
+`pendientes.md` DEM-3 has the measurement.
+
 ### 4.3 Readers and line-builders out of `_main` and `print`
 
 Each command keeps its output byte-identical; its existing tests pass unchanged, which is

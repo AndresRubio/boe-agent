@@ -470,6 +470,16 @@ DW-22 did for the chat: a second schema and its tests for what (b) gives on scre
 *Recommendation: (b).* The NIF is never a link on a page, so its digits serve no navigation, and the
 demo then shows one rule everywhere. It does not move the fingerprint, so it can also wait.
 
+*2026-11-17, the owner, after DEM-1 of the [local review of 2026-11-13](2026-11-13-revision-local.md):*
+(b) stays, and (c) is not built. (b) masks only what a page prints, and the pages still search raw
+text, so `/buscar` and `/ficha?q=` confirmed a guess at the hidden digits of a NIF shown masked: the
+right guess found a row, a wrong one found none. The owner chose the stop-gap the review offered. Both
+pages refuse, before they connect, any input that `enlaces.es_busqueda_de_persona` flags, with the same
+status and lines for a right and a wrong guess (PROGRESS §112). It leaves two shapes open, a NIF
+written in digit groups and a check letter written apart, and (c) would close both. Measured on 5433
+the same day, neither exposes a real NIF today. The owner accepted both on 2026-11-17, and
+`pendientes.md` keeps them as DEM-3, to re-measure before the demo goes public.
+
 #### OD-2. The evaluation set (the 30 approved questions, DW-T13, G1 §5's abstention item)
 
 (a) Keep the 30 as they are; score with C1's check on p10 only. (b) The recommended set: p29 rewritten

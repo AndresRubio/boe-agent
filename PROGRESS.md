@@ -2148,6 +2148,66 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 112. DEM-1: `/buscar` and `/ficha?q=` no longer confirm a guessed natural-person NIF. Built 2026-11-17, branch `claude/revision-busqueda` (cut from `main` `3d8afc2`)
+
+The pages printed a natural person's NIF masked (`****5678*`) but searched raw text, so a visitor could try the
+10,000 guesses that share the visible digits: the right one found a row, and on `/ficha?q=` answered 200 where a
+wrong one answered 404. On 2026-11-17 the owner chose the review's stop-gap over masked views for the pages role
+(OD-1 (c)), and OD-1 (b) stays. The commands print what they printed.
+
+- `web/enlaces.es_busqueda_de_persona` decides, with no database, whether an input could match the NIF of a person
+  the page shows masked. `pagina_buscar` asks it before connecting and answers `MENSAJE_BUSQUEDA_DE_PERSONA`;
+  `lineas_de_ficha` (both `/ficha?q=` and `/ficha/{texto}`) asks it after the masked-input check and answers
+  `MENSAJE_PERSONA`. Both are status 200 with the same lines for a right and a wrong guess. The guard replaces
+  `/ficha`'s own check for a typed person NIF, which it contains.
+- Why that set: `buscar_*` (0018, 0024) match whole `to_tsvector('spanish', normalizar_busqueda(…))` lexemes, with
+  no prefix or substring, so a guess confirms only when it spells one of the NIF's lexemes. A probe on
+  `postgres:16-alpine` showed the shapes: `12345678Z` is one lexeme; `12345678-Z`, `12345678 Z` and `12345678.Z`
+  keep the body `12345678` as a lexeme; `12.345.678-Z` keeps `12.345.678`; `X 1234567 L` keeps `1234567`; and
+  `MARCA12345678Z` is another lexeme that a NIF search does not reach. So the guard flags the whole input as
+  `clasificar` reads it, any token `enmascarar_personas` would hide (the existing definitions, reused), and a new
+  `_CUERPO_SIN_LETRA`: seven or eight loose digits, eight with dots, or an `X`, `Y` or `Z` and seven, with an
+  optional `ES`, `NIF`, `DNI` or `NIE`. Seven digits with dots stay searchable, since millions are written that way.
+- `_pliegue` folds each character first, because `normalizar_busqueda` and the parser turn sixteen non-ASCII
+  characters into ASCII letters (the accented and diaeresis vowels, `ı`, `İ`, `ſ` and the kelvin sign: the same
+  sixteen on `postgres:16` and `postgres:16-alpine`), so `12345678á` matched `12345678A`. Only the canonical
+  decomposition counts: Alpine splits words at some modern letters (U+0870 to U+0876 and U+A7F2 among them) that compatibility
+  decomposition would have turned into ASCII, which would have hidden a border. The database test that caught it
+  stays: every character of the basic plane, between digits and between letters, through `normalizar_busqueda`, and
+  the fold must give the ASCII letter Postgres gives and never join what Postgres splits. It passes on the test
+  image and, run by hand with `BOE_AGENT_TEST_IMAGE=postgres:16`, on Debian, as the demo copy is. Run by hand on
+  `postgres:16-alpine` on 2026-11-17, no character above the basic plane vanishes or folds to ASCII either, and no
+  character of the basic plane folds to two ASCII letters; the sweep now fails on the latter too.
+- `normalizar_busqueda` also replaces whole sequences before it folds, and one of them ends in ASCII: `Ã‰` becomes
+  `É` and then `E`, so `marca K1234Ã‰67L` matched a `K` NIF with an `E` inside while the guard, folding character by
+  character, read `K1234A 67L` and let it through. The guard now makes that one replacement first
+  (`_REEMPLAZO_A_ASCII`). The others (`&XD1`, `Ã‘`, `Ã¿`, `Ã?`, `Ð` and `¿` between letters) give an `Ñ`, which
+  glues what it touches into a lexeme no NIF has. A database test runs each replacement through 0018's function and
+  fails if a new one ends in ASCII.
+- Left open, and accepted by the owner on 2026-11-17 (`pendientes.md` DEM-3): a NIF written in digit groups (`1234 5678Z` keeps the lexeme
+  `1234`, and `1234-5678Z` keeps `1234`, `-5678` and `z`) and a check letter written apart after a space, hyphen or
+  dot (a one-letter lexeme). Refusing those would refuse years and initials.
+  Measured on 5433 on 2026-11-17, read-only, counts only, over the text the five searches read: person-shaped NIFs
+  with their letter glued sit in names (21 in `entidad_nombre`, 17 in `entidad`, 2 in `contrato`); none with a valid
+  check letter is written in groups; one, in `contrato.adjudicatario_raw`, has a space before its letter, and that
+  letter is one of `A`, `E`, `O`, `Y`, which `plainto_tsquery('spanish', …)` drops as stop words. Counted again
+  later that day with a hyphen or a dot before the letter as well: still that one, and still none in groups.
+- Tests: `tests/web/test_app_busqueda.py` seeds `MARCA 12345678Z`, `TALLERES 12345678Z`, `OBRAS 12345678-Z`,
+  `REFORMAS 12.345.678-Z`, `ACADEMIA X1234567L`, `SERVICIOS X 1234567 L` and `ESTUDIO K1234E67L` and checks twelve
+  right-and-wrong pairs on both pages, that each pair does confirm through the command's raw search, that a glued NIF finds nothing, and
+  that an organisation NIF in a name and plain names still search. Before the fix 19 of its first 29 tests failed, among
+  them the review's: `/buscar?q=12345678Z` gave `1 entidades · … · 1 adjudicatarios` and the wrong guess 0;
+  `/ficha?q=marca 12345678Z` gave 200 and the wrong guess 404. `tests/web/test_enlaces_busqueda.py` holds the forms
+  one by one, the ordinary searches that must pass, the fold per character and the sweep.
+- Mutations (`tests.apoyo.mutar`): 11 of 11 on `es_busqueda_de_persona`, `_CUERPO_SIN_LETRA` and `_pliegue` against
+  the offline tests, 2 of 2 on `_pliegue` against the sweep alone (NFKD, no fold), 3 of 3 on the two pages. Two
+  first mutations survived as equivalent (an `isalnum` after the fold and an empty-input shortcut), and both
+  conditions are gone. Dropping `_REEMPLAZO_A_ASCII` turns 4 tests red, among them both pages' `estudio K1234Ã‰67L`
+  pair.
+- Suite: 5,982 passed (`uv run pytest -n 4`, 2026-11-17), on this branch's tree.
+
+---
+
 ## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
 
 The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,

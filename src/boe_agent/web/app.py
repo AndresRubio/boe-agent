@@ -311,6 +311,11 @@ SIN_TARJETA = ("pregunta_larga", "cupo", "ocupado")
 
 #: DW-11 (el dueño, 2026-10-02): una demo en pantalla no hace fichas de personas.
 MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
+#: DEM-1 (el dueño, 2026-11-17): lo que `/buscar` contesta a una entrada que
+#: `enlaces.es_busqueda_de_persona` da por un NIF de persona física, sin leer la base.
+MENSAJE_BUSQUEDA_DE_PERSONA = (
+    "la demo no busca NIF de personas físicas, ni siete u ocho cifras seguidas que puedan"
+    " ser parte de uno")
 
 
 def _es_de_persona(clave: str) -> bool:
@@ -735,6 +740,10 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         texto = q.strip()
         if not texto:
             return pagina(request, "buscar", [], clave="buscar", formulario="buscar")
+        # DEM-1: antes de conectar, para que la cifra buena y la mala den lo mismo.
+        if enlaces.es_busqueda_de_persona(texto):
+            return pagina(request, "buscar", [MENSAJE_BUSQUEDA_DE_PERSONA], clave="buscar",
+                          formulario="buscar", valor=texto)
         with conexion() as conn:
             resultados = buscar.leer_busqueda(conn, texto)
         return pagina(
@@ -745,7 +754,9 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         """Lo que `comandos.ficha` imprimiría para `texto` (con el siguiente
         paso de la web, `en_la_web`, RV-6) y el estado HTTP, salvo las dos
         negativas de la demo: lo enmascarado (como el comando, antes de
-        conectar) y un NIF de persona física, tecleado o resuelto (DW-11).
+        conectar) y un NIF de persona física, tecleado, dentro del texto
+        buscado (DEM-1, `enlaces.es_busqueda_de_persona`, antes de conectar) o
+        resuelto (DW-11).
 
         El estado (RV-7): 404 cuando nada coincide (`Ninguna`), porque esa
         dirección no nombra ningún recurso; 200 en el resto, también las
@@ -758,11 +769,10 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         entrada = clasificar(texto)
         if isinstance(entrada, Enmascarado):
             return [ficha.MENSAJE_ENMASCARADO], 200
-        if isinstance(entrada, Nif):
-            if enlaces.es_nif_de_persona(entrada.valor):
-                return [MENSAJE_PERSONA], 200
-            if not enlaces.es_enlazable(entrada.valor):
-                entrada = Texto(texto)
+        if enlaces.es_busqueda_de_persona(texto):
+            return [MENSAJE_PERSONA], 200
+        if isinstance(entrada, Nif) and not enlaces.es_enlazable(entrada.valor):
+            entrada = Texto(texto)
         with conexion() as conn:
             resolucion = db_ficha.resolver(conn, entrada)
             leida = None
