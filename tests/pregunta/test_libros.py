@@ -51,11 +51,42 @@ def test_el_plan_como_ultimo_recurso():
 
 
 def test_el_orden_de_las_capas():
-    assert libros_leidos(("libro",), [("concesiones",)], "SELECT * FROM v_adjudicacion",
-                         _sin_plan) == {CONCESIONES}
+    assert libros_leidos(("libro",), [("contratos",)], "SELECT * FROM v_adjudicacion",
+                         _sin_plan) == {CONTRATOS}
     assert libros_leidos(("n",), [(1,)], "SELECT * FROM v_adjudicacion", _sin_plan) == {CONTRATOS}
     assert libros_leidos(("n",), [(1,)], "SELECT 1",
                          lambda: [{"Plan": {"Relation Name": "contrato"}}]) == {CONTRATOS}
+
+
+def test_la_columna_libro_suma_a_lo_que_el_texto_nombra_y_nunca_lo_recorta():
+    # La columna dice un libro y el texto nombra el otro: los dos.
+    assert libros_leidos(("libro",), [("concesiones",)], "SELECT * FROM v_adjudicacion",
+                         _sin_plan) == AMBOS
+    # Sin relaciones en el texto, la columna aporta lo suyo y el plan lo que lea.
+    assert libros_leidos(("libro",), [("contratos",)], "SELECT 'contratos' AS libro",
+                         lambda: [{"Plan": {"Relation Name": "concesion"}}]) == AMBOS
+    assert libros_leidos(("libro",), [("contratos",)], "SELECT 'contratos' AS libro, 1 AS n",
+                         lambda: [{"Plan": {"Node Type": "Result"}}]) == {CONTRATOS}
+
+
+def test_una_columna_libro_inventada_no_esconde_la_suma_de_los_dos_libros():
+    # La consulta que el modelo puede dar si se le empuja: una cifra que suma dinero de los
+    # dos libros bajo una columna que dice uno solo.
+    sql = (
+        "SELECT 'concesiones' AS libro, (SELECT sum(ayuda_equivalente) FROM concesion)"
+        " + (SELECT sum(importe_propio) FROM v_adjudicacion) AS total"
+    )
+    assert libros_leidos(("libro", "total"), [("concesiones", 2150)], sql, _sin_plan) == AMBOS
+
+
+def test_una_vista_de_contratos_con_un_total_de_concesiones_al_lado_lee_los_dos_libros():
+    # `v_metrica_procedimiento` trae `libro = 'contratos'` en cada fila; el `CROSS JOIN` pone
+    # un total de concesiones junto a ellas.
+    sql = (
+        "SELECT p.*, g.ayuda FROM v_metrica_procedimiento p CROSS JOIN"
+        " (SELECT sum(ayuda_equivalente) AS ayuda FROM concesion WHERE valid_to IS NULL) g"
+    )
+    assert libros_leidos(("libro", "ayuda"), [("contratos", 7)], sql, _sin_plan) == AMBOS
 
 
 def test_el_dia_de_un_anuncio_es_de_contratos():

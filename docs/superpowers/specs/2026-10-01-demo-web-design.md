@@ -512,15 +512,19 @@ Each question runs under one budget of 120 s (`flujo.py`): each model call gets
    *or* after the 10 s statement timeout (*la consulta tardó más de 10 s; escribe una más
    barata*), with the failed SQL and the error. A second failure is shown as such, SQL and
    error included.
-7. Which ledgers it read (`libros.py`), in three layers:
-   1. the result has a column `libro`: its values are the ledgers;
-   2. otherwise the relations named in the SQL text, by a small tokenizer, mapped with
+7. Which ledgers it read (`libros.py`), in three layers, joined by union (DEM-2: a column
+   the query writes itself never narrows what the SQL names):
+   1. the result has a column `libro`: its values are ledgers;
+   2. the relations named in the SQL text, by a small tokenizer, mapped with
       `comandos.metricas.LIBROS` plus a hand-written entry for every other allowlisted
       relation (`v_ventanas_barridas` → concesiones, `v_cobertura` → by `libro` filter or
       both, `v_adjudicacion`/`organo*`/`l0_documentos` → contratos, `concesion`/`entidad*`/
       `convocante*`/`ruta_convocatoria`/`v_concesion_rollup` → concesiones, `buscar_*`
       by function);
-   3. otherwise the base relations of `EXPLAIN (FORMAT JSON)`.
+   3. when layer 2 finds no relation, the base relations of `EXPLAIN (FORMAT JSON)`.
+
+   The ledgers are layer 1's values joined with layer 2's, or layer 3's when layer 2 is
+   empty. `v_metrica_solapamiento` is both ledgers whatever its column says.
 
    The answer ends with that ledger's coverage rows from `v_cobertura` (the same rows
    `metricas` prints as companions), read filtered by `libro`. If both ledgers were read, a

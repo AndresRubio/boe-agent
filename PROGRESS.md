@@ -2148,6 +2148,33 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 110. DEM-2: a `libro` column no longer hides the two-ledger warning. Built 2026-11-17, branch `claude/revision-libros` (cut from `main` `3d8afc2`)
+
+`libros_leidos` (`pregunta/libros.py`) took the `libro` column of the result first and read the SQL's relations only
+when there was no usable column. The query writes that column itself, so `SELECT 'concesiones' AS libro,
+(SELECT sum(ayuda_equivalente) FROM concesion) + (SELECT sum(importe_propio) FROM v_adjudicacion) AS total` came back
+as one ledger, and so did a `v_metrica_procedimiento` row cross-joined to a grants subquery. The page then showed no
+two-ledger warning and only one ledger's coverage, and `chat.pregunta` logged one ledger. Reproduced before the fix on
+a throwaway demo database: the first showed the grants coverage alone, the second the contracts coverage alone.
+
+- `libros_leidos` now returns the column's ledgers joined with `por_nombres(sql)`, or `por_plan(plan())` when the
+  text names no relation. The column never narrows what the SQL names, which is the rule `por_nombres` already follows
+  (an error leans towards more ledgers). `v_metrica_solapamiento` still counts as both. The review's fix, unchanged.
+  `plan()` is now also called when the result has a `libro` column and the text names nothing; `flujo.py` hands over
+  the plan it already read, so no query is added.
+- Tests: `tests/pregunta/test_libros.py` gains three (the union, the forged column, the cross join) and its
+  layer-order test now expects `libro`=`contratos` over `v_adjudicacion`; its old first line asserted the narrowing
+  itself (column `concesiones` over `v_adjudicacion` gave one ledger). `tests/web/test_preguntar.py` gains a
+  parametrised page test: both queries show `AVISO_DOS_LIBROS`, both coverage blocks, and `libros` of
+  `["concesiones", "contratos"]` in `chat.pregunta`. `test_flujo.py:79` (`SELECT 'contratos' AS libro, 1 AS n`) keeps
+  passing. Mutation check with `tests.apoyo.mutar`: restoring the old `return` turns 3 tests of `test_libros.py` and
+  both page tests red; dropping the plan fallback turns 2 more red.
+- Docs: demo-web design §5.1 step 7 said the column came first and the other layers only "otherwise"; it now says
+  the layers are joined. `pendientes.md` strikes DEM-2.
+- Suite: SUITE_LINE
+
+---
+
 ## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
 
 The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,
