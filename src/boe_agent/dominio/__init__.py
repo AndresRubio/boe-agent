@@ -1,7 +1,7 @@
 """Vocabulario compartido del dominio, sin dependencias fuera de la
 librería estándar.
 
-Cada módulo de aquí es la **única** definición de su concepto en todo el
+Cada módulo de aquí es la única definición de su concepto en todo el
 proyecto (`errores`: `ErrorIngesta`, la base de la que deriva todo fallo
 esperado; `canonico`: la forma canónica y su hash; `mascara`: qué es una
 máscara de persona física de BDNS; `nif`: qué es un NIF español y qué se

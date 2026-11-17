@@ -1,13 +1,12 @@
 """Imprime el Modelfile que hornea el prompt congelado de la demo en un modelo
-de Ollama (diseño de la demo §5.4, DW-19):
+de Ollama (diseño 2026-10-01-demo-web §5.4):
 `python -m boe_agent.comandos.modelfile <modelo-base> > Modelfile`.
 
 Lee `BOE_DEMO_DSN_CHAT` (la copia, como el rol del chat), lee el esquema como
 `comandos.web` y escribe el Modelfile en la salida estándar. En la salida de
 errores deja una línea con la orden `ollama create` que lo construye, con el
-nombre que lleva la huella (`boe-demo-<base>:<huella>`). Capa `comandos/`.
-**No aplica ninguna migración, no escribe en la base y no llama a Ollama**:
-`ollama create` es del dueño.
+nombre que lleva la huella (`boe-demo-<base>:<huella>`). No aplica migraciones,
+no escribe en la base y no llama a Ollama: `ollama create` es del dueño.
 
 Sale con 2, nombrándolo, si falta la variable, la copia no responde, no tiene
 el esquema o algún texto del prompt trae tres comillas seguidas.
@@ -22,10 +21,9 @@ import sys
 
 import psycopg
 
-# Un comando importa aquí a otro, como `evaluar_preguntas` importa a `web`:
-# `AGENTS.md` prohíbe que alguien de DEBAJO importe `comandos/`, no esto.
-# Reutiliza `web.NUM_CTX`, para que el modelo horneado lleve el contexto con
-# el que la demo sirve.
+# `comandos/web` es un comando hermano: `AGENTS.md` sólo prohíbe importar
+# `comandos/` desde debajo. Se reutiliza `web.NUM_CTX`, para que el modelo
+# horneado lleve el contexto con el que la demo sirve.
 from boe_agent.comandos import web
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto

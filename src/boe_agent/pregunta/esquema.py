@@ -1,16 +1,16 @@
 """Qué lee cada rol de la demo y qué ve el modelo: una sola lista para las dos
 cosas (diseño de la demo §3, §5.2).
 
-Capa `pregunta/`, sin red; sólo `texto_del_esquema` (tarea 9) lee la base,
-y sólo su catálogo. `roles_demo.sql` lleva entre
-`MARCA_INICIO` y `MARCA_FIN` lo que genera `bloque_de_permisos`, y un test
-exige que sea igual: la lista que ve el modelo y la que concede el rol no
-pueden divergir.
+Sólo dos funciones leen la base: `texto_del_esquema`, que lee sólo su
+catálogo, y `listas_cerradas`, que lee los valores de unas columnas de las
+vistas del chat. `roles_demo.sql` lleva entre `MARCA_INICIO` y `MARCA_FIN` lo
+que genera `bloque_de_permisos`, y un test exige que sea igual: la lista que ve
+el modelo y la que concede el rol no pueden divergir.
 
-Desde DW-22 (tarea 18) el chat no lee `public`: lee `ESQUEMA_CHAT`, una vista
-por relación de `RELACIONES_CHAT` que tapa los NIF de personas físicas y un
-envoltorio por función de `FUNCIONES`. Las vistas las crea un `DO` de
-`roles_demo.sql` con la lista que el bloque generado le pasa.
+El chat no lee `public`: lee `ESQUEMA_CHAT`, una vista por relación de
+`RELACIONES_CHAT` que tapa los NIF de personas físicas y un envoltorio por
+función de `FUNCIONES`. Las vistas las crea un `DO` de `roles_demo.sql` con la
+lista que el bloque generado le pasa.
 """
 
 from collections import defaultdict
@@ -23,14 +23,14 @@ from boe_agent.db.migraciones import EsquemaIncompleto
 
 ROL_PAGINAS = "boe_demo_paginas"
 ROL_CHAT = "boe_demo_chat"
-#: El dueño de las vistas y funciones de `demo_chat` (G1 §2.5): no entra, lee lo que
-#: leen las páginas. Una vista corre con los derechos de su dueño y un `SECURITY
+#: El dueño de las vistas y funciones de `demo_chat`: no entra, lee lo que leen
+#: las páginas. Una vista corre con los derechos de su dueño y un `SECURITY
 #: DEFINER` con los del suyo; sin él serían los del superusuario.
 ROL_DEFINIDOR = "boe_demo_definidor"
 
 VISTAS = (
     "v_adjudicacion",
-    # B10: el día en que el BOE publicó un anuncio (`0033`), en lugar de `l0_documentos`.
+    # El día en que el BOE publicó un anuncio (`0033`), en lugar de `l0_documentos`.
     "v_anuncio_publicado",
     "v_cobertura",
     "v_concesion_rollup",
@@ -60,7 +60,7 @@ TAXONOMIAS = (
 )
 
 #: Las tablas base que el modelo ve. `contrato` no: `v_adjudicacion` lleva
-#: sus columnas útiles y la regla del lote (S9c), sin `importe_adjudicacion`
+#: sus columnas útiles y la regla del lote, sin `importe_adjudicacion`
 #: (`COLUMNAS_FUERA_DEL_CHAT`). Eso no quita la trampa de los lotes: el dinero
 #: de un lote se repite en cada adjudicatario y sólo cuenta una vez con la regla.
 TABLAS_DEL_CHAT = (
@@ -77,26 +77,26 @@ TABLAS_DEL_CHAT = (
 
 RELACIONES_CHAT = VISTAS + TABLAS_DEL_CHAT
 
-#: El esquema que lee el rol del chat (DW-22): sus vistas y envoltorios tapan
-#: los NIF de personas físicas. `contrato` no tiene vista: `buscar_adjudicatarios`,
-#: que la lee, corre ahora como su dueño (`SECURITY DEFINER`).
+#: El esquema que lee el rol del chat: sus vistas y envoltorios tapan los NIF
+#: de personas físicas. `contrato` no tiene vista: `buscar_adjudicatarios`,
+#: que la lee, corre como su dueño (`SECURITY DEFINER`).
 ESQUEMA_CHAT = "demo_chat"
 
-#: Las columnas de una relación del chat que su vista de `ESQUEMA_CHAT` no lleva
-#: (C2, diseño C1 a C8): el importe facial de una concesión, que sumado
-#: sobreestima el dinero en las garantías, y el importe de una adjudicación, que se
-#: repite en cada adjudicatario del lote. Las páginas y `ficha` siguen leyéndolas en
-#: `public`, y el definidor lee las dos relaciones enteras: los `buscar_*` leen
+#: Las columnas de una relación del chat que su vista de `ESQUEMA_CHAT` no lleva:
+#: el importe facial de una concesión, que sumado sobreestima el dinero en las
+#: garantías, y el importe de una adjudicación, que se repite en cada
+#: adjudicatario del lote. Las páginas y `ficha` siguen leyéndolas en `public`,
+#: y el definidor lee las dos relaciones enteras: los `buscar_*` leen
 #: `public.concesion` como él.
 #:
-#: Lo que esconderlas evita: que el modelo sume esas dos columnas, que ya no
-#: existen para él. Lo que no evita (revisión adversaria, 2026-10-18): la misma
-#: trampa por otra columna. `importe_lote` también se repite en cada adjudicatario
-#: del lote, y sumarlo sin `FILTER (WHERE representa_al_lote)` da 10.466.508.482,06 €
-#: contra los 2.029.756.308,06 € de la regla del lote en la copia de puntuación (5,2
-#: veces). p11 falló así en la corrida de desarrollo de 6e4150687978 y en la de
-#: control del prompt viejo. Eso sólo lo frenan la regla del prompt y la descripción
-#: de `v_adjudicacion`, que lo dicen.
+#: Esconderlas evita que el modelo sume esas dos columnas. No evita la misma
+#: trampa por otra columna: `importe_lote` también se repite en cada
+#: adjudicatario del lote, y sumarlo sin `FILTER (WHERE representa_al_lote)` da
+#: 10.466.508.482,06 € contra los 2.029.756.308,06 € de la regla del lote en la
+#: copia de puntuación (5,2 veces; medido en la revisión adversaria del
+#: 2026-10-18, PROGRESS §62). p11 falló así en la corrida de desarrollo de 6e4150687978 y en
+#: la de control del prompt viejo. Sólo lo frenan la regla del prompt y la
+#: descripción de `v_adjudicacion`, que lo dicen.
 COLUMNAS_FUERA_DEL_CHAT = {
     "concesion": ("importe",),
     "v_adjudicacion": ("importe_adjudicacion",),
@@ -104,12 +104,11 @@ COLUMNAS_FUERA_DEL_CHAT = {
 
 #: La unión de los `TABLAS_EXIGIDAS` de `cobertura`, `retrasos`, `buscar`,
 #: `metricas` y `ficha` (las páginas corren su código, nunca SQL del modelo).
-#: Un test de `tests/web/` exige que siga siéndolo. Las tres métricas de A5
-#: (`0035`) están aquí y no en `VISTAS`: las páginas las leen, el chat no
-#: (diseño A5, DA5-1), y su huella no cambia. Igual `v_retraso_convocante`
-#: (`0038`, A6, DA6-1): la lee `/retrasos`, el chat no. E igual las de `0039`
-#: (A2b+A3b, DAb-1): `v_metrica_cpv`, `v_metrica_pyme` y `v_cobertura_paginas`,
-#: que lee `/metricas`.
+#: Un test de `tests/web/` exige que siga siéndolo. Las tres métricas de `0035`,
+#: `v_retraso_convocante` (`0038`, la lee `/retrasos`) y `v_metrica_cpv`,
+#: `v_metrica_pyme` y `v_cobertura_paginas` (`0039`, las lee `/metricas`) están
+#: aquí y no en `VISTAS`: las páginas las leen, el chat no, y así su huella no
+#: cambia.
 RELACIONES_PAGINAS = (
     "cola_de_trabajo", "concesion", "contrato", "contrato_cuarentena", "convocante",
     "convocante_grafia", "cuarentena", "entidad", "entidad_nombre", "l0_paginas",
@@ -126,10 +125,10 @@ RELACIONES_PAGINAS = (
     "v_ruta_convocatoria", "v_ventanas_barridas",
 )
 
-#: Las tablas de las que las páginas leen sólo unas columnas, con esas columnas. Por qué
-#: columnas: `corrida` guarda `avisos` y `cuentas`, que la web no enseña (DT2c-1). Por qué la
-#: concesión es condicional (`bloque_de_permisos`): `roles_demo.sql` corre también sobre copias
-#: sin `0042`, y un `GRANT` a una tabla que no existe pararía el fichero (DT2c-2).
+#: Las tablas de las que las páginas leen sólo unas columnas, con esas columnas.
+#: `corrida` guarda `avisos` y `cuentas`, que la web no enseña. El `GRANT` es
+#: condicional (`bloque_de_permisos`): `roles_demo.sql` corre también sobre
+#: copias sin `0042`, y un `GRANT` a una tabla que no existe pararía el fichero.
 COLUMNAS_PAGINAS = {"corrida": corridas.COLUMNAS_DE_LA_WEB}
 
 #: Las funciones que las vistas permitidas y las páginas llaman. Un test las
@@ -146,7 +145,7 @@ FUNCIONES = (
 
 #: Las funciones de `public` que llaman las vistas de `RELACIONES_CHAT`: PostgreSQL
 #: comprueba EXECUTE de una función de una vista como quien la consulta, no como su
-#: dueño, así que el chat las ejecuta aunque no lea nada de `public`. Sin USAGE en
+#: dueño: el chat las ejecuta aunque no lea nada de `public`, y sin USAGE en
 #: `public` no puede nombrarlas. Un test las saca de `pg_depend`.
 FUNCIONES_DE_LAS_VISTAS_DEL_CHAT = ("clave_adjudicatario(text,text)",)
 
@@ -302,9 +301,9 @@ def bloque_de_permisos() -> str:
     tras un `-` (`concesion -importe`). En orden fijo, terminadas en `\\n`.
     Pura.
 
-    Por qué se genera: la lista que el modelo ve (`RELACIONES_CHAT`) es la
-    que el rol concede; escrita dos veces, un día una tabla aparecería en el
-    esquema del prompt y el rol la negaría, o al revés. Por qué un `SET`: un
+    Se genera para que la lista que el modelo ve (`RELACIONES_CHAT`) sea la que
+    el rol concede: escrita dos veces, un día una tabla aparecería en el
+    esquema del prompt y el rol la negaría, o al revés. Va en un `SET` porque un
     `DO` no recibe argumentos, y así lee la lista sin que nadie la copie."""
     lineas = [f"GRANT SELECT ON public.{r} TO {ROL_PAGINAS};"
               for r in sorted(RELACIONES_PAGINAS)]
@@ -317,8 +316,8 @@ def bloque_de_permisos() -> str:
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_CHAT};"
                   for f in FUNCIONES_DE_LAS_VISTAS_DEL_CHAT)
     # El dueño de los envoltorios de `demo_chat` llama a las funciones de `public`
-    # con sus propios derechos (G1 §2.5): justo éstas, y nada más de `public`
-    # que lo que sus vistas leen (concedido en el bucle de `roles_demo.sql`).
+    # con sus propios derechos: justo éstas, y nada más de `public` que lo que
+    # sus vistas leen (concedido en el bucle de `roles_demo.sql`).
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_DEFINIDOR};"
                   for f in FUNCIONES)
     lineas.append(f"SET {AJUSTE_RELACIONES_CHAT} = '")
@@ -328,11 +327,11 @@ def bloque_de_permisos() -> str:
     return "".join(f"{linea}\n" for linea in lineas)
 
 
-#: Las columnas de lista cerrada que la revisión del SQL comprueba (diseño
-#: 2026-10-25-unidad-chat-vacias-y-fallos, D4), y las relaciones del chat de las que se
-#: leen sus valores. `nivel1` está también en `v_ruta_convocatoria` y `v_metrica_ruta`,
-#: con los valores de `concesion`: leerlas costaría 0,3 y 0,8 s más al arrancar por nada
-#: nuevo (medido en la copia con enero–junio, 2026-10-25).
+#: Las columnas de lista cerrada que la revisión del SQL comprueba, y las
+#: relaciones del chat de las que se leen sus valores. `nivel1` está también en
+#: `v_ruta_convocatoria` y `v_metrica_ruta`, con los valores de `concesion`:
+#: leerlas costaría 0,3 y 0,8 s más al arrancar por nada nuevo (medido en la
+#: copia con enero–junio, 2026-10-25).
 LISTAS_CERRADAS = {
     "nivel1": ("concesion", "v_concesion_rollup", "convocante"),
     "procedimiento_raw": ("v_adjudicacion",),
@@ -354,13 +353,13 @@ def listas_cerradas(conn) -> dict[str, dict[str, frozenset[str]]]:
     del rol. Deshace, y con ello el límite. Lanza `EsquemaIncompleto` si falta
     una relación o su columna.
 
-    Por qué de la copia y no escritos aquí: `convocante` guarda `nivel1` en
-    minúsculas y `concesion` en mayúsculas, y un mes nuevo puede traer un tipo
-    de contrato más. Lo que el modelo compara es lo que hay.
+    Los valores se leen de la copia y no se escriben aquí: `convocante` guarda
+    `nivel1` en minúsculas y `concesion` en mayúsculas, y un mes nuevo puede
+    traer un tipo de contrato más. Lo que el modelo compara es lo que hay.
 
-    Por qué su propio límite (2026-11-03): los 10 s del rol son para el SQL del
-    modelo. Esta lectura es nuestra y fija, y con la caché fría recorre
-    `concesion` entera. `SET LOCAL` muere con el `rollback`, como en
+    El límite es propio porque los 10 s del rol son para el SQL del modelo,
+    y esta lectura es nuestra y fija: con la caché fría recorre `concesion`
+    entera. `SET LOCAL` muere con el `rollback`, como en
     `ejecucion.cobertura_de`, y quien llama abre otra conexión para el SQL del
     modelo."""
     listas: dict[str, dict[str, frozenset[str]]] = {}
@@ -387,10 +386,10 @@ def texto_del_esquema(conn) -> str:
     ve la conexión en `ESQUEMA_CHAT` (con el rol del chat, sólo las de sus
     vistas). Lanza `EsquemaIncompleto` si falta alguna. Deshace.
 
-    Por qué del catálogo: una columna nueva aparece sin tocar este módulo. Por
-    qué de `ESQUEMA_CHAT` y no de `public`: es lo que el rol lee, y sus vistas
-    tienen los nombres, el orden y los tipos de lo que tapan, así que el texto,
-    y la huella del prompt, no cambian (DW-22)."""
+    Se lee del catálogo para que una columna nueva aparezca sin tocar este
+    módulo, y de `ESQUEMA_CHAT` y no de `public` porque es lo que el rol lee:
+    sus vistas tienen los nombres, el orden y los tipos de lo que tapan, así
+    que el texto, y la huella del prompt, no cambian."""
     relaciones = RELACIONES_CHAT
     try:
         filas = conn.execute(CONSULTA_COLUMNAS, (ESQUEMA_CHAT, list(relaciones))).fetchall()

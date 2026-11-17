@@ -2,8 +2,7 @@
 `python -m boe_agent.comandos.evaluar_preguntas <modelo> [desarrollo|reservado|inedito|inedito2|inedito3|inedito4]`.
 
 Lee `BOE_DEMO_DSN_CHAT` (la copia, como el rol del chat) y, si no es el de
-por defecto, `BOE_DEMO_MODELO_URL`. Capa `comandos/`. **No aplica ninguna
-migración y no escribe nada.**
+por defecto, `BOE_DEMO_MODELO_URL`. No aplica migraciones y no escribe nada.
 
 Invariantes:
 - Cada pregunta pasa por el flujo de verdad (`pregunta.flujo.preguntar`);
@@ -15,25 +14,28 @@ Invariantes:
 - Al acabar, también si algo falla, se descarga el modelo (`_descargar`):
   `TraductorOllama` pide `keep_alive: -1`, y el siguiente candidato no
   partiría en frío si éste siguiera cargado.
-- Antes de nada con el modelo se lee lo que trae horneado (`/api/show`, DW-19):
-  el mismo prompt que la app, y sólo envía la pregunta; otro, sale con 2.
-  Un `ModeloNoResponde` aquí sale con 2 sin descargar nada: no se cargó.
+- Antes de nada con el modelo se lee lo que trae horneado (`/api/show`): el
+  mismo prompt que la app, y sólo envía la pregunta; otro, sale con 2. Un
+  `ModeloNoResponde` aquí sale con 2 sin descargar nada: no se cargó.
 - Antes de calentar el modelo se lee entera la referencia de cada pregunta
   del tramo y también su consulta prohibida, si la lleva (la suma de dos
-  libros que no se suman, chat C1 a C8 C1); si alguna no se lee, o una
-  columna prohibida es una de la referencia, sale con 2 sin tocar el modelo:
-  un conjunto de preguntas roto no debe gastar la corrida de un tramo que se
-  puntúa una vez.
-- Bajo la línea de cada pregunta, si la revisión del SQL saltó (C12), una
-  línea `revisión:` con lo que saltó y en qué intento, acierte o no.
+  libros que no se suman). Si alguna no se lee, o una columna prohibida es
+  una de la referencia, sale con 2 sin tocar el modelo: un conjunto de
+  preguntas roto no debe gastar la corrida de un tramo que se puntúa una vez.
+- Bajo la línea de cada pregunta, si la revisión del SQL saltó, una línea
+  `revisión:` con lo que saltó y en qué intento, acierte o no.
 - Si las filas que se puntúan salen de un `UNION` de los dos libros, una línea
-  `dos libros en una columna:`, que no cambia el acierto (p10, 2026-10-25).
-- Tras las dos líneas de resultado imprime la de abstención (C6), que sólo
+  `dos libros en una columna:`, que no cambia el acierto.
+- Tras las dos líneas de resultado imprime la de abstención, que sólo
   describe: cuántas preguntas sin respuesta posible se contestaron `sql: null`.
 - La primera línea es la huella del prompt: el tramo reservado se puntúa
   una vez por huella (§6). Sale con 0; con 2 si falta configuración o el
   modelo no responde, una referencia no se lee o la copia deja de responder;
   con 1 si no se pudo descargar.
+
+Spec: `docs/superpowers/specs/2026-10-09-unidad-g1-guardrails-chat-design.md`
+Spec: `docs/superpowers/specs/2026-10-17-unidad-chat-c1-c8-design.md`
+Spec: `docs/superpowers/specs/2026-10-18-unidad-c12-revision-del-sql-design.md`
 """
 
 import os
@@ -44,13 +46,11 @@ import time
 import httpx
 import psycopg
 
-# Un comando importa aquí a otro, como `cola` importa a `barrido`: `AGENTS.md`
-# prohíbe que alguien de DEBAJO importe `comandos/`, no esto. Reutiliza
-# `web.NUM_CTX` y `web.calentar`, para que la puntuación corra con el contexto
-# y el calentamiento de la demo.
+# `comandos/web` es un comando hermano: `AGENTS.md` sólo prohíbe importar
+# `comandos/` desde debajo. Se reutilizan `web.NUM_CTX` y `web.calentar`, para
+# puntuar con el contexto y el calentamiento de la demo.
 from boe_agent.comandos import web
-# `comandos/evaluar_preguntas.py` importa a su hermano `comandos/trazas`
-# (AGENTS.md: un comando puede importar el ayudante puro de otro).
+# `comandos/trazas`: el ayudante de un comando hermano (AGENTS.md).
 from boe_agent.comandos import trazas
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
@@ -69,8 +69,8 @@ def _traductor(url: str, modelo: str, omitir: int = 0):
 
 
 def _omitir(url: str, modelo: str, esquema_texto: str, ejemplos) -> int:
-    """Cuántos mensajes del principio del prompt trae ya `modelo` horneados
-    (DW-19); lanza `ModeloNoResponde` o `instrucciones.PromptDistinto`."""
+    """Cuántos mensajes del principio del prompt trae ya `modelo` horneados;
+    lanza `ModeloNoResponde` o `instrucciones.PromptDistinto`."""
     sistema, horneados = prompt_del_modelo(url, modelo)
     return instrucciones.prefijo_horneado(sistema, horneados, esquema_texto, ejemplos)
 
@@ -82,7 +82,7 @@ def _descargar(url: str, modelo: str, *, cliente: httpx.Client | None = None,
     siguen cargados tras `esperas` consultas. Un error HTTP no lanza:
     devuelve `("?",)`.
 
-    Por qué esperar: `keep_alive: 0` descarga después de contestar, y el
+    Espera porque `keep_alive: 0` descarga después de contestar, y el
     siguiente candidato debe partir en frío para que su carga se mida."""
     propio = cliente is None
     cliente = httpx.Client() if cliente is None else cliente
@@ -130,7 +130,8 @@ def _main(argv: list[str] | None = None) -> None:
         print(f"no se puede leer la copia de la demo: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     ejemplos = instrucciones.cargar_ejemplos()
-    # La misma puerta de coste que la app (G1 §3), con el mismo valor del entorno.
+    # La misma puerta de coste que la app (diseño 2026-10-09-unidad-g1-guardrails-chat
+    # §3), con el mismo valor del entorno.
     try:
         coste_maximo = web.limites_del_entorno(os.environ)["coste_maximo"]
     except ValueError as exc:
@@ -186,9 +187,9 @@ def _main(argv: list[str] | None = None) -> None:
         raise SystemExit(codigo)
 
 
-#: Lo que dicen las notas de una pregunta cuya referencia no devuelve ninguna fila
-#: a propósito (revisión adversaria, 2026-10-18). Sin ella, una referencia vacía
-#: para la comprobación previa.
+#: Lo que dicen las notas de una pregunta cuya referencia no devuelve ninguna
+#: fila a propósito. Sin esa marca en sus notas, la comprobación previa
+#: rechaza una referencia vacía.
 MARCA_DE_REFERENCIA_VACIA = "vacía a propósito"
 
 
@@ -199,10 +200,10 @@ def _comprobar_las_referencias(tramo: str, dsn: str) -> None:
     digan `MARCA_DE_REFERENCIA_VACIA`, o si una columna prohibida es una de la
     referencia de su pregunta. Se llama antes de calentar.
 
-    Por qué: el tramo reservado y el inédito se puntúan una vez por huella (§6);
-    una referencia rota se descubriría a media corrida y se cobraría al modelo.
-    Una sin filas es casi siempre rota (un filtro con una grafía que no existe,
-    un periodo sin datos), y con ella cualquier candidata vacía acierta."""
+    El tramo reservado y el inédito se puntúan una vez por huella (§6): una
+    referencia rota se descubriría a media corrida y se cobraría al modelo. Una
+    sin filas es casi siempre rota (un filtro con una grafía que no existe, un
+    periodo sin datos), y con ella cualquier candidata vacía acierta."""
     try:
         conn = conectar(dsn)
     except psycopg.OperationalError as exc:

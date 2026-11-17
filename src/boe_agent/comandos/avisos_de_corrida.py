@@ -1,15 +1,15 @@
 """Los avisos de una corrida de la tubería: sus claves estables, cuáles son
 nuevos y el texto de `aviso.txt`.
 
-Capa `comandos/`. No es un punto de entrada: lo usa `comandos/tuberia.py`, que
-lee la base y pasa aquí las filas. Todo lo de este módulo es una función pura
-de lo que recibe, sin base y sin red, y se prueba sin Postgres.
+No es un punto de entrada: `comandos/tuberia.py` lee la base y pasa aquí las
+filas. Todo lo de este módulo es una función pura de lo que recibe, sin base y
+sin red, y se prueba sin Postgres.
 
-Por qué aparte de `tuberia`: las reglas de qué es un aviso y cuándo es nuevo
-son las que el dueño lee cada mañana, y viven mejor juntas y probadas por
-separado que repartidas entre los pasos de la corrida (diseño T2, DT2-11).
+Las reglas de qué es un aviso y cuándo es nuevo son las que el dueño lee cada
+mañana, y viven mejor juntas y probadas por separado que repartidas entre los
+pasos de la corrida (diseño §4).
 
-Una clave es nueva así (diseño T2 §2.6): una causa de cuarentena, cuando su
+Una clave es nueva así (diseño §2.6): una causa de cuarentena, cuando su
 `CausaAbierta.nueva` es cierta (una causa vista, resuelta y vuelta no lo es);
 cualquier otra, cuando no estaba en los avisos de la corrida anterior no
 rechazada (`corridas.avisos_anteriores`).
@@ -19,7 +19,7 @@ Invariantes:
   causa de cuarentena (BDNS con su `detalle` cuando es el nombre de un campo
   sin cinco cifras seguidas, y si no con una huella del `detalle`; el BOE sin
   él, que puede llevar un NIF), el NIF de un órgano o de un organismo `Q`, o
-  los niveles de un convocante (diseño T2 §2.1).
+  los niveles de un convocante (diseño §2.1).
 - Ni las claves ni el texto de `aviso.txt` llevan el mensaje de una excepción:
   sólo su clase.
 
@@ -33,11 +33,10 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-# Un módulo de `comandos/` importa aquí a dos comandos hermanos, como
-# `tuberia` importa a `cola`: `AGENTS.md` prohíbe que alguien de DEBAJO importe
-# `comandos/`. `cola` aporta `clase_del_error`, la única lectura de la clase de
-# un `ultimo_error`; `fuentes_de_corrida`, el prefijo de los incoherentes de
-# cada fuente.
+# Un comando puede importar a sus hermanos: `AGENTS.md` sólo prohíbe importar
+# `comandos/` desde debajo. `cola` aporta `clase_del_error`, la única lectura
+# de la clase de un `ultimo_error`; `fuentes_de_corrida`, el prefijo de los
+# incoherentes de cada fuente.
 from boe_agent.comandos import cola
 from boe_agent.comandos.fuentes_de_corrida import BDNS, BOE, POR_NOMBRE
 from boe_agent.db import cola as db_cola
@@ -48,7 +47,7 @@ from boe_agent.db.entidades import OrganismoSinTipo
 LARGO_DEL_AVISO = 400
 
 #: Las corridas seguidas paradas en el mismo día que hacen una parada
-#: repetida: ésta y las dos anteriores (diseño T2 §11, punto 13).
+#: repetida: ésta y las dos anteriores (diseño §11, punto 13).
 CORRIDAS_DE_UNA_PARADA_REPETIDA = 3
 
 #: Los días cerrados con la misma clase que hacen unos fallos en serie.
@@ -68,7 +67,7 @@ LARGO_DE_LA_HUELLA = 8
 
 @dataclass(frozen=True)
 class Aviso:
-    """Un asunto para el dueño, por su clave estable (diseño T2 §2.6), y si es
+    """Un asunto para el dueño, por su clave estable (diseño §2.6), y si es
     nuevo."""
 
     clave: str
@@ -80,10 +79,10 @@ def detalle_de_la_clave(detalle: str) -> str:
     seguidas; si no, los `LARGO_DE_LA_HUELLA` primeros caracteres
     hexadecimales de su sha256.
 
-    Por qué: la mayoría de los `detalle` de BDNS nombran un campo, pero alguno
-    lleva un valor (`id_persona vale N`) o, en el rechazo del almacén, el
-    mensaje de PostgreSQL. La huella es estable: el mismo `detalle` da la misma
-    clave en cada corrida, así que la regla de lo nuevo sigue valiendo."""
+    La mayoría de los `detalle` de BDNS nombran un campo, pero alguno lleva un
+    valor (`id_persona vale N`) o, en el rechazo del almacén, el mensaje de
+    PostgreSQL. La huella es estable: el mismo `detalle` da la misma clave en
+    cada corrida, así que la regla de lo nuevo sigue valiendo."""
     if (_DETALLE_QUE_ES_UN_CAMPO.fullmatch(detalle)
             and not _CIFRAS_DE_UN_IDENTIFICADOR.search(detalle)):
         return detalle
@@ -102,8 +101,9 @@ def cuarentenas_bdns(causas: Iterable[concesiones_versionadas.CausaAbierta]) -> 
 def cuarentenas_boe(causas: Iterable[contratos.CausaAbierta]) -> dict[str, bool]:
     """`cuarentena:boe:<invariante>` de cada causa abierta, con su `nueva`.
 
-    Por qué sin `detalle`: el de un anuncio del BOE es una frase que puede
-    llevar un NIF (diseño T1 §1.11), y `causas_abiertas` ya agrupa sin él."""
+    Va sin `detalle`: el de un anuncio del BOE es una frase que puede llevar un
+    NIF (diseño 2026-11-11-unidad-t1-endurecimiento §1.11), y
+    `causas_abiertas` ya agrupa sin él."""
     return {f"cuarentena:boe:{c.invariante}": c.nueva for c in causas}
 
 
@@ -131,9 +131,9 @@ def q_sin_clasificar(organismos: Iterable[OrganismoSinTipo], fuera: frozenset[st
     """`q_sin_clasificar:<nif>` de cada organismo `Q` sin tipo que no está en
     `fuera` (`tipo_entidad.organismos_fuera()`).
 
-    Por qué se apartan: son los `Q` que alguien ya miró y dejó fuera a
-    propósito, porque su nombre no dice qué clase de entidad son; avisar de
-    ellos cada mañana sería avisar de lo decidido."""
+    Los de `fuera` son los `Q` que alguien ya miró y dejó fuera a propósito,
+    porque su nombre no dice qué clase de entidad son; avisar de ellos cada
+    mañana sería avisar de lo decidido."""
     return {f"q_sin_clasificar:{o.nif}" for o in organismos if o.nif not in fuera}
 
 
@@ -151,7 +151,7 @@ def parada_repetida(fuente: str, dia_parado: str | None,
     """`parada_repetida:<fuente>:<dia>` si esta corrida paró la fuente en
     `dia_parado` y las dos filas anteriores de la fuente (`anteriores`, de
     `corridas.paradas_recientes`, la más nueva primero) pararon en el mismo
-    día (diseño T2 §11, punto 13)."""
+    día (diseño §11, punto 13)."""
     previas = CORRIDAS_DE_UNA_PARADA_REPETIDA - 1
     if dia_parado is None or len(anteriores) < previas:
         return set()
@@ -180,64 +180,64 @@ def sin_proyectar(fuente: str, dias: Iterable[str]) -> set[str]:
 
 
 def parada_dura(fuente: str, clase: str) -> str:
-    """`parada_dura:<fuente>:<Clase>` (diseño T2 §11, punto 7)."""
+    """`parada_dura:<fuente>:<Clase>` (diseño §11, punto 7)."""
     return f"parada_dura:{fuente}:{clase}"
 
 
 def paso_fallido(fuente: str, paso: str, clase: str) -> str:
-    """`paso_fallido:<fuente>:<paso>:<Clase>` (diseño T2 §11, punto 7)."""
+    """`paso_fallido:<fuente>:<paso>:<Clase>` (diseño §11, punto 7)."""
     return f"paso_fallido:{fuente}:{paso}:{clase}"
 
 
 def menguada(libro: str) -> str:
     """`menguada:<libro>`: la puerta encontró menos filas vigentes en el libro
-    de las que explican sus lápidas o retiradas (§11, punto 7)."""
+    de las que explican sus lápidas o retiradas (diseño §11, punto 7)."""
     return f"menguada:{libro}"
 
 
 def taxonomias(clase: str) -> str:
-    """`taxonomias:<Clase>`: la carga semanal de las taxonomías falló (§11,
-    punto 6)."""
+    """`taxonomias:<Clase>`: la carga semanal de las taxonomías falló
+    (diseño §11, punto 6)."""
     return f"taxonomias:{clase}"
 
 
 def copia(clase: str) -> str:
     """`copia:<Clase>`: la copia de seguridad de 5433 falló y la corrida acabó
-    antes de escribir nada más (diseño T2 §2.6, paso 3)."""
+    antes de escribir nada más (diseño §2.6, paso 3)."""
     return f"copia:{clase}"
 
 
 def reparacion(clase: str) -> str:
     """`reparacion:<Clase>`: deshacer en la copia local un cambio a medias
-    falló (diseño T2 §11, punto 31)."""
+    falló (diseño §11, punto 31)."""
     return f"reparacion:{clase}"
 
 
 def copia_local_parada() -> str:
     """`copia_local_parada`: nada aceptó la conexión TCP en el host y el puerto
-    de la copia local (5434) en el paso 2b (diseño T2 §11, punto 40).
+    de la copia local (5434) en el paso 2b (diseño §11, punto 40).
 
-    Por qué un aviso y no sólo una línea: un DSN con `localhost:5434` dentro del
-    contenedor, o un puerto mal escrito, se lee igual que una copia que el dueño
-    paró, y sin aviso la copia no se refrescaría nunca y nadie lo sabría. Es
-    nuevo sólo cuando la corrida anterior no lo tenía: una parada avisa una
+    Es un aviso y no sólo una línea porque un DSN con `localhost:5434` dentro
+    del contenedor, o un puerto mal escrito, se lee igual que una copia que el
+    dueño paró, y sin aviso la copia no se refrescaría nunca y nadie lo sabría.
+    Es nuevo sólo cuando la corrida anterior no lo tenía: una parada avisa una
     vez, no cada día."""
     return "copia_local_parada"
 
 
 def publicacion(destino: str, clase: str) -> str:
     """`publicacion:<destino>:<Clase>`: publicar en `destino` (`volcado` o
-    `copia_local`) falló (diseño T2 §11, punto 27)."""
+    `copia_local`) falló (diseño §11, punto 27)."""
     return f"publicacion:{destino}:{clase}"
 
 
 def con_nuevos(avisos: Iterable[Aviso], claves: Iterable[str]) -> tuple[Aviso, ...]:
     """`avisos` más cada una de `claves` como nueva, ordenados por clave.
 
-    Por qué siempre nuevas: son los fallos de la copia local y del volcado de
+    Van siempre como nuevas: son los fallos de la copia local y del volcado de
     la demo, que dejan la salida en 1 cada día que se repiten; un aviso que
     callara al segundo día con la salida aún en 1 escondería que la demo sigue
-    sin publicarse. El diseño lo pide para la publicación (T2 §11, punto 27);
+    sin publicarse. El diseño lo pide para la publicación (diseño §11, punto 27);
     la reparación sigue la misma regla por el mismo motivo."""
     todos = {aviso.clave: aviso.nuevo for aviso in avisos}
     todos.update(dict.fromkeys(claves, True))
@@ -259,8 +259,8 @@ def texto(corrida_id: int | None, resultado: str, avisos: Sequence[Aviso]) -> st
     ningún aviso es nuevo; si no, un párrafo de `LARGO_DEL_AVISO` caracteres a
     lo sumo con la corrida, su resultado y las claves nuevas que quepan.
 
-    Por qué sólo las nuevas: el envoltorio publica este texto como
-    notificación, y una que repite lo de ayer se deja de leer (DT2-11)."""
+    Sólo las nuevas: el envoltorio publica este texto como notificación, y una
+    que repite lo de ayer se deja de leer (diseño §4)."""
     nuevas = [a.clave for a in avisos if a.nuevo]
     if resultado == corridas.AL_DIA and not nuevas:
         return ""
@@ -287,8 +287,8 @@ def texto_sin_terminar(motivo: str) -> str:
     `registrar` (al escribir el informe, por ejemplo) la deja escrita, y una
     anterior no. La tabla `corrida` lo dice.
 
-    Por qué existe: sin él el envoltorio publicaría el aviso de la corrida
-    anterior, vacío si aquélla quedó al día, y el dueño no sabría nada."""
+    Sin él el envoltorio publicaría el aviso de la corrida anterior, vacío si
+    aquélla quedó al día, y el dueño no sabría nada."""
     return (
         f"boe-agent: una corrida no terminó, acabó por {motivo}; la tabla corrida "
         f"dice si llegó a escribir su fila y el registro, dónde."

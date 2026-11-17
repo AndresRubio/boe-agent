@@ -1,22 +1,22 @@
 """El modelo que traduce una pregunta en SQL, detrás de una interfaz
-(diseño de la demo §5.4, DW-7).
+(diseño de la demo §5.4).
 
-Capa `pregunta/`. `TraductorOllama` habla con un Ollama local por HTTP con
-`httpx`, sin `red.Cliente`: aquél existe para las API públicas de la
-administración (ritmo, WAF, reintentos), y esto es localhost (AGENTS.md
-nombra la excepción). Un traductor de Bedrock o de la API de Anthropic sería
-otra clase con el mismo `traducir`; no se construye ahora.
+`TraductorOllama` habla con un Ollama local por HTTP con `httpx`, sin
+`red.Cliente`: aquél existe para las API públicas de la administración (ritmo,
+WAF, reintentos), y esto es localhost (AGENTS.md nombra la excepción). Un
+traductor de Bedrock o de la API de Anthropic sería otra clase con el mismo
+`traducir`; no se construye ahora.
 
-Por qué `num_ctx` explícito: con el contexto por defecto de Ollama (~4k) el
-prompt de la demo (~5-7k fichas) se truncaría en silencio por el principio,
-que es el esquema. `keep_alive = -1` deja el modelo cargado entre preguntas.
+`num_ctx` es explícito: con el contexto por defecto de Ollama (~4k) el prompt
+de la demo (~5-7k fichas) se truncaría en silencio por el principio, que es
+el esquema. `keep_alive = -1` deja el modelo cargado entre preguntas.
 
-`num_predict` (A17): sin tope, qwen2.5-coder:3b generó 28.212 fichas para una
-pregunta; la respuesta legítima más larga medida es de 175.
+`num_predict` pone un tope a las fichas de la respuesta: sin él, qwen2.5-coder:3b generó 28.212 fichas para
+una pregunta; la respuesta legítima más larga medida es de 175.
 
-`omitir` (DW-19): si el prompt congelado está horneado en el modelo con un
-Modelfile, el flujo sigue construyendo la lista entera y sólo se quita de lo
-que va por el cable el prefijo que el modelo ya trae.
+`omitir`: si el prompt congelado está horneado en el modelo con un Modelfile,
+el flujo sigue construyendo la lista entera y sólo se quita de lo que va por
+el cable el prefijo que el modelo ya trae.
 """
 
 import json
@@ -98,7 +98,8 @@ class TraductorOllama:
             "stream": False,
             "format": FORMATO,
             "keep_alive": -1,
-            # Piensan por defecto (2026-10-05, nimble:9b: más de 120 s sin esto, 4,7 s con ello).
+            # Los modelos piensan por defecto (medido el 2026-10-05 con nimble:9b: más de
+            # 120 s sin esto, 4,7 s con ello).
             "think": False,
             "options": {"temperature": 0, "num_ctx": self.num_ctx,
                         "num_predict": NUM_PREDICT},
@@ -111,8 +112,8 @@ class TraductorOllama:
         if respuesta.status_code != 200:
             raise ModeloNoResponde(self.url, f"HTTP {respuesta.status_code}: "
                                    f"{respuesta.text[:300]}")
-        # Un 200 que no trae `message.content` no es una salida del modelo que
-        # valga reintentar: es el servidor (o un proxy) el que no responde bien.
+        # Un 200 sin `message.content` no es una salida del modelo que valga
+        # reintentar: es el servidor (o un proxy) el que no responde bien.
         try:
             datos = respuesta.json()
         except ValueError as exc:

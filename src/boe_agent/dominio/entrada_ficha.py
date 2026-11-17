@@ -1,11 +1,11 @@
 """Qué escribió quien pide una ficha: un NIF, algo enmascarado o un texto.
 
-Capa `dominio/`: sólo stdlib y las dos hojas que ya definen lo que aquí se
-reconoce -- `dominio/nif.py` (las formas de NIF) y `dominio/mascara.py` (el
-carácter de máscara). Ni abre nada ni sale a la red.
+Sólo stdlib y las dos hojas que definen lo que aquí se reconoce:
+`dominio/nif.py` (las formas de NIF) y `dominio/mascara.py` (el carácter de
+máscara). No abre nada ni sale a la red.
 
 Invariantes:
-- Lo enmascarado se reconoce ANTES que cualquier forma de NIF y antes de
+- Lo enmascarado se reconoce antes que cualquier forma de NIF y antes de
   cualquier búsqueda: `****0891*` no llega a los patrones y
   `****1234* NOMBRE APELLIDO` no llega a `buscar_entidades`.
 - Un `*` en cualquier posición es `Enmascarado`, también un comodín como
@@ -49,12 +49,12 @@ _FORMAS = (formas.DNI, formas.NIE, formas.CIF, formas.K, formas.L, formas.M)
 
 def clasificar(texto: str) -> Nif | Enmascarado | Texto:
     """Clasifica lo que el usuario escribió. Lanza `ValueError` si `texto`
-    queda vacío tras `strip()`. No sale a la red.
+    queda vacío tras `strip()`.
 
-    Por qué la máscara va primero: un NIF enmascarado no identifica a una
-    persona -- una misma máscara cubre a varios autónomos -- y agrupar por él
-    sería perfilar personas físicas. Mirarla después de las formas de NIF
-    dejaría que un día una forma nueva la aceptara."""
+    La máscara va primero: un NIF enmascarado no identifica a una persona (una
+    misma máscara cubre a varios autónomos) y agrupar por él sería perfilar
+    personas físicas. Mirarla después de las formas de NIF dejaría que un día
+    una forma nueva la aceptara."""
     recortado = texto.strip()
     if not recortado:
         raise ValueError("la entrada de la ficha no puede estar vacía")

@@ -1,11 +1,12 @@
 """La dimensión de comprador del BOE: un `GROUP BY` sobre `contrato`
 vigente que mantiene `organo` y `organo_grafia`.
 
-Capa `db/`. Proyección **derivada y recomputable**, no un libro: su
-historia ya está en la de `contrato`, y por eso no está versionada. No sale
-a la red y no normaliza nada -- la clave es el `nif_organo` publicado.
+Es una proyección derivada y recomputable, no un libro: su historia ya está
+en la de `contrato`, y por eso no está versionada. No normaliza nada: la
+clave es el `nif_organo` publicado.
 
 Invariantes:
+- No sale a la red.
 - Un órgano es un NIF tal y como la fuente lo escribe. `organo_raw` y
   `nuts_organo` no son columnas suyas: bajan a `organo_grafia`, una fila
   por combinación observada.
@@ -38,9 +39,9 @@ from boe_agent.dominio.errores import ParadaDura
 from boe_agent.dominio.nif import CIF
 
 #: Proporción mínima de los recuentos vigentes anteriores que una pasada
-#: tiene que conservar; por debajo, se rechaza entera. Política **de esta
-#: dimensión**: el mismo suelo que el de convocantes sobre una población
-#: de decenas de compradores, no de decenas de miles de entidades.
+#: tiene que conservar; por debajo, se rechaza entera. Es política de esta
+#: dimensión: el mismo suelo que el de convocantes, sobre una población de
+#: decenas de compradores y no de decenas de miles de entidades.
 UMBRAL_MERMA_ORGANOS = 0.8
 
 #: La clave del `pg_advisory_xact_lock` que serializa las proyecciones de
@@ -53,10 +54,10 @@ _TABLA_CONTRATO = "contrato"
 _TABLA_ORGANO = "organo"
 _TABLA_GRAFIA = "organo_grafia"
 
-#: Los nombres de las poblaciones que publica este módulo. Viajan dentro
-#: de cada `Cuota` porque una cifra sin denominador ni población no afirma
-#: nada comprobable: 18 sobre órganos y 18 sobre contratos son dos
-#: afirmaciones distintas e indistinguibles al leerlas.
+#: Los nombres de las poblaciones que publica este módulo. Viajan en cada
+#: `Cuota` porque una cifra sin población no afirma nada comprobable: 18 sobre
+#: órganos y 18 sobre contratos son dos afirmaciones distintas e
+#: indistinguibles al leerlas.
 POBLACION_CONTRATOS_CON_ORGANO = (
     "contratos vigentes con órgano (contrato WHERE valid_to IS NULL AND "
     "nif_organo IS NOT NULL)"
@@ -67,11 +68,9 @@ POBLACION_CONTRATOS = (
 POBLACION_ORGANOS = "órganos vigentes de esta pasada (nif_organo distintos)"
 
 #: La población de `cuota_retenidos_a_cero`: el numerador cuenta órganos que
-#: **no** están en `POBLACION_ORGANOS` -- los retenidos a cero de esta
-#: pasada --, así que compartir el denominador con las demás cuotas
-#: publicaría una cifra que puede superar el 100 %. Nombre distinto a
-#: propósito: no es un sinónimo de `POBLACION_ORGANOS`, es la unión de lo
-#: visto y lo retenido.
+#: no están en `POBLACION_ORGANOS` (los retenidos a cero de esta pasada), así
+#: que compartir el denominador con las demás cuotas publicaría una cifra que
+#: puede superar el 100 %. Es la unión de lo visto y lo retenido.
 POBLACION_ORGANOS_CONOCIDOS = (
     "órganos conocidos (vigentes y retenidos de nif_organo distintos)"
 )
@@ -81,30 +80,28 @@ class DimensionVacia(ParadaDura):
     """La proyección produjo cero órganos y aplicarla vaciaría una
     dimensión que sostiene recuentos. No se escribe nada.
 
-    Por qué: un lote vacío pondría a cero todos los recuentos y devolvería
-    un reparto de aspecto normal. Proyectar sobre una base recién migrada
-    **no** es este error: ahí no hay nada que destruir, y sin esa
-    distinción la primera ejecución de todas no tendría camino de vuelta."""
+    Un lote vacío pondría a cero todos los recuentos y devolvería un reparto
+    de aspecto normal. Proyectar sobre una base recién migrada no es este
+    error: ahí no hay nada que destruir, y sin esa distinción la primera
+    ejecución de todas no tendría camino de vuelta."""
 
 
 class DimensionMenguada(ParadaDura):
     """La pasada conservaría menos recuentos vigentes de los que
     `UMBRAL_MERMA_ORGANOS` permite. No se escribe nada.
 
-    Cuenta **supervivientes**: por órgano, lo que queda de lo que había,
+    Cuenta supervivientes: por órgano, lo que queda de lo que había,
     `min(antes, después)`. Un órgano nuevo no compensa a uno que se hunde.
-
-    Por qué: `DimensionVacia` sólo ve el extremo, y una pasada que trae
-    parte de los compradores no está vacía pero pone el resto a cero."""
+    `DimensionVacia` sólo ve el extremo, y una pasada que trae parte de los
+    compradores no está vacía pero pone el resto a cero."""
 
 
 class Cuota(NamedTuple):
     """Una cifra publicada, con su denominador y el nombre de su población
-    **pegados al valor**.
+    pegados al valor, para que no se pueda publicar un porcentaje suelto.
 
-    Existe para que no se pueda publicar un porcentaje suelto.
     `numerador` y `denominador` son `int` para recuentos y `Decimal` para
-    dinero -- nunca `float`, que para importes perdería exactitud."""
+    dinero, nunca `float`, que para importes perdería exactitud."""
 
     numerador: int | Decimal
     denominador: int | Decimal
@@ -112,25 +109,20 @@ class Cuota(NamedTuple):
 
     @property
     def porcentaje(self) -> float | None:
-        """`None` cuando el denominador es cero, **no** `0.0`.
-
-        Por qué: una cuota sobre una población vacía no es "0 %", es una
-        cuota sin denominador. Devolver cero publicaría una cifra
-        tranquilizadora donde no hay nada medido."""
+        """`None` cuando el denominador es cero, no `0.0`: una cuota sobre una
+        población vacía no es "0 %", es una cuota sin denominador. Devolver
+        cero publicaría una cifra tranquilizadora donde no hay nada medido."""
         if not self.denominador:
             return None
         return float(self.numerador) * 100 / float(self.denominador)
 
 
 class ResultadoOrganos(NamedTuple):
-    """El reparto de una pasada, con las nueve cuotas que publica:
-    `cuota_cobertura`, `cuota_contratos_con_organo`, `cuota_nif_valido`,
-    `cuota_con_dominio`, `cuota_con_varias_grafias`,
-    `cuota_retenidos_a_cero`, `cuota_dominios_distintos`,
-    `cuota_varios_departamentos` y `cuota_incoherentes`, más dos listas:
-    `organos_con_varios_departamentos` (los que cuenta la penúltima, cada
-    uno con sus códigos y su dominio) e `incoherentes` (los que cuenta la
-    última, cada uno con sus códigos).
+    """El reparto de una pasada, con sus nueve cuotas (los campos `cuota_*`)
+    y dos listas: `organos_con_varios_departamentos` (los que cuenta
+    `cuota_varios_departamentos`, cada uno con sus códigos y su dominio) e
+    `incoherentes` (los que cuenta `cuota_incoherentes`, cada uno con sus
+    códigos).
 
     Un órgano cuyos códigos llevan a dominios distintos se escribe sin
     mapear (`DOMINIO_SIN_MAPEAR`, sin departamento): entra en
@@ -139,9 +131,9 @@ class ResultadoOrganos(NamedTuple):
     dominio. `cuota_con_dominio` y `cuota_dominios_distintos` cuentan lo
     escrito, así que no lo cuentan como mapeado.
 
-    Las dos primeras son dos y no una a propósito: `nif_organo` es
-    nullable, y fundirlas publicaría el 100 % sobre una tabla donde una
-    décima parte de las filas no trae comprador."""
+    `cuota_cobertura` y `cuota_contratos_con_organo` son dos y no una:
+    `nif_organo` es nullable, y fundirlas publicaría el 100 % sobre una tabla
+    donde una décima parte de las filas no trae comprador."""
 
     contratos_vigentes: int
     contratos_con_organo: int
@@ -169,8 +161,7 @@ _Grafia = tuple[str, str | None, str | None, str | None]
 
 
 class _Organo:
-    """Un órgano en construcción: lo que se sabe de él antes de
-    escribirlo. No es parte de la API pública."""
+    """Un órgano en construcción: lo que se sabe de él antes de escribirlo."""
 
     __slots__ = ("nif", "veces", "importe", "codigos", "grafias")
 
@@ -183,12 +174,11 @@ class _Organo:
 
 
 def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
-    """Lanza `ValueError` si `conn.autocommit` es `True`. Precondición de
-    todo lo que escribe aquí.
+    """Lanza `ValueError` si `conn.autocommit` es `True`.
 
-    Por qué: sin `autocommit=False` no hay transacción que el llamante
-    controle, y la atomicidad "una proyección, un commit" dejaría de
-    existir sin que nada fallara."""
+    Sin `autocommit=False` no hay transacción que el llamante controle, y la
+    atomicidad "una proyección, un commit" dejaría de existir sin que nada
+    fallara."""
     if conn.autocommit:
         raise ValueError(
             f"{funcion} exige conn.autocommit is False: la transacción es "
@@ -199,20 +189,20 @@ def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
 
 def _tomar_el_candado(conn: psycopg.Connection) -> None:
     """Toma `pg_advisory_xact_lock(CLAVE_DE_CANDADO)`, que serializa las
-    proyecciones entre sí. Candado **de transacción**: lo suelta el
+    proyecciones entre sí. Es un candado de transacción: lo suelta el
     `COMMIT` o el `ROLLBACK` del llamante, también cuando esto lanza.
 
-    Por qué: sin él dos pasadas concurrentes escriben las dos sin error y
-    sin bloqueo -- bajo `READ COMMITTED` no hay fallo de serialización --
-    y gana la última, con una lectura anterior a la escritura de la otra,
-    sin que nadie pueda saberlo."""
+    Sin él dos pasadas concurrentes escriben las dos sin error y sin bloqueo
+    (bajo `READ COMMITTED` no hay fallo de serialización), y gana la última,
+    con una lectura anterior a la escritura de la otra, sin que nadie pueda
+    saberlo."""
     with conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (CLAVE_DE_CANDADO,))
 
 
 def _clave_de_grafia(grafia: _Grafia) -> str:
     """La misma cadena que calcula la columna generada `clave_grafia`, para
-    poder comparar en Python lo almacenado con lo del lote sin releerlo."""
+    comparar en Python lo almacenado con lo del lote."""
     return SEPARADOR.join(
         campo if campo is not None else AUSENTE for campo in grafia
     )
@@ -223,14 +213,15 @@ def _clave_de_grafia(grafia: _Grafia) -> str:
 
 def _contratos_vigentes(conn: psycopg.Connection) -> tuple[int, int]:
     """`(todos, los que traen comprador)` de `contrato` vigente, con su
-    propia sentencia y ajenos al `GROUP BY` de `_agregado_de_l1`.
+    propia sentencia, ajena al `GROUP BY` de `_agregado_de_l1`.
+
     Transacción: del llamante.
 
-    Por qué no reutiliza la suma del agregado: numerador y denominador de
-    `cuota_cobertura` tienen que venir de dos preguntas distintas a la
-    base -- si comparten fuente, una fila que el agregado pierda por el
-    camino desaparece de las dos cifras a la vez y la cuota nunca puede
-    bajar del 100 %, por muchas filas huérfanas que haya."""
+    No reutiliza la suma del agregado: numerador y denominador de
+    `cuota_cobertura` tienen que venir de dos preguntas distintas a la base.
+    Si comparten fuente, una fila que el agregado pierda por el camino
+    desaparece de las dos cifras a la vez y la cuota nunca puede bajar del
+    100 %, por muchas filas huérfanas que haya."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -245,23 +236,23 @@ def _contratos_vigentes(conn: psycopg.Connection) -> tuple[int, int]:
 
 
 def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:
-    """Una fila por cuádruple CRUDO de comprador de `contrato` vigente, con
+    """Una fila por cuádruple crudo de comprador de `contrato` vigente, con
     su NIF, su recuento de adjudicaciones (una por adjudicatario) y su
-    dinero **una vez por lote**. Es la entrada entera de la proyección.
-    Transacción: del llamante. No sale a la red.
+    dinero una vez por lote. Es la entrada entera de la proyección.
 
-    Por qué una sola sentencia: la conexión está en `READ COMMITTED` y
-    cada sentencia toma su propia instantánea, así que repartir las cifras
-    entre varias lecturas publicaría un reparto del que no hubo ningún
-    instante en que todo fuera cierto a la vez.
+    Transacción: del llamante.
 
-    Por qué `sum(importe_lote) FILTER (WHERE representa_al_lote)` y no la
-    suma de `importe_adjudicacion` (S9c, DS9c-2): un lote con varios
-    adjudicatarios repite su importe en cada fila, y sumar las filas lo
-    contaría tantas veces como ganadores. `representa_al_lote` es cierta en
-    una sola fila por lote y el cuádruple de comprador es del anuncio, o
-    sea constante dentro del lote, así que cada lote cae entero en un
-    cuádruple."""
+    Una sola sentencia: la conexión está en `READ COMMITTED` y cada sentencia
+    toma su propia instantánea, así que repartir las cifras entre varias
+    lecturas publicaría un reparto del que no hubo ningún instante en que todo
+    fuera cierto a la vez.
+
+    Usa `sum(importe_lote) FILTER (WHERE representa_al_lote)` y no la suma de
+    `importe_adjudicacion`: un lote con varios adjudicatarios repite su importe
+    en cada fila, y sumar las filas lo contaría tantas veces como ganadores.
+    `representa_al_lote` es cierta en una sola fila por lote y el cuádruple de
+    comprador es del anuncio, o sea constante dentro del lote, así que cada
+    lote cae entero en un cuádruple."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT nif_organo, organo_raw, nuts_organo, "
@@ -278,6 +269,7 @@ def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:
 
 def _organos_almacenados(conn: psycopg.Connection) -> dict[str, int]:
     """`nif_organo -> contratos_vigentes` de lo que ya hay en la dimensión.
+
     Transacción: del llamante."""
     with conn.cursor() as cur:
         cur.execute(
@@ -290,8 +282,10 @@ def _organos_almacenados(conn: psycopg.Connection) -> dict[str, int]:
 
 def _grafias_almacenadas(conn: psycopg.Connection) -> dict[tuple[str, str], int]:
     """`(nif_organo, clave_grafia) -> veces` de lo que ya hay. El par es el
-    grano de la tabla (`organo_grafia_grano`), así que la clave sola no
-    identificaría una fila. Transacción: del llamante."""
+    grano de la tabla (`organo_grafia_grano`): la clave sola no identificaría
+    una fila.
+
+    Transacción: del llamante."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL("SELECT nif_organo, clave_grafia, veces FROM {t}").format(
@@ -305,13 +299,12 @@ def _grafias_almacenadas(conn: psycopg.Connection) -> dict[tuple[str, str], int]
 
 
 def _plegar(agregado: list[tuple]) -> dict[str, _Organo]:
-    """Del agregado de cuádruples crudos a los órganos, por su NIF
-    publicado. No toca la base y no sale a la red.
+    """Del agregado de cuádruples crudos a los órganos, por su NIF publicado.
 
-    Por qué se ordena aquí y no en SQL: `ORDER BY` depende de la colación
-    de la base, así que la misma tabla proyectada en dos bases daría dos
-    órdenes. El orden de puntos de código de Python es el mismo en todas,
-    y sin él la dimensión no sería recomputable."""
+    Se ordena aquí y no en SQL: `ORDER BY` depende de la colación de la base,
+    así que la misma tabla proyectada en dos bases daría dos órdenes. El orden
+    de puntos de código de Python es el mismo en todas, y sin él la dimensión
+    no sería recomputable."""
     organos: dict[str, _Organo] = {}
     for nif, nombre, nuts, dep_codigo, dep_raw, veces, importe in agregado:
         organo = organos.setdefault(nif, _Organo(nif))
@@ -325,12 +318,13 @@ def _plegar(agregado: list[tuple]) -> dict[str, _Organo]:
 
 def _es_incoherente(organo: _Organo) -> bool:
     """¿Llevan los `departamento_codigo` de `organo` a más de un
-    `dominio_politica`? No toca la base.
+    `dominio_politica`?
 
-    Por qué el dominio y no el código: es el dominio lo que atribuye dinero a
-    un área de política pública. Dos códigos que dan el mismo no tienen nada
-    que arbitrar; dos que dan dominios distintos no tienen un valor correcto
-    que elegir, y el órgano se escribe sin mapear (diseño T1 §2.11)."""
+    Cuenta el dominio y no el código porque es el dominio lo que atribuye
+    dinero a un área de política pública. Dos códigos que dan el mismo no
+    tienen nada que arbitrar; dos que dan dominios distintos no tienen un
+    valor correcto que elegir, y el órgano se escribe sin mapear (diseño
+    2026-11-11-unidad-t1-endurecimiento §2.11)."""
     return len({dominio_de(codigo) for codigo in organo.codigos}) > 1
 
 
@@ -361,12 +355,11 @@ def _verificar_no_vacia(
 
 def _verificar_no_menguada(supervivientes: int, anteriores: int) -> None:
     """Lanza `DimensionMenguada` si los recuentos supervivientes bajan de
-    `UMBRAL_MERMA_ORGANOS` por los anteriores. No toca la base.
+    `UMBRAL_MERMA_ORGANOS` por los anteriores.
 
-    Por qué superviviente es `min(antes, después)` y no "estar en el
-    lote": contando un NIF como superviviente por aparecer, dejar vivo un
-    solo contrato de cada órgano hundía los recuentos sin que la guarda
-    dijera nada."""
+    Superviviente es `min(antes, después)` y no "estar en el lote": contando un
+    NIF como superviviente por aparecer, dejar vivo un solo contrato de cada
+    órgano hundía los recuentos sin que la guarda dijera nada."""
     if supervivientes >= UMBRAL_MERMA_ORGANOS * anteriores:
         return
     raise DimensionMenguada(
@@ -385,11 +378,13 @@ def _verificar_no_menguada(supervivientes: int, anteriores: int) -> None:
 def _upsert_organos(conn: psycopg.Connection, organos: dict[str, _Organo]) -> None:
     """Upsert, nunca `TRUNCATE` ni `DELETE`. Arbitra por `ON CONFLICT
     (nif_organo)`, que es la clave primaria y la única columna que la
-    fuente publica. Transacción: del llamante.
+    fuente publica.
 
-    #: `organo.grafias` es el recuento de grafías **vigentes de esta
-    #: pasada**, no de las filas que sostiene `organo_grafia`: una grafía
-    #: que deja de aparecer se retiene allí a cero y no se resta aquí."""
+    Transacción: del llamante.
+
+    `organo.grafias` es el recuento de grafías vigentes de esta pasada, no de
+    las filas que sostiene `organo_grafia`: una grafía que deja de aparecer se
+    retiene allí a cero y no se resta aquí."""
     with conn.cursor() as cur:
         cur.executemany(
             sql.SQL(
@@ -422,11 +417,11 @@ def _upsert_organos(conn: psycopg.Connection, organos: dict[str, _Organo]) -> No
 
 def _departamento_de(organo: _Organo) -> str | None:
     """El único `departamento_codigo` del órgano, o `None` si ninguna de
-    sus filas lo publicó o si publicaron varios. No toca la base.
+    sus filas lo publicó o si publicaron varios.
 
-    Por qué `None` con varios: con varios códigos no hay un departamento que
-    elegir, lleven al mismo dominio o a dominios distintos, y quedarse con
-    uno sería elegir un ministerio. Los códigos siguen en `organo_grafia`."""
+    Con varios códigos no hay un departamento que elegir, lleven al mismo
+    dominio o a dominios distintos, y quedarse con uno sería elegir un
+    ministerio. Los códigos siguen en `organo_grafia`."""
     if len(organo.codigos) != 1:
         return None
     return next(iter(organo.codigos))
@@ -435,13 +430,15 @@ def _departamento_de(organo: _Organo) -> str | None:
 def _dominio_del_organo(organo: _Organo) -> int:
     """El `dominio_politica` del órgano: el de sus códigos si llevan a uno
     solo, `DOMINIO_SIN_MAPEAR` si llevan a varios, o el de ningún código si no
-    publicó ninguno. No toca la base.
+    publicó ninguno.
 
-    Por qué sin mapear con varios: elegir uno publicaría una atribución de
-    dinero a un área que nadie ha comprobado. Antes de T1b, negarse a escribir
-    el órgano dejaba la dimensión entera como la había dejado la pasada
-    anterior (B12, diseño T1 §2.11). El órgano cuesta una fila y sus códigos siguen en `organo_grafia`.
-    Por qué no `dominio_de(_departamento_de(organo))`: con varios códigos el
+    Sin mapear con varios: elegir uno publicaría una atribución de dinero a un
+    área que nadie ha comprobado, y negarse a escribir el órgano dejaría la
+    dimensión entera como la dejó la pasada anterior (diseño
+    2026-11-11-unidad-t1-endurecimiento §2.11). Escribirlo sin mapear cuesta una fila, y los códigos siguen en
+    `organo_grafia`.
+
+    No usa `dominio_de(_departamento_de(organo))`: con varios códigos el
     departamento es `None`, y `dominio_de(None)` daría sin mapear aunque los
     códigos sí mapeen a uno."""
     if not organo.codigos:
@@ -452,9 +449,10 @@ def _dominio_del_organo(organo: _Organo) -> int:
 
 
 def _retener_organos_a_cero(conn: psycopg.Connection, nifs: list[str]) -> None:
-    """Un órgano que ya no lleva ninguna fila vigente **conserva su fila** y
-    se queda con sus recuentos a cero. `grafias` no se toca: la tabla exige
+    """Un órgano que ya no lleva ninguna fila vigente conserva su fila y se
+    queda con sus recuentos a cero. `grafias` no se toca: la tabla exige
     `grafias >= 1` y las grafías siguen ahí, retenidas.
+
     Transacción: del llamante."""
     if not nifs:
         return
@@ -471,6 +469,7 @@ def _retener_organos_a_cero(conn: psycopg.Connection, nifs: list[str]) -> None:
 def _upsert_grafias(conn: psycopg.Connection, organos: dict[str, _Organo]) -> None:
     """Las grafías crudas de esta pasada, con su recuento. Se escriben
     después de `organo` porque la FK apunta allí.
+
     Transacción: del llamante."""
     with conn.cursor() as cur:
         cur.executemany(
@@ -502,6 +501,7 @@ def _retener_grafias_a_cero(
 ) -> None:
     """Una grafía que deja de observarse conserva su fila con `veces = 0`;
     el esquema admite el cero explícitamente para que sea escribible.
+
     Transacción: del llamante."""
     if not claves:
         return
@@ -522,14 +522,15 @@ def proyectar_organos(conn: psycopg.Connection) -> ResultadoOrganos:
     """Recomputa la dimensión entera desde `contrato` vigente y devuelve el
     reparto con sus nueve cuotas (ver `ResultadoOrganos`).
 
-    Exige `conn.autocommit is False`. Transacción: del llamante, que
-    también suelta el candado; esta función no comitea ni deshace. Las
-    dos guardas (dimensión vacía y dimensión menguada) corren antes de
-    escribir nada. Lanza `DimensionVacia` o `DimensionMenguada`. Un órgano de
-    dominios distintos no detiene la pasada: se escribe sin mapear y se lista
-    en `incoherentes`. No sale a la red.
+    Exige `conn.autocommit is False`. Lanza `DimensionVacia` o
+    `DimensionMenguada`; las dos guardas corren antes de escribir nada. Un
+    órgano de dominios distintos no detiene la pasada: se escribe sin mapear y
+    se lista en `incoherentes`.
 
-    Por qué sobre toda la tabla vigente y no sobre una ventana: los
+    Transacción: del llamante, que también suelta el candado; esta función no
+    comitea ni deshace.
+
+    Recomputa sobre toda la tabla vigente y no sobre una ventana: los
     recuentos son de toda la población vigente, así que una pasada por día
     tendría que releerla entera igual, y una incremental daría cifras
     correctas sólo si se han proyectado todas las ventanas, en orden y sin

@@ -1,8 +1,7 @@
 """El libro de conteos de BDNS: una fila por cada sonda de un día.
 
-Capa `db/`. Es un registro de observaciones, no una caché de la verdad:
-**este módulo no compara nada** -- decidir si un día cambió es del barrido
-(`comandos/barrido.py`).
+Es un registro de observaciones, no una caché de la verdad. Este módulo no
+compara nada: decidir si un día cambió es del barrido.
 
 Invariantes:
 - La línea base de "¿cambió este día?" es `paginas_redactadas.cobertura()`,
@@ -26,13 +25,13 @@ from boe_agent.db.paginas_redactadas import FUENTE_BDNS
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 
-#: Pública: el modo de sólo lectura de `barrido` comprueba que la tabla
-#: existe sin crearla, y para eso hay que nombrarla desde fuera.
+#: Pública: quien comprueba que la tabla existe sin crearla tiene que
+#: nombrarla desde fuera.
 TABLA = "conteos_dia"
 
 #: El conjunto cerrado de `accion`, el mismo que exige el CHECK
-#: `conteos_dia_accion_valida`. Se expone para que el barrido no repita las
-#: cinco cadenas a mano ni pueda divergir de lo que la base acepta.
+#: `conteos_dia_accion_valida`. Se expone para que nadie repita las cinco
+#: cadenas a mano ni pueda divergir de lo que la base acepta.
 ACCION_INGERIDA = "ingerida"
 ACCION_REPAGINADA = "repaginada"
 ACCION_SIN_CAMBIOS = "sin_cambios"
@@ -46,27 +45,26 @@ ACCIONES = frozenset(
 #: Las acciones que cuentan como una observación COMPLETA del día: la sonda
 #: coincidió con un recorte de L0 que cuadra (`sin_cambios`) o un recorrido lo dejó
 #: cuadrado (`repaginada`, `ingerida`). Un `fallo` no escribió nada o no terminó y
-#: `vacia` no trae total. La única definición: de ella salen lo que confirma una
-#: merma (`comandos/proyeccion.py`) y lo que caduca el 0 que aceptó una persona
-#: (`db/mermas.py`, diseño B6 §2.2 y §2.3).
+#: `vacia` no trae total. Es la única definición: de ella salen lo que confirma
+#: una merma y lo que caduca el 0 que aceptó una persona (diseño
+#: 2026-11-14-unidad-b6-dia-menguante §2.2 y §2.3).
 ACCIONES_COMPLETAS = frozenset({ACCION_INGERIDA, ACCION_REPAGINADA, ACCION_SIN_CAMBIOS})
 
-#: Lo que cuenta como VERIFICACIÓN para `ventanas_no_verificadas_desde`:
-#: todo salvo `ACCION_FALLO`. `ACCION_VACIA` cuenta -- un día confirmado
-#: vacío es un hecho comprobado, no una comprobación pendiente.
+#: Lo que cuenta como VERIFICACIÓN para `ventanas_no_verificadas_desde`: todo
+#: salvo `ACCION_FALLO`. `ACCION_VACIA` cuenta: un día confirmado vacío es un
+#: hecho comprobado, no una comprobación pendiente.
 _ACCIONES_QUE_VERIFICAN = ACCIONES - {ACCION_FALLO}
 
-#: Las CHECK que describen una **anomalía de la fuente**: `total_elements`
-#: llega tal cual lo devolvió `bdns.contar_concesiones`, así que un valor no
-#: positivo es algo que dijo la fuente, no un bug. Se traducen a
-#: `ObservacionIncoherente`.
+#: Las CHECK que describen una anomalía de la fuente: `total_elements` llega
+#: tal cual lo devolvió `bdns.contar_concesiones`, así que un valor no positivo
+#: es algo que dijo la fuente, no un bug. Se traducen a `ObservacionIncoherente`.
 _CHECKS_DE_LA_FUENTE = frozenset(
     {
         "conteos_dia_total_elements_positivo",
     }
 )
 
-#: Las que sólo pueden saltar por un **fallo de quien llama**: qué columnas
+#: Las que sólo pueden saltar por un fallo de quien llama: qué columnas
 #: rellenar, qué `accion` usar y en qué formato va la `ventana` lo decide
 #: siempre nuestro código, nunca la fuente. Suben crudas, fuera de
 #: `ErrorIngesta`: no son algo de lo que informar, sino algo que arreglar.
@@ -87,12 +85,11 @@ class ObservacionIncoherente(ErrorIngesta):
     `conteos_dia` que describe una anomalía de la fuente.
 
     Hoy sólo cubre `conteos_dia_total_elements_positivo`: un `total_elements`
-    a cero o negativo.
-
-    Por qué: es la versión estructural de "un 0 nunca se guarda como conteo"
-    --un día genuinamente vacío es `ACCION_VACIA`--, y por eso lo impide la
-    base y no un `if` que alguien podría olvidar. No se traduce toda violación
-    de CHECK, sólo ésta: el resto describe una llamada mal construida."""
+    a cero o negativo. Es la versión estructural de "un 0 nunca se guarda como
+    conteo" (un día genuinamente vacío es `ACCION_VACIA`), y por eso lo impide
+    la base y no un `if` que alguien podría olvidar. No se traduce toda
+    violación de CHECK, sólo ésta: el resto describe una llamada mal
+    construida."""
 
 
 def registrar_observacion(
@@ -109,27 +106,25 @@ def registrar_observacion(
 ) -> None:
     """Escribe una fila en el libro: se sondeó `ventana` y esto se decidió hacer.
 
-    `total_elements` / `error` describen la SONDA (`pageSize=1`) y son
-    mutuamente excluyentes. `error_accion` es distinto -- describe por qué falló
-    lo que se hizo DESPUÉS de la sonda -- y por eso convive con un
-    `total_elements` no nulo. `accion` tiene que estar en `ACCIONES` y ser
-    coherente con ese par; las tres reglas las impone la base y no se repiten
-    aquí en Python.
+    `total_elements` y `error` describen la SONDA (`pageSize=1`) y son
+    mutuamente excluyentes. `error_accion` describe por qué falló lo que se hizo
+    DESPUÉS de la sonda, y por eso convive con un `total_elements` no nulo.
+    `accion` tiene que estar en `ACCIONES` y ser coherente con ese par; las tres
+    reglas las impone la base y no se repiten aquí en Python.
 
     `observado_en` es para pruebas y para un re-barrido que quiera un instante
-    común a toda la pasada; si no se pasa lo resuelve `now()`, que en Postgres
+    común a toda la pasada. Si no se pasa lo resuelve `now()`, que en Postgres
     es el instante en que arrancó la transacción y no el del INSERT: quien mida
     latencias con esta columna estaría midiendo otra cosa.
 
     Lanza `ObservacionIncoherente` si `total_elements` no es positivo; cualquier
     otra violación sube cruda. `ValueError` si `conn.autocommit` es True.
 
-    Transacción: del llamante, también cuando se lanza. No sale a la red.
-
-    Por qué: tras una `ObservacionIncoherente` la conexión queda en
-    `InFailedSqlTransaction`, así que registrar el `ACCION_FALLO` que describe
-    el rechazo en esa misma transacción no escribe nada y el día con la anomalía
-    se quedaría sin constancia ninguna."""
+    Transacción: del llamante, también cuando se lanza. Tras una
+    `ObservacionIncoherente` la conexión queda en `InFailedSqlTransaction`:
+    registrar el `ACCION_FALLO` que describe el rechazo en esa misma transacción
+    no escribe nada, y el día con la anomalía se quedaría sin constancia
+    ninguna."""
     if conn.autocommit:
         raise ValueError(
             "registrar_observacion necesita una conexión con "
@@ -180,13 +175,13 @@ def ultima_observacion(
     """La observación más reciente de `ventana`, o `None` si nunca se ha
     sondeado. Las ocho columnas de la fila, como diccionario.
 
-    Transacción: del llamante. No sale a la red.
+    Transacción: del llamante.
 
-    Por qué: deliberadamente **no** es la línea base de "¿cambió este día?"
-    --ésa es `paginas_redactadas.cobertura()`, siempre--, sino si un día se ha
-    comprobado alguna vez y qué se decidió. Sin desempate por `id` porque
-    dentro de `(fuente, endpoint, ventana)` el grano hace de `observado_en`
-    una clave única."""
+    Sirve para saber si un día se ha comprobado alguna vez y qué se decidió. La
+    línea base de "¿cambió este día?" es siempre `paginas_redactadas.cobertura()`,
+    nunca esta función. No desempata por `id` porque dentro de
+    `(fuente, endpoint, ventana)` el grano hace de `observado_en` una clave
+    única."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -214,9 +209,8 @@ def ultima_observacion(
 
 
 class TotalObservado(NamedTuple):
-    """Una fila del libro tal cual la lee `totales_desde`: cuándo se sondó el
-    día, qué total declaró (`None` si la sonda falló) y qué hizo el barrido con
-    él (`accion`)."""
+    """Una fila del libro tal cual la lee `totales_desde`. `total_elements` es
+    `None` si la sonda falló."""
 
     observado_en: datetime
     total_elements: int | None
@@ -231,19 +225,19 @@ def totales_desde(
     fuente: str = FUENTE_BDNS,
     endpoint: str = bdns.ENDPOINT_CONCESIONES,
 ) -> list[TotalObservado]:
-    """Las sondas de `ventana` observadas **después** de `desde`, la más vieja
+    """Las sondas de `ventana` observadas después de `desde`, la más vieja
     primero, cada una con su total y su `accion`. El total es `None` en una
     fila que no lo trae (una sonda que falló). Una fila exactamente en `desde`
     no entra.
 
-    Transacción: del llamante. No sale a la red.
+    Transacción: del llamante.
 
-    Por qué las devuelve todas, también las que no traen total o acabaron en
-    `fallo`: este módulo no compara nada, y qué filas cuentan como una segunda
-    observación completa lo decide el conductor de la proyección
-    (`proyeccion.merma_confirmada`, diseño B6 §2.2, DB6-13). Y por qué `>` y no
-    `>=`: la observación de `desde` es la primera, la del propio recorrido, y no
-    puede confirmarse a sí misma."""
+    Devuelve todas, también las que no traen total o acabaron en `fallo`: este
+    módulo no compara nada, y qué filas cuentan como una segunda observación
+    completa lo decide el conductor de la proyección
+    (`proyeccion.merma_confirmada`, diseño 2026-11-14-unidad-b6-dia-menguante
+    §2.2 y §4). Es `>` y no `>=` porque la observación de `desde` es la
+    primera, la del propio recorrido, y no puede confirmarse a sí misma."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -270,18 +264,18 @@ def ventanas_no_verificadas_desde(
     detecta `barrido.completitud_del_rango` cruzando su calendario contra
     `paginas_redactadas.cobertura`, no este libro.
 
-    `ACCION_FALLO` **no** cuenta como verificación; las otras cuatro sí,
+    `ACCION_FALLO` no cuenta como verificación; las otras cuatro sí,
     `ACCION_VACIA` incluida. Una ventana cuya única observación histórica es un
     fallo tiene que aparecer sea cual sea `antes_de`: de ahí el
     `OR count(...) = 0`, porque `max(...) FILTER (...)` sobre un grupo sin
     ninguna fila que verifique da `NULL` y `NULL < antes_de` es `NULL`.
 
-    Transacción: del llamante. No sale a la red.
+    Transacción: del llamante.
 
-    Por qué: una fila de fallo es constancia de que la sonda falló, no de que
-    el día quedó comprobado; contarla dejaría de mirar justo el día que más
-    necesita que lo vuelvan a mirar. Medido: 43-48 ms sobre 626.340 filas, así
-    que el `Seq Scan` del `GROUP BY` no justifica un índice nuevo."""
+    Una fila de fallo es constancia de que la sonda falló, no de que el día
+    quedó comprobado; contarla dejaría de mirar justo el día que más necesita
+    que lo vuelvan a mirar. Medido: 43-48 ms sobre 626.340 filas, así que el
+    `Seq Scan` del `GROUP BY` no justifica un índice nuevo."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -313,17 +307,17 @@ def reparto_del_rango(
     """La última `accion` del libro para cada una de `ventanas`, y `None`
     para las que no tienen ninguna fila.
 
-    El calendario llega entero en `ventanas` y esta función no fabrica ninguno,
-    sólo contesta *sobre* uno recibido. El orden de las claves es el de
+    El calendario llega entero en `ventanas`: esta función no fabrica ninguno,
+    sólo contesta sobre uno recibido. El orden de las claves es el de
     `ventanas`, así que un calendario ordenado da un reparto ordenado.
 
     `ValueError` si `ventanas` viene vacío: un reparto de cero días no tiene
     nada que decir y lo diría en verde.
 
-    Transacción: del llamante. No sale a la red.
+    Transacción: del llamante.
 
-    Por qué el `LEFT JOIN` contra `unnest(ventanas)` con el calendario a la
-    izquierda: manda el calendario, no las filas, así que un día sin ninguna
+    El `LEFT JOIN` va contra `unnest(ventanas)` con el calendario a la
+    izquierda: manda el calendario y no las filas, así que un día sin ninguna
     fila sale igual con `None`. Un `WHERE ventana = ANY(...) GROUP BY ventana`
     devolvería cero filas sobre un libro vacío, y eso se lee como limpio."""
     if not ventanas:
@@ -351,7 +345,7 @@ def reparto_del_rango(
 
     # Reconstruido desde el calendario, no desde lo que devolvió la consulta:
     # si el `LEFT JOIN` dejara de ser exterior, el día perdido tiene que
-    # aparecer como `None` -- nunca desaparecer.
+    # aparecer como `None` y nunca desaparecer.
     reparto: dict[str, str | None] = {v: encontrado.get(v) for v in lista}
     if len(reparto) != len(set(lista)):  # pragma: no cover - defensivo
         raise ValueError(

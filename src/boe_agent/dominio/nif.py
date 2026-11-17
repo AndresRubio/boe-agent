@@ -1,10 +1,9 @@
 """La única definición de NIF español del proyecto.
 
-Capa `dominio/`: sólo librería estándar. Reconoce formas (`DNI`/`NIE`/`CIF` y
-los `K`/`L`/`M` de persona física), extrae el prefijo de `beneficiario` y
-deriva `forma_juridica`/`es_ute`. No decide nada más: ni excepción, ni
-cuarentena, ni base de datos, ni qué hacer con una persona física, ni
-`tipo_entidad`.
+Sólo librería estándar. Reconoce formas (`DNI`/`NIE`/`CIF` y los `K`/`L`/`M`
+de persona física), extrae el prefijo de `beneficiario` y deriva
+`forma_juridica`/`es_ute`. No decide nada más: ni excepción, ni cuarentena,
+ni base de datos, ni qué hacer con una persona física, ni `tipo_entidad`.
 
 Invariantes:
 - Es la única copia en Python de esta lógica: una segunda copia diverge.
@@ -32,9 +31,9 @@ CIF = re.compile(r"^[A-HJ-NP-SUVW][0-9]{7}[0-9A-J]\Z")
 
 #: Los tres prefijos que el RGAT (RD 1065/2007, arts. 19.2 y 20.2) reserva a
 #: personas físicas: `K` menores de 14 años, `L` residentes en el extranjero,
-#: `M` extranjeros sin NIE. Cuerpo de siete **alfanuméricos**, no sólo dígitos
-#: como `NIE`, por eso tienen clase propia. `extraer_nif` no los usa: sólo
-#: alimentan `tiene_forma_de_persona_fisica`.
+#: `M` extranjeros sin NIE. Su cuerpo es de siete alfanuméricos, no sólo
+#: dígitos como `NIE`, y por eso tienen clase propia. `extraer_nif` no los
+#: usa: sólo alimentan `tiene_forma_de_persona_fisica`.
 K = re.compile(r"^K[0-9A-Z]{7}[A-Z]\Z")
 L = re.compile(r"^L[0-9A-Z]{7}[A-Z]\Z")
 M = re.compile(r"^M[0-9A-Z]{7}[A-Z]\Z")
@@ -49,12 +48,12 @@ LETRAS_DE_PERSONA_JURIDICA = frozenset("ABCDEFGHJNPQRSUVW")
 def extraer_nif(beneficiario: str) -> str | None:
     """El primer token de `beneficiario`, en mayúsculas, si empareja `DNI`,
     `NIE` o `CIF`; `None` si no. Una cadena vacía o de sólo espacios da `None`,
-    no `IndexError`. No valida el dígito de control. No sale a la red.
+    no `IndexError`. No valida el dígito de control.
 
-    Por qué: "ningún token que mirar" y "un token que no empareja" son
-    igualmente ausencia de NIF reconocible, así que se dicen con el mismo
-    valor. Un NIF que no empareja da `None` y cae al cubo de no atribuidos,
-    que es un entregable con denominador, no un silencio.
+    "Ningún token que mirar" y "un token que no empareja" son igualmente
+    ausencia de NIF reconocible, y por eso dan el mismo valor. Un NIF que no
+    empareja cae al cubo de no atribuidos, que es un entregable con
+    denominador, no un silencio.
     """
     if not beneficiario.strip():
         return None
@@ -68,8 +67,8 @@ def _normalizado_no_vacio(nif: str) -> str:
     """`nif.strip().upper()`; lanza `ValueError` si queda vacío. Precondición
     común de `forma_juridica` y `tiene_forma_de_persona_fisica`.
 
-    Por qué: las dos documentan su contrato como "un NIF ya extraído" sin
-    comprobarlo, y el riesgo real es un llamante que pase el prefijo crudo de
+    Las dos funciones documentan su contrato como "un NIF ya extraído" sin
+    comprobarlo, y el riesgo real es quien pase el prefijo crudo de
     `beneficiario`: `"u40262008"` no se vería como UTE. Un NIF extraído nunca
     es `""`, y un predicado que vigila algo no puede contestar `False`.
     """
@@ -81,14 +80,13 @@ def _normalizado_no_vacio(nif: str) -> str:
 
 def forma_juridica(nif: str) -> str | None:
     """La letra inicial de `nif` cuando es una de `LETRAS_DE_PERSONA_JURIDICA`,
-    y `None` en cualquier otro caso. Objetiva, sin interpretación: la letra
-    publicada o nada -- el mapeo a tipo de entidad queda fuera. Normaliza y
-    exige no vacío (`ValueError`). No sale a la red.
+    y `None` en cualquier otro caso. Es objetiva: la letra publicada o nada, sin
+    mapeo a tipo de entidad. Normaliza y exige no vacío (`ValueError`).
 
-    Por qué: `None` es exactamente el NULL de la columna generada gemela. La
-    población que hay que contar y publicar es `nif IS NOT NULL AND
-    forma_juridica IS NULL`; devolver `nif[0]` sin condición la dejaría vacía
-    por construcción y presentaría una `K` como forma jurídica.
+    `None` es exactamente el NULL de la columna generada gemela. La población
+    que hay que contar y publicar es `nif IS NOT NULL AND forma_juridica IS
+    NULL`; devolver `nif[0]` sin condición la dejaría vacía por construcción y
+    presentaría una `K` como forma jurídica.
     """
     nif = _normalizado_no_vacio(nif)
     inicial = nif[0]
@@ -97,13 +95,12 @@ def forma_juridica(nif: str) -> str | None:
 
 def es_ute(nif: str) -> bool:
     """`True` si `forma_juridica(nif)` es `"U"`, el prefijo de las Uniones
-    Temporales de Empresas. Normaliza y exige no vacío (`ValueError`). No sale
-    a la red.
+    Temporales de Empresas. Normaliza y exige no vacío (`ValueError`).
 
-    Por qué: coincide con la columna generada gemela (`left(nif, 1) = 'U'`)
-    sobre todo NIF no nulo. Una UTE recibe subvenciones y no se descompone
-    nunca. Para una persona física da `False` y no NULL: NULL se reserva para
-    "no hay dato", y no ser una UTE es conocimiento.
+    Coincide con la columna generada gemela (`left(nif, 1) = 'U'`) sobre todo
+    NIF no nulo. Una UTE recibe subvenciones y no se descompone nunca. Para una
+    persona física da `False` y no NULL: NULL se reserva para "no hay dato", y
+    no ser una UTE es conocimiento.
 
     Spec: `docs/superpowers/specs/storage/03-entidades.md`.
     """
@@ -113,13 +110,13 @@ def es_ute(nif: str) -> bool:
 def tiene_forma_de_persona_fisica(nif: str) -> bool:
     """`True` si `nif` tiene forma de persona física: DNI, NIE o uno de los
     tres prefijos del RGAT (`K`, `L`, `M`). Normaliza y exige no vacío
-    (`ValueError`). No sale a la red. Sólo el predicado: qué hacer con un
-    `True` es de quien llama.
+    (`ValueError`). Sólo es el predicado: qué hacer con un `True` es de quien
+    llama.
 
-    Por qué: `K`/`L`/`M` cuentan porque la clase de caracteres de `CIF`
+    `K`/`L`/`M` cuentan porque la clase de caracteres de `CIF`
     (`[A-HJ-NP-SUVW]`, que incluye el tramo `J-N`) los acepta de buena fe como
-    CIF; sin ellos este predicado respondía `False` sobre una persona física
-    real que `extraer_nif` sí había extraído.
+    CIF; sin ellos el predicado daría `False` sobre una persona física real
+    que `extraer_nif` sí extrajo.
     """
     nif = _normalizado_no_vacio(nif)
     return bool(DNI.match(nif) or NIE.match(nif) or K.match(nif) or L.match(nif) or M.match(nif))

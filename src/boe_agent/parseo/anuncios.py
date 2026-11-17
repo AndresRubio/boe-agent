@@ -1,7 +1,6 @@
 """El parser de anuncios de contratación del BOE: XML dentro, contratos fuera.
 
-Capa `parseo/`. Puro: no abre sockets, no toca la base de datos, no lee
-ficheros; recibe el texto que `l0_documentos` almacenó.
+Recibe el texto que `l0_documentos` almacenó, no abre nada.
 
 Invariantes:
 - Devuelve contratos o una cuarentena, nunca las dos cosas y nunca ninguna
@@ -12,11 +11,11 @@ Invariantes:
 - La profundidad de la clave decide si hay lotes: `12.1)` (dos segmentos) es
   índice de campo, sin lote; `12.1.1)` (tres) trae el lote en el segmento
   del medio.
-- El importe es el del contrato de cada adjudicatario (S9c): el grupo del
+- El importe es el del contrato de cada adjudicatario: el grupo del
   adjudicatario y el del valor se casan por los segmentos entre la raíz y el
   campo (`L.C` en `12.L.C.f` y `13.L.C.f`), nunca por el orden ni por el
   texto «Contrato NN». Un lote con sólo valor de lote se lo da a cada uno.
-- Sin lotes, las entradas de un mismo contrato comparten lote (S9d): si las
+- Sin lotes, las entradas de un mismo contrato comparten lote: si las
   cabeceras de segundo nivel del bloque de adjudicatarios son `Contrato
   <id>` (no `Lote`), las que nombran el mismo `<id>` llevan como lote el `N`
   más bajo de las que lo nombran; un `<id>` vacío no agrupa. Sólo cambia el
@@ -25,20 +24,21 @@ Invariantes:
   decisión 16, `docs/superpowers/specs/storage/00-decisions.md`. `L0`
   conserva los bytes exactos, así que nada de esto se pierde de verdad.
 - El procedimiento de adjudicación y el tipo de contrato salen del bloque
-  `<analisis>` (S6b), hermano de `<metadatos>` bajo `<documento>`, código y
-  texto tal y como se publican, sin mapear. Un `codigo=""` es `None`. No
-  son datos de la puja: describen cómo contrató el comprador (decisión 16,
-  nota del 2026-09-25).
-- El CPV sale de `<analisis>/<materias_cpv>` (A2): el texto tal cual y el
-  código de cada línea (`NNNNNNNN etiqueta`), en su orden y con repetidos.
-  Si una línea no vacía no empieza por ocho cifras y un espacio, los códigos
-  son `None` y el texto se conserva: una lista a medias no pasa nunca por la
+  `<analisis>`, hermano de `<metadatos>` bajo `<documento>`, código y texto
+  tal y como se publican, sin mapear. Un `codigo=""` es `None`. No son datos
+  de la puja: describen cómo contrató el comprador (decisión 16, sección
+  «widened 2026-09-25» de `storage/00-decisions.md`).
+- El CPV sale de `<analisis>/<materias_cpv>`: el texto tal cual y el código
+  de cada línea (`NNNNNNNN etiqueta`), en su orden y con repetidos. Si una
+  línea no vacía no empieza por ocho cifras y un espacio, los códigos son
+  `None` y el texto se conserva: una lista a medias no pasa nunca por la
   entera. Sin elemento, o vacío, los dos son `None`.
-- `es_pyme` (A3) es `True` cuando el grupo de ESE adjudicatario, en el
-  bloque `Adjudicatarios`, trae el par sin etiqueta «El adjudicatario es una
+- `es_pyme` es `True` cuando el grupo de ese adjudicatario, en el bloque
+  `Adjudicatarios`, trae el par sin etiqueta «El adjudicatario es una
   PYME.»; `None` en otro caso, que quiere decir «el anuncio no lo dice».
-  **Nunca `False`**: la fuente no publica un no, y leer la ausencia como no
-  afirmaría lo que no se publicó (decisión del dueño, 2026-10-16).
+  Nunca `False`: la fuente no publica un no, y leer la ausencia como no
+  afirmaría lo que no se publicó (decisión 16, sección «widened 2026-10-16»
+  de `storage/00-decisions.md`).
 
 Spec: `docs/superpowers/specs/storage/00-decisions.md`.
 """
@@ -55,34 +55,24 @@ from boe_agent.dominio.errores import ErrorIngesta
 
 #: Versiona lo que produce este módulo a partir de bytes idénticos: sube
 #: cuando cambia el cálculo de `fila_hash`, para que una fila reprocesada
-#: con el mismo contenido no se lea como "modificada" sin motivo. `/4` (S6b,
-#: 2026-09-25): el procedimiento y el tipo de contrato entran en la tupla.
-#: `/5` (S9c, 2026-10-01): el importe es el del contrato de cada
-#: adjudicatario, no el último del lote; los mismos bytes dan otro importe
-#: en un lote con contratos de valor distinto, y un anuncio con un contrato
-#: sin valor pasa a cuarentena. `/6` (S9d, 2026-10-01): sin lotes, los
-#: adjudicatarios de un mismo contrato comparten como lote el `N` más bajo de
-#: sus entradas (un id vacío no agrupa); los mismos bytes de
-#: `BOE-B-2025-385` dan otro lote al segundo. `/7` (A2+A3, 2026-10-16): el
-#: CPV de `<materias_cpv>` (códigos y texto) y `es_pyme` entran en la tupla;
-#: los mismos bytes dan otro `fila_hash` a cada fila.
+#: con el mismo contenido no se lea como "modificada" sin motivo.
 PARSER_VERSION = "anuncios_l1/7"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
 
-#: Dónde se lee la modalidad: el texto del primer `<modalidad …>` hasta el `<`
-#: siguiente, que `parsear` compara con `MODALIDAD_ADJUDICA` tras quitarle los
-#: blancos. Constante y no un literal dentro de `parsear` porque `v_cobertura`
-#: (`0032`, `formalizaciones de L0 sin contrato ni cuarentena`) repite la misma
-#: prueba en SQL, y `tests/db/test_cobertura_texto.py` ata las dos copias.
+#: El texto del primer `<modalidad …>` hasta el `<` siguiente, que `parsear`
+#: compara con `MODALIDAD_ADJUDICA` tras quitarle los blancos. `v_cobertura`
+#: (`0032`, `formalizaciones de L0 sin contrato ni cuarentena`) repite la
+#: misma prueba en SQL, y `tests/db/test_cobertura_texto.py` ata las dos
+#: copias.
 PATRON_MODALIDAD = r"<modalidad[^>]*>([^<]*)<"
 
 #: Las etiquetas de bloque en las que se ancla. Nunca un número.
 ETIQUETA_ADJUDICATARIOS = "Adjudicatarios"
 ETIQUETA_VALORES = "Valor de las ofertas"
 
-#: El campo del bloque de valores que **sí** es un importe de contrato.
+#: El campo del bloque de valores que sí es un importe de contrato.
 CAMPO_IMPORTE = "seleccionada"
 
 #: El comprador: la etiqueta de su bloque y los dos campos suyos que se
@@ -93,22 +83,21 @@ ETIQUETA_PODER_ADJUDICADOR = "Poder adjudicador"
 CAMPO_NOMBRE = "Nombre"
 CAMPO_NUTS = "NUTS"
 
-#: Los dos elementos de `<analisis>` que se guardan (S6b), como rutas del
-#: árbol XML. Se leen del árbol y no con una expresión regular: están en
-#: `<analisis>`, hermano de `<metadatos>` y fuera del texto libre, y
-#: `parsear` ya construye el árbol para validar el documento. La ruta
-#: empieza en `analisis/` a propósito: un `<tipo>` o un `<procedimiento>`
-#: en otro sitio no es éste.
+#: Los dos elementos de `<analisis>` que se guardan, como rutas del árbol
+#: XML. Se leen del árbol y no con una expresión regular: están fuera del
+#: texto libre y `parsear` ya construye el árbol. La ruta empieza en
+#: `analisis/` a propósito: un `<tipo>` o un `<procedimiento>` en otro sitio
+#: no es éste.
 ELEMENTO_PROCEDIMIENTO = "analisis/procedimiento"
 ELEMENTO_TIPO = "analisis/tipo"
 
-#: El CPV (A2, diseño A2+A3 DA2-1): el único que publican todas las
-#: formalizaciones (1.238 de 1.238 en enero y febrero de 2025, diseño §2), en
-#: el mismo `<analisis>` y por el mismo motivo leído del árbol. Los códigos de
-#: ocho cifras del texto libre (bloque «Códigos CPV», 90,6%) no se leen: A2b.
+#: El CPV: el único que publican todas las formalizaciones (1.238 de 1.238 en
+#: enero y febrero de 2025; diseño 2026-10-16-unidad-a2-a3-cpv-pyme §2), en el mismo `<analisis>` y leído del árbol por el
+#: mismo motivo. Los códigos de ocho cifras del texto libre (bloque «Códigos
+#: CPV», 90,6%) no se leen.
 ELEMENTO_CPV = "analisis/materias_cpv"
 
-#: La frase con la que el BOE marca a un adjudicatario PYME (A3), sin el punto
+#: La frase con la que el BOE marca a un adjudicatario PYME, sin el punto
 #: final que la fuente escribe en cada `<dd>`. Va en un par sin etiqueta del
 #: grupo del adjudicatario: `<dt>12.1.13) </dt><dd>El adjudicatario es una
 #: PYME.</dd>`, o `5.13)` en la plantilla B.
@@ -119,9 +108,9 @@ class NoEsUnaFormalizacion(ErrorIngesta):
     """El documento no adjudica nada, y eso es legítimo (una licitación
     convoca, no adjudica).
 
-    Por qué: un documento que legítimamente no trae lo que buscamos no puede
-    llegar por la misma puerta que uno que no entendemos, así que es una
-    señal propia y no una cuarentena ni una lista vacía.
+    Es una señal propia, ni cuarentena ni lista vacía: un documento que
+    legítimamente no trae lo que buscamos no puede entrar por la misma puerta
+    que uno que no entendemos.
     """
 
 
@@ -137,12 +126,12 @@ class ContratoEnCuarentena(NamedTuple):
 class Contrato(NamedTuple):
     """Una adjudicación: un lote de un anuncio, para un adjudicatario.
 
-    Por qué: sin las ofertas de mayor/menor coste ni el recuento de ofertas
-    (ver docstring del módulo). El campo es `importe_adjudicacion`, no
-    `importe`, para que nadie lo sume con el `importe` de `concesion` (una
-    subvención, otro concepto). El procedimiento y el tipo de contrato (S6b)
-    y el CPV (A2) son del anuncio y se repiten en cada lote; `es_pyme` (A3)
-    es del adjudicatario, y sólo `True` o `None`.
+    Sin las ofertas de mayor/menor coste ni el recuento de ofertas (ver el
+    docstring del módulo). El campo es `importe_adjudicacion`, no `importe`,
+    para que nadie lo sume con el `importe` de `concesion` (una subvención,
+    otro concepto). El procedimiento, el tipo de contrato y el CPV son del
+    anuncio y se repiten en cada lote; `es_pyme` es del adjudicatario, y sólo
+    `True` o `None`.
     """
 
     documento_id: str
@@ -173,18 +162,17 @@ _IMPORTE = re.compile(r"([\d.]*\d,\d{2})\s*euros")
 _LINEA_CPV = re.compile(r"([0-9]{8}) ")
 _DEPARTAMENTO = re.compile(r'<departamento\s+codigo="([^"]*)"\s*>([^<]*)</departamento>')
 #: Una cabecera de segundo nivel de un bloque (`12.1) Contrato esDONES/1:`,
-#: `12.1) Lote 1:`): raíz, `N`, qué es `N` y el resto del rótulo. Es un
-#: encabezado y no un par: su `<dd>` lleva un `<dl>` dentro, así que `_PAR`
-#: no la ve.
+#: `12.1) Lote 1:`): raíz, `N`, qué es `N` y el resto del rótulo. Su `<dd>`
+#: lleva un `<dl>` dentro, así que `_PAR` no la ve.
 _CABECERA = re.compile(r"<dt>\s*(\d+)\.(\d+)\)\s*(Contrato|Lote)\b([^<]*)</dt>")
 
 
 def _bloque(texto: str, etiqueta: str) -> tuple[str, str] | None:
     """`(raíz, contenido)` del `<dd>` que sigue al `<dt>` de esa etiqueta.
 
-    Se cuenta la profundidad en vez de usar un `.*?`: el bloque contiene
-    `<dd>` anidados y un no-voraz cerraría en el primero de dentro, justo
-    antes de los datos.
+    Se cuenta la profundidad y no se usa un `.*?`: el bloque contiene `<dd>`
+    anidados y un no-voraz cerraría en el primero de dentro, justo antes de
+    los datos.
     """
     m = re.search(rf"<dt>\s*(\d+)\.\s*{re.escape(etiqueta)}[^<]*</dt>\s*<dd>", texto)
     if m is None:
@@ -208,10 +196,9 @@ def _poder_adjudicador(
     `<dd>` no entra en el valor; el espacio final de un nombre sí, porque
     `organo_raw` es lo que se publicó.
 
-    Por qué: el bloque se busca por su etiqueta y no por su raíz numérica,
-    como el de adjudicatarios, porque la raíz varía entre plantillas. El
-    departamento se lee de los metadatos porque es el único sitio donde
-    está: el bloque del texto no lo trae.
+    El bloque se busca por su etiqueta y no por su raíz numérica, como el de
+    adjudicatarios, porque la raíz varía entre plantillas. El departamento se
+    lee de los metadatos: el bloque del texto no lo trae.
     """
     nif = nombre = nuts = None
     bloque = _bloque(texto, ETIQUETA_PODER_ADJUDICADOR)
@@ -240,9 +227,9 @@ def _codigo_y_texto(raiz: ET.Element, ruta: str) -> tuple[str | None, str | None
     código se recorta de espacios; el texto no, porque `*_raw` es lo que se
     publicó.
 
-    Por qué no se mapea el código a una lista cerrada: un día, dos códigos
-    y el vacío no enseñan el vocabulario (decisión 4 del dueño, diseño S6b
-    §6)."""
+    El código no se mapea a una lista cerrada: un día, dos códigos y el
+    vacío no enseñan el vocabulario (diseño
+    2026-09-25-unidad-s6b-procedimiento-propuesta §6)."""
     elemento = raiz.find(ruta)
     if elemento is None:
         return None, None
@@ -253,18 +240,17 @@ def _codigo_y_texto(raiz: ET.Element, ruta: str) -> tuple[str | None, str | None
 def _cpv(raiz: ET.Element) -> tuple[tuple[str, ...] | None, str | None]:
     """`(codigos, texto)` del `<materias_cpv>` de `<analisis>`.
 
-    El texto es el del elemento tal cual (`*_raw`), `None` si falta o está
+    El texto es el del elemento tal cual (`*_raw`), `None` si falta, está
     vacío o sólo trae blancos. Es el texto entero, hijos incluidos
-    (`itertext`), no sólo el de antes del primer hijo: medido, ninguno trae
-    hijos, pero `.text` cortaría ahí la lista. Los códigos son las ocho
-    cifras del principio de cada línea no vacía, en el orden publicado y con
-    los repetidos. Si una línea no vacía
-    no empieza por ocho cifras y un espacio, o no hay ninguna línea con algo,
-    los códigos son `None` y el texto se queda: nunca una tupla vacía, que
-    `0034` rechaza, ni una lista a medias que se lea como la entera.
+    (`itertext`): medido, ninguno trae hijos, pero `.text` cortaría ahí la
+    lista. Los códigos son las ocho cifras del principio de cada línea no
+    vacía, en el orden publicado y con los repetidos. Si una línea no vacía no
+    empieza por ocho cifras y un espacio, o no hay ninguna línea con algo, los
+    códigos son `None` y el texto se queda: nunca una tupla vacía, que `0034`
+    rechaza, ni una lista a medias que se lea como la entera.
 
-    Por qué no se mira qué códigos existen: dos meses de anuncios no enseñan
-    el vocabulario, el mismo motivo que el de `_codigo_y_texto`."""
+    No se mira qué códigos existen: dos meses de anuncios no enseñan el
+    vocabulario, como en `_codigo_y_texto`."""
     elemento = raiz.find(ELEMENTO_CPV)
     texto = "".join(elemento.itertext()) if elemento is not None else None
     if not texto or not texto.strip():
@@ -293,18 +279,19 @@ def _lote_de_cada_contrato(raiz: str, bloque: str) -> dict[str, str]:
     alguna cabecera de segundo nivel es `Lote` o si no hay ninguna: entonces
     el lote es el de la clave (`_lote_de`).
 
-    Por qué el identificador y no el importe: dos contratos distintos pueden
-    imprimir la misma cifra, y el identificador es lo que el BOE usa para
-    decir «este contrato» (`BOE-B-2025-385`: dos adjudicatarios de
+    Se agrupa por identificador y no por importe: dos contratos distintos
+    pueden imprimir la misma cifra, y el identificador es lo que el BOE usa
+    para decir «este contrato» (`BOE-B-2025-385`: dos adjudicatarios de
     `esDONES/2024/0001`, que con un lote por entrada se contaban dos veces).
-    Por qué el más bajo: ya es el lote de la fila del primer adjudicatario,
-    así que sólo se mueven los demás, y no depende del orden del texto.
-    Por qué sólo con cabeceras `Contrato`: con `Lote` hay lotes de verdad y
-    el segmento de la clave es el lote; medido, ningún anuncio mezcla las dos
-    (diseño S9d §1). Por qué un `<id>` vacío no agrupa: no dice qué contrato
-    es, y fundir dos entradas sin él en un lote contaría su dinero una vez
-    sin que el BOE lo diga. Enero y febrero de 2025 no traen ninguno, pero
-    eso es una medida y no una garantía.
+    Se toma el `N` más bajo porque ya es el lote de la fila del primer
+    adjudicatario: sólo se mueven los demás, y no depende del orden del texto.
+    Sólo con cabeceras `Contrato`: con `Lote` hay lotes de verdad y el
+    segmento de la clave es el lote; medido, ningún anuncio mezcla las dos
+    (diseño 2026-10-01-unidad-s9d-contrato-compartido §1).
+    Un `<id>` vacío no agrupa: no dice qué contrato es, y fundir dos entradas
+    sin él en un lote contaría su dinero una vez sin que el BOE lo diga.
+    Enero y febrero de 2025 no traen ninguno, pero eso es una medida y no una
+    garantía.
     """
     cabeceras = [
         (m.group(2), m.group(3), m.group(4).strip().removesuffix(":").strip())
@@ -330,8 +317,8 @@ def _segmentos(grupo: str) -> str:
     """Lo que hay entre la raíz y el campo: `12.1.2` -> `"1.2"`,
     `12.1` -> `"1"`, `12` -> `""`.
 
-    Por qué sin la raíz: es lo que dice de qué lote y de qué contrato es un
-    campo, y es lo único que el bloque de adjudicatarios y el de valores
+    Sin la raíz: los segmentos dicen de qué lote y de qué contrato es un
+    campo, y son lo único que el bloque de adjudicatarios y el de valores
     comparten. La raíz es otra en cada bloque (12 y 13) y cambia entre
     plantillas (`5` en la plantilla B), así que compararla no casaría nunca.
     """
@@ -347,18 +334,18 @@ def _importe_del_contrato(
     Primero el valor de su propio grupo (`L.C` con `L.C`, `L` con `L`, `""`
     con `""`). Si no lo hay y el adjudicatario está dentro de un contrato
     (`L.C`), el valor de su lote (`L`, el primer segmento de los suyos),
-    **sólo** si ese lote no trae ningún valor por contrato.
+    sólo si ese lote no trae ningún valor por contrato.
 
-    Por qué el lote sale de los segmentos y no del `lote` del contrato: S9d
-    agrupa en un lote las entradas de un mismo contrato sin lotes, y con
-    claves más hondas (`12.N.1.f`) el lote agrupado llevaría a cada
-    adjudicatario al valor de la primera entrada en vez de al suyo.
+    El lote sale de los segmentos y no del `lote` del contrato:
+    `_lote_de_cada_contrato` agrupa en un lote las entradas de un mismo
+    contrato sin lotes, y con claves más hondas (`12.N.1.f`) el lote agrupado
+    llevaría a cada adjudicatario al valor de la primera entrada en vez de al
+    suyo.
 
-    Por qué no se cae al del lote cuando hay valores por contrato: si el BOE
-    publica un valor por contrato y el de éste falta, darle el de otro
-    contrato o el del lote es inventarle un importe. Por qué sí cuando no los
-    hay: un lote con un valor para todos sus contratos es lo que el parser
-    hacía antes de S9c y lo que la fuente dice.
+    No se cae al del lote cuando hay valores por contrato: si el BOE publica
+    un valor por contrato y el de éste falta, darle el de otro contrato o el
+    del lote es inventarle un importe. Sí se cae cuando no los hay: un lote
+    con un valor para todos sus contratos es lo que la fuente dice.
     """
     if segmentos in importes:
         return importes[segmentos], segmentos
@@ -385,8 +372,8 @@ def _importe(valor: str) -> Decimal | None:
 def _fila_hash(campos: tuple) -> str:
     """sha256 de lo normalizado, para detectar un cambio de parser.
 
-    Misma pareja que en `concesion`: `content_hash` sobre el crudo (lo tiene
-    L0) y `fila_hash` sobre lo que este módulo produce.
+    Como en `concesion`: `content_hash` es del crudo (lo tiene L0) y
+    `fila_hash`, de lo que produce este módulo.
     """
     crudo = "\x1f".join("" if c is None else str(c) for c in campos)
     return hashlib.sha256(crudo.encode("utf-8")).hexdigest()
@@ -395,10 +382,9 @@ def _fila_hash(campos: tuple) -> str:
 def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarentena:
     """Los contratos de un anuncio, uno por adjudicatario y lote.
 
-    Levanta `NoEsUnaFormalizacion` si el documento no adjudica. Devuelve
+    Lanza `NoEsUnaFormalizacion` si el documento no adjudica. Devuelve
     `ContratoEnCuarentena` si adjudica y no se entiende. La lista que devuelve
-    **nunca está vacía**: el cuarto invariante dice que un resultado vacío es
-    un estado de error y no un dato.
+    nunca está vacía: un resultado vacío es un estado de error y no un dato.
     """
     try:
         raiz = ET.fromstring(texto)
@@ -422,13 +408,12 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
             None,
         )
     raiz_adj, bloque_adj = adjudicatarios
-    # Sin lotes, las entradas de un mismo contrato van a un lote (S9d).
     lote_del_contrato = _lote_de_cada_contrato(raiz_adj, bloque_adj)
 
     # Nombre, NIF y la frase PYME viven en el mismo grupo de clave, así que se
     # indexan por su prefijo y no por su posición: la frase cae en la fila de
-    # su adjudicatario y en ninguna otra (A3). El prefijo es también lo que
-    # casa al adjudicatario con el valor de su contrato (`_segmentos`).
+    # su adjudicatario y en ninguna otra. El prefijo es también lo que casa al
+    # adjudicatario con el valor de su contrato (`_segmentos`).
     nombres: dict[str, tuple[str | None, str, str | None, bool | None]] = {}
     for par in _PAR.finditer(bloque_adj):
         clave, etiqueta, valor = par.group(1), par.group(2).strip(), par.group(3).strip()
@@ -461,8 +446,8 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
             f"adjudica y no trae un bloque {ETIQUETA_VALORES!r}",
             {"adjudicatarios": len(nombres)},
         )
-    # Por grupo y no por lote (S9c): un lote de acuerdo marco trae un valor
-    # por contrato, y por lote sólo quedaría el último.
+    # Por grupo y no por lote: un lote de acuerdo marco trae un valor por
+    # contrato, y por lote sólo quedaría el último.
     importes: dict[str, Decimal] = {}
     for par in _PAR.finditer(valores[1]):
         if CAMPO_IMPORTE not in par.group(2).lower():
@@ -483,7 +468,7 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
         for grupo in nombres
     }
     # Los valores que no casan con ningún adjudicatario: se cuentan para el
-    # `parcial` de la cuarentena (diseño S9c §2.2).
+    # `parcial` de la cuarentena (diseño 2026-10-01-unidad-s9c-varios-adjudicatarios §2.2).
     sin_adjudicatario = len(set(importes) - {usado for _, usado in asignados.values()})
 
     contratos = []

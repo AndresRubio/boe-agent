@@ -1,10 +1,10 @@
 """Qué libros leyó la consulta de una respuesta (diseño de la demo §5.1, 7).
 
-Capa `pregunta/`, pura. Tres capas, en orden: una columna `libro` en el
-resultado; si no, las relaciones nombradas en el texto; si no, las tablas
-base del plan. El plan solo se equivoca en los dos sentidos: `v_cobertura`
-lee tablas de los dos libros aunque se filtre por uno, y una función en la
-lista del SELECT no aparece en él (medido en 5433, 2026-10-02).
+Tres capas, en orden: una columna `libro` en el resultado; si no, las
+relaciones nombradas en el texto; si no, las tablas base del plan. El plan
+solo se equivoca en los dos sentidos: `v_cobertura` lee tablas de los dos
+libros aunque se filtre por uno, y una función en la lista del SELECT no
+aparece en él (medido en 5433, 2026-10-02).
 
 `LIBRO_DE` se escribe aquí y no se importa de `comandos.metricas` porque
 `pregunta/` no importa `comandos/`; un test exige que coincidan, con una sola
@@ -27,7 +27,7 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     "v_metrica_composicion": _C | _K,
     "v_metrica_fin_de_mes": _C,
     "v_metrica_concentracion_organo": _K,
-    # A5 (`0035`): las lee sólo la página `/metricas`, no el chat; van aquí
+    # De `0035`: las lee sólo la página `/metricas`, no el chat; van aquí
     # porque el test pide `LIBRO_DE` igual a `comandos.metricas.LIBROS`.
     "v_metrica_concentracion_organo_top3": _K,
     "v_metrica_dependencia_adjudicatario": _K,
@@ -36,14 +36,14 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     # las filas (97 en 5433): `libros_leidos` la trata aparte, sin mirar la columna.
     "v_metrica_solapamiento": _C | _K,
     "v_metrica_procedimiento": _K,
-    # A2b+A3b (`0039`): como las de A5, sólo de `/metricas`.
+    # De `0039`: como las de `0035`, sólo de `/metricas`.
     "v_metrica_cpv": _K,
     "v_metrica_pyme": _K,
     "v_metrica_ruta": _C,
     # Las demás vistas.
     "v_adjudicacion": _K,
-    # B10: el chat lee aquí el día de un anuncio; `l0_documentos`, debajo, sigue más
-    # abajo porque el plan de esta vista la nombra.
+    # El chat lee aquí el día de un anuncio; `l0_documentos` sigue más abajo
+    # porque el plan de esta vista la nombra.
     "v_anuncio_publicado": _K,
     "v_concesion_rollup": _C,
     "v_retraso_publicacion": _C,
@@ -144,9 +144,9 @@ def libros_leidos(columnas, filas, sql: str,
     no dicen nada. Si el texto nombra `v_metrica_solapamiento`, los dos libros
     sin más.
 
-    Por qué: esa vista lee los dos libros pero su columna `libro` dice
-    `contratos` en todas las filas; fiarse de la columna daría dinero de
-    concesiones sin su cobertura ni el aviso de los dos libros."""
+    Esa vista lee los dos libros pero su columna `libro` dice `contratos` en
+    todas las filas; fiarse de la columna daría dinero de concesiones sin su
+    cobertura ni el aviso de los dos libros."""
     if "v_metrica_solapamiento" in _nombres(sql.lower()):
         return _C | _K
     return por_columna(columnas, filas) or por_nombres(sql) or por_plan(

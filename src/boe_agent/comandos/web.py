@@ -4,23 +4,26 @@ Lee del entorno `BOE_DEMO_DSN_PAGINAS`, `BOE_DEMO_DSN_CHAT`, `BOE_DEMO_MODELO`
 y, si no es `http://localhost:11434`, `BOE_DEMO_MODELO_URL`. Sirve en
 `--host` (por defecto `127.0.0.1`) y el puerto 8000.
 
-Capa `comandos/`: es lo único que importa `web/`. **No aplica ninguna
-migración y no escribe nada**: lee la copia de la demo con sus dos roles.
+Es lo único que importa `web/`. No aplica ninguna migración y no escribe nada:
+lee la copia de la demo con sus dos roles.
 
 Invariantes:
-- Antes de servir: lee del catálogo el esquema del chat y, con `web.app.leer_cargado`,
-  lo que la web recarga si la copia cambia (T2c): el sello de la copia, con el rol de las
-  páginas el periodo de los datos (B8: el bloque con que acaba cada tarjeta del chat) y de
-  la copia las listas cerradas que la revisión del SQL comprueba; carga los ejemplos y
-  calienta el modelo con el prompt fijo. Después de servir, el periodo, las listas y los
-  NIF de `organo` pueden cambiar (`web.recarga`); el texto del esquema no (cambia con una
-  migración, y el modelo horneado ha de casar con él: hace falta reiniciar). Si el prompt
-  no cabe en `NUM_CTX` con `MARGEN` de holgura, sale con 2 sin servir nada: Ollama lo
-  truncaría en silencio por el principio, que es el esquema.
-- Antes de calentar lee lo que el modelo trae horneado (`/api/show`, DW-19):
-  si trae el mismo prompt que la app enviaría, el traductor envía sólo la
-  pregunta (`omitir`); si trae otro, sale con 2 sin servir: un modelo
-  desfasado se vuelve a hornear, no se sirve.
+- Antes de servir lee del catálogo el esquema del chat y, con
+  `web.app.leer_cargado`, lo que la web recarga si la copia cambia: el sello de
+  la copia y el periodo de los datos (el bloque con que acaba cada tarjeta del
+  chat), con el rol de las páginas, y las listas cerradas que la revisión del
+  SQL comprueba, con el del chat. Carga los ejemplos y calienta el modelo con
+  el prompt fijo.
+- Después de servir, el periodo, las listas y los NIF de `organo` pueden
+  cambiar (`web.recarga`). El texto del esquema no: cambia con una migración, y
+  el modelo horneado ha de casar con él, así que hace falta reiniciar.
+- Si el prompt no cabe en `NUM_CTX` con `MARGEN` de holgura, sale con 2 sin
+  servir nada: Ollama lo truncaría en silencio por el principio, que es el
+  esquema.
+- Antes de calentar lee lo que el modelo trae horneado (`/api/show`): si trae
+  el mismo prompt que la app enviaría, el traductor envía sólo la pregunta
+  (`omitir`); si trae otro, sale con 2 sin servir. Un modelo desfasado se vuelve
+  a hornear y no se sirve.
 - Sale con 2, nombrándolo, si falta una variable, la copia no responde o no
   tiene el esquema, el modelo no responde o trae otro prompt.
 
@@ -28,8 +31,8 @@ La caché de prefijos de Ollama no engaña al control del contexto: en 0.35.1
 `prompt_eval_count` cuenta el prompt entero aunque lo reutilice; sólo baja
 `prompt_eval_duration` (medido el 2026-10-06, diseño §5.4).
 
-El traductor es siempre `TraductorOllama`: DW-7 deja Bedrock y la API de
-Anthropic para una clase y una variable futuras, que hoy no existen.
+El traductor es siempre `TraductorOllama`: Bedrock y la API de Anthropic quedan
+para una clase y una variable futuras, que hoy no existen.
 
 Spec: `docs/superpowers/specs/2026-10-01-demo-web-design.md` §2, §5.4.
 """
@@ -70,8 +73,8 @@ def calentar(traductor, esquema_texto: str, ejemplos, *, num_ctx: int = NUM_CTX,
     fichas ocupó el prompt. Lanza `ModeloNoResponde`, o `ValueError` si no
     cabe en `num_ctx` con `MARGEN` de holgura o si Ollama no lo dijo.
 
-    Por qué vale una salida que no es el JSON pedido: lo que se mide es el
-    prompt, no la respuesta; `SalidaNoValida` trae las mismas fichas."""
+    Vale una salida que no es el JSON pedido: lo que se mide es el prompt, y
+    `SalidaNoValida` trae las mismas fichas."""
     mensajes = instrucciones.mensajes(esquema_texto, ejemplos, PREGUNTA_DE_CALENTAMIENTO)
     try:
         fichas = traductor.traducir(mensajes, timeout=timeout).tokens_prompt
@@ -93,11 +96,11 @@ def omitir_del_modelo(url: str, modelo: str, esquema_texto: str, ejemplos) -> in
 
 
 def limites_del_entorno(entorno) -> dict:
-    """Los límites del chat (G1): `coste_maximo` (`BOE_DEMO_COSTE_MAXIMO`, 0 apaga
+    """Los límites del chat: `coste_maximo` (`BOE_DEMO_COSTE_MAXIMO`, 0 apaga
     la puerta), `por_minuto` y `por_dia` (`BOE_DEMO_PREGUNTAS_POR_MINUTO`,
     `BOE_DEMO_PREGUNTAS_POR_DIA`, enteros de 1 en adelante) y `cabecera_ip`
     (`BOE_DEMO_CABECERA_IP`, vacía: la dirección de la conexión). Lanza
-    `ValueError` nombrando la variable mal escrita. Pura."""
+    `ValueError` nombrando la variable mal escrita."""
     def entero(variable: str, por_defecto: int) -> int:
         crudo = entorno.get(variable)
         if crudo is None or crudo == "":
@@ -163,7 +166,7 @@ def _main(argv: list[str] | None = None, *,
     try:
         esquema_texto = esquema.texto_del_esquema(conn_chat)
         # Lo recargable, en la misma secuencia que luego usa cada recarga (el sello antes que
-        # el periodo y las listas, con el chat para las listas cerradas, D4): el texto del
+        # el periodo y las listas, con el chat para las listas cerradas): el texto del
         # esquema se lee una vez, y esto puede cambiar con la copia.
         cargado, listas_s = web_app.leer_cargado(conn_paginas, conn_chat, reloj=reloj)
     except EsquemaIncompleto as exc:
@@ -199,9 +202,9 @@ def _main(argv: list[str] | None = None, *,
     print(f"modelo {traductor.nombre} listo: el prompt fijo ocupa {fichas} de {NUM_CTX} fichas;"
           f" huella {instrucciones.huella(esquema_texto, ejemplos)}"
           + (" · prompt en el modelo" if omitir else ""), flush=True)
-    # `web.listo` (diseño 2026-10-20-registro): con qué arrancó esta demo y cuánto tardó, para
-    # que un panel sepa qué modelo y qué huella había detrás de cada pregunta. Del periodo, sólo
-    # cuántas líneas tiene: salen de `v_cobertura`, y un evento no lleva filas de la base.
+    # `web.listo`: con qué arrancó esta demo y cuánto tardó, para que un panel sepa qué modelo
+    # y qué huella había detrás de cada pregunta. Del periodo, sólo cuántas líneas tiene: salen
+    # de `v_cobertura`, y un evento no lleva filas de la base.
     log.info("web.listo", extra={"campos": {
         "modelo": traductor.nombre, "huella": instrucciones.huella(esquema_texto, ejemplos),
         "fichas": fichas, "num_ctx": NUM_CTX, "prompt_en_el_modelo": bool(omitir),
@@ -216,8 +219,8 @@ def _main(argv: list[str] | None = None, *,
         coste_maximo=limites["coste_maximo"],
         cupo=cupo.Cupo(por_minuto=limites["por_minuto"], por_dia=limites["por_dia"]),
         cabecera_ip=limites["cabecera_ip"], cargado=cargado))
-    # Sin el registro de accesos de uvicorn (G1 §2.6): imprime la URL entera, con la
-    # pregunta tecleada; la app imprime su propia línea, tapada.
+    # Sin el registro de accesos de uvicorn: imprime la URL entera, con la pregunta
+    # tecleada; la app imprime su propia línea, tapada.
     uvicorn.run(app, host=argumentos.host, port=PUERTO, access_log=False)
 
 

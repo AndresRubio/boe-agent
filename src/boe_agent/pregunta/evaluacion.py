@@ -1,19 +1,20 @@
 """Puntuar un modelo en las preguntas de la demo (diseño de la demo §6).
 
-Capa `pregunta/`. Las preguntas, la normalización de SQL con la que se
-comprueba que ninguna pregunta repite la plantilla de un ejemplo del prompt
-(lo que se puntúa no se le enseñó al puntuado: la regla de P5) y la
-comparación del resultado de una respuesta con el de la referencia (§6).
+Las preguntas, la normalización de SQL con la que se comprueba que ninguna
+pregunta repite la plantilla de un ejemplo del prompt (lo que se puntúa no se
+le enseñó al puntuado) y la comparación del resultado de una respuesta con el
+de la referencia (§6).
 
 Cada pregunta puede llevar además una consulta prohibida (`sql_prohibida`):
 una columna de la respuesta igual a una columna suya la hace fallar. Es el
 modo de decir que sumar dos libros que nunca se suman no es una respuesta
-aunque dé también las dos cifras (chat C1 a C8, C1).
+aunque dé también las dos cifras.
 
 Una respuesta con filas cuyo SQL apila los dos libros con `UNION`
 (`revision.junta_libros`) lleva `libros_en_una_columna`. La marca sólo informa:
 el acierto no cambia, porque la regla de texto también marca un `UNION` que no
-mezcla nada (p10, 2026-10-25, que la suma prohibida no vio).
+mezcla nada (p10 en `2026-10-13-demo-aws/medicion-desarrollo-2026-10-25.txt`,
+que la suma prohibida no vio).
 """
 
 import csv
@@ -35,12 +36,12 @@ _NOMBRE = "preguntas_demo.csv"
 _COLUMNAS = ["id", "tramo", "pregunta", "sql_referencia", "orden", "decimales", "notas",
              "sql_prohibida"]
 #: `inedito`: el tramo escrito aparte, antes de tocar el prompt, que se puntúa una vez.
-#: `inedito2`: el de la segunda ronda del prompt (C9), escrito igual, porque `inedito` ya
+#: `inedito2`: el de la segunda ronda del prompt, escrito igual, porque `inedito` ya
 #: se puntuó.
-#: `inedito3`: el de la medida ciega de C12, escrito por un agente que no vio el prompt, la
-#: revisión del SQL ni las preguntas de antes.
+#: `inedito3`: el de la medida ciega de la revisión del SQL, escrito por un agente que
+#: no vio el prompt, la revisión ni las preguntas de antes.
 #: `inedito4`: la segunda medida ciega, escrita igual y más grande (veinticinco preguntas),
-#: para medir qué contestan las páginas (C13) y juzgar otro modelo (C14).
+#: para medir qué contestan las páginas y juzgar otro modelo.
 TRAMOS = ("desarrollo", "reservado", "inedito", "inedito2", "inedito3", "inedito4")
 
 
@@ -89,8 +90,8 @@ def normalizar_sql(sql: str) -> str:
     que sigue a cada `as` cambiados por `?` y los espacios juntados: la
     plantilla, sin las constantes ni los alias.
 
-    Por qué los alias: renombrar uno no hace otra consulta, y sin esto bastaba
-    para que una pregunta evaluada pasara por distinta de un ejemplo."""
+    Los alias van fuera porque renombrar uno no hace otra consulta, y sin esto
+    bastaba para que una pregunta evaluada pasara por distinta de un ejemplo."""
     texto = _NUMERO.sub("?", _LITERAL.sub("?", sql.lower()))
     texto = _ALIAS.sub("as ?", texto)
     return " ".join(texto.split())
@@ -215,7 +216,7 @@ def puntuar(pregunta: Pregunta, respuesta: Respuesta,
 def linea_de_abstencion(puntuaciones) -> str:
     """Cuántas preguntas sin referencia se contestaron `sql: null` y cuántas con
     SQL, y cuántas con referencia se contestaron `sql: null`. Sólo describe: no
-    puntúa (chat C1 a C8, C6). Pura."""
+    puntúa. Pura."""
     sin = [p for p in puntuaciones if p.pregunta.sql_referencia is None]
     con = [p for p in puntuaciones if p.pregunta.sql_referencia is not None]
     sin_sql = sum(p.respuesta.resultado == "sin_sql" for p in sin)

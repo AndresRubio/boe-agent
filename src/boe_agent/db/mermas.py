@@ -1,15 +1,15 @@
 """Las dos tablas de la merma de un día de BDNS, de `0044`: `recorte_proyectado`,
 su ancla, y `merma_aceptada`, lo que una persona acepta.
 
-Capa `db/`. `recorte_proyectado` guarda el recorte de L0 que leyó cada proyección
-que llegó a confirmarse (su `total_elements` y el `fetched_at` de su página más
-nueva), y devuelve el más nuevo de una ventana. Con él el conductor de la
-proyección calcula cuántas lápidas consiente una merma confirmada: los registros
-menos que declara la fuente frente al día que L1 reflejaba (diseño B6 §2.2,
-DB6-11). `merma_aceptada` guarda, una fila por aceptación, lo que una persona que
-ha mirado la fuente da por bueno para un día que la regla automática no aplica
-(diseño B6 §2.3, DB6-12), y dice cuál de ellas sigue valiendo. Este módulo no
-compara nada de la proyección; la regla es de `comandos/proyeccion.py`.
+`recorte_proyectado` guarda el recorte de L0 que leyó cada proyección que llegó
+a confirmarse (su `total_elements` y el `fetched_at` de su página más nueva), y
+devuelve el más nuevo de una ventana. Con él el conductor de la proyección
+calcula cuántas lápidas consiente una merma confirmada: los registros menos que
+declara la fuente frente al día que L1 reflejaba. `merma_aceptada` guarda, una
+fila por aceptación, lo que una persona que ha mirado la fuente da por bueno
+para un día que la regla automática no aplica, y dice cuál de ellas sigue
+valiendo. Este módulo no compara nada de la proyección; la regla es de
+`comandos/proyeccion.py`.
 
 Invariantes:
 - Sólo inserta y lee: una fila por recorte distinto y una por aceptación, nunca
@@ -18,7 +18,7 @@ Invariantes:
   ventana (`aceptacion_vigente`): en cuanto un recorrido escribe otra, el recorte
   vuelve a hablar y la decisión de la persona no se aplica a lo que no vio. Un 0
   caduca también con una observación completa del libro con registros, posterior a
-  la aceptación: la sonda que coincide con L0 no escribe páginas (diseño B6 §2.3).
+  la aceptación: la sonda que coincide con L0 no escribe páginas.
 - Proyectar otra vez el mismo recorte no escribe nada: `anotar_recorte_proyectado`
   compara con la fila más nueva antes de insertar.
 - "Más nueva" es el `id` mayor: la proyección escribe bajo el cerrojo de corrida,
@@ -47,8 +47,8 @@ TABLA_ACEPTADA = "merma_aceptada"
 #: `recorte_proyectado` la escribe `anotar_recorte_proyectado` con lo que leyó
 #: `declaracion_vigente`, y la de `merma_aceptada` `aceptar_merma` con argumentos
 #: que el comando valida antes de conectar; nada de lo que dice la fuente llega
-#: sin pasar por L0. Una violación es un bug y sube cruda. `tests/db/test_mermas.py` ata el conjunto a `pg_constraint` y
-#: `pg_index`.
+#: sin pasar por L0. Una violación es un bug y sube cruda.
+#: `tests/db/test_mermas.py` ata el conjunto a `pg_constraint` y `pg_index`.
 RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
     {
         "recorte_proyectado_pkey",
@@ -116,10 +116,10 @@ def ultima_anotacion_en(
 
     Transacción: del llamante. No escribe nada.
 
-    Por qué aparte de `ultimo_recorte_proyectado`: es lo que dice si una
-    aceptación de una persona ya se usó. La proyección que la aplica anota su
-    recorte en la misma transacción, con el mismo `now()`, así que una anotación
-    igual de nueva que la aceptación o más la ha gastado (diseño B6 §2.3)."""
+    Va aparte de `ultimo_recorte_proyectado` porque dice si una aceptación de
+    una persona ya se usó. La proyección que la aplica anota su recorte en la
+    misma transacción, con el mismo `now()`, así que una anotación igual de
+    nueva que la aceptación o más la ha gastado."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -149,8 +149,8 @@ def anotar_recorte_proyectado(
     `conn.autocommit` es True: fuera de una transacción el ancla quedaría escrita
     aunque la proyección se deshiciera.
 
-    Por qué compara el instante además del total: un recorrido nuevo con el mismo
-    total es otra observación, y el ancla dice cuál leyó L1 (diseño B6 §2.2)."""
+    Compara el instante además del total porque un recorrido nuevo con el mismo
+    total es otra observación, y el ancla dice cuál leyó L1."""
     if conn.autocommit:
         raise ValueError(
             "anotar_recorte_proyectado necesita una conexión con autocommit=False: "
@@ -271,12 +271,12 @@ def ventanas_con_cero_caducado(
 
     Transacción: del llamante. No escribe nada.
 
-    Por qué: un 0 aceptado caduca cuando el libro trae una observación completa
-    con registros, y si la fuente volvió con el mismo total la barrida anota
-    `sin_cambios` sin escribir ninguna página. L0 no se mueve, así que la tubería,
-    que proyecta los días cuyo L0 se movió, no volvería a proyectar el día y sus
-    concesiones seguirían enterradas. Con esta lista lo proyecta (diseño B6 §2.3).
-    Una vez proyectado, el ancla pasa a ser el recorte leído y el día sale de ella."""
+    Un 0 aceptado caduca cuando el libro trae una observación completa con
+    registros, y si la fuente volvió con el mismo total la barrida anota
+    `sin_cambios` sin escribir ninguna página. L0 no se mueve, así que la
+    tubería, que proyecta los días cuyo L0 se movió, no volvería a proyectar el
+    día y sus concesiones seguirían enterradas. Con esta lista lo proyecta. Una
+    vez proyectado, el ancla pasa a ser el recorte leído y el día sale de ella."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -302,27 +302,28 @@ def aceptacion_vigente(
     fuente: str = FUENTE_BDNS,
     endpoint: str = bdns.ENDPOINT_CONCESIONES,
 ) -> MermaAceptada | None:
-    """La aceptación más nueva de `ventana` si sigue valiendo. Vale mientras es más
-    nueva que la página más nueva de L0 de la ventana (cualquier página, cualquier
-    `page_size`), y una aceptación de **0** vale además mientras el libro no traiga
-    una observación completa con registros posterior a ella
-    (`_fuente_volvio_con_registros`). `None` si no hay aceptación o ya no vale. Una
-    ventana sin ninguna página en L0 no tiene nada que la desmienta, y la aceptación
-    vale.
+    """La aceptación más nueva de `ventana` si sigue valiendo, o `None` si no hay
+    o ya no vale. Vale mientras es más nueva que la página más nueva de L0 de la
+    ventana (cualquier página, cualquier `page_size`); una aceptación de 0 vale
+    además mientras el libro no traiga una observación completa con registros
+    posterior a ella (`_fuente_volvio_con_registros`). Una ventana sin ninguna
+    página en L0 no tiene nada que la desmienta, y la aceptación vale.
 
-    Transacción: del llamante. No escribe nada, no sale a la red.
+    Transacción: del llamante. No escribe nada.
 
-    Por qué la más nueva y no cualquiera: una persona que acepta un total distinto
-    desmiente la anterior. Por qué contra L0 y no contra el reloj: lo que caduca una
-    aceptación es que la fuente haya vuelto a hablar, no el tiempo. Y por qué el 0
-    mira también el libro: una sonda que coincide con el recorte viejo de L0 (la
-    fuente se recuperó con los mismos registros) anota `sin_cambios` y no escribe
-    ninguna página, así que L0 no se mueve y sin esta comprobación el 0 enterraría el
-    día para siempre (diseño B6 §2.3). Al caducar, el día se vuelve a proyectar desde
-    L0 y sus concesiones vuelven como `nuevas`: el historial dice que la fuente las
-    retiró y las devolvió. Un `fallo` con total no caduca el 0: su recorrido no
-    terminó, y la siguiente barrida que sí termine (una fila completa, o páginas
-    nuevas en L0) lo caduca."""
+    Se toma la más nueva y no cualquiera porque una persona que acepta un total
+    distinto desmiente la anterior. Caduca contra L0 y no contra el reloj porque
+    lo que caduca una aceptación es que la fuente haya vuelto a hablar, no el
+    tiempo. El 0 mira también el libro porque una sonda que coincide con el
+    recorte viejo de L0 (la fuente se recuperó con los mismos registros) anota
+    `sin_cambios` y no escribe ninguna página: L0 no se mueve y, sin esta
+    comprobación, el 0 enterraría el día para siempre.
+
+    Al caducar, el día se vuelve a proyectar desde L0 y sus concesiones vuelven
+    como `nuevas`: el historial dice que la fuente las retiró y las devolvió. Un
+    `fallo` con total no caduca el 0: su recorrido no terminó, y la siguiente
+    barrida que sí termine (una fila completa, o páginas nuevas en L0) lo
+    caduca."""
     aceptada = ultima_merma_aceptada(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
     if aceptada is None:
         return None

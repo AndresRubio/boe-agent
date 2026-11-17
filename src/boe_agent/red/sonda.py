@@ -5,7 +5,7 @@ puerto y abre, y cierra en el acto, un socket. Dice si la conexión se acepta;
 un error que no viene del otro lado (un nombre que no se resuelve, un permiso
 denegado) se propaga.
 
-Por qué aquí: `red/` es la única capa que abre un socket (`arquitectura.md`,
+Vive aquí porque `red/` es la única capa que abre un socket (`arquitectura.md`,
 `tests/apoyo/test_escaner_red.py`). Sólo biblioteca estándar.
 """
 
@@ -25,8 +25,8 @@ def escucha(host: str, puerto: int, *, espera: float = ESPERA) -> bool:
     o el host o la red no se alcanzan. No manda nada por la conexión.
 
     Un nombre que no se resuelve (`socket.gaierror`) y cualquier otro
-    `OSError` se propagan. Por qué: un host mal escrito no es una copia que el
-    dueño paró a propósito, y contarlo como parada la callaría cada día."""
+    `OSError` se propagan: un host mal escrito no es una copia que el dueño
+    paró a propósito, y contarlo como parada la callaría cada día."""
     try:
         with socket.create_connection((host, puerto), timeout=espera):
             pass

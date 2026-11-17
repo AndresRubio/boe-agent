@@ -140,9 +140,9 @@ in is the first thing that says what it may import:
   `red.Cliente` exists for the public administration APIs, not for localhost.
 - **Nothing below `comandos/` imports it.** No module in `dominio/`, `red/`,
   `fuentes/` or `db/` ever does (comment in `src/boe_agent/db/__init__.py`
-  ~line 9). A command may import a sibling command's pure helper, and each import
+  ~line 17). A command may import a sibling command's pure helper, and each import
   site names it: for example `comandos/barrido_boe.py` imports `comandos/recogida_boe`
-  (comment ~line 50), and `comandos/cola.py` and `comandos/ficha.py` import
+  (comment ~line 45), and `comandos/cola.py` and `comandos/ficha.py` import
   `comandos/cobertura`.
 
 **Twenty-three entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must

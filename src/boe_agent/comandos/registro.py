@@ -1,18 +1,18 @@
 """El registro de eventos: una línea JSON por evento, por stderr, para vigilar
 las corridas y montar paneles encima (diseño 2026-10-20-registro).
 
-Capa `comandos/`: sólo los puntos de entrada configuran el registro. Los
-módulos de abajo (`red/`, `web/`, `pregunta/`, los comandos mismos) piden su
-`logging.getLogger(__name__)` y emiten sin importar nada de aquí:
+Sólo los puntos de entrada configuran el registro. Los módulos de abajo (`red/`,
+`web/`, `pregunta/`, los comandos mismos) piden su `logging.getLogger(__name__)` y
+emiten sin importar nada de aquí. El mensaje es el nombre del evento y `campos`
+sus datos:
 
     log.info("http.respuesta", extra={"campos": {"estado": 200, "ms": 812}})
 
 Un módulo de `comandos/` da su nombre entero, literal: corre como `python -m`, y
 entonces su `__name__` es `__main__`, fuera de `boe_agent`, y sus eventos no
-llegarían a ningún manejador. El mensaje es el nombre del evento y `campos` sus datos; sin configurar (las
-pruebas, quien importe el paquete), el `NullHandler` de `boe_agent/__init__.py`
-se los traga. No es un punto de entrada: el bloque `__main__` de cada comando
-llama a `correr`.
+llegarían a ningún manejador. Sin configurar (las pruebas, quien importe el
+paquete), el `NullHandler` de `boe_agent/__init__.py` se los traga. No es un
+punto de entrada: el bloque `__main__` de cada comando llama a `correr`.
 
 Invariantes:
 - La salida de siempre de cada comando (stdout, y sus mensajes por stderr) no
@@ -20,6 +20,9 @@ Invariantes:
 - Ningún evento lleva lo que alguien tecleó sin tapar ni una fila de la base:
   cuentas, estados, tiempos y nombres de clase. El chat tapa el suyo antes de
   emitirlo (`web/app.py`).
+
+Diseño: `docs/superpowers/specs/2026-10-20-registro-design.md`.
+Cerrojo de corrida: `docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md`.
 """
 
 from collections.abc import Callable, Mapping
@@ -41,9 +44,10 @@ RAIZ = "boe_agent"
 #: Pone el nivel desde fuera (`DEBUG`, `INFO`, `WARNING`, `ERROR`); sin ella, INFO.
 VARIABLE_NIVEL = "BOE_AGENT_NIVEL_REGISTRO"
 
-#: La salida de un comando que encuentra el cerrojo de corrida tomado (diseño T1
-#: §2.8): otra corrida escribe en la misma base. Distinta de 1 para que quien
-#: la lance desde un programa sepa que no hubo fallo, sólo turno.
+#: La salida de un comando que encuentra el cerrojo de corrida tomado (diseño
+#: 2026-11-11-unidad-t1-endurecimiento §2.8): otra corrida escribe en la misma
+#: base. Distinta de 1 para que quien la lance desde un programa sepa que no hubo
+#: fallo, sólo turno.
 SALIDA_CORRIDA_EN_CURSO = 3
 
 log = logging.getLogger("boe_agent.comandos.registro")  # no `__name__`: bajo `python -m` vale `__main__`
@@ -53,9 +57,8 @@ class FormatoJSON(logging.Formatter):
     """Una línea JSON por registro: `ts`, `level`, `logger`, `evento`, el
     componente y la ejecución, y después los `campos` del evento.
 
-    Por qué `ts`, `level` y `logger` en inglés: son las claves que las
-    herramientas de registros (Loki, CloudWatch, `jq` a mano) ya esperan. Lo
-    del evento va en castellano, como el resto del proyecto."""
+    `ts`, `level` y `logger` van en inglés porque son las claves que las
+    herramientas de registros (Loki, CloudWatch, `jq` a mano) ya esperan."""
 
     def __init__(self, *, componente: str, ejecucion: str) -> None:
         super().__init__()

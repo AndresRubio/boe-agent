@@ -1,9 +1,9 @@
 """La dimensión de pagador de BDNS: un `GROUP BY` sobre `concesion` vigente
 que mantiene `convocante` y `convocante_grafia`.
 
-Capa `db/`. Proyección **derivada y recomputable**, no un libro: su
-historia ya está en la de `concesion`, y por eso no está versionada. No
-sale a la red y no normaliza aquí -- la clave la da `dominio.convocante`.
+Es una proyección derivada y recomputable, no un libro: su historia es la
+de `concesion`, y por eso no se versiona. No sale a la red y no normaliza
+aquí: la clave la da `dominio.convocante`.
 
 Invariantes:
 - Un convocante es un triple de niveles normalizado. Nunca se emparejan
@@ -31,9 +31,9 @@ from boe_agent.dominio.convocante import AUSENTE, SEPARADOR, clave_convocante
 from boe_agent.dominio.errores import ParadaDura
 
 #: Proporción mínima de los recuentos vigentes anteriores que una pasada
-#: tiene que conservar; por debajo, se rechaza entera. Política **de esta
-#: dimensión**: sobre 421 pagadores la misma proporción es un suelo mucho
-#: más bajo en valor absoluto que sobre las decenas de miles de `entidad`.
+#: tiene que conservar; por debajo, se rechaza entera. Es política de esta
+#: dimensión: sobre 421 pagadores la misma proporción es un suelo mucho más
+#: bajo en valor absoluto que sobre las decenas de miles de `entidad`.
 UMBRAL_MERMA_CONVOCANTES = 0.8
 
 #: La clave del `pg_advisory_xact_lock` que serializa las proyecciones de
@@ -46,9 +46,9 @@ _TABLA_CONCESION = "concesion"
 _TABLA_CONVOCANTE = "convocante"
 _TABLA_GRAFIA = "convocante_grafia"
 
-#: Los nombres de las poblaciones que publica este módulo. Viajan dentro
-#: de cada `Cuota` porque una cifra sin denominador ni población no afirma
-#: nada comprobable: 66 sobre convocantes y 66 sobre concesiones son dos
+#: Los nombres de las poblaciones que publica este módulo. Viajan en cada
+#: `Cuota`: una cifra sin denominador ni población no afirma nada
+#: comprobable, porque 66 sobre convocantes y 66 sobre concesiones son dos
 #: afirmaciones distintas e indistinguibles al leerlas.
 POBLACION_CONCESIONES = (
     "concesiones vigentes de BDNS (concesion WHERE valid_to IS NULL), "
@@ -67,31 +67,30 @@ class DimensionVacia(ParadaDura):
     """La proyección produjo cero convocantes y aplicarla vaciaría una
     dimensión que sostiene recuentos. No se escribe nada.
 
-    Por qué: un lote vacío pondría a cero todos los recuentos y devolvería
-    un reparto de aspecto normal. Proyectar sobre una base recién migrada
-    **no** es este error: ahí no hay nada que destruir, y sin esa
-    distinción la primera ejecución de todas no tendría camino de vuelta."""
+    Un lote vacío pondría a cero todos los recuentos y devolvería un reparto
+    de aspecto normal. Proyectar sobre una base recién migrada no es este
+    error: no hay nada que destruir, y sin esa distinción la primera
+    ejecución de todas no tendría camino de vuelta."""
 
 
 class DimensionMenguada(ParadaDura):
     """La pasada conservaría menos recuentos vigentes de los que
     `UMBRAL_MERMA_CONVOCANTES` permite. No se escribe nada.
 
-    Cuenta **supervivientes**: por convocante, lo que queda de lo que
-    había, `min(antes, después)`. Un convocante nuevo no compensa a uno
-    que se hunde.
+    Cuenta supervivientes: por convocante, lo que queda de lo que había,
+    `min(antes, después)`. Un convocante nuevo no compensa a uno que se
+    hunde.
 
-    Por qué: `DimensionVacia` sólo ve el extremo, y una pasada que trae
-    parte de los pagadores no está vacía pero pone el resto a cero."""
+    `DimensionVacia` sólo ve el extremo: una pasada que trae parte de los
+    pagadores no está vacía pero pone el resto a cero."""
 
 
 class Cuota(NamedTuple):
-    """Una cifra publicada, con su denominador y el nombre de su población
-    **pegados al valor**.
+    """Una cifra publicada con su denominador y el nombre de su población
+    pegados al valor, para que no se pueda publicar un porcentaje suelto.
 
-    Existe para que no se pueda publicar un porcentaje suelto.
     `numerador` y `denominador` son `int` para recuentos y `Decimal` para
-    dinero -- nunca `float`, que para importes perdería exactitud."""
+    dinero, nunca `float`: para importes perdería exactitud."""
 
     numerador: int | Decimal
     denominador: int | Decimal
@@ -99,22 +98,20 @@ class Cuota(NamedTuple):
 
     @property
     def porcentaje(self) -> float | None:
-        """`None` cuando el denominador es cero, **no** `0.0`.
+        """`None` cuando el denominador es cero, no `0.0`.
 
-        Por qué: una cuota sobre una población vacía no es "0 %", es una
-        cuota sin denominador. Devolver cero publicaría una cifra
-        tranquilizadora donde no hay nada medido."""
+        Una cuota sobre una población vacía no es "0 %", es una cuota sin
+        denominador. Devolver cero publicaría una cifra tranquilizadora donde
+        no hay nada medido."""
         if not self.denominador:
             return None
         return float(self.numerador) * 100 / float(self.denominador)
 
 
 class ResultadoConvocantes(NamedTuple):
-    """El reparto de una pasada, con las cinco cuotas que publica:
-    `cuota_cobertura`, `cuota_con_codigo_invente`,
-    `cuota_con_varias_grafias`, `cuota_recuentos_conservados` y
-    `cuota_incoherentes`, más la lista `incoherentes` de los convocantes que
-    cuenta la última, cada uno con sus niveles y sus códigos.
+    """El reparto de una pasada, con las cinco cuotas que publica, más la
+    lista `incoherentes` de los convocantes que cuenta `cuota_incoherentes`,
+    cada uno con sus niveles y sus códigos.
 
     Un convocante con dos `codigo_invente` se escribe sin código: entra en
     `cuota_incoherentes` y en `incoherentes`, y no en
@@ -143,7 +140,7 @@ class ResultadoConvocantes(NamedTuple):
 
 class _Convocante:
     """Un convocante en construcción: lo que se sabe de él antes de
-    escribirlo. No es parte de la API pública."""
+    escribirlo."""
 
     __slots__ = ("clave", "niveles", "veces", "ayuda", "codigos", "grafias")
 
@@ -158,11 +155,9 @@ class _Convocante:
 
 def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
     """Lanza `ValueError` si `conn.autocommit` es `True`. Precondición de
-    todo lo que escribe aquí.
-
-    Por qué: sin `autocommit=False` no hay transacción que el llamante
-    controle, y la atomicidad "una proyección, un commit" dejaría de
-    existir sin que nada fallara."""
+    todo lo que escribe aquí: sin `autocommit=False` no hay transacción que
+    el llamante controle, y la atomicidad "una proyección, un commit"
+    dejaría de existir sin que nada fallara."""
     if conn.autocommit:
         raise ValueError(
             f"{funcion} exige conn.autocommit is False: la transacción es "
@@ -173,13 +168,13 @@ def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
 
 def _tomar_el_candado(conn: psycopg.Connection) -> None:
     """Toma `pg_advisory_xact_lock(CLAVE_DE_CANDADO)`, que serializa las
-    proyecciones entre sí. Candado **de transacción**: lo suelta el
+    proyecciones entre sí. Es un candado de transacción: lo suelta el
     `COMMIT` o el `ROLLBACK` del llamante, también cuando esto lanza.
 
-    Por qué: sin él dos pasadas concurrentes escriben las dos sin error y
-    sin bloqueo -- bajo `READ COMMITTED` no hay fallo de serialización --
-    y gana la última, con una lectura anterior a la escritura de la otra,
-    sin que nadie pueda saberlo."""
+    Sin él, dos pasadas concurrentes escriben las dos sin error y sin
+    bloqueo (bajo `READ COMMITTED` no hay fallo de serialización), y gana la
+    última, con una lectura anterior a la escritura de la otra, sin que
+    nadie pueda saberlo."""
     with conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (CLAVE_DE_CANDADO,))
 
@@ -198,14 +193,14 @@ def _clave_de_grafia(triple: tuple[str, str | None, str | None]) -> str:
 
 
 def _concesiones_vigentes(conn: psycopg.Connection) -> int:
-    """El recuento de `concesion` vigente, con su propia sentencia y
-    ajeno al `GROUP BY` de `_agregado_de_l1`. Transacción: del llamante.
+    """El recuento de `concesion` vigente, con su propia sentencia y ajeno al
+    `GROUP BY` de `_agregado_de_l1`. Transacción: del llamante.
 
-    Por qué no reutiliza la suma del agregado: numerador y denominador de
-    `cuota_cobertura` tienen que venir de dos preguntas distintas a la
-    base -- si comparten fuente, una fila que el agregado pierda por el
-    camino desaparece de las dos cifras a la vez y la cuota nunca puede
-    bajar del 100 %, por muchas filas huérfanas que haya."""
+    No reutiliza la suma del agregado: numerador y denominador de
+    `cuota_cobertura` tienen que venir de dos preguntas distintas a la base.
+    Si comparten fuente, una fila que el agregado pierda por el camino
+    desaparece de las dos cifras a la vez y la cuota nunca puede bajar del
+    100 %, por muchas filas huérfanas que haya."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL("SELECT count(*) FROM {t} WHERE valid_to IS NULL").format(
@@ -218,15 +213,14 @@ def _concesiones_vigentes(conn: psycopg.Connection) -> int:
 
 
 def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:
-    """Una fila por triple CRUDO de `concesion` vigente, con su recuento,
-    su suma de `ayuda_equivalente` y sus `codigo_invente` distintos. Es la
+    """Una fila por triple crudo de `concesion` vigente, con su recuento, su
+    suma de `ayuda_equivalente` y sus `codigo_invente` distintos. Es la
     entrada entera de la proyección. Transacción: del llamante.
-    No sale a la red.
 
-    Por qué una sola sentencia: la conexión está en `READ COMMITTED` y
-    cada sentencia toma su propia instantánea, así que repartir las cifras
-    entre varias lecturas publicaría un reparto del que no hubo ningún
-    instante en que todo fuera cierto a la vez."""
+    Es una sola sentencia porque la conexión está en `READ COMMITTED` y cada
+    sentencia toma su propia instantánea: repartir las cifras entre varias
+    lecturas publicaría un reparto del que no hubo ningún instante en que
+    todo fuera cierto a la vez."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -272,12 +266,12 @@ def _grafias_almacenadas(conn: psycopg.Connection) -> dict[str, int]:
 
 def _plegar(agregado: list[tuple]) -> dict[str, _Convocante]:
     """Del agregado de triples crudos a los convocantes, por su clave
-    normalizada. No toca la base y no sale a la red.
+    normalizada.
 
-    Por qué se ordena aquí y no en SQL: `ORDER BY` depende de la colación
-    de la base, así que la misma tabla proyectada en dos bases daría dos
-    órdenes. El orden de puntos de código de Python es el mismo en todas,
-    y sin él la dimensión no sería recomputable."""
+    Se ordena aquí y no en SQL porque `ORDER BY` depende de la colación de
+    la base, así que la misma tabla proyectada en dos bases daría dos
+    órdenes. El orden de puntos de código de Python es el mismo en todas, y
+    sin él la dimensión no sería recomputable."""
     convocantes: dict[str, _Convocante] = {}
     for nivel1, nivel2, nivel3, veces, ayuda, codigos in agregado:
         niveles = clave_convocante(nivel1, nivel2, nivel3)
@@ -292,19 +286,20 @@ def _plegar(agregado: list[tuple]) -> dict[str, _Convocante]:
 
 def _es_incoherente(convocante: _Convocante) -> bool:
     """¿Trae `convocante` dos o más códigos INVENTE? No hay entre cuáles
-    elegir, y se escribe sin código (diseño T1 §2.11). No toca la base."""
+    elegir, y se escribe sin código (diseño 2026-11-11-unidad-t1-endurecimiento
+    §2.11)."""
     return len(convocante.codigos) > 1
 
 
 def _codigo_de(convocante: _Convocante) -> str | None:
     """El `codigo_invente` que se escribe para `convocante`: el único que
-    traen sus filas, o ninguno si no traen ninguno o traen varios. No toca la
-    base.
+    traen sus filas, o ninguno si no traen ninguno o traen varios.
 
-    Por qué ninguno con varios: elegir uno publicaría un puente hacia INVENTE
-    que nadie ha comprobado, y negarse a escribir congelaba la dimensión entera
-    (B12, diseño T1 §2.11). `convocante` no tiene `dominio_politica`, así que
-    sin código es lo único que se puede dejar sin mapear."""
+    Con varios no se elige: elegir uno publicaría un puente hacia INVENTE que
+    nadie ha comprobado, y negarse a escribir congelaba la dimensión entera.
+    `convocante` no tiene `dominio_politica`, así que sin código es lo único
+    que se puede dejar sin mapear (diseño 2026-11-11-unidad-t1-endurecimiento
+    §2.11)."""
     return None if _es_incoherente(convocante) else next(iter(convocante.codigos), None)
 
 
@@ -334,12 +329,11 @@ def _verificar_no_vacia(
 
 def _verificar_no_menguada(supervivientes: int, anteriores: int) -> None:
     """Lanza `DimensionMenguada` si los recuentos supervivientes bajan de
-    `UMBRAL_MERMA_CONVOCANTES` por los anteriores. No toca la base.
+    `UMBRAL_MERMA_CONVOCANTES` por los anteriores.
 
-    Por qué superviviente es `min(antes, después)` y no "estar en el
-    lote": contando una clave como superviviente por aparecer, dejar viva
-    una sola concesión de cada convocante hundía los recuentos sin que la
-    guarda dijera nada."""
+    Superviviente es `min(antes, después)` y no "estar en el lote": contando
+    una clave como superviviente por aparecer, dejar viva una sola concesión
+    de cada convocante hundía los recuentos sin que la guarda dijera nada."""
     if supervivientes >= UMBRAL_MERMA_CONVOCANTES * anteriores:
         return
     raise DimensionMenguada(
@@ -391,9 +385,9 @@ def _upsert_convocantes(
 
 
 def _retener_convocantes_a_cero(conn: psycopg.Connection, claves: list[str]) -> None:
-    """Un convocante que ya no lleva ninguna fila vigente **conserva su
-    fila** y se queda con sus recuentos a cero. `grafias` no se toca: la
-    tabla exige `grafias >= 1` y las grafías siguen ahí, retenidas.
+    """Un convocante que ya no lleva ninguna fila vigente conserva su fila y
+    se queda con sus recuentos a cero. `grafias` no se toca: la tabla exige
+    `grafias >= 1` y las grafías siguen ahí, retenidas.
     Transacción: del llamante."""
     if not claves:
         return
@@ -408,12 +402,12 @@ def _retener_convocantes_a_cero(conn: psycopg.Connection, claves: list[str]) -> 
 
 
 def _ids_por_clave(conn: psycopg.Connection) -> dict[str, int]:
-    """`clave -> id` de todo lo que ya hay en `convocante`, para poder
-    escribir las grafías de esta pasada contra el `id` de su convocante.
+    """`clave -> id` de todo lo que ya hay en `convocante`, para escribir las
+    grafías de esta pasada contra el `id` de su convocante.
     Transacción: del llamante.
 
-    Por qué se relee después del upsert: los convocantes nuevos de esta
-    pasada aún no tenían `id` antes de escribirse."""
+    Se relee después del upsert: los convocantes nuevos de esta pasada aún
+    no tenían `id` antes de escribirse."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL("SELECT clave, id FROM {t}").format(
@@ -455,7 +449,7 @@ def _upsert_grafias(
 
 def _retener_grafias_a_cero(conn: psycopg.Connection, claves: list[str]) -> None:
     """Una grafía que deja de observarse conserva su fila con `veces = 0`;
-    el esquema admite el cero explícitamente para que sea escribible.
+    el esquema admite el cero para que sea escribible.
     Transacción: del llamante."""
     if not claves:
         return
@@ -475,18 +469,18 @@ def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
     """Recomputa la dimensión entera desde `concesion` vigente y devuelve
     el reparto con sus cinco cuotas (ver `ResultadoConvocantes`).
 
-    Exige `conn.autocommit is False`. Transacción: del llamante, que
-    también suelta el candado; esta función no comitea ni deshace. Las
-    dos guardas (dimensión vacía y dimensión menguada) corren antes de
-    escribir nada. Lanza `DimensionVacia` o `DimensionMenguada`. Un
-    convocante con dos códigos INVENTE no detiene la pasada: se escribe sin
-    código y se lista en `incoherentes`. No sale a la red.
+    Exige `conn.autocommit is False`. Las dos guardas (dimensión vacía y
+    dimensión menguada) corren antes de escribir nada. Lanza `DimensionVacia`
+    o `DimensionMenguada`. Un convocante con dos códigos INVENTE no detiene
+    la pasada: se escribe sin código y se lista en `incoherentes`.
 
-    Por qué sobre toda la tabla vigente y no sobre una ventana: los
-    recuentos son de toda la población vigente, así que una pasada por día
-    tendría que releerla entera igual, y una incremental daría cifras
-    correctas sólo si se han proyectado todas las ventanas, en orden y sin
-    repetir."""
+    Transacción: del llamante, que también suelta el candado; esta función
+    no confirma ni deshace.
+
+    Es sobre toda la tabla vigente y no sobre una ventana porque los
+    recuentos son de toda la población vigente: una pasada por día tendría
+    que releerla entera igual, y una incremental daría cifras correctas sólo
+    si se han proyectado todas las ventanas, en orden y sin repetir."""
     _exigir_transaccion(conn, "proyectar_convocantes")
     _tomar_el_candado(conn)
 

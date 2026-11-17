@@ -3,44 +3,43 @@ contratos, en dos bloques que no se suman nunca, más las filas de
 `v_cobertura` de los dos libros y las de `v_cobertura_paginas`, todo leído en
 la misma instantánea.
 
-Capa `db/`: recibe una conexión abierta, lee y devuelve dataclasses
-congeladas. No abre ni cierra la conexión, no aplica ninguna migración, no
-escribe nada, no sale a la red y no importa nada de `comandos/`.
+Recibe una conexión abierta, lee y devuelve dataclasses congeladas.
 
 Invariantes:
+- No abre ni cierra la conexión, no aplica migraciones, no escribe, no sale
+  a la red y no importa nada de `comandos/`.
 - Ningún campo de `Ficha` guarda una cifra calculada con los dos libros.
 - El dinero de concesiones es `ayuda_equivalente` y el de contratos
-  `importe_propio` de `v_adjudicacion` (S9c): el importe de la fila si el
-  lote tiene un solo adjudicatario, `NULL` si lo comparte; `importe` no se
-  lee. El dinero de un lote compartido va aparte, en `compartidos`, con el
+  `importe_propio` de `v_adjudicacion`: el importe de la fila si el lote
+  tiene un solo adjudicatario, `NULL` si lo comparte; `importe` no se lee.
+  El dinero de un lote compartido va aparte, en `compartidos`, con el
   `importe_lote` del lote entero (nunca sumado: es el mismo importe en
   cada adjudicatario).
 - Una concesión es de una `clave` por la misma regla con la que
-  `db/entidades.py::_resolver` construye la dimensión (diseño §2.3.1):
-  así la cuenta de una ficha es la suma de las `veces` de sus grafías,
-  **fuera de la deriva `DerivaNifIdPersona`**. Si un NIF aparece con dos
-  `id_persona`, `_resolver` atribuye la fila sin NIF por la entidad
-  almacenada ANTES de proyectar y la proyección guarda después sólo el
-  menor; el enlace viejo `id_persona -> NIF` deja de estar guardado en
-  ningún sitio, y ningún SQL sobre el estado posterior puede
-  reconstruirlo: esa fila sale en `idp:N` (fijado en
-  `test_bajo_deriva_nif_id_persona_la_ficha_y_la_dimension_se_separan`).
+  `db/entidades.py::_resolver` construye la dimensión: así la cuenta de una
+  ficha es la suma de las `veces` de sus grafías, fuera de la deriva
+  `DerivaNifIdPersona`. Si un NIF aparece con dos `id_persona`, `_resolver`
+  atribuye la fila sin NIF por la entidad almacenada antes de proyectar y
+  la proyección guarda después sólo el menor; el enlace viejo
+  `id_persona -> NIF` deja de estar guardado en ningún sitio, y ningún SQL
+  sobre el estado posterior puede reconstruirlo: esa fila sale en `idp:N`
+  (fijado en `test_bajo_deriva_nif_id_persona_la_ficha_y_la_dimension_se_separan`).
 - Un contrato es de un NIF si `upper(nif_adjudicatario)` lo es: el
   parser del BOE no pasa el NIF a mayúsculas.
 - Una entidad `idp:` no tiene bloque de contratos (`NoAplica`) y no se
   lanza ninguna consulta a `contrato` por ella.
 - Las compañeras y el periodo son filas de `v_cobertura` tal cual, y las
-  compañeras de las páginas (A2b+A3b, `lote sin CPV legible` y
-  `adjudicatario sin marca PYME`) filas de `v_cobertura_paginas` tal cual;
-  esta ficha no define ninguna cifra de cobertura propia.
+  compañeras de las páginas (`lote sin CPV legible` y `adjudicatario sin
+  marca PYME`) filas de `v_cobertura_paginas` tal cual; esta ficha no
+  define ninguna cifra de cobertura propia.
 - Lo que se compró va por código CPV del anuncio (`v_cpv_anuncio`), sin
   euros: un anuncio con varios códigos cuenta en cada uno, y sumar por código
   repetiría el dinero propio. La marca PYME es la de cada adjudicación
   (`v_adjudicacion_pyme`); `con_marca_pyme` cuenta las marcadas y nunca lee
   `NULL` como "no PYME".
 - Un texto se busca en los dos libros (`buscar_entidades` y
-  `buscar_adjudicatarios`, P3b) y las coincidencias se funden por `clave`;
-  una coincidencia sin NIF completo nunca es candidata, pero se cuenta en
+  `buscar_adjudicatarios`) y las coincidencias se funden por `clave`; una
+  coincidencia sin NIF completo nunca es candidata, pero se cuenta en
   `sin_ficha`. Las cuentas de los dos libros van en columnas separadas y
   nunca se suman, tampoco para ordenar.
 
@@ -75,11 +74,11 @@ TABLAS_EXIGIDAS = (
 FUNCIONES_DE_BUSQUEDA = ("buscar_entidades(text)", "buscar_adjudicatarios(text)")
 
 #: Las funciones que exige una búsqueda por texto: las dos de búsqueda y la
-#: de `0029`. La de `0029` va aquí porque, tras resolver un texto, se lee la
+#: de `0029`. La de `0029` va aquí porque tras resolver un texto se lee la
 #: ficha, y la ficha lee `importe_propio` de `v_adjudicacion`, una columna
 #: que una base en `0028` no tiene. Una búsqueda por NIF no pasa por aquí:
-#: `resolver` devuelve el NIF sin consultar la base, y es `leer_ficha` quien
-#: exige entonces la función de `0029`.
+#: `resolver` devuelve el NIF sin consultar la base, y `leer_ficha` exige
+#: entonces la función de `0029`.
 FUNCIONES_EXIGIDAS = (*FUNCIONES_DE_BUSQUEDA, FUNCION_DE_0029)
 
 MAXIMO_CANDIDATAS = 20
@@ -88,8 +87,7 @@ MAXIMO_CANDIDATAS = 20
 FIGURAS_DE_PERIODO = ("ventanas del mes barridas", "completitud del sumario")
 
 #: Sus filas con ventana, por libro y ventana; el parámetro `figuras` es
-#: `list(FIGURAS_DE_PERIODO)`. Una sola definición para la ficha y para el
-#: bloque del periodo de `comandos/metricas.py` (A8).
+#: `list(FIGURAS_DE_PERIODO)`.
 CONSULTA_PERIODO = (
     "SELECT libro, figura, ventana, numerador, denominador, poblacion FROM v_cobertura"
     " WHERE ventana IS NOT NULL AND figura = ANY(%(figuras)s) ORDER BY libro, ventana"
@@ -99,7 +97,7 @@ CONSULTA_PERIODO = (
 @dataclass(frozen=True)
 class Unica:
     """Lo pedido es una sola clave (`nif:X` o `idp:N`). `sin_ficha` cuenta
-    los contratos que también casaron sin NIF completo (P3b)."""
+    los contratos que también casaron sin NIF completo."""
 
     clave: str
     sin_ficha: int = 0
@@ -155,21 +153,20 @@ class BloqueContratos:
     los lotes que ganó él solo; `compartidos` lista los lotes que comparte,
     cada uno `(documento_id, lote, adjudicatarios_del_lote, importe_lote)`.
 
-    A2b+A3b: `por_cpv` es `(cpv_codigo, cpv_etiquetas, anuncios, lotes)`
-    por código del anuncio (`None` en los dos primeros para lo que no tiene
-    código legible); `lotes` cuenta sus adjudicaciones, que para un
-    adjudicatario son los lotes que ganó, con el nombre que `0034` (d) da a
-    las cuentas por código; `con_marca_pyme`, cuántas de las `n`
-    adjudicaciones marca el BOE como PYME; `marca_por_adjudicacion`,
-    `(documento_id, lote, es_pyme)` de cada una en el orden de `por_anuncio`.
-    Por qué `con_marca_pyme` es `None` por defecto y no `0`: un bloque
-    construido sin leerlo no imprime la línea, donde `0` imprimiría un `0/n`
-    falso.
+    `por_cpv` es `(cpv_codigo, cpv_etiquetas, anuncios, lotes)` por código
+    del anuncio (`None` en los dos primeros para lo que no tiene código
+    legible); `lotes` cuenta sus adjudicaciones, que para un adjudicatario
+    son los lotes que ganó, con el nombre que `0034` (d) da a las cuentas por
+    código. `con_marca_pyme` es cuántas de las `n` adjudicaciones marca el BOE
+    como PYME, y es `None` por defecto y no `0`: un bloque construido sin
+    leerlo no imprime la línea, donde `0` imprimiría un `0/n` falso.
+    `marca_por_adjudicacion` es `(documento_id, lote, es_pyme)` de cada una,
+    en el orden de `por_anuncio`.
 
-    Por qué `importe_propio` y no `importe_adjudicacion` (S9c): un lote con
-    varios adjudicatarios publica un solo importe, y atribuírselo entero a
-    cada uno lo contaría varias veces. El de un lote compartido no es de
-    ninguno, y por eso va en `compartidos` y no en la suma."""
+    `importe_propio` y no `importe_adjudicacion`: un lote con varios
+    adjudicatarios publica un solo importe, y atribuírselo entero a cada uno
+    lo contaría varias veces. El de un lote compartido no es de ninguno, y
+    por eso va en `compartidos` y no en la suma."""
 
     nif: str
     n: int
@@ -326,12 +323,12 @@ def _fundir(
 ) -> tuple[list[tuple], int]:
     """Funde por `clave` las filas de `buscar_entidades` (`clave, nombre,
     grafías, veces`) y las de `buscar_adjudicatarios` (sus ocho columnas) y
-    devuelve `(candidatas ordenadas, sin_ficha)`. No toca la base.
+    devuelve `(candidatas ordenadas, sin_ficha)`.
 
-    Por qué el orden es lexicográfico y no una suma: concesiones primero
-    (`veces` descendente), después contratos (`adjudicaciones`
-    descendente), después la clave. Sumar las dos cuentas para ordenar
-    sería sumar los dos libros."""
+    El orden es lexicográfico y no una suma: concesiones primero (`veces`
+    descendente), después contratos (`adjudicaciones` descendente), después
+    la clave. Sumar las dos cuentas para ordenar sería sumar los dos
+    libros."""
     por_clave: dict[str, list] = {}
     for clave, nombre, grafias, veces in en_concesiones:
         por_clave[clave] = [clave, nombre, grafias, veces, None, None]
@@ -356,13 +353,13 @@ def resolver(conn: psycopg.Connection, entrada: Nif | Texto) -> Unica | Candidat
     pasa por `buscar_entidades` y `buscar_adjudicatarios` en una sola
     instantánea (`leer_varias`) y se funde por clave (`_fundir`). Lanza
     `EsquemaIncompleto` si falta una tabla o una función (las de búsqueda y
-    la de `0029`). No sale a la red.
+    la de `0029`).
 
     Transacción: la de `leer` para comprobar las funciones y la de
     `leer_varias` para las dos búsquedas, deshechas las dos.
 
-    Por qué nunca elige: con varias coincidencias, quedarse con la primera
-    sería publicar la ficha de alguien que el usuario no pidió."""
+    Nunca elige: con varias coincidencias, quedarse con la primera sería
+    publicar la ficha de alguien que el usuario no pidió."""
     if isinstance(entrada, Nif):
         return Unica(f"nif:{entrada.valor}")
     exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=FUNCIONES_EXIGIDAS)
@@ -390,17 +387,15 @@ def leer_ficha(
     conn: psycopg.Connection, clave: str, *, tablas: Sequence[str] = TABLAS_EXIGIDAS
 ) -> Ficha:
     """Lee la ficha de `clave` (`nif:X` o `idp:N`) en una sola instantánea
-    con `leer_varias`. Lanza `EsquemaIncompleto` si falta alguna de
-    `tablas` o la función de `0029`. No sale a la red.
+    con `leer_varias`: los totales y las compañeras tienen que describir el
+    mismo estado de la base. Lanza `EsquemaIncompleto` si falta alguna de
+    `tablas` o la función de `0029`.
 
     Transacción: la de `leer` para comprobar `0029` y la de `leer_varias`,
     `REPEATABLE READ`, deshechas las dos.
 
-    Por qué una sola instantánea: los totales y las compañeras tienen que
-    describir el mismo estado de la base.
-
-    Por qué comprueba aquí `0029` y no sólo `resolver`: un `Nif` no pasa por
-    la búsqueda, y la ficha por NIF lee `importe_propio` y las compañeras de
+    Comprueba `0029` aquí y no sólo en `resolver`: un `Nif` no pasa por la
+    búsqueda, y la ficha por NIF lee `importe_propio` y las compañeras de
     `v_adjudicacion`; una base `0028` tiene la vista pero no esas columnas,
     y el primer `SELECT` fallaría con `UndefinedColumn`."""
     exigir_funciones(conn, tablas=tablas, firmas=(FUNCION_DE_0029,))

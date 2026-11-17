@@ -1,33 +1,27 @@
 """El libro de observaciones del BOE: una fila por cada vez que se intenta
 un día y se averigua cómo salió.
 
-**Hermano de `conteos`, no una fuente suya.** Aquel libro anota lo que la
-sonda `pageSize=1` de BDNS declaró; éste anota un desenlace, porque el BOE
-no tiene sonda: el sumario es a la vez la declaración y el documento. La
-razón entera --y por qué `conteos_dia` no se puede reutilizar aunque tenga
-columna `fuente`-- está en el encabezado de `0011_observaciones_boe.sql`, y
-no se rediscute aquí.
+Hermano de `conteos`: aquel libro anota lo que declaró la sonda `pageSize=1`
+de BDNS, y éste anota un desenlace, porque el BOE no tiene sonda y el sumario
+es a la vez la declaración y el documento. Por qué `conteos_dia` no se puede
+reutilizar aunque tenga columna `fuente`: encabezado de
+`0011_observaciones_boe.sql`.
 
-Lo que este módulo existe para contestar es la pregunta que
-`documentos_integros` no puede: **qué días de un rango se intentaron alguna
-vez**. Un domingo del BOE contesta 404 y `recogida_boe` vuelve antes de
-escribir nada, así que en `l0_documentos` `sin_edicion` y `nunca_intentado`
-son la misma ausencia -- 4 de los 31 días de enero de 2025 (13%) y 52 de los
-365 del año (14,2%).
+Contesta lo que `documentos_integros` no puede: qué días de un rango se
+intentaron alguna vez. Un domingo del BOE contesta 404 y `recogida_boe` vuelve
+antes de escribir nada, así que en `l0_documentos` `sin_edicion` y
+`nunca_intentado` son la misma ausencia: 4 de los 31 días de enero de 2025
+(13%) y 52 de los 365 del año (14,2%).
 
-**Este módulo no decide ningún desenlace.** Mirar si la diferencia de
-conjuntos está vacía, si el día era domingo o si el fallo merece parar el
-rango es trabajo del conductor (`recogida_boe` y el barrido de la unidad 9).
-Aquí sólo está el registro: `registrar_observacion` escribe,
-`ultima_observacion` lee un día, `cobertura_del_rango` lee un calendario
-entero y `dias_nunca_intentados` responde la pregunta del backfill.
-
-**Tampoco compara la secuencia de ediciones.** `sumario_id` se guarda para
-que se pueda -- un hueco en `BOE-S-AAAA-N` es evidencia gratis de un día que
-nunca vimos, sin gastar una petición-- pero comprobarla es una decisión de
-rango (D9-2), y la regularidad **no es un invariante**: se cumplió en los 27
-días de publicación de enero de 2025 y falla fuera del mes (2025-08-15,
-desviada en +1).
+Invariantes:
+- No decide ningún desenlace. Mirar si la diferencia de conjuntos está vacía,
+  si el día era domingo o si el fallo merece parar el rango es del conductor
+  (`recogida_boe` y el barrido).
+- No compara la secuencia de ediciones: es una decisión de rango. `sumario_id`
+  se guarda para que se pueda (un hueco en `BOE-S-AAAA-N` es evidencia de un
+  día que nunca vimos, sin gastar una petición), pero la regularidad no es un
+  invariante: se cumplió en los 27 días de publicación de enero de 2025 y
+  falla fuera del mes (2025-08-15, desviada en +1).
 """
 
 from collections.abc import Sequence
@@ -42,8 +36,7 @@ TABLA = "observaciones_boe"
 
 #: El conjunto cerrado de `desenlace`, igual que lo exige el CHECK
 #: `observaciones_boe_desenlace_valido` de `0011`. Se expone para que el
-#: conductor no repita las cinco cadenas a mano ni pueda divergir de lo que
-#: la base acepta.
+#: conductor no repita las cinco cadenas ni diverja de lo que la base acepta.
 #:
 #: - `completo`: el día tiene sumario y se guardó todo lo declarado.
 #: - `incompleto`: el día tiene sumario pero falta algo de lo declarado.
@@ -68,38 +61,35 @@ DESENLACES = frozenset({
 })
 
 #: Lo que constituye la observación, y por tanto lo que se compara para
-#: decidir si una re-ejecución tiene algo nuevo que decir. `observado_en`
-#: **no está**, a propósito: el instante no es parte de lo observado, y
-#: contarlo haría que cada pasada escribiese una fila sobre días que no han
-#: cambiado.
+#: decidir si una re-ejecución tiene algo nuevo que decir. `observado_en` no
+#: está a propósito: el instante no es parte de lo observado, y contarlo haría
+#: que cada pasada escribiese una fila sobre días que no han cambiado.
 _COLUMNAS_OBSERVADAS = ("desenlace", "sumario_id", "declarados", "almacenados", "error")
 
 #: Todo lo que devuelve una lectura, en orden. `observado_en` sí sale: quien
-#: lee sí necesita saber cuándo se observó por primera vez este resultado.
+#: lee necesita saber cuándo se observó por primera vez este resultado.
 _COLUMNAS = ("ventana", "observado_en", *_COLUMNAS_OBSERVADAS)
 
-#: Las CHECK que puede violar **la fuente**: el identificador del sumario lo
-#: escribe el BOE, así que una forma rara o un año que no cuadra con la
-#: ventana describen algo que dijo la fuente, no un bug. Misma clasificación
-#: que `documentos_integros` hace de las dos CHECK análogas de `0009`.
+#: Las CHECK que puede violar la fuente: el BOE escribe el identificador del
+#: sumario, así que una forma rara o un año que no cuadra con la ventana
+#: describen algo que dijo la fuente y no un bug.
 _CHECKS_DE_LA_FUENTE = frozenset({
     "observaciones_boe_sumario_id_bien_formado",
     "observaciones_boe_sumario_anio_concuerda_con_ventana",
 })
 
-#: Las que sólo puede violar **este código**. Suben crudas, fuera de
-#: `ErrorIngesta`, por la misma razón que en `documentos_integros` y en
-#: `paginas_redactadas`: el `except ErrorIngesta` del conductor significa
-#: "la fuente devolvió algo raro, anótalo y sigue", y un desenlace mal
-#: escrito entrando por esa puerta anotaría un mes entero como días con
-#: anomalías mientras el bug sigue ahí.
+#: Las que sólo puede violar este código. Suben crudas, fuera de
+#: `ErrorIngesta`: el `except ErrorIngesta` del conductor significa "la
+#: fuente devolvió algo raro, anótalo y sigue", y un desenlace mal escrito
+#: entrando por esa puerta anotaría un mes entero como días con anomalías
+#: mientras el bug sigue ahí.
 #:
 #: - `..._ventana_es_fecha_iso`: el barrido fabrica fechas por aritmética;
 #:   un 'dd/mm/aaaa' colado aquí es un bug de esa aritmética.
 #: - `..._desenlace_valido`: un desenlace fuera del conjunto cerrado.
-#: - `..._desenlace_coherente`: un desenlace que no cuadra con las cifras --
-#:   un 'completo' al que le falta un anuncio, un 'sin_edicion' que declara
-#:   cero, un 'fallo' sin diagnóstico.
+#: - `..._desenlace_coherente`: un desenlace que no cuadra con las cifras (un
+#:   'completo' al que le falta un anuncio, un 'sin_edicion' que declara
+#:   cero, un 'fallo' sin diagnóstico).
 #: - `..._declarados_no_negativo` / `..._almacenados_no_negativo`: las dos
 #:   cifras son tamaños de conjuntos que construimos nosotros, no cifras que
 #:   la fuente declare.
@@ -118,12 +108,11 @@ class ObservacionIncoherente(ErrorIngesta):
     """La observación que se iba a escribir incumple una restricción que la
     fuente puede violar: el identificador del sumario.
 
-    **No se traduce toda violación de CHECK, sólo éstas.** El resto describe
-    una llamada mal construida y sube cruda: ver `_CHECKS_DE_LA_FUENTE` /
-    `_CHECKS_DE_ESTE_CODIGO` y el test que compara las dos listas contra
-    `pg_constraint`, que es lo que impide que una CHECK nueva se quede sin
-    clasificar en silencio.
-    """
+    Sólo se traducen estas violaciones de CHECK. El resto describe una llamada
+    mal construida y sube cruda (`_CHECKS_DE_LA_FUENTE` y
+    `_CHECKS_DE_ESTE_CODIGO`). Un test compara las dos listas contra
+    `pg_constraint`, y así una CHECK nueva no se queda sin clasificar en
+    silencio."""
 
 
 def registrar_observacion(
@@ -141,41 +130,34 @@ def registrar_observacion(
 
     - `"nueva"`: no había ninguna observación previa de ese día.
     - `"sin_cambios"`: la última observación dice exactamente lo mismo.
-      **No se emite ninguna escritura**, ni siquiera para mover
-      `observado_en` -- moverlo diría que se volvió a observar lo que no se
-      volvió a mirar, y es la misma regla que `guardar_documento` y
-      `guardar_pagina` cumplen.
+      No se emite ninguna escritura, ni siquiera para mover `observado_en`:
+      moverlo diría que se volvió a observar lo que no se volvió a mirar.
     - `"cambiada"`: el día dice algo distinto; se añade una observación y la
       anterior se conserva intacta.
 
-    Qué desenlace corresponde a un día lo decide quien llama; aquí no se
-    mira ningún calendario ni ninguna diferencia de conjuntos. La coherencia
+    Qué desenlace corresponde a un día lo decide quien llama. La coherencia
     entre `desenlace` y las cuatro columnas la impone la base
     (`observaciones_boe_desenlace_coherente`, total sobre los cinco
-    desenlaces) y **no se repite aquí en Python**, para que no haya dos
-    sitios que puedan diverger.
+    desenlaces) y no se repite en Python, para que no haya dos sitios que
+    puedan diverger.
 
-    Lo que se compara para decidir "sin cambios" son `_COLUMNAS_OBSERVADAS`,
-    no sólo el desenlace: un día que pasa de 41-de-42 a 20-de-42 sigue
-    siendo `incompleto` y ha cambiado de verdad.
-
-    `observado_en` es para pruebas y para un barrido que quiera un instante
-    común a toda la pasada; si no se pasa, lo resuelve el `DEFAULT now()`.
-    **No entra en la comparación**: el instante no es parte de lo observado.
-
-    **Esta función confirma su propia transacción**, como
-    `guardar_documento` y a diferencia de `conteos.registrar_observacion`.
-    Es deliberado: el motivo entero de este libro es que el veredicto de un
-    día sobreviva a lo que pase después, y un rollback del día siguiente que
-    se llevara por delante la fila de ayer sería el agujero otra vez. Por lo
-    mismo el `rollback` tras un rechazo lo hace este módulo: el día
-    siguiente tiene que poder escribir su fila sin que el conductor recuerde
-    ninguna regla.
+    Se comparan `_COLUMNAS_OBSERVADAS` y no sólo el desenlace: un día que pasa
+    de 41-de-42 a 20-de-42 sigue siendo `incompleto` y ha cambiado de verdad.
+    `observado_en` no entra en la comparación. Es para pruebas y para un
+    barrido que quiera un instante común a toda la pasada; si no se pasa, lo
+    resuelve el `DEFAULT now()`.
 
     Lanza `ObservacionIncoherente` si el identificador del sumario está mal
     formado o su año no es el de la ventana. Cualquier otra violación sube
     cruda: son fallos de quien llama, no anomalías que informar.
-    """
+
+    Transacción: la abre y la confirma, como `guardar_documento` y a
+    diferencia de `conteos.registrar_observacion`. Es deliberado: el veredicto
+    de un día tiene que sobrevivir a lo que pase después, y un rollback del día
+    siguiente que se llevara la fila de ayer sería el agujero otra vez. Por lo
+    mismo el `rollback` tras un rechazo lo hace este módulo: el día siguiente
+    tiene que poder escribir su fila sin que el conductor recuerde ninguna
+    regla."""
     ultima = ultima_observacion(conn, ventana=ventana)
     if ultima is not None:
         observado = (desenlace, sumario_id, declarados, almacenados, error)
@@ -197,9 +179,8 @@ def registrar_observacion(
         conn.commit()
     except psycopg.errors.CheckViolation as exc:
         conn.rollback()
-        # Sólo las anomalías de la fuente entran en la jerarquía de errores
-        # esperados. Lo demás -- incluido un CHECK sin clasificar todavía --
-        # sube crudo: ante la duda, que se vea.
+        # Sólo las CHECK de la fuente se traducen. Lo demás, incluido un CHECK
+        # sin clasificar, sube crudo: ante la duda, que se vea.
         if exc.diag.constraint_name not in _CHECKS_DE_LA_FUENTE:
             raise
         raise ObservacionIncoherente(
@@ -214,14 +195,14 @@ def ultima_observacion(conn: psycopg.Connection, *, ventana: str) -> dict | None
     """La observación más reciente de `ventana`, o `None` si el día no se ha
     intentado nunca.
 
-    `None` es la respuesta a *«¿se intentó este día alguna vez?»* y es la
-    única forma que tiene el sistema de decirlo: en `l0_documentos` un
-    domingo sin edición y un día que nadie miró dejan exactamente el mismo
-    rastro, que es ninguno.
+    `None` es la única forma que tiene el sistema de decir que un día no se ha
+    intentado nunca: en `l0_documentos` un domingo sin edición y un día que
+    nadie miró dejan el mismo rastro, que es ninguno.
 
     Sin desempate por `id`: dentro de una ventana, `observaciones_boe_grano`
     hace de `observado_en` una clave única.
-    """
+
+    Transacción: del llamante."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -245,28 +226,26 @@ def cobertura_del_rango(
     """La última observación de cada día de `ventanas`, y `None` para los
     que no tienen ninguna.
 
-    Es la cobertura de nivel 2 --la que habla del calendario-- y lo que
-    contesta hay que leerlo con su población entera: *completo **contra el
-    sumario que la fuente sirvió***, nunca *completo*. No hay segundo
-    testigo del sumario: si el BOE declara de menos, nuestro almacén
-    coincide exactamente con la declaración corta y esto informaría del
-    100%.
+    Es la cobertura de nivel 2, la que habla del calendario. Lo que contesta se
+    lee con su población entera: "completo contra el sumario que la fuente
+    sirvió", nunca "completo". No hay segundo testigo del sumario: si el BOE
+    declara de menos, nuestro almacén coincide con la declaración corta y esto
+    informaría del 100%.
 
-    **El calendario llega entero y manda.** `LEFT JOIN` contra
-    `unnest(ventanas)` con el calendario a la izquierda: un día sin ninguna
-    fila sale igual, con `None`. No es estilo -- es la única forma que no se
-    satisface a sí misma: un `WHERE ventana = ANY(...)` devolvería cero
-    filas sobre un libro vacío, y cero filas leídas como "nada que informar"
-    es el barrido roto que sale en verde. Aquí un enero entero sobre un
-    libro vacío devuelve 31 `None`.
+    El calendario llega entero y manda: `LEFT JOIN` contra `unnest(ventanas)`
+    con el calendario a la izquierda, así que un día sin ninguna fila sale con
+    `None`. Un `WHERE ventana = ANY(...)` devolvería cero filas sobre un libro
+    vacío, y cero filas leídas como "nada que informar" es el barrido roto que
+    sale en verde. Aquí un enero entero sobre un libro vacío devuelve 31
+    `None`.
 
-    `ventanas` vacío se rechaza en vez de devolver `{}`: una cobertura de
-    cero días no tiene nada que decir y lo diría en verde -- el mismo motivo
-    por el que `dias_del_rango` rechaza un rango invertido.
+    `ventanas` vacío se rechaza en vez de devolver `{}`: una cobertura de cero
+    días no tiene nada que decir y lo diría en verde, el mismo motivo por el
+    que `dias_del_rango` rechaza un rango invertido.
 
-    El orden de las claves es el de `ventanas`. La transacción es de quien
-    llama: esto no escribe.
-    """
+    El orden de las claves es el de `ventanas`.
+
+    Transacción: del llamante."""
     if not ventanas:
         raise ValueError(
             "cobertura_del_rango necesita al menos una ventana: una "
@@ -305,16 +284,15 @@ def cobertura_del_rango(
         for f in filas
     }
 
-    # Reconstruido desde el calendario, no desde lo que devolvió la
-    # consulta: si algún día el `LEFT JOIN` dejara de ser exterior, el día
-    # perdido tendría que aparecer como `None` -- nunca desaparecer.
+    # Reconstruido desde el calendario y no desde lo que devolvió la consulta:
+    # si el `LEFT JOIN` dejara de ser exterior, el día perdido tendría que
+    # aparecer como `None` y nunca desaparecer.
     #
-    # **Medido, y por eso se deja escrito:** quitarle el `LEFT` a la
-    # consulta de arriba no pone ni un test en rojo. No es un agujero en la
-    # batería -- es que esta línea y aquel `LEFT` sostienen la misma
-    # propiedad por dos caminos, y con ella puesta la mutación es
-    # equivalente. Quien quite una de las dos "porque la otra ya lo cubre"
-    # se queda sin red: la que de verdad la sostiene es ésta.
+    # Medido: quitarle el `LEFT` a la consulta de arriba no pone ni un test en
+    # rojo, porque esta línea y aquel `LEFT` sostienen la misma propiedad por
+    # dos caminos y con ella puesta la mutación es equivalente. Quien quite una
+    # de las dos "porque la otra ya lo cubre" se queda sin red: la que de verdad
+    # la sostiene es ésta.
     cobertura: dict[str, dict | None] = {v: encontrado.get(v) for v in lista}
     if len(cobertura) != len(set(lista)):  # pragma: no cover - defensivo
         raise ValueError(
@@ -330,15 +308,16 @@ def dias_nunca_intentados(
     """Los días de `ventanas` que no tienen ninguna observación, en el orden
     del calendario.
 
-    **Un día que falló NO sale aquí**: se intentó, y se sabe por qué no
-    salió. Quien quiera volver a por él mira su desenlace. Fundirlo con
-    "nunca mirado" daría al operador un solo parte para dos situaciones que
-    piden cosas distintas -- y es el error simétrico del que esta tabla
-    corrige: un domingo sin edición tampoco es un día sin mirar.
+    Un día que falló no sale aquí: se intentó, y se sabe por qué no salió.
+    Quien quiera volver a por él mira su desenlace. Fundirlo con "nunca
+    mirado" daría al operador un solo parte para dos situaciones que piden
+    cosas distintas, el error simétrico del que esta tabla corrige: un domingo
+    sin edición tampoco es un día sin mirar.
 
-    Escrito sobre `cobertura_del_rango` y no con su propia consulta: "nunca
+    Se apoya en `cobertura_del_rango` y no en una consulta propia: "nunca
     intentado" es `None` en la cobertura, y dos definiciones de lo mismo
     divergen.
-    """
+
+    Transacción: del llamante."""
     return [v for v, o in cobertura_del_rango(conn, ventanas=ventanas).items()
             if o is None]

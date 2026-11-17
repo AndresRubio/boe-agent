@@ -1,11 +1,11 @@
-"""La puerta de coste (unidad G1 §2.1): el coste estimado del plan contra un máximo,
-antes de abrir el cursor.
+"""La puerta de coste (diseño 2026-10-09-unidad-g1-guardrails-chat §2.1): el
+coste estimado del plan contra un máximo, antes de abrir el cursor.
 
-Capa `pregunta/`, pura: recibe el `EXPLAIN (FORMAT JSON)` ya decodificado
-(`ejecucion.plan`) y no toca la base.
+Recibe el `EXPLAIN (FORMAT JSON)` ya decodificado (`ejecucion.plan`) y no toca
+la base.
 
-Por qué el coste total de la raíz y nada más: es la única cifra del plan que
-resume todo el trabajo estimado, y es lo que separa un producto cartesiano
+Sólo cuenta el coste total de la raíz: es la única cifra del plan que resume
+todo el trabajo estimado, y es lo que separa un producto cartesiano
 (`concesion a, concesion b`: 124.961.094 en la copia de enero–febrero) de la
 consulta de referencia más cara (145.514). Un `Nested Loop` sin condición no
 se distingue de uno legítimo con índice en el nodo interior; el coste sí.
@@ -18,7 +18,7 @@ Invariantes:
 """
 
 #: 70 veces la consulta de referencia más cara medida y 7 veces menos que el
-#: producto cartesiano más barato (diseño de G1 §1).
+#: producto cartesiano más barato (diseño 2026-10-09-unidad-g1-guardrails-chat §1).
 COSTE_MAXIMO = 10_000_000.0
 
 

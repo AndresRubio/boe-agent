@@ -1,16 +1,15 @@
-"""El periodo de meses enteros que piden los informes: `metricas` (A8) y
-`cobertura` (A8b).
+"""El periodo de meses enteros que piden los informes `metricas` y `cobertura`.
 
-Capa `dominio/`: sólo la librería estándar. Estaba en `comandos/metricas.py`,
-y `comandos/cobertura.py` no puede importarlo de ahí, porque `metricas`
-importa `cobertura` (`lineas_periodo`); la página `/metricas` lo sigue
-nombrando `metricas.Periodo`, que `metricas` reexporta (diseño
-`2026-10-17-unidad-a8b-cobertura-periodo-design.md`, DA8b-6).
+Sólo la librería estándar. Vive aquí y no en `comandos/metricas.py` porque
+`metricas` importa `cobertura` (`lineas_periodo`), y `cobertura` no puede
+importarlo de `metricas`. `metricas` lo reexporta como `metricas.Periodo`, que
+es como lo nombra la página `/metricas` (diseño
+`2026-10-17-unidad-a8b-cobertura-periodo-design.md`).
 
 Invariantes:
-- Un periodo son meses enteros (DA8-1): `primero` y `ultimo` son el día 1 del
-  primer y del último mes pedidos, los dos incluidos, y la base lo lee
-  semiabierto, `fecha >= desde AND fecha < hasta`.
+- Un periodo son meses enteros: `primero` y `ultimo` son el día 1 del primer
+  y del último mes pedidos, los dos incluidos, y la base lo lee semiabierto,
+  `fecha >= desde AND fecha < hasta`.
 - Los dos ajustes que lee `v_periodo` (`0033`, `0036`) salen de las fechas y
   nunca del texto que tecleó nadie (`Periodo.ajustes`).
 - `leer_periodo` es pura: no toca la base.
@@ -31,8 +30,8 @@ AJUSTE_HASTA = "boe.periodo_hasta"
 #: Python casa también con cifras de otras escrituras.
 _MES = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
 
-#: La línea de las fechas (B10, dicho y no arreglado): los dos libros se
-#: fechan por sucesos distintos. La imprimen `metricas` y, con un periodo,
+#: La línea de las fechas: los dos libros se fechan por sucesos distintos, y
+#: eso se dice y no se arregla. La imprimen `metricas` y, con un periodo,
 #: `cobertura`.
 LINEA_DE_FECHAS = (
     "fechas: una concesión cuenta en el mes de su día de concesión, y un contrato en el"
@@ -47,7 +46,7 @@ class PeriodoNoValido(ValueError):
 
 class Periodo(NamedTuple):
     """Meses enteros: `primero` y `ultimo` son el día 1 del primer y del
-    último mes pedidos, los dos incluidos (DA8-1)."""
+    último mes pedidos, los dos incluidos."""
 
     primero: date
     ultimo: date
@@ -106,9 +105,9 @@ def leer_periodo(argumentos: Sequence[str]) -> Periodo | None:
     mes mal escrito, con el primero después del segundo o con más de dos.
     Pura: no toca la base.
 
-    Por qué meses enteros (DA8-1): toda cifra de cobertura con periodo es
-    mensual o diaria, y `fin_de_mes` y `pares_repetidos` cuentan meses; un
-    periodo cortado a mitad de mes las haría parciales sin decirlo."""
+    Son meses enteros porque toda cifra de cobertura con periodo es mensual o
+    diaria, y `fin_de_mes` y `pares_repetidos` cuentan meses; un periodo
+    cortado a mitad de mes las haría parciales sin decirlo."""
     if len(argumentos) > 2:
         raise PeriodoNoValido(f"como mucho dos meses, y llegaron {len(argumentos)} argumentos")
     if not argumentos:

@@ -2,25 +2,22 @@
 
 Capa `web/`, pura: ni E/S, ni Jinja, ni enlaces. `formar(lineas)` lee en orden
 las líneas que imprime un comando y las devuelve en bloques (`Bloque`), cada
-uno con sus líneas (`Linea`) y cada línea con sus partes (`Parte`).
+uno con sus líneas (`Linea`) y cada línea con sus partes (`Parte`). La forma es
+un dato y no se decide en la plantilla: así la regla §4.1 de la demo (cada
+página pinta las líneas de su comando) la vigila una prueba.
 
 Invariantes, que comprueba `tests/web/test_forma.py`:
-- **Ninguna línea se pierde ni cambia.** `todas_las_lineas(formar(x))` es
+- Ninguna línea se pierde ni cambia. `todas_las_lineas(formar(x))` es
   `x` partido por `"\\n"`, en el mismo orden; la forma `texto` casa con
   cualquier línea, así que una línea que ninguna regla reconoce sale tal
   cual.
-- **Las partes de una línea, unidas, son la línea.** Cada parte es un trozo
+- Las partes de una línea, unidas, son la línea. Cada parte es un trozo
   exacto del texto; nada se añade, se quita ni se reformatea (las cifras
   salen como las imprime el comando).
-- **Ninguna parte parte un NIF.** Sólo se corta por los separadores de
+- Ninguna parte parte un NIF. Sólo se corta por los separadores de
   campos de los comandos (` · `, `: `, dos espacios, `/` y ` = ` de una
   medida, los corchetes de su población), nunca dentro de un token: los
   enlaces de `enlaces.enlazar` se aplican parte a parte.
-
-Por qué un módulo aparte y puro: la regla §4.1 de la demo dice que cada
-página pinta las líneas de su comando; si la forma se decidiera en la
-plantilla, un cambio de dibujo podría tocar el texto sin que ninguna prueba
-lo viera. Aquí la forma es un dato, y la prueba de la unión lo vigila.
 """
 
 import re
@@ -49,8 +46,8 @@ class Parte:
 class Linea:
     """Una línea impresa, exacta, con sus partes y su nivel de sangría.
 
-    `nivel` cuenta la sangría en pasos de tres espacios hacia arriba: 3
-    espacios son 1, 6 son 2, 9 son 3; las filas de `buscar`, con dos, son 1."""
+    `nivel` cuenta la sangría en pasos de tres espacios hacia arriba (`_nivel`):
+    las filas de `buscar`, con dos, son 1."""
 
     texto: str
     partes: tuple[Parte, ...]
@@ -78,25 +75,24 @@ class Bloque:
 
 #: Las etiquetas de medida en las que un porcentaje alto es lo bueno.
 #:
-#: Por qué: en las filas de periodo (`ventanas del mes barridas`,
-#: `completitud del sumario`) el 100 % es haberlo mirado todo, y un 40 % es el
-#: problema; en el resto de medidas de cobertura y en las compañeras la cifra
-#: cuenta filas con un defecto (sin clave, en cuarentena, sin ruta…), y lo
-#: bueno es que sea baja. El color de la barra se invierte con esto (diseño §2).
+#: En las filas de periodo (`ventanas del mes barridas`, `completitud del
+#: sumario`) el 100 % es haberlo mirado todo, y un 40 % es el problema. En el
+#: resto de medidas de cobertura y en las compañeras la cifra cuenta filas con
+#: un defecto (sin clave, en cuarentena, sin ruta…), y lo bueno es que sea
+#: baja. El color de la barra se invierte con esto (diseño §2).
 ETIQUETAS_ALTO_ES_BUENO = ("ventanas del mes barridas", "completitud del sumario")
 
-#: Las etiquetas de medida que no son ni buenas ni malas, y cuya barra no lleva color de alarma.
-#: Por qué:
+#: Las etiquetas de medida que no son ni buenas ni malas, y cuya barra no lleva color de alarma:
 #: - `descartes de L0`: descartar casi todo lo que manda BDNS es la ingesta normal (la API da más
 #:   que la ventana), no un defecto.
 #: - `dinero en lotes compartidos` y `lote con varios adjudicatarios`: dicen cómo están hechos los
 #:   lotes del BOE (un acuerdo marco adjudica un lote a varias empresas), no que falte o falle un
 #:   dato. Un 35 % de dinero en lotes compartidos no es un 35 % de algo mal cargado.
-#: - `concesiones en las 20 filas` (A6, `retrasos`): cuánto del mes enseña la tabla por
-#:   convocante cuando se corta, no un defecto.
-#: - `marca PYME` (A3b, `adjudicatario sin marca PYME` y la línea de la ficha): el BOE no
-#:   publica un "no", así que en una adjudicación sin la marca el anuncio no lo dice de ese
-#:   adjudicatario, y no es un dato que falte. Un 46 % en rojo se leería como un 46 % mal cargado (diseño A2b+A3b DAb-2).
+#: - `concesiones en las 20 filas` (`retrasos`): cuánto del mes enseña la tabla por convocante
+#:   cuando se corta, no un defecto.
+#: - `marca PYME` (`adjudicatario sin marca PYME` y la línea de la ficha): el BOE no publica un
+#:   "no", así que en una adjudicación sin la marca el anuncio no lo dice de ese adjudicatario, y
+#:   no es un dato que falte. Un 46 % en rojo se leería como un 46 % mal cargado.
 ETIQUETAS_NEUTRAS = ("descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios",
                      ETIQUETA_RECORTE, "marca PYME")
 
@@ -120,7 +116,7 @@ _SIN_FILAS = re.compile(r"^(?P<sangria> *)(?P<nota>\(sin filas\))$")
 _COLUMNA = re.compile(r"^[a-z0-9_]+(?: = [a-z0-9_]+/[a-z0-9_]+)?$")
 #: Un grupo: `nombre:`, `nombre [libro]:`, `nombre: (ninguna)`, y con una
 #: aclaración entre paréntesis tras el libro (`compañeras [libro] (de todo lo
-#: cargado, no sólo del periodo):`, A8), que es su nota.
+#: cargado, no sólo del periodo):`), que es su nota.
 _GRUPO = re.compile(
     r"^(?P<nombre>[^ :][^:]*?)(?P<libro> \[[^\]]+\])?(?P<aclaracion> \([^()]*\))?(?P<dos>:)"
     r"(?P<ninguna> \(ninguna\))?$"
@@ -147,10 +143,9 @@ def _nivel(texto: str) -> int:
 def _linea(texto: str, partes: list[Parte]) -> Linea:
     """Una `Linea` sin partes vacías.
 
-    Por qué no comprueba aquí que las partes unidas sean `texto`: lo vigila
-    la prueba de la unión sobre las líneas de todas las páginas, y un
-    arreglo silencioso aquí (volver a una sola parte) le escondería el
-    fallo."""
+    No comprueba aquí que las partes unidas sean `texto`: lo vigila la prueba
+    de la unión sobre las líneas de todas las páginas, y un arreglo silencioso
+    aquí (volver a una sola parte) le escondería el fallo."""
     return Linea(texto=texto, partes=tuple(p for p in partes if p.texto), nivel=_nivel(texto))
 
 
@@ -192,7 +187,7 @@ def _empieza_por_etiqueta(texto: str) -> bool:
     """La línea dice `etiqueta: …` antes de su primer ` · `: es una frase con
     cifras (la horquilla de la ruta, su error medido), no una fila de tabla.
 
-    Por qué basta: ninguna fila de tabla sin cabecera (las candidatas de la
+    Basta con eso: ninguna fila de tabla sin cabecera (las candidatas de la
     ficha) lleva `: ` antes de su primera celda, porque empiezan por la clave
     (`nif:Q…`, sin espacio tras los dos puntos); y una fila dentro de una
     tabla ya abierta no pasa por aquí."""
@@ -205,7 +200,7 @@ def _empieza_por_etiqueta(texto: str) -> bool:
 
 
 def _partes_titulo(texto: str) -> list[Parte]:
-    """`# clave  nombre  · tipo t`: la marca, y los campos separados por dos
+    """`# clave  nombre  · tipo t`: la marca y los campos separados por dos
     espacios (clave, nombre, el resto como detalle)."""
     partes = [Parte("# ", "sep")]
     papeles = ("clave", "nombre")
@@ -337,7 +332,7 @@ class _Tabla:
 
 def partir(lineas: Iterable[str]) -> list[str]:
     """Cada elemento partido por `"\\n"`: un aviso de varias líneas es un
-    solo elemento (un solo `print`) y sale como varias líneas."""
+    solo elemento (un solo `print`) y sale como varias."""
     return [trozo for linea in lineas for trozo in linea.split("\n")]
 
 
@@ -362,9 +357,7 @@ def formar(lineas: Iterable[str]) -> list[Bloque]:
     9. `AVISO: …` → `aviso`, con las líneas sin sangría que le siguen y que
        ninguna regla anterior reconoce;
     10. `aaaa-mm: … · p50 … · …` → `fila`;
-    11. lo demás → `texto`, con su nivel.
-
-    Pura: no lee ni escribe nada fuera de sus argumentos."""
+    11. lo demás → `texto`, con su nivel."""
     bloques: list[Bloque] = []
     tabla: _Tabla | None = None
     lista: list[Linea] | None = None
@@ -499,8 +492,8 @@ def formar(lineas: Iterable[str]) -> list[Bloque]:
 
 
 def todas_las_lineas(bloques: Iterable[Bloque]) -> list[str]:
-    """El texto de cada línea de `bloques`, en orden: la invariante es que
-    sea la entrada de `formar`, partida."""
+    """El texto de cada línea de `bloques`, en orden: ha de ser la entrada de
+    `formar`, partida."""
     return [linea.texto for bloque in bloques for linea in bloque.lineas]
 
 
@@ -508,9 +501,9 @@ def libro_de(bloque: Bloque) -> str | None:
     """`concesiones` o `contratos` si la primera línea del bloque empieza por
     `libro/` (las filas de `v_cobertura`), y si no `None`.
 
-    Por qué mira el texto y no sólo `extra["libro"]`: una fila de cobertura
-    que no casara con la forma de medida saldría como `texto`, y aun así su
-    tarjeta es la de su libro."""
+    Mira el texto y no sólo `extra["libro"]`: una fila de cobertura que no
+    casara con la forma de medida saldría como `texto`, y aun así su tarjeta
+    es la de su libro."""
     if bloque.tipo == "medida":
         return bloque.extra.get("libro")
     if not bloque.lineas:

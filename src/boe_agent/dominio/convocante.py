@@ -1,8 +1,7 @@
 """La clave normalizada del convocante de BDNS: un triple de niveles.
 
-Capa `dominio/`: función pura, sin dependencias -- ni siquiera de la
-librería estándar. No abre nada, no sale a la red y no compara un
-convocante con otro.
+Función pura, sin dependencias (ni siquiera de la librería estándar): no abre
+nada, no sale a la red y no compara un convocante con otro.
 
 Invariantes:
 - Es total y determinista: el mismo triple da siempre la misma clave.
@@ -30,9 +29,9 @@ def _nivel(valor: str | None) -> str | None:
     Colapsa los espacios (interiores y de los bordes) y baja la caja con
     `casefold`. Nada más: ni acentos, ni puntuación, ni reordenaciones.
 
-    Por qué: sobre la población medida, cada rung por encima de estos dos
-    funde exactamente cero grafías y estropea cadenas que sí están en el
-    corpus -- `ALICANTE/ALACANT` partido en dos topónimos reales."""
+    Sobre la población medida, cada rung por encima de estos dos funde
+    exactamente cero grafías y estropea cadenas que sí están en el corpus:
+    `ALICANTE/ALACANT` partido en dos topónimos reales."""
     if valor is None:
         return None
     normalizado = " ".join(valor.split()).casefold()
@@ -45,12 +44,9 @@ def clave_convocante(
     """El triple normalizado que identifica a un convocante. Levanta
     `ValueError` si el primer nivel queda vacío tras normalizar.
 
-    No sale a la red.
-
-    Por qué el primer nivel es un error y los otros dos no: `concesion`
-    exige `nivel1` no nulo y no vacío, así que un triple sin él no viene de
-    la fuente. Los otros dos sí faltan en la fuente y su ausencia es un
-    dato."""
+    El primer nivel es un error y los otros dos no: `concesion` exige `nivel1`
+    no nulo y no vacío, así que un triple sin él no viene de la fuente. Los
+    otros dos sí faltan en la fuente y su ausencia es un dato."""
     primero = _nivel(nivel1)
     if primero is None:
         raise ValueError("un convocante sin `nivel1` no es un convocante")

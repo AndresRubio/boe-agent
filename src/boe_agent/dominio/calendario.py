@@ -1,12 +1,12 @@
 """La única aritmética de calendario del proyecto: un rango explícito de días,
 su compresión a tramos contiguos y el día de hoy en Madrid.
 
-Capa `dominio/`: sólo librería estándar. No abre conexiones, no sale a la red
-y no sabe de qué libro salen los días que se le pasan.
+Sólo librería estándar: no abre conexiones, no sale a la red y no sabe de qué
+libro salen los días que se le pasan.
 
 Invariantes:
-- Es la única copia de estas funciones. Vivían duplicadas en cuatro
-  comandos y dos guardas del mismo error divergen; ésta es una sola.
+- Es la única copia de estas funciones: dos copias de la misma guarda acaban
+  divergiendo.
 - La contigüidad y el recorrido se deciden por aritmética de `date`, nunca de
   cadenas: la fuente no avisa cuando una fecha sale mal (`32/13/2025` no da
   error, rueda el desbordamiento y contesta 200 con registros de otro día), y
@@ -25,10 +25,10 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-#: La zona del calendario del proyecto (diseño T1 §2.6). Los datos de zonas
-#: los pone el sistema: macOS los trae y la imagen base de
-#: `despliegue/Dockerfile` también (comprobado el 2026-11-11 con
-#: `--network none`, diseño T1 §1.8).
+#: La zona del calendario del proyecto (diseño 2026-11-11-unidad-t1-endurecimiento
+#: §2.6). Los datos de zonas los pone el sistema: macOS los trae y la imagen base
+#: de `despliegue/Dockerfile` también (comprobado el 2026-11-11 con
+#: `--network none`, diseño 2026-11-11-unidad-t1-endurecimiento §1.8).
 ZONA_DE_MADRID = ZoneInfo("Europe/Madrid")
 
 
@@ -36,13 +36,9 @@ def dias_del_rango(desde: date, hasta: date) -> list[date]:
     """Los días de `[desde, hasta]`, los dos extremos incluidos.
 
     Lanza `ValueError` si el rango va al revés, en vez de devolver una lista
-    vacía. No sale a la red.
-
-    Por qué: aritmética de `date`, nunca de cadenas, porque la fuente no avisa
-    cuando una fecha sale mal -- `32/13/2025` no da error, rueda el
-    desbordamiento y contesta 200 con registros de otro día. Y un rango de cero
-    días informaría "0 días, 0 fallos": un parte de salud sobre un rango que
-    nadie ha mirado."""
+    vacía: un rango de cero días informaría "0 días, 0 fallos", un parte de
+    salud sobre un rango que nadie ha mirado. Usa aritmética de `date` y no de
+    cadenas por lo dicho en el módulo."""
     if hasta < desde:
         raise ValueError(
             f"el rango va al revés: desde={desde.isoformat()} es posterior "
@@ -53,15 +49,11 @@ def dias_del_rango(desde: date, hasta: date) -> list[date]:
 
 
 def tramos(ventanas: list[str]) -> list[tuple[str, str]]:
-    """Agrupa una lista **ordenada** de días ISO en tramos contiguos.
+    """Agrupa una lista ordenada de días ISO en tramos contiguos.
 
-    No sale a la red.
-
-    Por qué: a 365 días una lista suelta de 200 fechas es ilegible y una
-    truncada es una mentira; el tramo es la lista entera comprimida a lo que un
-    operador vuelve a pasarle al barrido tal cual. La contigüidad se decide por
-    aritmética de `date`: el 31 de enero y el 1 de febrero son contiguos y sus
-    dos cadenas no se parecen en nada."""
+    A 365 días una lista suelta de 200 fechas es ilegible y una truncada es
+    una mentira; el tramo es la lista entera comprimida a lo que un operador
+    vuelve a pasarle al barrido tal cual."""
     agrupados: list[tuple[str, str]] = []
     for ventana in ventanas:
         actual = date.fromisoformat(ventana)
@@ -83,12 +75,11 @@ def hoy_en_madrid(ahora: datetime | None = None) -> date:
     """El día del calendario en Madrid del instante `ahora`, o del reloj si
     no se pasa.
 
-    Lanza `ValueError` si `ahora` no lleva zona. No sale a la red.
+    Lanza `ValueError` si `ahora` no lleva zona: `astimezone` lo leería en la
+    hora local de la máquina, y el día dependería de dónde corre el proceso.
 
-    Por qué Madrid: un día no ha terminado hasta que termina allí, y un día
-    encolado antes de terminar se sondea a medio publicar (diseño T1 §2.3).
-    Por qué rechazar un `ahora` sin zona: `astimezone` lo leería en la hora
-    local de la máquina, y el día dependería de dónde corre el proceso."""
+    Madrid porque un día no ha terminado hasta que termina allí, y un día
+    encolado antes de terminar se sondea a medio publicar (diseño 2026-11-11-unidad-t1-endurecimiento §2.3)."""
     if ahora is None:
         ahora = datetime.now(timezone.utc)
     elif ahora.tzinfo is None:
