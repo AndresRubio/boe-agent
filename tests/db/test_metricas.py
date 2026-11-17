@@ -866,3 +866,44 @@ class TestLaClaveEsLaDeLaDimension:
             "nif:A08435356": 2, "nif:B96863766": 1, "nif:Q2866001G": 2,
             "idp:5003": 1, "nif:G28197564": 10,
         }
+
+
+def _indices_del_plan(plan: dict) -> set[str]:
+    """Los índices que lee cualquier nodo de `plan`, `InitPlan` y `SubPlan` incluidos."""
+    nombres = {plan["Index Name"]} if "Index Name" in plan else set()
+    for hijo in plan.get("Plans", []):
+        nombres |= _indices_del_plan(hijo)
+    return nombres
+
+
+class TestLaBusquedaLeePorSusIndices:
+    """La tabla de búsqueda de `v_concesion_clave` (`0046` (c)) lee las vigentes
+    sin NIF y, por cada uno de sus `idPersona`, el menor NIF de las vigentes con
+    NIF, por los dos índices parciales que crea `0046`. Sin el segundo, el `min`
+    de cada `idPersona` es una lectura entera de `concesion`. 3.000 concesiones de
+    300 `idPersona` con NIF y 30 sin NIF, y `ANALYZE`, para que el planificador
+    elija por sus estimaciones."""
+
+    @pytest.fixture
+    def sembrada(self, conn):
+        _sembrar_concesiones(conn, [
+            _g(i, nif_beneficiario=f"A{i % 300:08d}", id_persona=7000 + i % 300)
+            for i in range(3_000)
+        ] + [
+            _g(3_000 + i, nif_beneficiario=None, id_persona=7000 + i)
+            for i in range(30)
+        ])
+        conn.commit()
+        conn.execute("ANALYZE concesion")
+        return conn
+
+    def test_lee_por_los_dos_indices_parciales(self, sembrada):
+        try:
+            sembrada.execute("SET LOCAL jit = off")
+            fila = sembrada.execute(
+                "EXPLAIN (FORMAT JSON) SELECT * FROM v_concesion_clave").fetchone()
+        finally:
+            sembrada.rollback()
+        assert fila is not None
+        assert {"concesion_id_persona_sin_nif_actual_idx",
+                "concesion_id_persona_con_nif_actual_idx"} <= _indices_del_plan(fila[0][0]["Plan"])

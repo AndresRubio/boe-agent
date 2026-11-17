@@ -2176,14 +2176,16 @@ in `pendientes.md`.
   four of that class's five tests failed; the fifth pins the ficha's side, which was already right.
 - Where the rule lives. `db/entidades.py::_resolver` holds it in Python, `v_concesion_clave` in SQL, and the ficha
   keeps its own SQL copy (`db/ficha.py`, `_PROPIAS`). The ficha runs as `boe_demo_paginas`, which reads `concesion`
-  and has no grant on the new view; moving it means a grant in `despliegue/roles_demo.sql` and a new measurement of
-  `/ficha`, so it stays for another unit. Two tests bind the three: `TestLaClaveEsLaDeLaDimension` (one seeded row per
+  and has no grant on the new view. That role's grants are generated from `RELACIONES_PAGINAS` in
+  `pregunta/esquema.py` into a block of `despliegue/roles_demo.sql`, so moving the ficha means a new entry there and a
+  new measurement of `/ficha`; it is part of ALM-3b in `pendientes.md`. Two tests bind the three: `TestLaClaveEsLaDeLaDimension` (one seeded row per
   branch of the rule; each `entidad` key has as many grants in the view as its `veces` add up to) and
   `test_cada_ficha_es_la_de_v_concesion_clave` in `tests/db/test_ficha.py` (every key's grants and money, view
   against ficha). `TestLasConcesionesSonLasDeLaDimension` already bound the ficha to `entidad`.
 - Left from ALM-3: ALM-3b. The `tipo_entidad` axis of `v_metrica_composicion` still joins `entidad` on the row's
   own NIF. Its two companions in `v_cobertura` count the same population, so moving the axis moves them, and the chat
-  reads `v_cobertura` with every answer. It is a new row in `pendientes.md` §3, and today it moves nothing on 5433.
+  reads `v_cobertura` with every answer. It is a new row in `pendientes.md` §3, with the ficha's own copy of the
+  key, and today it moves nothing on 5433.
 - Measured on 5433, read-only, 2026-11-17. 1,484,062 current grants; 11,916 without a NIF, over 1,998
   `idPersona`; 0 of them share an `idPersona` with a current grant that has a NIF, and 0 with an `entidad` row that
   has one. So `0046` changes no figure on today's data (F1 found 0 of 2,943 on 2026-09-23). For ALM-2, the `0041`
@@ -2198,6 +2200,27 @@ in `pendientes.md`.
   and 17 MB. The planner's root cost estimate goes from 227 thousand to 1.09 million for dependency and from 212
   thousand to 2.07 million for the overlap, because it prices the lookup at 17 NIF rows per `idPersona`; the chat's
   cost gate is 10 million (`pregunta/coste.py`). `/metricas` as a whole was not timed.
+- Second clone, after review (`verify-clone-alm2`, a fresh dump of 5433 at `0044` restored the way
+  `.claude/skills/verify/SKILL.md` says, `VACUUM ANALYZE`, `postgres:16` defaults, `jit = off` in every run, two or
+  three runs each). Each later figure is after applying `0045`, then `0046`, to that clone.
+  - Coverage with the pages role's 30 s limit: `v_cobertura` whole took 9.6-11.5 s at `0044` and 7.8-9.3 s at
+    `0045`. The chat's coverage read (`CONSULTA_COBERTURA` for `concesiones`, under `cobertura_de`'s 30 s and the chat
+    role's `work_mem = 16MB`, `temp_file_limit = 256MB`, `max_parallel_workers_per_gather = 0`) took 5.9-7.5 s at
+    `0044` and 5.6 s at `0045`. `0045` does read the L0 cut twice: once in `v_cobertura`'s materialized `recorte_l0`
+    and again through `v_ventanas_barridas`. In the chat's read the `ventana IS NULL` filter reaches that second
+    scan of `l0_paginas` (3,229 rows, 0 kept; `EXPLAIN ANALYZE`), and the view as a whole got no slower, so the
+    branch stays as written.
+  - Metrics under the chat role's settings (statement timeout 10 s, `work_mem = 16MB`, `temp_file_limit = 256MB`,
+    `max_parallel_workers_per_gather = 0`): `v_metrica_solapamiento` without a period 1.0-1.2 s at `0044`, 2.8-3.6 s
+    at `0046`; with 2025 as the period (`boe.periodo_desde` 2025-01-01, `boe.periodo_hasta` 2026-01-01) 0.8-1.1 s,
+    then 2.0-2.6 s; `v_metrica_dependencia_beneficiario` without a period 1.7-2.7 s, then 1.8-2.0 s. None errored.
+    The overlap's sort spills 38.5 MB to disk under `work_mem = 16MB` (`EXPLAIN (ANALYZE, BUFFERS)`), against the
+    256 MB limit, so the view keeps `0046`'s plan.
+  - The two `CREATE INDEX` of `0046` took 0.8 s (without NIF) and 1.1 s (with NIF). Each takes a SHARE lock on
+    `concesion`, which blocks writes to it while it builds; with the scheduled job stopped (O-20) nothing writes.
+- Test added after review: `TestLaBusquedaLeePorSusIndices` in `tests/db/test_metricas.py` seeds 3,030 grants,
+  runs `ANALYZE` and checks that `EXPLAIN` of `v_concesion_clave` names both partial indexes. Dropping either
+  `CREATE INDEX` from `0046` turns it red (`tests.apoyo.mutar --lote`, 2 caught).
 - Mutations (`tests.apoyo.mutar --lote`), 15, all caught. ALM-1: dropping `AND cuadra` from
   `v_ventanas_barridas` (`TestUnDiaCortado`), and each of the four parts of `cuadra` in `v_recorte_l0`
   (`TestCadaFormaDeNoCuadrar`); dropping `NOT en_l0.cuadra` from `v_cobertura` survived the three files of this unit
