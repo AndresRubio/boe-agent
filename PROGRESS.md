@@ -2326,6 +2326,95 @@ way. Both walks now keep every key received in the pass and raise `PaginacionInc
 
 ---
 
+## 108. ALM-1, ALM-2 and ALM-3: the swept days and the grant metrics. Built 2026-11-17, branch `claude/revision-almacen` (cut from `main` `3d8afc2`)
+
+This unit fixes the three storage findings of the local review of 2026-11-13 (§107,
+[`2026-11-13-revision-local.md`](docs/superpowers/specs/2026-11-13-revision-local.md)). Two new migrations hold the
+fixes, `0045` and `0046`. Neither is applied anywhere; applying them on 5433 and repinning the pipeline image is O-20
+in `pendientes.md`.
+
+- ALM-1 (`533f241`, `0045_ventanas_que_cuadran.sql`). `0043`'s L0 cut moves to its own view, `v_recorte_l0`, one
+  row per window with `cuadra`. `v_cobertura` reads it in its `recorte_l0`, and `v_ventanas_barridas` counts only the
+  windows whose cut adds up. `tests/db/test_ventanas_barridas.py` seeds February 2025 through `guardar_pagina` with
+  2025-02-14 cut after page 0 of 2: `ventanas del mes barridas` gave 28/28 before and gives 27/28 now, and 28/28 once
+  page 1 is stored. `TestCadaFormaDeNoCuadrar` checks each form of not adding up against
+  `paginas_redactadas.cobertura`, and `v_cobertura` gives `0043`'s rows over every form. The review's other option,
+  counting days from the `conteos_dia` ledger, was not taken, so CO-1 stays open.
+- ALM-2 (`1bdc1f4`, `0046_metricas_por_receptor.sql`). `v_metrica_solapamiento` joins current grants with a
+  `JOIN` and no longer joins `entidad`. After B84840685's only grant is tombstoned, the view without a period gave
+  `('B84840685', 1, 1000.00, 0, 0)` and now gives no row, with or without a period
+  (`TestSolapamientoExigeUnaConcesionVigente` in `tests/db/test_metricas.py`). Two older tests that seeded a NIF in
+  `entidad` with no grant gained one grant per NIF.
+- ALM-3 (`567c69f`, `0046`). The view `v_concesion_clave` gives each current grant F1's key: its NIF; without one,
+  the lowest NIF (by code point) seen with its `idPersona` in a current grant; failing that, the NIF `entidad` keeps for
+  that `idPersona`; failing that, `idp:N`. Concentration, dependency and pairs read its `clave`, and the overlap its
+  `nif_entidad`. With G28197564 at 100 with its NIF and 50 without, both under `idPersona` 4242,
+  `v_metrica_dependencia_beneficiario` gave `idp:4242` at 50 and `nif:G28197564` at 100; it now gives one row,
+  `nif:G28197564` at 150, as the ficha does (`TestElReceptorEsElDeEntidad`). Run against `0046` as `1bdc1f4` left it,
+  four of that class's five tests failed; the fifth pins the ficha's side, which was already right.
+- Where the rule lives. `db/entidades.py::_resolver` holds it in Python, `v_concesion_clave` in SQL, and the ficha
+  keeps its own SQL copy (`db/ficha.py`, `_PROPIAS`). The ficha runs as `boe_demo_paginas`, which reads `concesion`
+  and has no grant on the new view. That role's grants are generated from `RELACIONES_PAGINAS` in
+  `pregunta/esquema.py` into a block of `despliegue/roles_demo.sql`, so moving the ficha means a new entry there and a
+  new measurement of `/ficha`; it is part of ALM-3b in `pendientes.md`. Two tests bind the three: `TestLaClaveEsLaDeLaDimension` (one seeded row per
+  branch of the rule; each `entidad` key has as many grants in the view as its `veces` add up to) and
+  `test_cada_ficha_es_la_de_v_concesion_clave` in `tests/db/test_ficha.py` (every key's grants and money, view
+  against ficha). `TestLasConcesionesSonLasDeLaDimension` already bound the ficha to `entidad`.
+- Left from ALM-3: ALM-3b. The `tipo_entidad` axis of `v_metrica_composicion` still joins `entidad` on the row's
+  own NIF. Its two companions in `v_cobertura` count the same population, so moving the axis moves them, and the chat
+  reads `v_cobertura` with every answer. It is a new row in `pendientes.md` §3, with the ficha's own copy of the
+  key, and today it moves nothing on 5433.
+- Measured on 5433, read-only, 2026-11-17. 1,484,062 current grants; 11,916 without a NIF, over 1,998
+  `idPersona`; 0 of them share an `idPersona` with a current grant that has a NIF, and 0 with an `entidad` row that
+  has one. So `0046` changes no figure on today's data (F1 found 0 of 2,943 on 2026-09-23). For ALM-2, the `0041`
+  overlap view without a period gave 2,280 rows and none with 0 grants.
+- Cost, measured on a clone of 5433 (`verify-clone-alm`, `postgres:16` defaults, `jit = off` as
+  `db/conexion.py` sets it, the machine loaded by other sessions, so each figure is a range over two or three runs).
+  The four re-created views give the same rows as before (`EXCEPT ALL` empty both ways). Dependency: 1.8 s with
+  `0046`, 1.8-2.4 s with `0041`. Overlap: 2.7-3.7 s with `0046`, 1.0-1.9 s with `1bdc1f4`'s form; its grants side
+  now groups by a derived key whose group count the planner cannot estimate, so it sorts 1.47 million rows instead of
+  hashing them. A form that filters grants to the contract NIFs before grouping ran in 1.5-2.8 s and was not kept.
+  The lookup `jsonb` takes 42 ms and holds 1,998 keys, all with a null NIF; the two new partial indexes take 136 kB
+  and 17 MB. The planner's root cost estimate goes from 227 thousand to 1.09 million for dependency and from 212
+  thousand to 2.07 million for the overlap, because it prices the lookup at 17 NIF rows per `idPersona`; the chat's
+  cost gate is 10 million (`pregunta/coste.py`). `/metricas` as a whole was not timed.
+- Second clone, after review (`verify-clone-alm2`, a fresh dump of 5433 at `0044` restored the way
+  `.claude/skills/verify/SKILL.md` says, `VACUUM ANALYZE`, `postgres:16` defaults, `jit = off` in every run, two or
+  three runs each). Each later figure is after applying `0045`, then `0046`, to that clone.
+  - Coverage with the pages role's 30 s limit: `v_cobertura` whole took 9.6-11.5 s at `0044` and 7.8-9.3 s at
+    `0045`. The chat's coverage read (`CONSULTA_COBERTURA` for `concesiones`, under `cobertura_de`'s 30 s and the chat
+    role's `work_mem = 16MB`, `temp_file_limit = 256MB`, `max_parallel_workers_per_gather = 0`) took 5.9-7.5 s at
+    `0044` and 5.6 s at `0045`. `0045` does read the L0 cut twice: once in `v_cobertura`'s materialized `recorte_l0`
+    and again through `v_ventanas_barridas`. In the chat's read the `ventana IS NULL` filter reaches that second
+    scan of `l0_paginas` (3,229 rows, 0 kept; `EXPLAIN ANALYZE`), and the view as a whole got no slower, so the
+    branch stays as written.
+  - Metrics under the chat role's settings (statement timeout 10 s, `work_mem = 16MB`, `temp_file_limit = 256MB`,
+    `max_parallel_workers_per_gather = 0`): `v_metrica_solapamiento` without a period 1.0-1.2 s at `0044`, 2.8-3.6 s
+    at `0046`; with 2025 as the period (`boe.periodo_desde` 2025-01-01, `boe.periodo_hasta` 2026-01-01) 0.8-1.1 s,
+    then 2.0-2.6 s; `v_metrica_dependencia_beneficiario` without a period 1.7-2.7 s, then 1.8-2.0 s. None errored.
+    The overlap's sort spills 38.5 MB to disk under `work_mem = 16MB` (`EXPLAIN (ANALYZE, BUFFERS)`), against the
+    256 MB limit, so the view keeps `0046`'s plan.
+  - The two `CREATE INDEX` of `0046` took 0.8 s (without NIF) and 1.1 s (with NIF). Each takes a SHARE lock on
+    `concesion`, which blocks writes to it while it builds; with the scheduled job stopped (O-20) nothing writes.
+- Test added after review: `TestLaBusquedaLeePorSusIndices` in `tests/db/test_metricas.py` seeds 3,030 grants,
+  runs `ANALYZE` and checks that `EXPLAIN` of `v_concesion_clave` names both partial indexes. Dropping either
+  `CREATE INDEX` from `0046` turns it red (`tests.apoyo.mutar --lote`, 2 caught).
+- Mutations (`tests.apoyo.mutar --lote`), 15, all caught. ALM-1: dropping `AND cuadra` from
+  `v_ventanas_barridas` (`TestUnDiaCortado`), and each of the four parts of `cuadra` in `v_recorte_l0`
+  (`TestCadaFormaDeNoCuadrar`); dropping `NOT en_l0.cuadra` from `v_cobertura` survived the three files of this unit
+  and is caught by `tests/db/test_cobertura_recorte.py`, the clause being `0043`'s. ALM-2: `LEFT JOIN` for the
+  grants side. ALM-3: the lookup keyed by a constant (two targets: the metric class and the ficha binding), `max` for
+  `min`, no `entidad` fallback, each of concentration, dependency and pairs reverted to `0041`'s row key, and the
+  overlap filtered on `nif_beneficiario`.
+- Other changes the migrations required. The two new indexes enter `INDICES_QUE_NO_RESTRINGEN`
+  (`db/concesiones_versionadas.py`), which the completeness test of `concesion`'s constraints reads. The two plan
+  tests of the concentration view (`test_periodo_rapido.py`, `test_metricas_paralelas.py`) now walk the plan outside
+  its `InitPlan` and `SubPlan` nodes, since the lookup reads the few NIF-less grants on purpose.
+  `v_recorte_l0` and `v_concesion_clave` enter `test_vistas.py`'s set of service views without a `libro`.
+- Tests: the full offline suite, `uv run pytest -n 4`: 5,882 passed in 220.59 s at `567c69f`.
+
+---
+
 ## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
 
 The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,

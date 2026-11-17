@@ -24,6 +24,8 @@ import pytest
 
 from boe_agent.db import contratos
 from boe_agent.db.convocantes import proyectar_convocantes
+from boe_agent.db.entidades import DerivaNifIdPersona, EntidadHundida, proyectar_entidades
+from boe_agent.db.ficha import leer_ficha
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.dominio.mascara import contiene_mascara
 from boe_agent.parseo import anuncios
@@ -393,6 +395,8 @@ class TestSolapamiento:
     def test_un_nif_en_minusculas_en_el_boe_se_encuentra_con_su_entidad(self, conn):
         # P7b-C2. Mutación: quitar `upper()` del SELECT o del GROUP BY de
         # `0025` -> la fila minúscula no se une a `entidad` o sale aparte.
+        # Desde `0046` (ALM-2) la vista no se une a `entidad`: la fila
+        # minúscula tiene que unirse a la concesión del mismo NIF.
         _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS", "empresa")
         _sembrar_concesiones(
             conn,
@@ -410,6 +414,49 @@ class TestSolapamiento:
         assert _todo(conn, "SELECT * FROM v_metrica_solapamiento") == [
             ("contratos", "A08435356", 2, Decimal("1007"), 1, Decimal("40"), Decimal("0")),
         ]
+
+
+class TestSolapamientoExigeUnaConcesionVigente:
+    """ALM-2 de la revisión local del 2026-11-13 (`0046`). `entidad` conserva la
+    fila de un NIF cuyas concesiones desaparecen (`db/entidades.py`), y hasta
+    `0046` la vista decidía "en los dos libros" uniéndose a `entidad`: sin
+    periodo listaba ese NIF con 0 concesiones y 0 euros, y con periodo no. Diez
+    concesiones de otro NIF mantienen la dimensión por encima de su guarda de
+    merma cuando la de B84840685 se retira."""
+
+    RETIRADO = "B84840685"
+
+    @pytest.fixture
+    def con_la_concesion_retirada(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [_g(i, nif_beneficiario="Q2866001G") for i in range(10)]
+            + [_g(10, nif_beneficiario=self.RETIRADO, id_persona=4242,
+                  importe=Decimal("1000"), ayuda_equivalente=Decimal("1000"))],
+        )
+        _sembrar_contratos(conn, [{"nif_adjudicatario": self.RETIRADO}])
+        proyectar_entidades(conn)
+        conn.commit()
+        assert _todo(conn, "SELECT nif FROM v_metrica_solapamiento") == [(self.RETIRADO,)]
+        _lapida(conn, "concesion", "id = 910010")
+        with pytest.warns(EntidadHundida):
+            proyectar_entidades(conn)
+        conn.commit()
+        return conn
+
+    def test_entidad_conserva_la_fila(self, con_la_concesion_retirada):
+        """La premisa: el NIF sigue en `entidad` sin ninguna concesión vigente."""
+        assert _todo(con_la_concesion_retirada,
+                     "SELECT clave FROM entidad WHERE nif = %s", (self.RETIRADO,)) == [
+            (f"nif:{self.RETIRADO}",)]
+
+    @pytest.mark.parametrize("periodo", (None, ("2025-01-01", "2026-01-01")), ids=str)
+    def test_el_nif_no_sale(self, con_la_concesion_retirada, periodo):
+        # Aquí y no arriba: `test_periodo` importa `_g` de este fichero.
+        from tests.db.test_periodo import _leer
+
+        assert _leer(con_la_concesion_retirada,
+                     "SELECT * FROM v_metrica_solapamiento", periodo) == []
 
 
 def _p(documento_id: str, lote, importe: str, codigo, texto, nif="A08435356") -> dict:
@@ -639,15 +686,20 @@ class TestElDineroDeUnLoteCompartidoCuentaUnaVez:
     def test_el_solapamiento_lleva_cada_lote_compartido_una_vez(self, conn):
         # A: cinco filas; propio 1.000 + 0; compartidos 500 + 250 + 0, cada
         # lote por su importe de lote. B: cinco filas; propio 300;
-        # compartidos 500 + 250 (no sus 200) + 0 + 800.
-        _sembrar_entidad(conn, "A08435356", "EMPRESA ALFA", "empresa")
-        _sembrar_entidad(conn, "B96863766", "EMPRESA BETA", "empresa")
+        # compartidos 500 + 250 (no sus 200) + 0 + 800. Desde `0046` (ALM-2)
+        # un NIF sale sólo con una concesión vigente: una para cada uno.
+        _sembrar_concesiones(conn, [
+            _g(0, nif_beneficiario="A08435356", importe=Decimal("40"),
+               ayuda_equivalente=Decimal("40")),
+            _g(1, nif_beneficiario="B96863766", importe=Decimal("7"),
+               ayuda_equivalente=Decimal("7")),
+        ])
         _sembrar_cada_caso(conn)
         conn.commit()
         assert _todo(conn, "SELECT * FROM v_metrica_solapamiento ORDER BY nif") == [
-            ("contratos", "A08435356", 5, Decimal("1000.00"), 0, Decimal("0"),
+            ("contratos", "A08435356", 5, Decimal("1000.00"), 1, Decimal("40"),
              Decimal("750.00")),
-            ("contratos", "B96863766", 5, Decimal("300.00"), 0, Decimal("0"),
+            ("contratos", "B96863766", 5, Decimal("300.00"), 1, Decimal("7"),
              Decimal("1550.00")),
         ]
 
@@ -716,3 +768,142 @@ class TestElDineroDeUnLoteCompartidoCuentaUnaVez:
             ("BOE-B-2025-1075", Decimal("26255000.00")),
             ("BOE-B-2025-2696", Decimal("216960000.00")),
         ]
+
+
+class TestElReceptorEsElDeEntidad:
+    """ALM-3 de la revisión local del 2026-11-13 (`0046`). Una concesión sin NIF
+    cuyo `idPersona` tiene NIF en otra concesión vigente es de ese NIF en
+    `entidad` (`db/entidades.py::_resolver`) y en la ficha; hasta `0046` las
+    métricas la clavaban por su `idPersona` y partían una organización en dos.
+    G28197564 recibe 100 con NIF y 50 sin él, las dos con `idPersona` 4242, del
+    mismo convocante."""
+
+    NIF = "G28197564"
+
+    @pytest.fixture
+    def partida(self, conn):
+        _sembrar_concesiones(conn, [
+            _g(0, nif_beneficiario=self.NIF, id_persona=4242,
+               importe=Decimal("100"), ayuda_equivalente=Decimal("100")),
+            _g(1, nif_beneficiario=None, id_persona=4242,
+               importe=Decimal("50"), ayuda_equivalente=Decimal("50")),
+        ])
+        proyectar_convocantes(conn)
+        proyectar_entidades(conn)
+        conn.commit()
+        return conn
+
+    def test_la_dependencia_da_una_fila_al_nif(self, partida):
+        assert _todo(partida, "SELECT clave, concesiones, euros"
+                              " FROM v_metrica_dependencia_beneficiario") == [
+            (f"nif:{self.NIF}", 2, Decimal("150"))]
+
+    def test_como_la_ficha(self, partida):
+        f = leer_ficha(partida, f"nif:{self.NIF}")
+        assert (f.concesiones.n, f.concesiones.ayuda_equivalente) == (2, Decimal("150"))
+
+    def test_la_concentracion_cuenta_un_beneficiario(self, partida):
+        assert _fila_unica(partida, "SELECT beneficiarios, euros, euros_top1"
+                                    " FROM v_metrica_concentracion_convocante") == (
+            1, Decimal("150"), Decimal("150"))
+
+    def test_los_pares_dan_un_par(self, partida):
+        assert _todo(partida, "SELECT clave, concesiones, euros"
+                              " FROM v_metrica_pares_repetidos") == [
+            (f"nif:{self.NIF}", 2, Decimal("150"))]
+
+    def test_el_solapamiento_cuenta_las_dos(self, partida):
+        _sembrar_contratos(partida, [{"nif_adjudicatario": self.NIF}])
+        partida.commit()
+        assert _todo(partida, "SELECT nif, concesiones, euros_concesiones"
+                              " FROM v_metrica_solapamiento") == [
+            (self.NIF, 2, Decimal("150"))]
+
+
+class TestLaClaveEsLaDeLaDimension:
+    """La regla de `v_concesion_clave` (`0046`) y la de `_resolver` en Python,
+    sobre las mismas filas: cada clave de `entidad` tiene en la vista tantas
+    concesiones vigentes como suman sus `veces`. Cada rama de la regla tiene su
+    fila: con NIF propio; sin NIF, del menor NIF visto con su `idPersona`; sin
+    NIF y sin ninguna concesión vigente con NIF, del NIF que `entidad` guardaba
+    para su `idPersona`; y sin ninguno, `idp:`."""
+
+    @pytest.fixture
+    def con_cada_rama(self, conn):
+        _sembrar_concesiones(conn, [
+            # El menor de dos NIF con el mismo `idPersona`.
+            _g(0, nif_beneficiario="B96863766", id_persona=5001),
+            _g(1, nif_beneficiario="A08435356", id_persona=5001),
+            _g(2, nif_beneficiario=None, id_persona=5001),
+            # El NIF que sólo `entidad` guarda: su concesión con NIF se retira.
+            _g(3, nif_beneficiario="Q2866001G", id_persona=5002),
+            _g(4, nif_beneficiario=None, id_persona=5002),
+            _g(5, nif_beneficiario=None, id_persona=5002),
+            # Sin ninguno.
+            _g(6, nif_beneficiario=None, id_persona=5003),
+            # Lastre, para que la retirada no hunda la dimensión.
+            *(_g(10 + i, nif_beneficiario="G28197564", id_persona=5004) for i in range(10)),
+        ])
+        # Dos NIF con el `idPersona` 5001: `entidad` avisa y da el `idPersona`
+        # al menor. La regla de la clave no cambia por eso.
+        with pytest.warns(DerivaNifIdPersona):
+            proyectar_entidades(conn)
+        conn.commit()
+        _lapida(conn, "concesion", "id = 910003")
+        with pytest.warns(EntidadHundida), pytest.warns(DerivaNifIdPersona):
+            proyectar_entidades(conn)
+        conn.commit()
+        return conn
+
+    def test_cada_clave_cuenta_sus_veces(self, con_cada_rama):
+        en_la_vista = dict(_todo(
+            con_cada_rama, "SELECT clave, count(*) FROM v_concesion_clave GROUP BY clave"))
+        veces = dict(_todo(
+            con_cada_rama,
+            "SELECT entidad_clave, sum(veces) FROM entidad_nombre WHERE veces > 0"
+            " GROUP BY entidad_clave"))
+        assert en_la_vista == veces == {
+            "nif:A08435356": 2, "nif:B96863766": 1, "nif:Q2866001G": 2,
+            "idp:5003": 1, "nif:G28197564": 10,
+        }
+
+
+def _indices_del_plan(plan: dict) -> set[str]:
+    """Los índices que lee cualquier nodo de `plan`, `InitPlan` y `SubPlan` incluidos."""
+    nombres = {plan["Index Name"]} if "Index Name" in plan else set()
+    for hijo in plan.get("Plans", []):
+        nombres |= _indices_del_plan(hijo)
+    return nombres
+
+
+class TestLaBusquedaLeePorSusIndices:
+    """La tabla de búsqueda de `v_concesion_clave` (`0046` (c)) lee las vigentes
+    sin NIF y, por cada uno de sus `idPersona`, el menor NIF de las vigentes con
+    NIF, por los dos índices parciales que crea `0046`. Sin el segundo, el `min`
+    de cada `idPersona` es una lectura entera de `concesion`. 3.000 concesiones de
+    300 `idPersona` con NIF y 30 sin NIF, y `ANALYZE`, para que el planificador
+    elija por sus estimaciones."""
+
+    @pytest.fixture
+    def sembrada(self, conn):
+        _sembrar_concesiones(conn, [
+            _g(i, nif_beneficiario=f"A{i % 300:08d}", id_persona=7000 + i % 300)
+            for i in range(3_000)
+        ] + [
+            _g(3_000 + i, nif_beneficiario=None, id_persona=7000 + i)
+            for i in range(30)
+        ])
+        conn.commit()
+        conn.execute("ANALYZE concesion")
+        return conn
+
+    def test_lee_por_los_dos_indices_parciales(self, sembrada):
+        try:
+            sembrada.execute("SET LOCAL jit = off")
+            fila = sembrada.execute(
+                "EXPLAIN (FORMAT JSON) SELECT * FROM v_concesion_clave").fetchone()
+        finally:
+            sembrada.rollback()
+        assert fila is not None
+        assert {"concesion_id_persona_sin_nif_actual_idx",
+                "concesion_id_persona_con_nif_actual_idx"} <= _indices_del_plan(fila[0][0]["Plan"])

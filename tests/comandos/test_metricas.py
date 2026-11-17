@@ -374,8 +374,14 @@ class TestLosLotesCompartidos:
                  "importe_adjudicacion": Decimal("500.00"), "fila_hash": f"{80_003:064x}"},
             ],
         )
-        _sembrar_entidad(conn, "A08435356", "EMPRESA A", "empresa")
-        _sembrar_entidad(conn, "B12345674", "EMPRESA B", "empresa")
+        # Desde `0046` (ALM-2) un NIF sale en el solapamiento sólo con una
+        # concesión vigente: una para cada uno.
+        _sembrar_concesiones(conn, [
+            _g(0, nif_beneficiario="A08435356", importe=Decimal("40"),
+               ayuda_equivalente=Decimal("40")),
+            _g(1, nif_beneficiario="B12345674", importe=Decimal("7"),
+               ayuda_equivalente=Decimal("7")),
+        ])
         conn.commit()
 
         lineas = _ejecutar(capsys)
@@ -388,8 +394,8 @@ class TestLosLotesCompartidos:
         ) in organo
         solapamiento = self._bloque(lineas, "v_metrica_solapamiento")
         assert solapamiento[1].endswith(" · euros_concesiones · euros_compartidos")
-        assert "   A08435356 · 2 · 500.00 · 0 · 0 · 9000.00" in solapamiento
-        assert "   B12345674 · 1 · 0 · 0 · 0 · 9000.00" in solapamiento
+        assert "   A08435356 · 2 · 500.00 · 1 · 40 · 9000.00" in solapamiento
+        assert "   B12345674 · 1 · 0 · 1 · 7 · 9000.00" in solapamiento
 
     def test_un_organo_cuyos_adjudicatarios_con_clave_solo_tienen_lotes_compartidos(
         self, conn, capsys
@@ -613,16 +619,17 @@ class TestElOrdenPorDinero:
     grandes y dos corridas coincidan. La población: cinco convocantes y cinco
     beneficiarios con dinero en orden distinto al de sus claves y con
     empates; cinco lotes en tres órganos, cuatro adjudicatarios y cuatro
-    procedimientos, también con empates; y un adjudicatario con concesión,
-    para que el solapamiento desempate por el segundo libro."""
+    procedimientos, también con empates. Los cuatro adjudicatarios tienen
+    concesión (desde `0046`, ALM-2, el solapamiento la exige), y dos empatan
+    en contratos, para que el solapamiento desempate por el segundo libro."""
 
     @pytest.fixture
     def poblada(self, conn):
         concesiones = [
             # (nivel1, nivel3, beneficiario, euros)
-            ("LOCAL", "DG A", {"id_persona": 7001}, "100"),
-            ("ESTADO", "DG B", {"id_persona": 7002}, "300"),
-            ("ESTADO", "DG C", {"id_persona": 7003}, "50"),
+            ("LOCAL", "DG A", {"nif_beneficiario": "A08435356", "id_persona": 7001}, "100"),
+            ("ESTADO", "DG B", {"nif_beneficiario": "B12345674", "id_persona": 7002}, "300"),
+            ("ESTADO", "DG C", {"nif_beneficiario": "G28197564", "id_persona": 7003}, "50"),
             ("ESTADO", "DG C", {"id_persona": 7004}, "50"),
             ("AUTONOMICA", "DG D", {"id_persona": 7005}, "100"),
             ("ESTADO", "DG B", {"nif_beneficiario": "B96863766", "id_persona": 7006}, "50"),

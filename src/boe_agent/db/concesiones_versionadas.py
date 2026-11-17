@@ -230,6 +230,11 @@ INDICES_QUE_NO_RESTRINGEN = frozenset(
         # `0040` (CH-2): el orden del `DISTINCT ON` de lo retirado en
         # `v_cobertura`, con las columnas que lee. No es único.
         "concesion_por_codigo_idx",
+        # `0046` (ALM-3): las vigentes sin NIF y las vigentes con NIF, por
+        # `id_persona`, para la tabla de búsqueda de `v_concesion_clave`.
+        # Parciales y no únicos.
+        "concesion_id_persona_sin_nif_actual_idx",
+        "concesion_id_persona_con_nif_actual_idx",
     }
 )
 
