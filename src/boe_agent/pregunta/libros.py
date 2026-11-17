@@ -1,8 +1,10 @@
 """Qué libros leyó la consulta de una respuesta (diseño de la demo §5.1, 7).
 
-Capa `pregunta/`, pura. Tres capas, en orden: una columna `libro` en el
-resultado; si no, las relaciones nombradas en el texto; si no, las tablas
-base del plan. El plan solo se equivoca en los dos sentidos: `v_cobertura`
+Capa `pregunta/`, pura. Tres capas: una columna `libro` en el resultado, las
+relaciones nombradas en el texto y, si el texto no nombra ninguna, las tablas
+base del plan. El resultado es la unión de la columna con lo que diga el texto
+o, en su defecto, el plan: la columna nunca estrecha lo que la consulta leyó
+(DEM-2). El plan solo se equivoca en los dos sentidos: `v_cobertura`
 lee tablas de los dos libros aunque se filtre por uno, y una función en la
 lista del SELECT no aparece en él (medido en 5433, 2026-10-02).
 
@@ -140,15 +142,28 @@ def por_plan(plan) -> frozenset[str]:
 
 def libros_leidos(columnas, filas, sql: str,
                   plan: Callable[[], object]) -> frozenset[str]:
-    """Las tres capas, en orden; `plan()` sólo se llama si las dos primeras
-    no dicen nada. Si el texto nombra `v_metrica_solapamiento`, los dos libros
-    sin más.
+    """La unión de la columna `libro` y de lo que el texto nombra (o, si no
+    nombra nada, lo que lee el plan); `plan()` sólo se llama si el texto no
+    nombra ninguna relación. Si el texto nombra `v_metrica_solapamiento`, los
+    dos libros sin más.
 
-    Por qué: esa vista lee los dos libros pero su columna `libro` dice
-    `contratos` en todas las filas; fiarse de la columna daría dinero de
-    concesiones sin su cobertura ni el aviso de los dos libros."""
+    Por qué la unión: la columna la escribe la consulta, y una consulta puede
+    decir `'concesiones' AS libro` sobre una cifra que suma los dos libros, o
+    traer una vista de contratos con un total de concesiones al lado. La
+    columna nunca estrecha lo que el texto o el plan leen; el error va hacia
+    más libros, no hacia menos.
+
+    Coste conocido: `v_metrica_composicion` cuenta como los dos libros y sólo
+    `v_cobertura` tiene la regla del filtro `libro = '…'`, así que una consulta
+    de composición filtrada a un libro lleva el aviso de los dos. Extenderle
+    la regla de `v_cobertura` es decisión del dueño, a costa de que el texto
+    pueda estrechar los libros otra vez con un filtro falseable
+    (`WHERE (libro = 'concesiones') <= true` pasa `_NEGACION`).
+
+    Por qué el solapamiento aparte: esa vista lee los dos libros pero su
+    columna `libro` dice `contratos` en todas las filas."""
     if "v_metrica_solapamiento" in _nombres(sql.lower()):
         return _C | _K
-    return por_columna(columnas, filas) or por_nombres(sql) or por_plan(
-        plan()
+    return (por_columna(columnas, filas) or frozenset()) | (
+        por_nombres(sql) or por_plan(plan())
     )

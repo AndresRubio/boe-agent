@@ -2224,6 +2224,46 @@ Suite: `uv run pytest -n 3`: 5864 passed, 126 warnings in 1847.52s (0:30:47), 10
 
 ---
 
+## 110. DEM-2: a `libro` column no longer hides the two-ledger warning. Built 2026-11-17, branch `claude/revision-libros` (cut from `main` `3d8afc2`)
+
+`libros_leidos` (`pregunta/libros.py`) took the `libro` column of the result first and read the SQL's relations only
+when there was no usable column. The query writes that column itself, so `SELECT 'concesiones' AS libro,
+(SELECT sum(ayuda_equivalente) FROM concesion) + (SELECT sum(importe_propio) FROM v_adjudicacion) AS total` came back
+as one ledger, and so did a `v_metrica_procedimiento` row cross-joined to a grants subquery. The page then showed no
+two-ledger warning and only one ledger's coverage, and `chat.pregunta` logged one ledger. Reproduced before the fix on
+a throwaway demo database: the first showed the grants coverage alone, the second the contracts coverage alone.
+
+- `libros_leidos` now returns the column's ledgers joined with `por_nombres(sql)`, or `por_plan(plan())` when the
+  text names no relation. The column never narrows what the SQL names, which is the rule `por_nombres` already follows
+  (an error leans towards more ledgers). `v_metrica_solapamiento` still counts as both. The review's fix, unchanged.
+  `plan()` is now also called when the result has a `libro` column and the text names nothing; `flujo.py` hands over
+  the plan it already read, so no query is added.
+- Tests: `tests/pregunta/test_libros.py` gains four (the union, the forged column, the cross join, the
+  composicion query) and its layer-order test, renamed `test_sin_columna_libro_manda_el_texto_y_si_no_el_plan`,
+  loses its old first line, which asserted the narrowing itself (column `concesiones` over `v_adjudicacion` gave
+  one ledger). `tests/web/test_preguntar.py` gains a
+  parametrised page test: both queries show `AVISO_DOS_LIBROS`, both coverage blocks, and `libros` of
+  `["concesiones", "contratos"]` in `chat.pregunta`. `test_flujo.py:79` (`SELECT 'contratos' AS libro, 1 AS n`) keeps
+  passing. Mutation check with `tests.apoyo.mutar`: restoring the old `return` turns 3 tests of `test_libros.py` and
+  both page tests red; dropping the plan fallback turns 2 more red.
+- Known cost: `v_metrica_composicion` is both ledgers in `LIBRO_DE` and only `v_cobertura` has the `libro = '…'`
+  filter rule, so `SELECT libro, eje, euros FROM v_metrica_composicion WHERE libro = 'concesiones' AND eje =
+  'tipo_entidad'` (the shape `esquema.py` suggests) counted as concesiones through the column and now shows the
+  two-ledger warning and the contracts coverage too. A test pins it. Extending the `v_cobertura` filter rule to
+  composicion is the owner's option if the false warning bothers them: it would let the SQL text narrow the ledgers
+  again, and the filter is forgeable (`WHERE (libro = 'concesiones') <= true` passes `_NEGACION`). Main already
+  warned on composicion whenever the result had no `libro` column (demo question p15). `evaluar_preguntas` and
+  `pregunta/evaluacion.py` never read `Respuesta.libros` (they score rows, `sql_prohibida` and the `UNION` mark), so
+  no evaluation reference changes.
+- Docs: demo-web design §5.1 step 7 said the column came first and the other layers only "otherwise"; it now says
+  the layers are joined. `pendientes.md` strikes DEM-2.
+- Suite: `uv run pytest -n 4` (other agents were using the machine): 5858 passed, 1 failed, 127 warnings in 830.12s
+  (0:13:50). The failure, `tests/pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco_es_un_error_de_postgres`,
+  hit the statement timeout (`tiempo` instead of `postgres`) under that load and passes alone (15 passed in 27.62s,
+  the file's other tests included). `scripts/check.sh` (ruff, mypy and the smoke layer): 2675 passed.
+
+---
+
 ## 109. ING-1: un día cuyas páginas se solapan ya no se da por completo. Built 2026-11-17, branch `claude/revision-paginacion` (cut from `main` `3d8afc2`)
 
 The local review of 2026-11-13 (§107) found that `recorrer_dia` compared only the first id of each page with the first
