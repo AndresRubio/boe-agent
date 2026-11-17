@@ -449,6 +449,29 @@ types in the chat relations are `text` and `character`. The design:
 (typed, or resolved from text by `resolver`) has the form of a natural person, the page says
 *la demo no muestra fichas de personas físicas* and reads nothing more.
 
+*(2026-11-17, DEM-1, the owner's stop-gap; the C1-C8 design's OD-1 has the decision.)* The pages
+search raw text (`public.buscar_*`), and the mask of OD-1 (b) covers only what they print, so a
+guess at the hidden digits of a NIF shown masked found a row when right and none when wrong. Before
+they connect, `/buscar` and `/ficha?q=` (and `/ficha/{texto}`) now ask
+`enlaces.es_busqueda_de_persona`. It flags an input when some piece between spaces, with every
+character that is not an ASCII letter or digit removed, holds seven digits in a row, unless the piece
+as typed is exactly an organisation NIF (`B84840685` searches, `B-84840685` does not). A lexeme never
+crosses a space, so a lexeme that carries seven or more of a NIF's digits comes from one such piece,
+whatever the parser makes of it (`1234567l.domicilio`, `d.n.i.23456789`, `1.234.567`). Two older
+checks stay for NIFs without seven digits in a row: the whole input a natural person's NIF as
+`clasificar` reads it (`12 345 678 Z`), and a token the page mask would hide, which covers a `K`, `L`
+or `M` with letters in its body; for those two a non-ASCII letter counts as the ASCII one the search
+folds it to (`á`, `ı`, `ſ`, the kelvin sign), a test checks that fold against the database for every
+character of the basic plane, and `Ã‰`, the one sequence `normalizar_busqueda` replaces by an ASCII
+letter, is replaced first. `/buscar` then prints *la demo no busca NIF de personas físicas, ni nada con
+siete cifras seguidas, que pueden ser parte de uno*, and `/ficha` its natural-person message, both
+with status 200 and the same lines for a right and a wrong guess. The commands are unchanged. The rule
+also refuses phone numbers, school years and dates (`2024-2025`, `01/01/2025`), millions, IBANs and long
+reference numbers. Left open, because refusing them would refuse years and short numbers: a NIF stored
+so that no lexeme holds seven of its digits (digit groups such as `1234 5678Z`, which gives `1234`)
+and a check letter written apart. The owner accepted both on 2026-11-17; `pendientes.md` DEM-3 has
+the measurement.
+
 ### 4.3 Readers and line-builders out of `_main` and `print`
 
 Each command keeps its output byte-identical; its existing tests pass unchanged, which is
