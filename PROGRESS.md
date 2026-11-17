@@ -2191,24 +2191,34 @@ What the re-projection does elsewhere:
 
 - `organos` has nothing to change: the buyer quadruple holds no entity, so the groups, counts and amounts are the
   same before and after, and no `organo_grafia` row moves.
-- `v_cobertura`, contracts, counts a key with no current row as withdrawn (`0040`, `registros retirados` and
-  `dinero retirado`). Today both are 0 over 22,146 and 25,704,227,733.87 EUR. After the run the 52 old
-  name-keyed rows read as withdrawn awards: 52, and 54,799,405.63 EUR, with the denominators growing by the same
-  rows. Nothing was withdrawn; the names were re-keyed. This is a consequence the decision did not mention, and
-  the owner may want it known before running.
+- `v_cobertura`, contracts: `registros retirados` groups by announcement, lot and awardee key (`0040`), so the 52
+  old name-keyed keys read as closed. Today it is 0 over 22,146; after the run it reads 52, over a denominator 52
+  larger. They count because S9c counts any key change as a closed key, though no award was withdrawn: each one only changed its key.
+  `dinero retirado` stays at 0 with its denominator unchanged: it takes `bool_or(vigente)` per announcement and lot,
+  and the new `&` key keeps the lot current. A scratch test on testcontainers (two announcements, one name-only
+  `A &amp; B, S.L.`, parser 7 then 8) read `('dinero retirado', 0, 942354.04)` both times and
+  `('registros retirados', 0, 2)` then `(1, 3)`. The decision did not mention this figure; the owner may want it
+  known before running.
 - `buscar` and `ficha` find `Security & Sistems` after the run; the GIN index on the name follows the rows.
-- Until the owner runs it, old rows keep `&amp;` and announcements projected from now on get `&`. The pipeline's
-  daily run only projects the days L0 moved, so it does not reach the old ones.
+- Until the owner runs it, old rows keep `&amp;`. Announcements projected by code at `anuncios_l1/8` get `&`, but
+  launchd runs the pinned image `boe-tuberia:fijada`, built from a chosen commit (`despliegue/LEEME.md`, *Construir
+  la imagen*): until it is rebuilt and retagged from the merge commit, every scheduled projection still parses with
+  `anuncios_l1/7`. After a hand re-projection with `/8`, any day the pipeline re-projects with the old image would
+  flip its name-only keys back to `&amp;`.
 
 ### Open for the owner
 
-- The re-projection (`pendientes.md` O-19). In order: a backup of 5433; the launchd job not running (the run lock
-  makes a hand writer exit 3); the same command on a clone first, expecting 220 `reparseados`, 52 `nuevos`, 52
-  `retirados` and 52 `sustituidos` and the two `v_cobertura` figures above; then on 5433
-  `uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-08 2026-11-06` (`[writes]`, no network), and the demo
-  copy at the pipeline's next dump. `organos` needs no run.
-- Whether the 52 re-keyed rows showing as withdrawn in `v_cobertura` is acceptable, or the figure needs a note or
-  a change (a migration above the last frozen one, which this unit does not write).
+- The re-projection (`pendientes.md` O-19). In order: (1) rebuild the pinned image from the merge commit and retag
+  it, `git archive <commit> | docker build --target tuberia --build-arg COMMIT=<commit> -t boe-tuberia:<commit> -f despliegue/Dockerfile -`
+  then `docker tag boe-tuberia:<commit> boe-tuberia:fijada`; (2) a backup of 5433; (3) the launchd job not running
+  (the run lock makes a hand writer exit 3); (4) the same command on a clone first; (5) on 5433
+  `uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-08 2026-11-06` (`[writes]`, no network); the demo
+  copy follows at the pipeline's next dump. `organos` needs no run. The projection prints `N contratos (S sin
+  cambios, R reparseados), K retirados (J sustituidos por otro adjudicatario)`: read 220 reparseados and 52
+  retirados (52 sustituidos), with contratos minus sin cambios minus reparseados equal to 52. `registros retirados`
+  in `cobertura` then reads 52.
+- Whether `registros retirados` showing the 52 re-keyed rows as withdrawn in `v_cobertura` is acceptable, or the
+  figure needs a note or a change (a migration above the last frozen one, which this unit does not write).
 
 Suite: `uv run pytest -n 3`: 5864 passed, 126 warnings in 1847.52s (0:30:47), 10 more than before: the ten new parser cases.
 
