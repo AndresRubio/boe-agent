@@ -79,6 +79,12 @@ can only be 0, and a winner a correction drops would stay current forever.
   typo in a name-only winner, a NIF that loses its mask. It shows as `sustituidos`. So the
   parser must not change how `lote`, `adjudicatario_raw` or `nif_adjudicatario` are extracted;
   a test pins every fixture's keys.
+  One exception, at the owner's word on 2026-11-17 (ING-2, `PROGRESS.md` §111, parser `anuncios_l1/8`): the
+  names the parser reads from the raw XML with a regex (`adjudicatario_raw`, `organo_raw`, the department) are
+  unescaped as an XML parser would give them, so a published `A & B` is stored as `A & B` and no longer as
+  `A &amp; B`. The raw name is a name-only winner's key, so those rows change key on the next projection and
+  show as `sustituidos`; a winner with a NIF keeps its key and is re-versioned as `reparseado`. The fixtures'
+  keys stay pinned, since none of their names holds an entity.
 
 ### 2.2 Money counted once per lot
 

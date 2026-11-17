@@ -849,7 +849,7 @@ class TestElCpvYLaPymeLleganAL1:
             )
             assert cur.fetchall() == [
                 ("anuncios_l1/6", False, None, None),
-                ("anuncios_l1/7", True, ["90000000"], True),
+                (anuncios.PARSER_VERSION, True, ["90000000"], True),
             ]
 
     def test_un_cpv_raw_vacio_es_una_anomalia_de_la_fuente(self, conn):

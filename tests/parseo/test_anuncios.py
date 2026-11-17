@@ -166,9 +166,10 @@ class TestL1NoLlevaNadaDeLaPuja:
         # (S6b), con el procedimiento y el tipo de contrato; el /5 (S9c), con
         # el importe de cada contrato en vez del del lote; el /6 (S9d), con los
         # adjudicatarios de un mismo contrato sin lotes en un solo lote; el /7
-        # (A2+A3), con el CPV y `es_pyme` en la tupla hasheada. Fijar la
-        # vigente descarta cada una de las anteriores.
-        assert anuncios.PARSER_VERSION == "anuncios_l1/7"
+        # (A2+A3), con el CPV y `es_pyme` en la tupla hasheada; el /8 (ING-2),
+        # con los nombres desescapados. Fijar la vigente descarta cada una de
+        # las anteriores.
+        assert anuncios.PARSER_VERSION == "anuncios_l1/8"
 
 
 class TestUnaLicitacionNoEsUnDefecto:
@@ -1160,3 +1161,70 @@ class TestElCpvYEsPymeEntranEnFilaHash:
         vaciar = dict(cpv_raw=None, fila_hash="")
         assert antes._replace(**vaciar) == despues._replace(**vaciar)
         assert antes.fila_hash != despues.fila_hash
+
+
+class TestLosNombresSalenSinLosEscapesDelXml:
+    """`_PAR` lee los nombres del XML en crudo y lo que publica la fuente es
+    `A & B`, que el XML transporta como `A &amp; B`. `*_raw` es lo que se
+    publicó, no su transporte (ING-2). Se desescapa lo que desescaparía un
+    parser de XML, una sola vez: las cinco entidades predefinidas y las
+    referencias numéricas."""
+
+    ADJUDICATARIO = "<dd>Suministros Fabricados Uno, S.A.</dd>"
+    COMPRADOR = (
+        "<dd>Dirección Adjunta de Medios Personales y Materiales de la "
+        "Abogacía General del Estado.</dd>"
+    )
+    DEPARTAMENTO = "Ministerio de la Presidencia, Justicia y Relaciones con las Cortes"
+
+    def _con(self, viejo: str, nuevo: str) -> list[Contrato]:
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count(viejo) == 1, viejo
+        salida = parsear(texto.replace(viejo, nuevo), "BOE-B-2025-8960")
+        assert isinstance(salida, list), salida
+        return salida
+
+    @pytest.mark.parametrize(
+        ("publicado", "esperado"),
+        [
+            ("A &amp; B, S.L.", "A & B, S.L"),
+            ("A &#38; B, S.L.", "A & B, S.L"),
+            ("A &#x26; B, S.L.", "A & B, S.L"),
+            # Una sola vez: `&amp;amp;` es el texto `&amp;`, no `&`.
+            ("A &amp;amp; B, S.L.", "A &amp; B, S.L"),
+            ("&lt;A&gt; &quot;B&quot; &apos;C&apos;, S.L.", "<A> \"B\" 'C', S.L"),
+        ],
+    )
+    def test_el_adjudicatario_se_guarda_como_se_publico(self, publicado, esperado):
+        salida = self._con(self.ADJUDICATARIO, f"<dd>{publicado}</dd>")
+        assert [c.adjudicatario_raw for c in salida] == [esperado]
+
+    @pytest.mark.parametrize(
+        ("publicado", "esperado"),
+        [
+            ("Medios &amp; Materiales", "Medios & Materiales"),
+            ("Medios &#38; Materiales", "Medios & Materiales"),
+            ("Medios &amp;amp; Materiales", "Medios &amp; Materiales"),
+        ],
+    )
+    def test_el_comprador_y_el_departamento_tambien(self, publicado, esperado):
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count(self.COMPRADOR) == 1
+        assert texto.count(self.DEPARTAMENTO) == 1
+        texto = texto.replace(self.COMPRADOR, f"<dd>{publicado}.</dd>")
+        texto = texto.replace(self.DEPARTAMENTO, publicado)
+        salida = parsear(texto, "BOE-B-2025-8960")
+        assert isinstance(salida, list), salida
+        assert [(c.organo_raw, c.departamento_raw) for c in salida] == [(esperado, esperado)]
+
+    def test_un_nombre_sin_entidades_no_cambia(self):
+        # La fixtura no trae ningún `&`: ninguno de sus campos debe moverse.
+        salida = self._con(self.ADJUDICATARIO, self.ADJUDICATARIO)
+        assert [c.adjudicatario_raw for c in salida] == ["Suministros Fabricados Uno, S.A"]
+        assert "&" not in salida[0].organo_raw
+
+    def test_dos_transportes_del_mismo_nombre_dan_la_misma_fila(self):
+        # `&amp;` y `&#38;` son el mismo `&` publicado: misma fila, mismo hash.
+        (con_amp,) = self._con(self.ADJUDICATARIO, "<dd>A &amp; B, S.L.</dd>")
+        (con_num,) = self._con(self.ADJUDICATARIO, "<dd>A &#38; B, S.L.</dd>")
+        assert con_amp == con_num

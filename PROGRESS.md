@@ -2148,6 +2148,72 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 111. ING-2: BOE names no longer keep the XML escape. Built 2026-11-17, branch `claude/revision-escapes` (cut from `main` `3d8afc2`)
+
+Finding ING-2 of the local review (`2026-11-13-revision-local.md`): `parsear` built an ElementTree but read the
+buyer, the awardees and the department from the raw XML with `_PAR` and `_DEPARTAMENTO`, so a published `A & B`
+was stored as `A &amp; B` while the procedure, contract type and CPV, read from the tree, came out unescaped. On
+2026-11-17 the owner chose to fix the parser and accept the key change that S9c §2.1 warns about.
+
+- `parseo/anuncios.py` gains `_desescapar` and `_pares`. `_desescapar` resolves what an XML parser resolves: the
+  five predefined entities and decimal and hexadecimal character references, in one pass, so `&amp;amp;` gives
+  `&amp;`. `html.unescape` was not used: it also converts HTML entities, some without the semicolon. `_pares`
+  wraps `_PAR` and returns `(clave, etiqueta, valor)` already unescaped; the three readers (the buyer block, the
+  awardees, the values) go through it, so none can read the raw text. `_DEPARTAMENTO` is unescaped at its one
+  reader. `_CABECERA` and `_bloque` read structure and `_IMPORTE` reads a number: none reaches a stored text
+  column. `PARSER_VERSION` is `anuncios_l1/8`.
+- Tests (`tests/parseo/test_anuncios.py`, class `TestLosNombresSalenSinLosEscapesDelXml`): the awardee for `&amp;`,
+  `&#38;`, `&#x26;`, `&amp;amp;` and the other four entities; the buyer and the department for the same forms; a
+  name with no entity unchanged; two transports of one name give one row. Before the fix 9 of the 10 cases failed
+  (`'A &amp; B, S.L' != 'A &#38; B, S.L'` and its siblings), the control passed. The test that pins every
+  fixture's keys stayed green, so the change reaches only escaped names. `tests/db/test_contratos.py` named
+  `anuncios_l1/7` as the current version in one expectation and now reads `anuncios.PARSER_VERSION`.
+- Mutation checks (`tests.apoyo.mutar --lote`, six mutations, all caught): `lt` mapped to `&`; the pass run twice;
+  the value read without `_desescapar`; the department read without it; the hexadecimal branch read as decimal; the
+  decimal branch of the pattern broken.
+- S9c §2.1 records the exception. `pendientes.md`: ING-2 struck, O-19 added.
+
+### What 5433 holds (read-only, 2026-11-17)
+
+22,146 current contracts. 272 have an entity in `adjudicatario_raw`, every one `&amp;` (no other entity, no
+`&amp;amp;`, no numeric reference). 0 have one in `organo_raw` or `departamento_raw`, and `organo_grafia` holds none,
+so the 465 buyers carry no entity in their name. No other row holds a `&` at all. Of the 272:
+
+| Group | Rows | Announcements | What the next projection does |
+|---|---|---|---|
+| keyed by NIF | 220 | 190 | same key, new `fila_hash`: `reparseado` (all 220 have their L0 observation at or before the row's `valid_from`, so none counts as `modificado`) |
+| keyed by name (no NIF or masked) | 52 | 48 | the plain name is another key: a `nuevo` row, and `cerrar_ausentes` closes the old one: 52 `retirados`, all 52 `sustituidos` |
+
+Replacing `&amp;` by `&` in a name-only key collides with no other current key of the same lot (0 repeated keys).
+The 272 rows sit in 238 announcements on 183 days, 2025-01-08 to 2026-11-06.
+
+What the re-projection does elsewhere:
+
+- `organos` has nothing to change: the buyer quadruple holds no entity, so the groups, counts and amounts are the
+  same before and after, and no `organo_grafia` row moves.
+- `v_cobertura`, contracts, counts a key with no current row as withdrawn (`0040`, `registros retirados` and
+  `dinero retirado`). Today both are 0 over 22,146 and 25,704,227,733.87 EUR. After the run the 52 old
+  name-keyed rows read as withdrawn awards: 52, and 54,799,405.63 EUR, with the denominators growing by the same
+  rows. Nothing was withdrawn; the names were re-keyed. This is a consequence the decision did not mention, and
+  the owner may want it known before running.
+- `buscar` and `ficha` find `Security & Sistems` after the run; the GIN index on the name follows the rows.
+- Until the owner runs it, old rows keep `&amp;` and announcements projected from now on get `&`. The pipeline's
+  daily run only projects the days L0 moved, so it does not reach the old ones.
+
+### Open for the owner
+
+- The re-projection (`pendientes.md` O-19). In order: a backup of 5433; the launchd job not running (the run lock
+  makes a hand writer exit 3); the same command on a clone first, expecting 220 `reparseados`, 52 `nuevos`, 52
+  `retirados` and 52 `sustituidos` and the two `v_cobertura` figures above; then on 5433
+  `uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-08 2026-11-06` (`[writes]`, no network), and the demo
+  copy at the pipeline's next dump. `organos` needs no run.
+- Whether the 52 re-keyed rows showing as withdrawn in `v_cobertura` is acceptable, or the figure needs a note or
+  a change (a migration above the last frozen one, which this unit does not write).
+
+Suite: `uv run pytest -n 3`: 5864 passed, 126 warnings in 1847.52s (0:30:47), 10 more than before: the ten new parser cases.
+
+---
+
 ## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
 
 The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,
