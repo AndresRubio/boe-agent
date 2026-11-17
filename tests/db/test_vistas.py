@@ -1393,6 +1393,11 @@ class TestLasCompaneras:
             # lo leen `v_cobertura` y `v_ventanas_barridas`, que ya tienen el
             # suyo.
             "v_recorte_l0",
+            # `0046` (ALM-3): cada concesión vigente con la clave de su
+            # receptor, la de `entidad`. No sirve ninguna cifra ni lleva
+            # `libro`: la leen las métricas de concesiones, que ya tienen el
+            # suyo.
+            "v_concesion_clave",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "

@@ -395,6 +395,29 @@ class TestLasConcesionesSonLasDeLaDimension:
             sembrada.rollback()
             assert ficha.leer_ficha(sembrada, clave).concesiones.n == veces, clave
 
+    def test_cada_ficha_es_la_de_v_concesion_clave(self, sembrada):
+        """La ficha lleva su copia SQL de la regla y `0046` (ALM-3) la escribe
+        en `v_concesion_clave`, que leen las métricas: las dos dan a cada clave
+        las mismas concesiones y el mismo dinero. La fila sin NIF con el
+        `id_persona` de `NIF_OTRA` es la que distingue la regla de filtrar por
+        `nif_beneficiario`."""
+        _sembrar_concesiones(
+            sembrada,
+            [_concesion(10, nif_beneficiario=None, id_persona=1002,
+                        beneficiario_raw="OTRA ENTIDAD SIN NIF",
+                        ayuda_equivalente=Decimal("3.50"), importe=Decimal("3.50"))],
+        )
+        entidades.proyectar_entidades(sembrada)
+        sembrada.commit()
+        por_clave = sembrada.execute(
+            "SELECT clave, count(*), sum(ayuda_equivalente) FROM v_concesion_clave"
+            " GROUP BY clave").fetchall()
+        sembrada.rollback()
+        assert (f"nif:{NIF_OTRA}", 2, Decimal("53.50")) in por_clave
+        for clave, n, euros in por_clave:
+            f = ficha.leer_ficha(sembrada, clave)
+            assert (f.concesiones.n, f.concesiones.ayuda_equivalente) == (n, euros), clave
+
     def test_grafias_concesiones_no_trae_una_grafia_del_boe(self, sembrada):
         # Nada del camino de escritura actual deja `fuente = 'boe'` en
         # `entidad_nombre` (revisión final): esta fila se siembra con un
