@@ -195,10 +195,9 @@ class TestRecorrido:
         `totalElements` y un recorrido que sólo mire la suma declara el
         agregado completo **con dos tercios sin ver**.
 
-        La huella de página es `(idPersona, ejercicio)` de su primer
-        registro, no `id`: este endpoint no trae `id`, y ese par es la
-        clave natural medida como única (32.934 filas y 32.934
-        `idPersona` para 2025, `_medido.md` §4.2)."""
+        La clave de cada registro es la fila entera, porque este endpoint
+        no trae `id`: una página repetida trae las mismas filas, byte a
+        byte."""
         pagina_0 = POBLACION[0:3]
 
         def handler(request):
@@ -253,9 +252,30 @@ class TestRecorrido:
         # `idPersona` señala en BDNS).
         assert str(POBLACION[2]["idPersona"]) not in str(exc.value)
 
+    def test_dos_filas_de_la_misma_entidad_y_ejercicio_no_son_un_repetido(self):
+        """Revisión de la PR 15: que `(idPersona, ejercicio)` sea único sólo se
+        midió dentro de 2025 (`08-measurements.md`), y el recorrido pagina los
+        cinco ejercicios. Dos filas que comparten el par y difieren en algo
+        (aquí, la grafía de `beneficiario`) no son el mismo registro: si lo
+        fueran, `conciliacion` fallaría en cada corrida."""
+        a = POBLACION[1]
+        b = {**a, "beneficiario": a["beneficiario"] + " SL"}
+        with _cliente(_servidor([[a], [b]], 2)) as c:
+            recibidos, resumen = _recorrer(c, page_size=1)
+        assert recibidos == [a, b] and resumen["recibidos"] == 2
+
+    def test_una_fila_sin_idpersona_entero_no_tumba_el_recorrido(self):
+        """La clave es la fila entera, así que no hace falta exigirle un
+        `idPersona` entero a cada fila: la conciliación ya trata la que no lo
+        trae (`comandos/conciliacion.py`)."""
+        rara = {**POBLACION[2], "idPersona": None}
+        with _cliente(_servidor([[POBLACION[0], rara]], 2)) as c:
+            recibidos, _ = _recorrer(c, page_size=2)
+        assert recibidos == [POBLACION[0], rara]
+
     def test_la_misma_entidad_en_ejercicios_distintos_no_es_un_repetido(self):
-        """La clave es `(idPersona, ejercicio)`: la entidad con dos ejercicios
-        es legítima y no puede dar un falso positivo."""
+        """La entidad con dos ejercicios es legítima y no puede dar un falso
+        positivo."""
         mismas = [
             {**POBLACION[0], "ejercicio": 2024},
             {**POBLACION[0], "ejercicio": 2025},

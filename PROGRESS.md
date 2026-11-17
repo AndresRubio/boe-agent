@@ -2402,6 +2402,42 @@ way. Both walks now keep every key received in the pass and raise `PaginacionInc
   `claude/revision-arreglos` at `17fa5ec`, on a quiet machine: `uv run pytest -n auto`, 6120 passed, 133 warnings in
   219.97s (0:03:39).
 
+### After the review of PR 15
+
+A review of the pull request that joins the seven fixes (2026-11-17) found two regressions in this section's keys,
+and a claim in `recorrer_dia`'s docstring that does not hold. The owner chose to fix the two and register the third.
+
+- A record without an integer `id` failed its whole day. `_ids_de_la_pagina` raised `RespuestaInvalida` on it, the
+  sweep recorded `fallo`, and the queue retried the day into `dead_letter`, with none of its grants ingested. Before
+  §109 such a record (unless it came first on its page) reached L0 and the projection put it alone in quarantine
+  (`INVARIANTE_TIPO`). `_clave_de_concesion` now keys a record by its `id` when that is an integer and by the whole
+  record otherwise (`_clave_entera`, the canonical serialization), so the record is not refused and a shift that
+  repeats it is still caught. A first record without `id` is no longer refused either: `_primer_id` checked it only
+  to fingerprint the page. The fresh review of this fix found one more reader that assumed every stored record has
+  an `id`: `paginas_redactadas.observaciones_de` read `registro["id"]`, so a record without that key in another
+  day's cut would have stopped a projection with `KeyError`. It reads `registro.get("id")` now, and a record without
+  an integer `id` is none of the L1 ids it looks for.
+- The aggregate assumed `(idPersona, ejercicio)` unique across the five exercises it pages. That is measured within
+  2025 only (`08-measurements.md`), and two rows sharing the pair would have failed every `conciliacion` run. Its rows
+  are now keyed whole, and a row without an integer `idPersona` or `ejercicio` is no longer refused. A shifted row
+  repeats byte for byte, so the guard still sees it; what it gives up is a row whose amount changes between two
+  page requests of the same pass while it shifts.
+- `recorrer_dia`'s docstring said that an identical control page vouches for the pages stored before it. It does not:
+  grants entering and leaving those pages in equal number between the two passes keep the control page identical and
+  the total intact. The docstring now says so, and `pendientes.md` holds it as ING-4. Only `ingesta_de_un_dia`
+  resumes.
+- Tests, each seen red first: in `test_bdns.py` the old test that wanted `RespuestaInvalida` for a record without
+  `id` becomes `test_un_registro_sin_id_entero_llega_a_l0_y_no_tumba_el_dia`, plus a repeated record without `id`
+  that must raise and two different ones that must pass; in `test_bdns_grandes_beneficiarios.py`, two rows sharing
+  `(idPersona, ejercicio)` with different spellings and a row with a null `idPersona`, both of which must pass; in
+  `tests/db/test_paginas_redactadas.py`, `observaciones_de` over a page holding a record without `id` and one with a
+  null `id`. Mutations (`tests.apoyo.mutar`), 5, all caught: the fallback key replaced by the bare `id` (2 reds), the
+  fallback replaced by a refusal, the whole-row key cut to `(idPersona, ejercicio)`, cut to the `id`, and
+  `observaciones_de` back to `registro["id"]`.
+- Suite on `claude/revision-arreglos` with these changes, the machine loaded by other sessions: `uv run pytest -n
+  auto`, 6125 passed, 133 warnings in 537.40s (0:08:57). One run of `scripts/check.sh` before it had 1 failure in the
+  smoke layer, whose name the output did not keep; the rerun passed 2841 of 2841.
+
 ### Open for the owner
 
 - **No stored BDNS window holds a repeated id.** Read-only on 5433, over the current cut of every window (latest

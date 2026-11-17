@@ -211,10 +211,10 @@ def recorrer_grandes_beneficiarios(
 
     Las cuatro comprobaciones son las de `recorrer_dia`, por las mismas
     razones y con las mismas excepciones; léanse allí. Sólo cambia la
-    **clave del registro**: aquí es `(idPersona, ejercicio)`, porque este
-    endpoint no trae `id` y ese par es la clave natural. Como en
-    `recorrer_dia`, la guarda 4 mira todas las claves recibidas en la pasada,
-    no sólo la del primer registro de cada página.
+    **clave del registro**: aquí es la fila entera (`_clave_entera`), porque
+    este endpoint no trae `id`. Como en `recorrer_dia`, la guarda 4 mira todas
+    las claves recibidas en la pasada, no sólo la del primer registro de cada
+    página.
 
     **Un `totalElements` de 0 se rechaza**, aunque un `nifCif` inexistente lo
     produzca legítimamente: para preguntar «¿cuántas filas tiene esta
@@ -241,9 +241,9 @@ def recorrer_grandes_beneficiarios(
     total: int | None = None
     recibidos = 0
     paginas = 0
-    #: `(idPersona, ejercicio)` de cada fila recibida en esta pasada. Ver el
+    #: Cada fila recibida en esta pasada, entera (`_clave_entera`). Ver el
     #: punto 4 de `PaginacionIncompleta`.
-    vistos: set[tuple] = set()
+    vistos: set[str] = set()
 
     while True:
         sobre, url = cliente.get_json_con_url(
@@ -277,7 +277,7 @@ def recorrer_grandes_beneficiarios(
         if contenido:
             _sin_repetidos(
                 vistos,
-                _claves_de_grandes_beneficiarios(contenido, numero, url),
+                map(_clave_entera, contenido),
                 numero=numero,
                 donde=url_base,
                 total=total,
@@ -312,30 +312,20 @@ def recorrer_grandes_beneficiarios(
     }
 
 
-def _claves_de_grandes_beneficiarios(
-    contenido: list[dict], numero: int, url: str
-) -> list[tuple[int, int]]:
-    """`(idPersona, ejercicio)` de cada fila de la página: la clave natural
-    del endpoint, y lo único con lo que se puede detectar un registro
-    repetido cuando no hay `id`."""
-    claves = []
-    for fila in contenido:
-        id_persona = fila.get("idPersona")
-        ejercicio = fila.get("ejercicio")
-        if not isinstance(id_persona, int) or isinstance(id_persona, bool):
-            raise RespuestaInvalida(
-                f"una fila de la página {numero} de {url} no trae un "
-                f"'idPersona' entero; sin él no se puede comprobar que los "
-                f"registros no se repitan"
-            )
-        if not isinstance(ejercicio, int) or isinstance(ejercicio, bool):
-            raise RespuestaInvalida(
-                f"una fila de la página {numero} de {url} no trae un "
-                f"'ejercicio' entero; sin él no se puede comprobar que los "
-                f"registros no se repitan"
-            )
-        claves.append((id_persona, ejercicio))
-    return claves
+def _clave_entera(registro: dict) -> str:
+    """El registro entero en forma canónica: la clave de un registro que no
+    trae otra con la que reconocerlo dos veces.
+
+    Por qué el registro entero: un registro que el desplazamiento repite llega
+    igual, byte a byte, en las dos páginas, y dos registros que difieren en
+    algo son dos registros. Lo que no se sabe es si una parte de la fila ya los
+    distingue: que `(idPersona, ejercicio)` sea único en `grandesbeneficiarios`
+    sólo está medido dentro de 2025 (`08-measurements.md`), y un `id` que
+    falta no distingue nada. Tomar una parte sin medirla haría fallar cada
+    pasada sobre dos filas legítimas (revisión de la PR 15). Dos filas iguales
+    byte a byte sí fallan cada pasada, como fallaban con el par; que la fuente
+    publique alguna no está medido."""
+    return serializar_canonico([registro])
 
 
 def _sin_repetidos[C: Hashable](
@@ -650,18 +640,21 @@ def _verificar_dia(contenido: list[dict], dia_iso: str, numero: int, url: str) -
             )
 
 
-def _ids_de_la_pagina(contenido: list[dict], numero: int, url: str) -> list[int]:
-    ids = []
-    for registro in contenido:
-        id_ = registro.get("id")
-        if not isinstance(id_, int) or isinstance(id_, bool):
-            raise RespuestaInvalida(
-                f"un registro de la página {numero} de {url} no trae un "
-                f"'id' entero; sin él no se puede comprobar que los "
-                f"registros no se repitan"
-            )
-        ids.append(id_)
-    return ids
+def _clave_de_concesion(registro: dict) -> int | str:
+    """El `id` del registro si es un entero; si no, el registro entero
+    (`_clave_entera`), que una cadena nunca confunde con un `id`.
+
+    Por qué no se rechaza el registro sin `id`: rechazarlo aquí tumbaba el día
+    entero, que la cola reintentaba hasta `dead_letter`, por un solo registro
+    malo (revisión de la PR 15). Ese registro llega a L0 con los demás y la
+    proyección lo pone en cuarentena él solo (`INVARIANTE_TIPO`,
+    `parseo/concesiones.py`), que es lo que pasaba antes de ING-1. El `id`
+    entero sigue siendo la clave del caso normal porque ocupa poco: el día más
+    grande cabe en unos 137 MB (`_sin_repetidos`)."""
+    id_ = registro.get("id")
+    if isinstance(id_, int) and not isinstance(id_, bool):
+        return id_
+    return _clave_entera(registro)
 
 
 def recorrer_dia(
@@ -698,13 +691,19 @@ def recorrer_dia(
     **Lo que la reanudación NO relaja.** Ninguna de las cuatro guardas de
     `PaginacionIncompleta` se apaga. La comparación final es contra
     `recibidos_antes + recibidos`, así que sigue midiendo la ventana entera y
-    no el trozo traído ahora; y aunque el conjunto de ids vistos arranque
+    no el trozo traído ahora; y aunque el conjunto de claves vistas arranque
     vacío, un `page` descartado en silencio --que devolvería la página 0 una
     y otra vez-- no coincide con la de control, abandona la reanudación y se
-    estrella contra la guarda 4 en la pasada completa. Lo que esa guarda no ve
-    en una pasada reanudada son las páginas anteriores a la de control, que
-    vienen de otra pasada: que la de control siga idéntica a la almacenada es
-    lo que responde por ellas.
+    estrella contra la guarda 4 en la pasada completa.
+
+    **Lo que la reanudación no ve.** Las páginas anteriores a la de control
+    vienen de otra pasada, y la de control no responde por ellas: si entre las
+    dos pasadas entran y salen registros en igual número dentro de esas
+    páginas (un alta delante y una baja en la página 1), la de control sigue
+    idéntica y el total intacto, la suma cuadra y L0 se queda con el registro
+    retirado y sin el nuevo. Ninguna guarda lo ve. Sólo `ingesta_de_un_dia`
+    reanuda; el barrido, la cola y la corrida programada no. Es ING-4 en
+    `pendientes.md` (revisión de la PR 15).
 
     **No es un generador a propósito.** Las comprobaciones que hacen
     falsificable "la paginación es completa" sólo pueden hacerse al terminar, y
@@ -739,9 +738,9 @@ def recorrer_dia(
     registros = 0
     descartados = 0
     paginas = 0
-    #: ids de todos los registros recibidos en esta pasada. Ver el punto 4 de
-    #: `PaginacionIncompleta` y `_sin_repetidos`.
-    vistos: set[int] = set()
+    #: La clave de cada registro recibido en esta pasada (`_clave_de_concesion`).
+    #: Ver el punto 4 de `PaginacionIncompleta` y `_sin_repetidos`.
+    vistos: set[int | str] = set()
 
     while True:
         sobre, url = cliente.get_json_con_url(
@@ -800,7 +799,7 @@ def recorrer_dia(
         if contenido:
             _sin_repetidos(
                 vistos,
-                _ids_de_la_pagina(contenido, numero, url),
+                map(_clave_de_concesion, contenido),
                 numero=numero,
                 donde=dia_iso,
                 total=total,

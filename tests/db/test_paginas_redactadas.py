@@ -1489,6 +1489,19 @@ class TestObservacionesDe:
 
         assert observaciones_de(conn, ventana=VENTANA, ids={1}) is None
 
+    def test_un_registro_sin_id_no_aparece_y_no_tumba_la_lectura(self, conn):
+        """Revisión de la PR 15: `recorrer_dia` deja llegar a L0 un registro sin
+        `id` entero para que la proyección lo ponga en cuarentena él solo. Aquí
+        no es ninguno de los buscados, que son `id` de L1, y leerlo con
+        `registro["id"]` tumbaba con `KeyError` la proyección de otro día."""
+        sin_id = {k: v for k, v in OTRA_ORGANIZACION.items() if k != "id"}
+        con_nulo = {**OTRA_ORGANIZACION, "id": None, "importe": 30.0}
+        _guardar(conn, [UNA_ORGANIZACION, sin_id, con_nulo])
+
+        vistos = observaciones_de(conn, ventana=VENTANA, ids={1, 2})
+
+        assert vistos is not None and set(vistos) == {1}
+
     def test_una_pagina_vieja_mas_alla_del_final_no_se_lee(self, conn):
         with cliente_con(servidor_concesiones.servidor()) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)

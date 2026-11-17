@@ -826,16 +826,45 @@ class TestUnaPaginaQueSeSolapaConLasAnteriores:
             with pytest.raises(PaginacionIncompleta, match="mismo registro"):
                 recorrer_dia(c, dia=self.DIA, page_size=3, al_recibir=lambda _: None)
 
-    def test_un_registro_sin_id_entero_no_se_deja_pasar_sin_comprobar(self):
-        """Antes sólo se exigía el `id` del primer registro de la página. Con
-        la comprobación sobre todos, uno sin él, aunque no vaya primero, no se
-        puede dar por distinto de los demás."""
+    def test_un_registro_sin_id_entero_llega_a_l0_y_no_tumba_el_dia(self):
+        """Revisión de la PR 15: exigir un `id` entero a cada registro hacía
+        de un registro malo un día entero en `dead_letter`. Ese registro va a
+        L0 con los demás, y la proyección lo pone en cuarentena él solo
+        (`INVARIANTE_TIPO`, `parseo/concesiones.py`)."""
         registros = [self._registro(i) for i in (1000, 999, 998)]
+        registros[0]["id"] = None
         del registros[1]["id"]
         handler = servidor_concesiones.servidor(registros)
+        entregadas: list = []
         with cliente_con(handler) as c:
-            with pytest.raises(RespuestaInvalida, match="'id' entero"):
-                recorrer_dia(c, dia=self.DIA, page_size=3, al_recibir=lambda _: None)
+            resumen = recorrer_dia(
+                c, dia=self.DIA, page_size=3, al_recibir=entregadas.append
+            )
+        assert resumen["recibidos"] == 3
+        assert [r.get("id", "falta") for r in entregadas[0].registros] == [None, "falta", 998]
+
+    def test_un_registro_sin_id_que_llega_dos_veces_se_rechaza(self):
+        """Sin `id`, la clave es el registro entero: el desplazamiento repite
+        el mismo registro, byte a byte, en la página siguiente."""
+        sin_id = self._registro(999)
+        del sin_id["id"]
+        registros = [self._registro(1000), sin_id, dict(sin_id), self._registro(998)]
+        handler = servidor_concesiones.servidor(registros)
+        entregadas: list = []
+        with cliente_con(handler) as c:
+            with pytest.raises(PaginacionIncompleta, match="mismo registro"):
+                recorrer_dia(c, dia=self.DIA, page_size=2, al_recibir=entregadas.append)
+        assert [p.numero for p in entregadas] == [0]
+
+    def test_dos_registros_distintos_sin_id_no_son_un_repetido(self):
+        """Contra el falso positivo: sin `id` no se confunden dos registros
+        que difieren en algo."""
+        a, b = self._registro(999), self._registro(997)
+        del a["id"], b["id"]
+        handler = servidor_concesiones.servidor([self._registro(1000), a, b])
+        with cliente_con(handler) as c:
+            resumen = recorrer_dia(c, dia=self.DIA, page_size=3, al_recibir=lambda _: None)
+        assert resumen["recibidos"] == 3
 
     def test_un_dia_sin_solapes_sigue_pasando_aunque_las_paginas_se_toquen(self):
         """Contra el falso positivo: el último id de una página y el primero
