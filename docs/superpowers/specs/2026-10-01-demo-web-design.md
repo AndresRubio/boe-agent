@@ -456,16 +456,21 @@ they connect, `/buscar` and `/ficha?q=` (and `/ficha/{texto}`) now ask
 `enlaces.es_busqueda_de_persona`. It flags an input that, read the way `normalizar_busqueda` and
 `to_tsvector` read it, holds a lexeme of a masked NIF: the whole input a natural person's NIF as
 `clasificar` reads it; a token the page mask would hide (a DNI, NIE or `K`/`L`/`M` with its letter,
-with a prefix or separators, in any case, among other words); or seven or eight loose digits, the body
-Postgres keeps as a lexeme of its own when the letter is written apart (`12345678-Z`, `12.345.678-Z`,
-`X 1234567 L`). A non-ASCII letter counts as the ASCII one the search folds it to (`á`, `ı`, `ſ`, the
+with a prefix or separators, in any case, among other words); or a piece of letters, digits, dots and
+hyphens that, without its dots and hyphens, is seven or eight digits, or an `X`, `Y`, `Z`, `K`, `L` or
+`M` and seven, with or without a letter after. That piece is the lexeme Postgres keeps for a NIF's body
+when the letter stands apart (`12345678-Z`, `12.345.678-Z`, `X 1234567 L`), for a NIE with a separator
+after its `X` (`X-1234567L` keeps `1234567l`) and for a dotted NIE (`X-1.234.567-L` keeps `1.234.567`).
+The guard checks the parts between hyphens and, when it holds a letter, the whole piece, the way the
+parser splits them, so `2024-2025` still searches; millions and dates written with dots
+(`1.500.000`, `01.01.2025`) and an organisation NIF with a hyphen (`B-84840685`) are refused. A non-ASCII letter counts as the ASCII one the search folds it to (`á`, `ı`, `ſ`, the
 kelvin sign), and a test checks that fold against the database for every character of the basic
 plane. The one sequence `normalizar_busqueda` replaces by an ASCII letter, `Ã‰` (it becomes `É`, then
 `E`), is replaced first. `/buscar` then prints *la demo no busca NIF de personas físicas, ni siete u ocho cifras
-seguidas que puedan ser parte de uno*, and `/ficha` its natural-person message, both with status 200
+que puedan ser parte de uno*, and `/ficha` its natural-person message, both with status 200
 and the same lines for a right and a wrong guess. The commands are unchanged. Left open, because
-refusing them would refuse years and initials: a NIF written in digit groups (`1234 5678Z` gives
-the lexeme `1234`) and a check letter written apart. The owner accepted both on 2026-11-17;
+refusing them would refuse years and initials: a NIF written in digit groups whose parts are all
+shorter than seven digits (`1234 5678Z` gives the lexeme `1234`) and a check letter written apart. The owner accepted both on 2026-11-17;
 `pendientes.md` DEM-3 has the measurement.
 
 ### 4.3 Readers and line-builders out of `_main` and `print`

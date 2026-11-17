@@ -26,6 +26,14 @@ from boe_agent.web.enlaces import _REEMPLAZO_A_ASCII, _pliegue, es_busqueda_de_p
     # El cuerpo sin la letra, que la base guarda como lexema cuando la letra va aparte.
     "12345678", "12.345.678", "obras 12345678", "X1234567", "x-1234567", "1234567",
     "-1234567", "ES12345678", "nif:12345678",
+    # Lo que la base guarda de un NIE con un guion o un espacio tras la `X` y la letra
+    # pegada (`1234567l`), con puntos (`1.234.567`, `-12.34567`) o con un guion entre
+    # las cifras (`-2345678` de `1-2345678Z`); y el `K` con su letra aparte (`k1234567`).
+    "1234567L", "academia 1234567l", "7654321H", "1.234.567", "estudio 1.234.567",
+    "-12.34567", "12.34567", "1.2.3.4.5.6.7", "-2345678", "1-2345678Z", "K1234567",
+    "X.1234567.L",
+    # Una palabra con letras y guiones, que la base guarda entera (`k1234-567l`).
+    "k1234-567l", "x1234-567l",
     # Dos caracteres que `normalizar_busqueda` cambia por una `É`, que luego es `E`.
     "marca K1234Ã‰67L", "12345678Ã‰",
     # Caracteres que la base pliega a una letra ASCII (medido: `_pliegue`).
@@ -42,11 +50,21 @@ def test_rechaza_lo_que_podria_casar_con_un_nif_de_persona(texto):
     "A08435356", "lanzarote", "MOVILIDAD", "MUNICIPAL", "hepatitis b", "vitamina c",
     "jose m garcia", "2025", "curso 2024-2025", "2024/2025", "12345", "123456",
     "612345678",                    # nueve cifras: un teléfono no es un cuerpo de DNI
-    "1.500.000", "1.234.567,89", "28001", "ES9121000418450200051332",
+    "28001", "cp 28001", "ES9121000418450200051332", "2024-2025", "01-01-2025",
     "convocatoria 845123", "****5678*", "",
 ))
 def test_deja_buscar_lo_demas(texto):
     assert not es_busqueda_de_persona(texto)
+
+
+@pytest.mark.parametrize("texto", (
+    "1.500.000", "1.234.567,89", "01.01.2025", "B-84840685", "Q-2866001G"))
+def test_rechaza_de_mas_lo_que_da_el_lexema_de_un_cuerpo(texto):
+    """Lo que la negativa rechaza aunque no sea de una persona, porque la base guarda
+    de ello un lexema que podría ser el cuerpo de un NIF de persona: los millones y
+    las fechas con puntos (`1.234.567` es también un NIE con puntos) y un NIF de
+    organización con un guion (`B-84840685` da `-84840685`). PROGRESS §112."""
+    assert es_busqueda_de_persona(texto)
 
 
 def test_none_no_es_una_busqueda_de_persona():

@@ -199,17 +199,43 @@ def enmascarar_personas(texto) -> str:
     return _TOKEN_A_TAPAR.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
 
 
-#: El cuerpo de un DNI o de un NIE sin su letra, suelto y con un `_PREFIJO` delante
-#: si lo lleva: ocho cifras, con puntos entre ellas o sin ellos (`12345678`,
-#: `12.345.678`); la `X`, `Y` o `Z` del NIE y sus siete (`X1234567`, `x-1234567`); o
-#: esas siete solas, sin puntos (`1234567`). Sólo para `es_busqueda_de_persona`: no
-#: tapa nada. Siete cifras con puntos no, porque así se escriben los millones
-#: (`1.234.567`); ocho con puntos sí, y se rechaza de más una cifra de decenas de
-#: millones (`12.345.678,90`).
-_CUERPO_SIN_LETRA = re.compile(
-    rf"(?<![0-9A-Za-z])(?:{_PREFIJO})?"
-    r"(?:[XYZxyz][-. ]?[0-9](?:\.?[0-9]){6}|[0-9](?:\.?[0-9]){7}|[0-9]{7})"
-    r"(?![0-9A-Za-z])")
+#: Un trozo de lo buscado tal como el analizador de PostgreSQL podría guardarlo en
+#: un lexema: letras, cifras, puntos y guiones seguidos (`X-1.234.567-L`). Sólo para
+#: `_lleva_un_cuerpo`.
+_TROZO_DE_BUSQUEDA = re.compile(r"[0-9A-Za-z.\-]+")
+
+#: El cuerpo de un NIF de persona tal como puede quedar en un lexema, ya sin puntos
+#: ni guiones: siete u ocho cifras, o una `X`, `Y`, `Z`, `K`, `L` o `M` y siete, con
+#: una letra detrás o sin ella y un `_PREFIJO` delante si lo lleva (`1234567`,
+#: `12345678`, `1234567L`, `X1234567`, `ES12345678`).
+#:
+#: Por qué una forma más, tras las de `dominio/nif.py` y `_CON_SEPARADORES`: aquellas
+#: dicen qué es un NIF y qué se tapa al pintar, y esta dice qué lexema de la búsqueda
+#: puede ser un trozo de uno. Es más ancha a propósito (sin letra de control, sin
+#: dónde van los puntos) y no tapa ni enlaza nada: sólo `es_busqueda_de_persona` la usa.
+_CUERPO = re.compile(
+    rf"(?:{_PREFIJO})?(?:[XYZKLMxyzklm][0-9]{{7}}|[0-9]{{7,8}})[A-Za-z]?")
+
+
+def _lleva_un_cuerpo(plegado: str) -> bool:
+    """`True` si algún trozo de `plegado` (`_TROZO_DE_BUSQUEDA`) es, quitados sus
+    puntos, un `_CUERPO`: el trozo entero si lleva alguna letra, o cualquiera de sus
+    partes entre guiones.
+
+    Por qué así (DEM-1, revisión del 2026-11-17, medido en `postgres:16`): el
+    analizador parte por los guiones entre cifras y guarda cada parte con su guion
+    delante (`2024-2025` da `2024` y `-2025`; `X-12.34567L`, `-12.34567`), pero une
+    en un lexema los guiones de una palabra con letras (`x-1234567l`, `k1234-567l`), y deja los puntos
+    dentro del lexema (`1.234.567`, `12.34567`). Por eso las cifras de un curso
+    (`2024-2025`) no se suman entre sí y las de un NIE con puntos sí."""
+    for m in _TROZO_DE_BUSQUEDA.finditer(plegado):
+        trozo = m.group(0)
+        partes = trozo.split("-")
+        if any(c.isalpha() for c in trozo):
+            partes.append(trozo.replace("-", ""))
+        if any(_CUERPO.fullmatch(parte.replace(".", "")) for parte in partes):
+            return True
+    return False
 
 
 def _pliegue(c: str) -> str:
@@ -252,31 +278,39 @@ def es_busqueda_de_persona(texto) -> bool:
     búsqueda (`_pliegue`), `texto`
     entero es un NIF de persona para `/ficha` (`es_nif_de_persona`), si lleva algo que
     `enmascarar_personas` taparía (un DNI, un NIE o un `K`/`L`/`M` con su letra, con
-    prefijo, separadores, en cualquier caja y entre otras palabras), o si lleva siete
-    u ocho cifras sueltas (`_CUERPO_SIN_LETRA`).
+    prefijo, separadores, en cualquier caja y entre otras palabras), o si lleva un
+    trozo que, sin puntos ni guiones, sean siete u ocho cifras con una letra detrás o
+    sin ella (`_lleva_un_cuerpo`).
 
     Por qué esas tres (DEM-1, el remedio provisional que el dueño eligió el
     2026-11-17): la búsqueda casa lexemas enteros de `to_tsvector`, ni prefijos ni
     subcadenas, así que sólo confirma un NIF quien escribe uno de sus lexemas. Un NIF
     pegado a su letra es un lexema (`12345678z`), que la máscara reconoce. Escrito con
     un guion, un punto o un espacio ante la letra, la base lo parte y guarda el cuerpo
-    solo (`12345678`, `12.345.678`, el `1234567` de `X 1234567 L`), que la máscara no
-    reconoce y estas cifras sueltas sí. Pegado a otra palabra (`MARCA12345678Z`) es
-    otro lexema, y no hace falta rechazarlo.
+    solo (`12345678`, `12.345.678`, el `1234567` de `X 1234567 L`); con un guion o un
+    espacio tras la `X` de un NIE, guarda las siete cifras con la letra
+    (`1234567l` de `X-1234567L`), y con puntos, las cifras con sus puntos
+    (`1.234.567` de `X-1.234.567-L`). La máscara no reconoce esos lexemas y
+    `_lleva_un_cuerpo` sí. Pegado a otra palabra (`MARCA12345678Z`) es otro lexema, y
+    no hace falta rechazarlo.
 
-    Lo que deja pasar, a propósito, porque rechazarlo rompería búsquedas normales:
+    Lo que rechaza de más: los millones escritos con puntos (`1.500.000`), las
+    fechas con puntos (`01.01.2025`) y un NIF de organización con un guion
+    (`B-84840685`, cuyo lexema `-84840685` sería también el cuerpo de un DNI). Sin
+    guion (`B84840685`), los nombres, los años, los cursos (`2024-2025`) y los códigos
+    postales se buscan como siempre.
+
+    Lo que deja pasar, a propósito, porque rechazarlo rompería búsquedas normales
+    (DEM-3 en `pendientes.md`, que el dueño aceptó el 2026-11-17):
     un NIF escrito en grupos (`1234 5678Z`, `12 345 678Z`) da lexemas de dos a cuatro
     cifras (`1234`), y una letra suelta tras el cuerpo (`12345678 Q`) da un lexema de
-    una letra, que dice la letra de control. Medido en 5433 el 2026-11-17, en el texto
-    que las cinco búsquedas leen: ningún NIF con su letra de control buena está escrito
-    en grupos, y el único escrito con la letra aparte la tiene en `A`, `E`, `O` o `Y`,
-    que la búsqueda descarta como palabras vacías (PROGRESS §112)."""
+    una letra, que dice la letra de control. Lo medido en 5433 está en PROGRESS §112."""
     texto = "" if texto is None else str(texto)
     plegado = "".join(_pliegue(c) for c in texto.replace(*_REEMPLAZO_A_ASCII))
     return (
         es_nif_de_persona(plegado)
         or enmascarar_personas(plegado) != plegado
-        or _CUERPO_SIN_LETRA.search(plegado) is not None
+        or _lleva_un_cuerpo(plegado)
     )
 
 

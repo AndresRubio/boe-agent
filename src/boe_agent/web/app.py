@@ -314,7 +314,7 @@ MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
 #: DEM-1 (el dueño, 2026-11-17): lo que `/buscar` contesta a una entrada que
 #: `enlaces.es_busqueda_de_persona` da por un NIF de persona física, sin leer la base.
 MENSAJE_BUSQUEDA_DE_PERSONA = (
-    "la demo no busca NIF de personas físicas, ni siete u ocho cifras seguidas que puedan"
+    "la demo no busca NIF de personas físicas, ni siete u ocho cifras que puedan"
     " ser parte de uno")
 
 

@@ -11,7 +11,10 @@ La siembra pone el NIF dentro del texto en las formas que lo parten en lexemas
 distintos: pegado a su letra (`12345678Z` o `X1234567L`, un lexema), con un guion ante la
 letra (`12345678-Z`: el lexema `12345678` sin letra), con puntos (`12.345.678-Z`: el
 lexema `12.345.678`) y un NIE con espacios (`X 1234567 L`: el lexema `1234567`), más un
-`K` con una `E` dentro (`K1234E67L`), que se adivina tecleando `Ã‰` en su lugar.
+`K` con una `E` dentro (`K1234E67L`), que se adivina tecleando `Ã‰` en su lugar, y los
+NIE de la revisión de 7201286: con un guion o un espacio tras la `X` y la letra pegada
+(`X-1234567L`, `Y 7654321H`: el lexema de las siete cifras con su letra) y con puntos
+(`X-1.234.567-L`, `X-12.34567L`: `1.234.567`, `-12.34567`).
 Todas salen tapadas en pantalla."""
 
 import pytest
@@ -42,6 +45,16 @@ def con_nifs_en_el_texto(demo):
          "adjudicatario_raw": "ACADEMIA X1234567L", "nif_adjudicatario": None},
         {"documento_id": "BOE-B-2025-9105", "fila_hash": f"{9_105:064x}",
          "adjudicatario_raw": "ESTUDIO K1234E67L", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9106", "fila_hash": f"{9_106:064x}",
+         "adjudicatario_raw": "AUTOESCUELA X-1234567L", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9107", "fila_hash": f"{9_107:064x}",
+         "adjudicatario_raw": "CARPINTERIA Y 7654321H", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9108", "fila_hash": f"{9_108:064x}",
+         "adjudicatario_raw": "GESTORIA X-1.234.567-L", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9109", "fila_hash": f"{9_109:064x}",
+         "adjudicatario_raw": "ASESORIA X-12.34567L", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9110", "fila_hash": f"{9_110:064x}",
+         "adjudicatario_raw": "FORMACION CURSO 2024-2025 CP 28001", "nif_adjudicatario": None},
     ])
     admin.commit()
     return demo
@@ -63,6 +76,13 @@ ADIVINANZAS = (
     ("servicios x 1234567 l", "servicios x 9874567 l"),
     # `normalizar_busqueda` cambia `Ã‰` por `É` y esta por `E`: el lexema `k1234e67l`.
     ("estudio K1234Ã‰67L", "estudio K9874Ã‰67L"),
+    # Un NIE con un guion o un espacio tras la `X` y la letra pegada: el lexema `1234567l`.
+    ("1234567L", "9874567L"),
+    ("autoescuela 1234567l", "autoescuela 9874567l"),
+    ("carpinteria 7654321H", "carpinteria 9994321H"),
+    # Con puntos: `1.234.567`, y `-12.34567` con un punto fuera de su sitio.
+    ("gestoria 1.234.567", "gestoria 9.874.567"),
+    ("asesoria -12.34567", "asesoria -98.74567"),
 )
 
 
@@ -107,7 +127,8 @@ def test_un_nif_pegado_a_otra_palabra_no_casa_con_nada(con_nifs_en_el_texto):
     assert all(filas == [] for filas in resultados.values())
 
 
-@pytest.mark.parametrize("texto", ("B84840685", "marca", "talleres", "servicios"))
+@pytest.mark.parametrize("texto", (
+    "B84840685", "marca", "talleres", "servicios", "2024-2025", "curso 2024", "28001"))
 def test_un_nif_de_organizacion_y_un_nombre_se_buscan_como_siempre(con_nifs_en_el_texto, texto):
     admin = con_nifs_en_el_texto["admin"]
     resultados = buscar.leer_busqueda(admin, texto)

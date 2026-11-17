@@ -475,10 +475,13 @@ demo then shows one rule everywhere. It does not move the fingerprint, so it can
 text, so `/buscar` and `/ficha?q=` confirmed a guess at the hidden digits of a NIF shown masked: the
 right guess found a row, a wrong one found none. The owner chose the stop-gap the review offered. Both
 pages refuse, before they connect, any input that `enlaces.es_busqueda_de_persona` flags, with the same
-status and lines for a right and a wrong guess (PROGRESS §112). It leaves two shapes open, a NIF
-written in digit groups and a check letter written apart, and (c) would close both. Measured on 5433
-the same day, neither exposes a real NIF today. The owner accepted both on 2026-11-17, and
-`pendientes.md` keeps them as DEM-3, to re-measure before the demo goes public.
+status and lines for a right and a wrong guess (PROGRESS §112). It closes a DNI or NIE glued to its
+letter, its body when the letter stands apart, a NIE with a separator after the `X` and a dotted one.
+It leaves two shapes open, which (c) would close: a NIF written in digit groups whose parts are all
+shorter than seven digits, and a check letter written apart. On 5433 the same day, of the DNI and NIE
+with a right check letter in the searched text, none is in groups and the one with its letter apart
+has a stop word for a letter. The owner accepted both shapes on 2026-11-17, and `pendientes.md` keeps
+them as DEM-3, to re-measure before the demo goes public.
 
 #### OD-2. The evaluation set (the 30 approved questions, DW-T13, G1 §5's abstention item)
 
