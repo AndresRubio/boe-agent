@@ -2171,7 +2171,10 @@ a throwaway demo database: the first showed the grants coverage alone, the secon
   both page tests red; dropping the plan fallback turns 2 more red.
 - Docs: demo-web design §5.1 step 7 said the column came first and the other layers only "otherwise"; it now says
   the layers are joined. `pendientes.md` strikes DEM-2.
-- Suite: SUITE_LINE
+- Suite: `uv run pytest -n 4` (other agents were using the machine): 5858 passed, 1 failed, 127 warnings in 830.12s
+  (0:13:50). The failure, `tests/pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco_es_un_error_de_postgres`,
+  hit the statement timeout (`tiempo` instead of `postgres`) under that load and passes alone (15 passed in 27.62s,
+  the file's other tests included). `scripts/check.sh` (ruff, mypy and the smoke layer): 2675 passed.
 
 ---
 
