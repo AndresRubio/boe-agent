@@ -923,6 +923,65 @@ class TestSondaQueFalla:
         )
 
 
+def desplazar_la_pagina_1(ventana: str):
+    """Un `alterar` para `FuenteFalsa`: la página 1 de `ventana` empieza por el
+    último registro de la 0, como si entre las dos peticiones hubiera entrado
+    un alta delante y salido una baja más abajo, con el total intacto."""
+
+    def alterar(peticion, cuerpo):
+        if peticion.ventana == ventana and peticion.page == 1:
+            todos = registros(date.fromisoformat(ventana), 5)
+            desde = peticion.page * peticion.page_size - 1
+            cuerpo = {**cuerpo, "content": todos[desde : desde + peticion.page_size]}
+        return cuerpo
+
+    return alterar
+
+
+@pytest.mark.db
+class TestUnDiaQueSeDesplazaAMitadDePasada:
+    """ING-1 de la revisión local del 2026-11-13, visto desde el barrido: la
+    fuente de `recorrer_dia` ahora lanza `PaginacionIncompleta` sobre un día con
+    un registro dos veces, y el día tiene que quedar anotado como fallo, nunca
+    como `sin_cambios` ni como ingerido."""
+
+    def test_el_dia_se_anota_como_fallo_y_la_pagina_repetida_no_se_escribe(self, conn):
+        fuente = fuente_con(CUATRO_DIAS)
+        fuente.alterar = desplazar_la_pagina_1(ENERO_31.isoformat())
+
+        with cliente_con(fuente.handler) as cliente:
+            resumen = barrer(
+                conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=2
+            )
+
+        libro = {o["ventana"]: o for o in observaciones(conn)}
+        assert libro["2026-01-31"]["accion"] == conteos.ACCION_FALLO
+        assert libro["2026-01-31"]["total_elements"] == 5
+        assert "mismo registro" in libro["2026-01-31"]["error_accion"]
+        # Los otros tres días se trajeron enteros, y el fallo no los frenó.
+        assert [
+            libro[d.isoformat()]["accion"] for d in CUATRO_DIAS if d != ENERO_31
+        ] == [conteos.ACCION_INGERIDA] * 3
+        assert resumen["fallos"] == 1
+        assert resumen["ventanas_con_fallo"] == ["2026-01-31"]
+        # Sólo la página 0 del día roto llegó a L0.
+        assert [f["pagina"] for f in filas_l0(conn) if f["ventana"] == "2026-01-31"] == [0]
+
+    def test_mientras_dure_el_desplazamiento_el_dia_vuelve_a_fallar(self, conn):
+        """Con el total sin moverse, lo que cuenta es que L0 no pueda declarar
+        la cobertura: un segundo barrido no ve `sin_cambios` sino que
+        re-pagina y vuelve a fallar."""
+        fuente = fuente_con((ENERO_31,))
+        fuente.alterar = desplazar_la_pagina_1(ENERO_31.isoformat())
+
+        with cliente_con(fuente.handler) as cliente:
+            barrer(conn, cliente, desde=ENERO_31, hasta=ENERO_31, page_size=2)
+            resumen = barrer(conn, cliente, desde=ENERO_31, hasta=ENERO_31, page_size=2)
+
+        assert [o["accion"] for o in observaciones(conn)] == [conteos.ACCION_FALLO] * 2
+        assert resumen["fallos"] == 1 and resumen["sin_cambios"] == 0
+
+
 @pytest.mark.db
 class TestProgreso:
     def test_informa_de_cada_dia_segun_se_confirma_no_al_final(self, conn):

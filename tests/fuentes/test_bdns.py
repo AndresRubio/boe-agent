@@ -748,6 +748,107 @@ class TestReanudarElRecorrido:
         assert str(registros[0]["id"]) not in str(excinfo.value)
 
 
+class TestUnaPaginaQueSeSolapaConLasAnteriores:
+    """ING-1 de la revisión local del 2026-11-13: la guarda 4 sólo comparaba
+    el primer id de cada página con los primeros de las anteriores, así que un
+    día que se desplaza una posición a mitad de pasada --un alta con el id más
+    alto delante y una baja más abajo, con `totalElements` intacto-- pasaba por
+    completo con un registro dos veces y otro sin ver."""
+
+    DIA = servidor_concesiones.DIA
+
+    def _registro(self, id_: int) -> dict:
+        return {
+            "id": id_,
+            "fechaConcesion": self.DIA.isoformat(),
+            "beneficiario": f"A1111111{id_ % 10} ENTIDAD {id_}",
+        }
+
+    def _servidor_que_se_desplaza(self, antes: list[int], despues: list[int]):
+        """Sirve la página 0 con el día como era y todas las demás con el día
+        como queda tras el alta y la baja: una sola pasada ve los dos
+        estados."""
+        estados = {
+            0: [self._registro(i) for i in antes],
+            1: [self._registro(i) for i in despues],
+        }
+
+        def handler(request):
+            pagina = int(request.url.params["page"])
+            page_size = int(request.url.params["pageSize"])
+            registros = estados[min(pagina, 1)]
+            return httpx.Response(
+                200,
+                content=json.dumps(
+                    servidor_concesiones.sobre(registros, pagina=pagina, page_size=page_size)
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+
+        return handler
+
+    def test_un_dia_que_se_desplaza_una_posicion_no_pasa_por_completo(self):
+        """Seis registros a tres por página. Entre la página 0 y la 1 el
+        servidor da de alta el 2000 (el id más alto, delante) y retira el 996.
+        La página 1 empieza por el 998, el último de la 0: no es un primer id
+        repetido y las longitudes suman 6 de 6."""
+        handler = self._servidor_que_se_desplaza(
+            antes=[1000, 999, 998, 997, 996, 995],
+            despues=[2000, 1000, 999, 998, 997, 995],
+        )
+        entregadas: list = []
+        with cliente_con(handler) as c:
+            with pytest.raises(PaginacionIncompleta, match="mismo registro"):
+                recorrer_dia(
+                    c, dia=self.DIA, page_size=3, al_recibir=entregadas.append
+                )
+        # La repetida no se escribe: sólo la página 0 llegó a `al_recibir`.
+        assert [p.numero for p in entregadas] == [0]
+
+    def test_el_mensaje_no_nombra_el_id_repetido(self):
+        """Mismo motivo que la guarda del primer registro: la página está sin
+        filtrar y el mensaje acaba en `conteos_dia.error_accion`."""
+        handler = self._servidor_que_se_desplaza(
+            antes=[1000, 999, 998, 997, 996, 995],
+            despues=[2000, 1000, 999, 998, 997, 995],
+        )
+        with cliente_con(handler) as c:
+            with pytest.raises(PaginacionIncompleta) as excinfo:
+                recorrer_dia(c, dia=self.DIA, page_size=3, al_recibir=lambda _: None)
+        assert "998" not in str(excinfo.value)
+
+    def test_un_id_repetido_dentro_de_una_misma_pagina_tambien_se_rechaza(self):
+        """El grano es el registro, no la frontera entre páginas: el mismo id
+        dos veces en una página es el mismo fallo."""
+        pagina = [self._registro(i) for i in (1000, 999, 999)]
+        handler = servidor_concesiones.servidor(pagina)
+        with cliente_con(handler) as c:
+            with pytest.raises(PaginacionIncompleta, match="mismo registro"):
+                recorrer_dia(c, dia=self.DIA, page_size=3, al_recibir=lambda _: None)
+
+    def test_un_registro_sin_id_entero_no_se_deja_pasar_sin_comprobar(self):
+        """Antes sólo se exigía el `id` del primer registro de la página. Con
+        la comprobación sobre todos, uno sin él, aunque no vaya primero, no se
+        puede dar por distinto de los demás."""
+        registros = [self._registro(i) for i in (1000, 999, 998)]
+        del registros[1]["id"]
+        handler = servidor_concesiones.servidor(registros)
+        with cliente_con(handler) as c:
+            with pytest.raises(RespuestaInvalida, match="'id' entero"):
+                recorrer_dia(c, dia=self.DIA, page_size=3, al_recibir=lambda _: None)
+
+    def test_un_dia_sin_solapes_sigue_pasando_aunque_las_paginas_se_toquen(self):
+        """Contra el falso positivo: el último id de una página y el primero
+        de la siguiente son vecinos, no iguales."""
+        ids = [1000, 999, 998, 997, 996, 995]
+        handler = servidor_concesiones.servidor([self._registro(i) for i in ids])
+        with cliente_con(handler) as c:
+            resumen = recorrer_dia(
+                c, dia=self.DIA, page_size=3, al_recibir=lambda _: None
+            )
+        assert resumen["recibidos"] == 6 and resumen["paginas"] == 2
+
+
 class TestElCuerpoDeMantenimiento:
     """El sexto modo de fallo, `ERR_MANTENIMIENTO_BBDD` (HTTP 200 y JSON
     válido), por los dos caminos del barrido del año que pueden recibirlo:
