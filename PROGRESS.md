@@ -2148,6 +2148,25 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
+
+The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,
+so the owner chose a local review instead, run on 2026-11-13 at `main` `490b4f9`: four Opus agents mapped the
+workflows and looked for defects in ingestion, storage and analytics, and the demo. Seven findings survived, each
+reproduced by a scratch test and re-run by the lead at `490b4f9` and at `86b72df`. At the owner's word this branch
+records them. It changes no code, migration or test.
+
+- `docs/superpowers/specs/2026-11-13-revision-local.md` holds each finding with its code path at `86b72df`, the rule
+  it breaks, what the reproduction seeded and got back, the fix and the test that fails today. It also lists fourteen
+  leads nobody confirmed and says why UnvibeCode was not run. The scratch tests stay outside the repository.
+- `pendientes.md` §3 gains "The local review of 2026-11-13", seven rows: ALM-1, ING-1, DEM-1, DEM-2 (medium) and
+  ALM-2, ALM-3, ING-2 (low). DEM-1 reopens OD-1 and is the owner's call. ALM-1 to ALM-3 each need a migration above
+  the last frozen one.
+- This section skips 106, which branch `worktree-ingesta-tres-defectos` already uses.
+- Tests: a docs-only change, so the doc guards of `pruebas.md` and `scripts/check.sh`; no full suite.
+
+---
+
 ## 105. `0042` a `0044` congeladas. Built 2026-11-15, branch `claude/congeladas-0044` (cut from `main` `7bad927`)
 
 Claude applied `0042` (the runs table, T2a), `0043` (`v_cobertura` over the L0 cut of the code, B6) and

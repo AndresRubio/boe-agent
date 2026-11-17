@@ -157,6 +157,21 @@ overturned before anything runs on 5433; the design's §9 gives the alternatives
   persons opens room an organisation burial could use, and a mixed day waits for a person.
   Alternative: bound by the ids the anchor's cut held that the current cut lacks, rebuilt from L0.
 
+### The local review of 2026-11-13 (at `main` `490b4f9`, re-checked at `86b72df`; `PROGRESS.md` §107)
+
+Seven findings, each reproduced by a scratch test and not fixed. The trigger, the reproduction, the fix and the
+test that fails today are in the [review](2026-11-13-revision-local.md), with the leads nobody confirmed.
+
+| id | Finding | Where |
+|---|---|---|
+| ALM-1 | Medium. A BDNS day whose sweep stopped part-way counts as swept: `v_ventanas_barridas` counts any day with a page and never checks the cut adds up, so `periodo barrido [concesiones]` prints 28/28 for a month with a half-stored day while `leer_ventana` refuses that day and, since `0043`, `ventanas de L0 sin reflejo en L1` counts it. The opposite error of CO-1. The fix is a migration. | `0017_retraso_publicacion.sql`, `0043_recorte_de_l0.sql` |
+| ING-1 | Medium. A day whose pages overlap passes as complete: `recorrer_dia` checks only each page's first id, so a grant added and another withdrawn during one pass leave one id twice in L0 and the new one missing. The sweep then records `sin_cambios` while the count holds, and the window fails projection with `IdRepetido` every time. `recorrer_grandes_beneficiarios` has the same check. | `fuentes/bdns.py`, `comandos/barrido.py` |
+| DEM-1 | Medium, low while the demo is private. `/buscar` and `/ficha?q=` search raw text, so a guess at the hidden digits of a person NIF shown masked inside a name returns a hit (or 200) only when right: the oracle the chat closed in Task 18. OD-1 (b) masks at render; (c), masked views for the pages role, closes it. Owner's call. | `web/app.py`, `comandos/buscar.py`, `despliegue/roles_demo.sql` |
+| DEM-2 | Medium. A `libro` column in a chat result decides which ledgers the answer read before the SQL's own relations do, so a grants+contracts sum labelled `concesiones`, or a `v_metrica_*` row cross-joined to grants, shows no two-ledger warning and one ledger's coverage. | `pregunta/libros.py` |
+| ALM-2 | Low. With no period, `v_metrica_solapamiento` lists NIFs whose grants were all withdrawn, since `entidad` keeps them at zero counts; with a period they disappear. How many on 5433 is unmeasured. The fix is a migration. | `0041_metricas_paralelas.sql` |
+| ALM-3 | Low. The grant metrics key each row on its own (`nif:` or `idp:`), while `entidad` and the ficha file a NIF-less grant under the NIF seen with its `idPersona`, so one organisation counts twice. F1 found 0 such rows of 2,943 on what 5433 held on 2026-09-23. The fix is a migration, or an amended DP7-3. | `0041_metricas_paralelas.sql`, `db/entidades.py` |
+| ING-2 | Low. BOE awardee and buyer names keep the XML escape (`&amp;`) because `_PAR` reads raw XML and nothing unescapes it; the demo's saved search shows one. Name-only awardees are keyed by that text, so the fix changes their keys and needs a plan under S9c §2.1. | `parseo/anuncios.py` |
+
 ## 4. Older open decisions
 
 | id | Question | Detail |
