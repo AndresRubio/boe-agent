@@ -15,7 +15,7 @@ Storage schema (step 2) and everything downstream are out of scope here.
 | [04-sync.md](04-sync.md) | Trailing re-sweep, count ledger, pagination |
 | [05-scope-rules.md](05-scope-rules.md) | Entity keying, individual/organisation filtering |
 | [06-validation.md](06-validation.md) | Invariants, quarantine, the three HTTP-200 failure modes |
-| [07-layers.md](07-layers.md) | L0/L1/L2 contract and versioning |
+| [07-layers.md](07-layers.md) | L0/L1/L2 contract, versioning, and the rules of BDNS's page store |
 | [08-measurements.md](08-measurements.md) | Evidence. Original set verified live 2026-09-11; later entries carry their own date, and moved figures keep both readings. |
 | [09-orquestacion.md](09-orquestacion.md) | Work queue and scheduling, and why no Temporal or DBOS |
 
