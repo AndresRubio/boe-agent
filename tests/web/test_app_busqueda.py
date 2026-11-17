@@ -14,7 +14,8 @@ lexema `12.345.678`) y un NIE con espacios (`X 1234567 L`: el lexema `1234567`),
 `K` con una `E` dentro (`K1234E67L`), que se adivina tecleando `Ã‰` en su lugar, y los
 NIE de la revisión de 7201286: con un guion o un espacio tras la `X` y la letra pegada
 (`X-1234567L`, `Y 7654321H`: el lexema de las siete cifras con su letra) y con puntos
-(`X-1.234.567-L`, `X-12.34567L`: `1.234.567`, `-12.34567`).
+(`X-1.234.567-L`, `X-12.34567L`: `1.234.567`, `-12.34567`), y los de la segunda, que
+la base guarda en un lexema con lo que los rodea (`X 1234567L.DOMICILIO`, `D.N.I.23456789 Z`).
 Todas salen tapadas en pantalla."""
 
 import pytest
@@ -55,6 +56,14 @@ def con_nifs_en_el_texto(demo):
          "adjudicatario_raw": "ASESORIA X-12.34567L", "nif_adjudicatario": None},
         {"documento_id": "BOE-B-2025-9110", "fila_hash": f"{9_110:064x}",
          "adjudicatario_raw": "FORMACION CURSO 2024-2025 CP 28001", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9111", "fila_hash": f"{9_111:064x}",
+         "adjudicatario_raw": "TINTORERIA NIE X 1234567L.DOMICILIO", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9112", "fila_hash": f"{9_112:064x}",
+         "adjudicatario_raw": "TALLER D.N.I.23456789 Z", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9113", "fila_hash": f"{9_113:064x}",
+         "adjudicatario_raw": "PELUQUERIA DNI.34567890-Z", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9114", "fila_hash": f"{9_114:064x}",
+         "adjudicatario_raw": "FONTANERIA N.I.F.45678901Z", "nif_adjudicatario": None},
     ])
     admin.commit()
     return demo
@@ -83,6 +92,12 @@ ADIVINANZAS = (
     # Con puntos: `1.234.567`, y `-12.34567` con un punto fuera de su sitio.
     ("gestoria 1.234.567", "gestoria 9.874.567"),
     ("asesoria -12.34567", "asesoria -98.74567"),
+    # Los de la segunda revisión, que la base guarda como un host o un número con
+    # puntos, con lo que rodea a las cifras.
+    ("1234567l.domicilio", "9874567l.domicilio"),
+    ("d.n.i.23456789", "d.n.i.98756789"),
+    ("dni.34567890-z", "dni.98767890-z"),
+    ("n.i.f.45678901z", "n.i.f.98778901z"),
 )
 
 
@@ -128,7 +143,7 @@ def test_un_nif_pegado_a_otra_palabra_no_casa_con_nada(con_nifs_en_el_texto):
 
 
 @pytest.mark.parametrize("texto", (
-    "B84840685", "marca", "talleres", "servicios", "2024-2025", "curso 2024", "28001"))
+    "B84840685", "marca", "talleres", "servicios", "curso 2024", "28001"))
 def test_un_nif_de_organizacion_y_un_nombre_se_buscan_como_siempre(con_nifs_en_el_texto, texto):
     admin = con_nifs_en_el_texto["admin"]
     resultados = buscar.leer_busqueda(admin, texto)

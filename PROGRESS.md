@@ -2160,31 +2160,30 @@ wrong one answered 404. On 2026-11-17 the owner chose the review's stop-gap over
   `lineas_de_ficha` (both `/ficha?q=` and `/ficha/{texto}`) asks it after the masked-input check and answers
   `MENSAJE_PERSONA`. Both are status 200 with the same lines for a right and a wrong guess. The guard replaces
   `/ficha`'s own check for a typed person NIF, which it contains.
-- Why that set: `buscar_*` (0018, 0024) match whole `to_tsvector('spanish', normalizar_busqueda(…))` lexemes, with
-  no prefix or substring, so a guess confirms only when it spells one of the NIF's lexemes. A probe on
-  `postgres:16-alpine` showed the shapes: `12345678Z` is one lexeme; `12345678-Z`, `12345678 Z` and `12345678.Z`
-  keep the body `12345678` as a lexeme; `12.345.678-Z` keeps `12.345.678`; `X 1234567 L` keeps `1234567`; and
-  `MARCA12345678Z` is another lexeme that a NIF search does not reach. So the guard flags the whole input as
-  `clasificar` reads it, any token `enmascarar_personas` would hide (the existing definitions, reused), and any
-  input piece that could be the lexeme of a person NIF's body (`_lleva_un_cuerpo`, below).
-- The review of `7201286` (2026-11-17) found the first version of that third check too narrow. It wanted seven or
-  eight loose digits, so a NIE stored with a separator after its `X` and the letter glued (`X-1234567L`,
-  `Y 7654321H`, made up), whose lexeme is `1234567l`, still answered a right guess with a row and a wrong one with
-  none, on both pages; so did a dotted NIE (`X-1.234.567-L` keeps `1.234.567`; `X-12.34567L` keeps `-12.34567`).
-  Probed on `postgres:16`: the parser splits digits at a hyphen and keeps the hyphen on the next part (`2024-2025`
-  gives `2024` and `-2025`), keeps a hyphenated word with letters whole (`x-1234567l`, `k1234-567l`) besides its
-  parts, and keeps dots inside a number (`1.234.567`). The rule now, which replaces `_CUERPO_SIN_LETRA`: a piece is a
-  run of letters, digits, dots and hyphens; the guard refuses the input when a piece, or one of its parts between
-  hyphens, is, once its dots and hyphens are gone, seven or eight digits, or an `X`, `Y`, `Z`, `K`, `L` or `M` and
-  seven, with or without one letter after and an optional `ES`, `NIF`, `DNI` or `NIE` before (`_CUERPO`). The whole
-  piece counts only when it holds a letter, so a school year (`2024-2025`) and a hyphenated date (`01-01-2025`) still
-  search. It also refuses some ordinary input: millions written with dots (`1.500.000`, `1.234.567,89`), dates
-  with dots (`01.01.2025`), and an organisation NIF written with a hyphen (`B-84840685`, whose part `-84840685`
-  is the lexeme a DNI's body would give). `B84840685` without the hyphen, names, years and postcodes search as before.
-  The reviewer's probe of made-up forms (DNI and NIE with every dot placement and separator) then found no lexeme
-  left except the digit groups of DEM-3 and three shapes the page prints in clear (`ESX12345678Z`, and the `K` with
-  its letter apart of DEM-4).
-- `_pliegue` folds each character first, because `normalizar_busqueda` and the parser turn sixteen non-ASCII
+- The rule: `buscar_*` (0018, 0024) match whole `to_tsvector('spanish', normalizar_busqueda(…))` lexemes, with no
+  prefix or substring, so a guess confirms only when it spells one of the NIF's lexemes, and a lexeme never crosses
+  a space. `_lleva_siete_cifras` splits the input on whitespace and, in each piece, removes every character that is
+  not an ASCII letter or digit; it refuses when what is left holds seven digits in a row, unless the piece as typed is
+  exactly an organisation NIF (`es_enlazable`). Removing characters only joins digits, so every lexeme that carries
+  seven or more of a NIF's digits is refused, whatever the parser makes of it. Two existing checks stay for NIFs
+  without seven digits in a row: the whole input a person NIF as `clasificar` reads it (`12 345 678 Z`), and any
+  token `enmascarar_personas` would hide, which covers a `K`, `L` or `M` with letters in its body (`M12345A6Z`).
+- How it got there. The first version refused seven or eight loose digits. The review of `7201286` found NIEs it
+  let through (`X-1234567L` and `Y 7654321H` keep `1234567l`; `X-1.234.567-L` keeps `1.234.567`), and a second rule
+  that followed the parser's splits at hyphens and dots fell to the re-probe of `fa27155`: the parser keeps hosts,
+  emails and dotted numbers whole (`X 1234567L.DOMICILIO` keeps `1234567l.domicilio`, `D.N.I.23456789 Z` keeps
+  `d.n.i.23456789`, `1.12345678Z` keeps `1.12345678`). The lead then chose the rule above, which does not depend on
+  how the parser splits.
+- What it refuses that is no person NIF: any piece with seven digits in a row, so phone numbers (`612345678`),
+  school years and dates (`2024-2025`, `01-01-2025`, `01/01/2025`, `01.01.2025`), millions (`1.500.000`), IBANs,
+  long reference numbers, a glued word (`MARCA12345678Z`), and an organisation NIF with a prefix or a hyphen
+  (`nif:Q2866001G`, `B-84840685`). Names, years, postcodes, six-digit call numbers and `B84840685` search as before.
+- The reviewers' probes, run against this tree on 2026-11-17: `test_sonda2.py` (18,024 masked made-up forms, each
+  lexeme with five or more digits tried as a guess) finds one lexeme left, `234.567`, from the 21 forms around
+  `a-X1.234.567L`, six digits of which two are hidden; `test_sonda.py` finds the 40 digit-group forms of DEM-3 and two
+  forms the page prints in clear (`K1234E67-L`, DEM-4); `test_paginas2.py` gets the refusal for both guesses on both
+  pages.
+- For the two older checks `_pliegue` folds each character first, because `normalizar_busqueda` and the parser turn sixteen non-ASCII
   characters into ASCII letters (the accented and diaeresis vowels, `ı`, `İ`, `ſ` and the kelvin sign: the same
   sixteen on `postgres:16` and `postgres:16-alpine`), so `12345678á` matched `12345678A`. Only the canonical
   decomposition counts: Alpine splits words at some modern letters (U+0870 to U+0876 and U+A7F2 among them) that compatibility
@@ -2200,34 +2199,38 @@ wrong one answered 404. On 2026-11-17 the owner chose the review's stop-gap over
   (`_REEMPLAZO_A_ASCII`). The others (`&XD1`, `Ã‘`, `Ã¿`, `Ã?`, `Ð` and `¿` between letters) give an `Ñ`, which
   glues what it touches into a lexeme no NIF has. A database test runs each replacement through 0018's function and
   fails if a new one ends in ASCII.
-- Left open, and accepted by the owner on 2026-11-17 (`pendientes.md` DEM-3): a NIF written in digit groups whose
-  parts are all shorter than seven digits (`1234 5678Z` keeps the lexeme `1234`, and `1234-5678Z` keeps `1234`,
-  `-5678` and `z`), and a check letter written apart after a space, hyphen or dot (a one-letter lexeme, which tells
-  the letter). Refusing those would refuse years and initials.
+- Left open, and accepted by the owner on 2026-11-17 (`pendientes.md` DEM-3): a NIF stored so that no lexeme holds
+  seven of its digits (digit groups: `1234 5678Z` keeps `1234` and `5678z`; and `a-X1.234.567L`, which keeps
+  `234.567`), and a check letter written apart after a space, hyphen or dot (a one-letter lexeme, which tells the
+  letter). Refusing those would refuse years and short numbers.
 - Measured on 5433 on 2026-11-17, read-only, counts only, over the text the five searches read, for a DNI or NIE
   standing as its own word whose check letter is right: glued to its letter, 17 in `entidad_nombre` and 14 in
   `entidad` (closed); with the letter apart, 1 in `contrato`, whose body is closed and whose letter is one of the
-  stop words `plainto_tsquery('spanish', …)` drops; with dots, with a separator after the `X`, or in groups, none. By
+  stop words `plainto_tsquery('spanish', …)` drops; with dots, with a separator after the `X`, or in groups, none.
+  Each of those 32 texts has a lexeme with seven digits in a row once everything but letters and digits is removed,
+  so the rule closes every one. By
   shape alone, without the check letter, the same query counts 4,029 digit-group matches (4,017 of them in
   `concesion` titles), 59 dotted ones in `concesion`, 6 with the letter apart and 39 glued; those are mostly not
   NIFs, which is why the check letter decides.
 - Tests: `tests/web/test_app_busqueda.py` seeds `MARCA 12345678Z`, `TALLERES 12345678Z`, `OBRAS 12345678-Z`,
-  `REFORMAS 12.345.678-Z`, `ACADEMIA X1234567L`, `SERVICIOS X 1234567 L`, `ESTUDIO K1234E67L`, the review's
-  `AUTOESCUELA X-1234567L`, `CARPINTERIA Y 7654321H`, `GESTORIA X-1.234.567-L` and `ASESORIA X-12.34567L`, and
-  `FORMACION CURSO 2024-2025 CP 28001`. It checks seventeen right-and-wrong pairs on both pages, that each pair does
-  confirm through the command's raw search, that a glued NIF finds nothing, and that an organisation NIF in a name,
-  plain names, a school year, a year and a postcode still search. Before the fix 19 of its first 29 tests failed, among
+  `REFORMAS 12.345.678-Z`, `ACADEMIA X1234567L`, `SERVICIOS X 1234567 L`, `ESTUDIO K1234E67L`, the first review's
+  `AUTOESCUELA X-1234567L`, `CARPINTERIA Y 7654321H`, `GESTORIA X-1.234.567-L` and `ASESORIA X-12.34567L`, the
+  re-probe's `TINTORERIA NIE X 1234567L.DOMICILIO`, `TALLER D.N.I.23456789 Z`, `PELUQUERIA DNI.34567890-Z` and
+  `FONTANERIA N.I.F.45678901Z`, and `FORMACION CURSO 2024-2025 CP 28001`. It checks twenty-one right-and-wrong pairs
+  on both pages, that each pair does confirm through the command's raw search, that a glued NIF finds nothing, and
+  that an organisation NIF in a name, plain names, a year and a postcode still search. Before the fix 19 of its first 29 tests failed, among
   them the review's: `/buscar?q=12345678Z` gave `1 entidades · … · 1 adjudicatarios` and the wrong guess 0;
   `/ficha?q=marca 12345678Z` gave 200 and the wrong guess 404. `tests/web/test_enlaces_busqueda.py` holds the forms
-  one by one, the ordinary searches that must pass, the ordinary ones it refuses, the fold per character and the
-  sweep.
+  one by one (both reviews' lexemes among them), the ordinary searches that must pass, the ordinary ones it refuses,
+  the lexemes of DEM-3 it lets through, the fold per character and the sweep.
 - Mutations (`tests.apoyo.mutar`): 11 of 11 on `es_busqueda_de_persona`, `_CUERPO_SIN_LETRA` and `_pliegue` against
   the offline tests, 2 of 2 on `_pliegue` against the sweep alone (NFKD, no fold), 3 of 3 on the two pages. Two
   first mutations survived as equivalent (an `isalnum` after the fold and an empty-input shortcut), and both
   conditions are gone. Dropping `_REEMPLAZO_A_ASCII` turns 4 tests red, among them both pages' `estudio K1234Ã‰67L`
-  pair. On `_lleva_un_cuerpo`: no parts between hyphens, 7 red; dots kept, 16; no trailing letter, 12; the whole
-  piece never checked, 2; the check gone, 44.
-- Suite: 6,015 passed (`uv run pytest -n 4`, 2026-11-17), after the review's fixes.
+  pair. On `_lleva_siete_cifras`: eight digits for seven, 41 red; no organisation-NIF exception, 7; dots and
+  hyphens kept, 22; split at dots as well as spaces, 19; the rule gone, 73. Folding inside the rule survived, and
+  the fold is gone from it: the base folds only letters to ASCII, and a letter only parts digits.
+- Suite: 6,046 passed (`uv run pytest -n 4`, 2026-11-17), with the seven-digit rule.
 
 ---
 

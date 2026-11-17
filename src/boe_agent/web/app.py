@@ -314,8 +314,8 @@ MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
 #: DEM-1 (el dueño, 2026-11-17): lo que `/buscar` contesta a una entrada que
 #: `enlaces.es_busqueda_de_persona` da por un NIF de persona física, sin leer la base.
 MENSAJE_BUSQUEDA_DE_PERSONA = (
-    "la demo no busca NIF de personas físicas, ni siete u ocho cifras que puedan"
-    " ser parte de uno")
+    "la demo no busca NIF de personas físicas, ni nada con siete cifras seguidas,"
+    " que pueden ser parte de uno")
 
 
 def _es_de_persona(clave: str) -> bool:

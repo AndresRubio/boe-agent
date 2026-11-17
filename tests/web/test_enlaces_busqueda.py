@@ -34,6 +34,11 @@ from boe_agent.web.enlaces import _REEMPLAZO_A_ASCII, _pliegue, es_busqueda_de_p
     "X.1234567.L",
     # Una palabra con letras y guiones, que la base guarda entera (`k1234-567l`).
     "k1234-567l", "x1234-567l",
+    # Lo que la base guarda como un host, un correo o un número con puntos (la segunda
+    # revisión de DEM-1): las siete cifras con lo que las rodea en un solo lexema.
+    "1234567l.domicilio", "1234567L.com", "1234567l.es/a", "1234567l.1", "1234567l.a",
+    "sra.12345678", "1.12345678", "1.12.345.678", "1.1234.5678", "a.12345678",
+    "www.12345678", "i.23456789", "dni.34567890", "f.45678901z", "MARCA12345678Z",
     # Dos caracteres que `normalizar_busqueda` cambia por una `É`, que luego es `E`.
     "marca K1234Ã‰67L", "12345678Ã‰",
     # Caracteres que la base pliega a una letra ASCII (medido: `_pliegue`).
@@ -46,25 +51,34 @@ def test_rechaza_lo_que_podria_casar_con_un_nif_de_persona(texto):
 
 
 @pytest.mark.parametrize("texto", (
-    "cruz roja", "CRUZ ROJA ESPAÑOLA", "B84840685", "MARCA B84840685", "nif:Q2866001G",
-    "A08435356", "lanzarote", "MOVILIDAD", "MUNICIPAL", "hepatitis b", "vitamina c",
-    "jose m garcia", "2025", "curso 2024-2025", "2024/2025", "12345", "123456",
-    "612345678",                    # nueve cifras: un teléfono no es un cuerpo de DNI
-    "28001", "cp 28001", "ES9121000418450200051332", "2024-2025", "01-01-2025",
-    "convocatoria 845123", "****5678*", "",
+    "cruz roja", "CRUZ ROJA ESPAÑOLA", "B84840685", "b84840685", "MARCA B84840685",
+    "A08435356", "Q2866001G", "lanzarote", "MOVILIDAD", "MUNICIPAL", "hepatitis b",
+    "vitamina c", "jose m garcia", "2025", "curso 2024", "12345", "123456", "28001",
+    "cp 28001", "convocatoria 845123", "****5678*", "",
 ))
 def test_deja_buscar_lo_demas(texto):
     assert not es_busqueda_de_persona(texto)
 
 
 @pytest.mark.parametrize("texto", (
-    "1.500.000", "1.234.567,89", "01.01.2025", "B-84840685", "Q-2866001G"))
-def test_rechaza_de_mas_lo_que_da_el_lexema_de_un_cuerpo(texto):
-    """Lo que la negativa rechaza aunque no sea de una persona, porque la base guarda
-    de ello un lexema que podría ser el cuerpo de un NIF de persona: los millones y
-    las fechas con puntos (`1.234.567` es también un NIE con puntos) y un NIF de
-    organización con un guion (`B-84840685` da `-84840685`). PROGRESS §112."""
+    "612345678", "2024-2025", "curso 2024-2025", "01-01-2025", "01/01/2025", "2024/2025",
+    "01.01.2025", "1.500.000", "1.234.567,89", "ES9121000418450200051332",
+    "expediente 2025000123", "nif:Q2866001G", "B-84840685", "Q-2866001G"))
+def test_rechaza_de_mas_lo_que_tiene_siete_cifras_seguidas(texto):
+    """Lo que la negativa rechaza aunque no sea de una persona: todo trozo con siete
+    cifras seguidas, quitado lo que no es letra ni cifra, salvo el que es justo un NIF
+    de organización. Teléfonos, cursos, fechas, millones, IBAN, referencias largas, y
+    un NIF de organización con prefijo o con guion. PROGRESS §112."""
     assert es_busqueda_de_persona(texto)
+
+
+@pytest.mark.parametrize("texto", ("1234", "5678z", "234.567", "345"))
+def test_deja_pasar_los_lexemas_de_menos_de_siete_cifras(texto):
+    """DEM-3, que el dueño aceptó el 2026-11-17: un NIF guardado de modo que ningún
+    lexema lleve siete de sus cifras (`1234 5678Z` da `1234` y `5678z`; `a-X1.234.567L`
+    da `234.567`) confirma las cifras de esos trozos. Rechazarlos sería rechazar años
+    y números cortos."""
+    assert not es_busqueda_de_persona(texto)
 
 
 def test_none_no_es_una_busqueda_de_persona():

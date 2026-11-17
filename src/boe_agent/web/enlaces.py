@@ -199,45 +199,6 @@ def enmascarar_personas(texto) -> str:
     return _TOKEN_A_TAPAR.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
 
 
-#: Un trozo de lo buscado tal como el analizador de PostgreSQL podría guardarlo en
-#: un lexema: letras, cifras, puntos y guiones seguidos (`X-1.234.567-L`). Sólo para
-#: `_lleva_un_cuerpo`.
-_TROZO_DE_BUSQUEDA = re.compile(r"[0-9A-Za-z.\-]+")
-
-#: El cuerpo de un NIF de persona tal como puede quedar en un lexema, ya sin puntos
-#: ni guiones: siete u ocho cifras, o una `X`, `Y`, `Z`, `K`, `L` o `M` y siete, con
-#: una letra detrás o sin ella y un `_PREFIJO` delante si lo lleva (`1234567`,
-#: `12345678`, `1234567L`, `X1234567`, `ES12345678`).
-#:
-#: Por qué una forma más, tras las de `dominio/nif.py` y `_CON_SEPARADORES`: aquellas
-#: dicen qué es un NIF y qué se tapa al pintar, y esta dice qué lexema de la búsqueda
-#: puede ser un trozo de uno. Es más ancha a propósito (sin letra de control, sin
-#: dónde van los puntos) y no tapa ni enlaza nada: sólo `es_busqueda_de_persona` la usa.
-_CUERPO = re.compile(
-    rf"(?:{_PREFIJO})?(?:[XYZKLMxyzklm][0-9]{{7}}|[0-9]{{7,8}})[A-Za-z]?")
-
-
-def _lleva_un_cuerpo(plegado: str) -> bool:
-    """`True` si algún trozo de `plegado` (`_TROZO_DE_BUSQUEDA`) es, quitados sus
-    puntos, un `_CUERPO`: el trozo entero si lleva alguna letra, o cualquiera de sus
-    partes entre guiones.
-
-    Por qué así (DEM-1, revisión del 2026-11-17, medido en `postgres:16`): el
-    analizador parte por los guiones entre cifras y guarda cada parte con su guion
-    delante (`2024-2025` da `2024` y `-2025`; `X-12.34567L`, `-12.34567`), pero une
-    en un lexema los guiones de una palabra con letras (`x-1234567l`, `k1234-567l`), y deja los puntos
-    dentro del lexema (`1.234.567`, `12.34567`). Por eso las cifras de un curso
-    (`2024-2025`) no se suman entre sí y las de un NIE con puntos sí."""
-    for m in _TROZO_DE_BUSQUEDA.finditer(plegado):
-        trozo = m.group(0)
-        partes = trozo.split("-")
-        if any(c.isalpha() for c in trozo):
-            partes.append(trozo.replace("-", ""))
-        if any(_CUERPO.fullmatch(parte.replace(".", "")) for parte in partes):
-            return True
-    return False
-
-
 def _pliegue(c: str) -> str:
     """`c` como lo lee la búsqueda al casar, por exceso: un carácter ASCII se queda;
     uno que sin sus tildes y en mayúsculas es un solo carácter ASCII pasa a serlo
@@ -269,48 +230,68 @@ def _pliegue(c: str) -> str:
 _REEMPLAZO_A_ASCII = ("Ã‰", "É")
 
 
+#: Siete cifras seguidas: lo que, en un lexema de la búsqueda, ya dice cifras que la
+#: máscara tapa (enseña cuatro de las ocho de un DNI y de las siete de un NIE).
+_SIETE_CIFRAS = re.compile(r"[0-9]{7}")
+
+
+def _lleva_siete_cifras(texto: str) -> bool:
+    """`True` si algún trozo de `texto` entre espacios, sin nada que no sea letra o
+    cifra ASCII, guarda siete cifras seguidas; salvo el trozo que, tal como se
+    escribió, es justo un NIF de organización (`es_enlazable`: `B84840685` sí,
+    `B-84840685` no).
+
+    Por qué así (DEM-1, decisión del 2026-11-17 tras dos revisiones): un lexema de
+    `to_tsvector` nunca cruza un espacio, así que un lexema con siete o más cifras de un
+    NIF sale de un solo trozo, y quitar del trozo lo demás sólo junta más cifras, nunca
+    menos. Por eso tampoco hace falta plegar: lo que la base pliega a ASCII son letras,
+    que aquí sólo separarían cifras. Ni saber cómo parte el analizador (hosts, correos,
+    números con puntos o guiones, `1234567l.domicilio`), que es donde fallaron las
+    reglas anteriores."""
+    for trozo in texto.split():
+        if es_enlazable(trozo):
+            continue
+        limpio = "".join(c for c in trozo if c.isascii() and c.isalnum())
+        if _SIETE_CIFRAS.search(limpio):
+            return True
+    return False
+
+
 def es_busqueda_de_persona(texto) -> bool:
     """`True` si `texto`, buscado en `buscar_*` (0018, 0024), podría casar con el NIF
     de una persona física que la página enseña tapado. Pura; no abre nada, así que
     contesta lo mismo, y en lo mismo, sea buena o mala la cifra. `None` es `False`.
 
-    Lo es si, con `_REEMPLAZO_A_ASCII` hecho y cada carácter plegado como la
-    búsqueda (`_pliegue`), `texto`
-    entero es un NIF de persona para `/ficha` (`es_nif_de_persona`), si lleva algo que
-    `enmascarar_personas` taparía (un DNI, un NIE o un `K`/`L`/`M` con su letra, con
-    prefijo, separadores, en cualquier caja y entre otras palabras), o si lleva un
-    trozo que, sin puntos ni guiones, sean siete u ocho cifras con una letra detrás o
-    sin ella (`_lleva_un_cuerpo`).
+    Lo es si algún trozo entre espacios guarda siete cifras seguidas
+    (`_lleva_siete_cifras`). Y, con `_REEMPLAZO_A_ASCII` hecho y cada carácter plegado como la
+    búsqueda (`_pliegue`), si `texto` entero es un NIF de persona para `/ficha`
+    (`es_nif_de_persona`: `12 345 678 Z`) o lleva algo que `enmascarar_personas`
+    taparía: estas dos cubren lo que no tiene siete cifras seguidas, un `K`, `L` o `M`
+    con letras en el cuerpo (`M12345A6Z`) y un NIF en grupos escrito entero.
 
-    Por qué esas tres (DEM-1, el remedio provisional que el dueño eligió el
-    2026-11-17): la búsqueda casa lexemas enteros de `to_tsvector`, ni prefijos ni
-    subcadenas, así que sólo confirma un NIF quien escribe uno de sus lexemas. Un NIF
-    pegado a su letra es un lexema (`12345678z`), que la máscara reconoce. Escrito con
-    un guion, un punto o un espacio ante la letra, la base lo parte y guarda el cuerpo
-    solo (`12345678`, `12.345.678`, el `1234567` de `X 1234567 L`); con un guion o un
-    espacio tras la `X` de un NIE, guarda las siete cifras con la letra
-    (`1234567l` de `X-1234567L`), y con puntos, las cifras con sus puntos
-    (`1.234.567` de `X-1.234.567-L`). La máscara no reconoce esos lexemas y
-    `_lleva_un_cuerpo` sí. Pegado a otra palabra (`MARCA12345678Z`) es otro lexema, y
-    no hace falta rechazarlo.
+    Por qué (DEM-1, el remedio provisional que el dueño eligió el 2026-11-17): la
+    búsqueda casa lexemas enteros, ni prefijos ni subcadenas, así que sólo confirma un
+    NIF quien escribe uno de sus lexemas, y el que lleva siete cifras del NIF lo
+    rechaza `_lleva_siete_cifras`. Pegado a otra palabra (`MARCA12345678Z`) es otro
+    lexema, que también se rechaza.
 
-    Lo que rechaza de más: los millones escritos con puntos (`1.500.000`), las
-    fechas con puntos (`01.01.2025`) y un NIF de organización con un guion
-    (`B-84840685`, cuyo lexema `-84840685` sería también el cuerpo de un DNI). Sin
-    guion (`B84840685`), los nombres, los años, los cursos (`2024-2025`) y los códigos
-    postales se buscan como siempre.
+    Lo que rechaza de más: cualquier trozo con siete cifras seguidas que no sea justo
+    un NIF de organización, así los teléfonos (`612345678`), los cursos y las fechas
+    (`2024-2025`, `01-01-2025`, `01/01/2025`, `01.01.2025`), los millones
+    (`1.500.000`), los IBAN y las referencias largas, `nif:Q2866001G` y `B-84840685`.
+    Los nombres, los años, los códigos postales y `B84840685` se buscan como siempre.
 
     Lo que deja pasar, a propósito, porque rechazarlo rompería búsquedas normales
-    (DEM-3 en `pendientes.md`, que el dueño aceptó el 2026-11-17):
-    un NIF escrito en grupos (`1234 5678Z`, `12 345 678Z`) da lexemas de dos a cuatro
-    cifras (`1234`), y una letra suelta tras el cuerpo (`12345678 Q`) da un lexema de
-    una letra, que dice la letra de control. Lo medido en 5433 está en PROGRESS §112."""
-    texto = "" if texto is None else str(texto)
-    plegado = "".join(_pliegue(c) for c in texto.replace(*_REEMPLAZO_A_ASCII))
+    (DEM-3 en `pendientes.md`, que el dueño aceptó el 2026-11-17): un NIF guardado en
+    grupos de menos de siete cifras (`1234 5678Z`) da lexemas como `1234`, y una
+    letra suelta tras el cuerpo (`12345678 Q`) da un lexema de una letra, que dice la
+    letra de control. Lo medido en 5433 está en PROGRESS §112."""
+    texto = "" if texto is None else str(texto).replace(*_REEMPLAZO_A_ASCII)
+    plegado = "".join(_pliegue(c) for c in texto)
     return (
-        es_nif_de_persona(plegado)
+        _lleva_siete_cifras(texto)
+        or es_nif_de_persona(plegado)
         or enmascarar_personas(plegado) != plegado
-        or _lleva_un_cuerpo(plegado)
     )
 
 
