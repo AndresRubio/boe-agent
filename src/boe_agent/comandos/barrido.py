@@ -2,40 +2,22 @@
 sostiene y volver a paginar sólo lo que haya cambiado.
 
 Conduce: abre la conexión, recorre el rango, confirma una vez por día e
-imprime. No decide qué es un dato válido. BDNS no publica marca de modificación
-y corrige hacia atrás, así que la única forma de enterarse es volver a
-preguntar; la sonda `pageSize=1` cuesta una petición y devuelve el mismo
-`totalElements` que el recorrido entero.
+imprime. No decide qué es un dato válido.
 
 Invariantes:
 - La línea base de "¿cambió este día?" es `paginas_redactadas.cobertura()`,
-  nunca un conteo del libro: compararse con lo que uno mismo anotó dejaría en
-  "sin cambios" para siempre el día cuyo re-paginado se cayó a mitad.
-- Un 0 de la sonda no es nunca un conteo: es `vacia` si L0 no tiene nada de
-  ese día y `fallo` si lo tiene, porque entonces es una contradicción. Una sola
-  excepción: una persona que ha mirado la fuente aceptó el día vacío
-  (`proyeccion --aceptar-merma AAAA-MM-DD 0`) y esa aceptación es más nueva que la
-  página más nueva de L0; entonces el 0 ya no contradice a nadie y es `vacia`.
-- Lo que se anota de cada día, en la `accion` del libro:
-      ingerida     la ventana no tenía nada en L0; se trajo entera
-      repaginada   L0 tenía algo que no cuadraba con la sonda; se rehízo
-      sin_cambios  L0 cuadraba; no se escribió nada, pero consta que se miró
-      vacia        la fuente declara el día sin registros y L0 tampoco tiene
-                   nada suyo; es el único sitio del sistema donde eso consta
-      fallo        no se pudo terminar, o lo declarado contradice lo
-                   almacenado; si falló la sonda no hay conteo, y si falló lo
-                   de después el conteo se anota y el motivo va en
-                   `error_accion`
-- El día que nunca se intentó no tiene fila: sólo `completitud_del_rango` lo
-  ve, y por eso el código de salida se decide sobre el rango y no sobre el
-  bucle. Un barrido relanzado sobre lo que faltaba no puede salir con 0
-  callando los días anteriores.
-- `--completitud` es de sólo lectura y no aplica migraciones: comprueba las
-  tablas con `exigir_tablas`.
-- Garantiza el número de registros de cada ventana barrida, no su contenido:
-  una corrección que no mueva el conteo es invisible a la sonda.
+  nunca un conteo del libro.
+- Un 0 de la sonda no es nunca un conteo: es `vacia` o `fallo`.
+- Cada día anota una `accion` en el libro: `ingerida`, `repaginada`,
+  `sin_cambios`, `vacia` o `fallo`.
+- El día que nunca se intentó no tiene fila, así que el código de salida se
+  decide sobre el rango y no sobre el bucle.
+- `--completitud` es de sólo lectura y no aplica migraciones.
+- Garantiza el número de registros de cada ventana barrida, no su contenido.
 
-Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md`.
+Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md`; su sección «The
+day sweep, `comandos/barrido.py`» tiene los casos de cada función y sus
+razones.
 """
 
 import logging
@@ -177,26 +159,14 @@ def _barrer_dia(
     devuelve lo que hay que anotar, también cuando sale mal.
 
     No lanza nada de `_FALLOS_DE_UN_DIA`: lo convierte en `ResultadoDia`.
-    Transacción: deshace la del día que falla; el resto es del llamante.
+    Deja subir `_BUGS_QUE_NO_SE_ANOTAN`. Transacción: deshace la del día que
+    falla; el resto es del llamante.
 
-    Los fallos se devuelven en vez de subir: un día que falla no puede tumbar
-    el barrido, y dónde falló decide qué se anota (ver `ResultadoDia`). El
-    conteo de un día re-paginado es el del recorrido y no el de la sonda: entre
-    una y otro pasan segundos en los que el día puede moverse, y el libro
-    cuenta lo que de verdad se trajo.
-
-    Después de re-paginar se vuelve a preguntar por la cobertura, porque sin
-    esa segunda consulta el barrido informaría "todo en orden" de un día que L0
-    sigue sin poder declarar, y sólo se re-pagina una vez. Basta para que
-    `cobertura` cuadre, también en el día que encoge perdiendo una página
-    entera: esa página deja de pedirse y su última observación se queda en L0
-    declarando el total viejo, pero queda más allá del final que declara la
-    observación más nueva y el recorte no la lee (diseño
-    2026-11-14-unidad-b6-dia-menguante §2.1). Sin ese recorte, el día que
-    pierde una página no converge nunca: vuelve a pedir todas sus páginas en
-    cada barrido y deja la salida en rojo. Lo que no cuadra tras una pasada,
-    un recorrido que la fuente deja a medias, se anota como fallo con su
-    motivo y el barrido sigue."""
+    Un 0 de la sonda da `vacia` o `fallo`, y una sonda fallida, `fallo`. Un
+    día que cuadra da `sin_cambios`; si no, se re-pagina una vez: `ingerida` o
+    `repaginada` con el conteo del recorrido, o `fallo` si el recorrido falla o
+    sigue sin cuadrar. Por qué se devuelven los fallos, por qué cuenta el
+    recorrido y por qué basta una pasada: spec, «Sweeping one day»."""
     ventana = dia.isoformat()
 
     try:
@@ -310,32 +280,15 @@ def completitud_del_rango(
     fuente: str = paginas_redactadas.FUENTE_BDNS,
     endpoint: str = bdns.ENDPOINT_CONCESIONES,
 ) -> dict:
-    """En qué estado está cada día de `[desde, hasta]`, sin ambigüedad.
+    """En qué estado está cada día de `[desde, hasta]`, sin ambigüedad:
+    `cubiertos`, `vacios`, `fallidos`, `nunca_intentados` o
+    `sin_respaldo_en_l0`, que suman exactamente `dias_pedidos`.
 
-    Cinco estados que forman una partición del calendario: suman exactamente
-    `dias_pedidos`, y la propia función lanza `ValueError` si dejan de sumarlo.
-    Transacción: del llamante, y deja abierta la de lectura. No sale a la red:
-    preguntar por un año entero cuesta cero peticiones.
+    Lanza `ValueError` si dejan de sumarlo. Transacción: del llamante, y deja
+    abierta la de lectura. No sale a la red.
 
-    - `cubiertos`: el libro dice que el día se trajo (`ingerida`, `repaginada`
-      o `sin_cambios`) y L0 puede declarar su cobertura.
-    - `vacios`: el libro dice `vacia`.
-    - `fallidos`: el libro dice `fallo`.
-    - `nunca_intentados`: el día no tiene ninguna fila en el libro. Es el modo
-      de fallo dominante a 365 días.
-    - `sin_respaldo_en_l0`: el libro afirma que el día se trajo y
-      `paginas_redactadas.cobertura` se niega a declararlo.
-
-    La quinta rama existe porque "cubierto" es "hay observación y L0 la
-    sostiene", y fundir en ella el caso contrario sería creerse el libro porque
-    el libro es lo que se está leyendo. A `vacia` no se le pregunta a L0, a
-    propósito: esa contradicción ya está impedida al escribir (`_barrer_dia`
-    anota `fallo`), mientras que "cubierto" afirma algo sobre el contenido de
-    L0 que puede dejar de ser cierto después.
-
-    El denominador es el calendario, no las filas: un año sobre un libro vacío
-    da `nunca_intentados: 365` y un año de `vacia` da `vacios: 365`; las dos
-    tienen `cubiertos: 0` y sólo una es completa."""
+    Qué significa cada estado, por qué existe el quinto y por qué el
+    denominador es el calendario: spec, «The completeness of a range»."""
     dias = dias_del_rango(desde, hasta)
     ventanas = [dia.isoformat() for dia in dias]
     reparto = conteos.reparto_del_rango(
@@ -422,28 +375,13 @@ MOTIVO_SIN_RESPALDO = "constan traídos en el libro y L0 no los sostiene"
 def motivos_de_salida(resumen: dict) -> list[str]:
     """Por qué este barrido no puede salir con código 0. Vacía si puede.
 
-    Qué rama puede alcanzar cada llamante; a la guarda de cierre no llega
-    ninguno ("no" significa que el llamante no puede producirla, no que no esté
-    probada):
+    Un motivo por rama: días que fallaron en esta invocación, un bucle que no
+    recorrió el rango pedido, días nunca intentados, fallidos en el libro o
+    sin respaldo en L0, y una guarda de cierre a la que hoy no llega ningún
+    llamante. Cada motivo lleva su denominador: "200 de 365", no "200".
 
-        rama                     barrer              --completitud
-        fallos                   sí, redundante      no: `_main` la fija a 0
-        dias != dias_pedidos     sí: cliente parado  no: `_main` las iguala
-        nunca_intentados         sí                  sí
-        fallidos (del libro)     sí                  sí
-        sin_respaldo_en_l0       sí                  sí
-        guarda de cierre         no con estas cinco  no
-
-    Se quedan `fallos` y `dias != dias_pedidos` a propósito. `fallos` es
-    redundante por pertenencia (todo día que falló pasó por el libro) pero dice
-    otra cosa: lo que rompió esta invocación, frente a lo que consta roto de
-    pasadas anteriores. `dias != dias_pedidos` pasa cuando el cliente se para y
-    el bucle sale antes de acabar el rango (diseño
-    2026-11-11-unidad-t1-endurecimiento §2.1): dice hasta dónde
-    llegó, y tiene que ser ruidosa en vez de salir en verde con un denominador
-    más pequeño.
-
-    Cada motivo lleva su denominador: "200 de 365", no "200"."""
+    Qué rama alcanza cada llamante y por qué se quedan las redundantes: spec,
+    «Why a sweep exits non-zero»."""
     completitud = resumen["completitud"]
     motivos: list[str] = []
 
@@ -514,35 +452,21 @@ def barrer(
     page_size: int = paginas_redactadas.PAGE_SIZE_POR_DEFECTO,
     al_completar: Callable[[ResultadoDia], None] | None = None,
 ) -> dict:
-    """Barre `[desde, hasta]` día a día y devuelve el resumen.
+    """Barre `[desde, hasta]` día a día y devuelve el resumen: los días por
+    acción (`ingeridas`, `repaginadas`, `sin_cambios`, `vacias`, `fallos`),
+    `dias`, `ventanas_con_fallo`, `desde`, `hasta`, `dias_pedidos` y
+    `completitud`, lo único del resumen que decide la salida.
 
-    El resumen reparte los días por acción (`ingeridas`, `repaginadas`,
-    `sin_cambios`, `vacias`, `fallos`) y lleva `dias` y `ventanas_con_fallo`.
-    `vacias` va aparte de `fallos`: un día vacío confirmado no es algo que haya
-    salido mal. Precondiciones: `conn.autocommit` False y sin transacción en
-    curso; lanza `ValueError` si no. Transacción: confirma una vez por día,
-    deshace la del día que falla y devuelve la conexión igual que la recibió.
+    Precondiciones: `conn.autocommit` False y sin transacción en curso; lanza
+    `ValueError` si no. Transacción: confirma una vez por día, deshace la del
+    día que falla y devuelve la conexión igual que la recibió.
 
-    Describe además el rango, no sólo la invocación: los contadores los produce
-    el propio bucle, así que ninguno puede delatar que el bucle cubriera menos
-    días de los pedidos. A eso se añaden `desde`/`hasta`, `dias_pedidos` (el
-    denominador, contado sobre el calendario) y `completitud`, el reparto
-    releído del libro y de L0 al terminar: lo único del resumen que puede
-    contradecir a los contadores, y por eso lo único que decide la salida.
+    `al_completar(resultado)` se llama según cada día se confirma. Con el
+    cliente parado (`Cliente.parada`) el bucle sale tras anotar ese día.
 
-    `al_completar(resultado)` se llama según cada día se confirma, no al final:
-    lo anotado antes de un fallo es estado real, y un informe emitido sólo al
-    devolver se lo lleva por delante la excepción.
-
-    Con el cliente parado (`Cliente.parada`, un bloqueo del WAF o su tope) el
-    bucle sale tras anotar ese día: los que quedan no tienen fila y
-    `completitud` los cuenta como nunca intentados.
-
-    La garantía es sobre el número de registros: una corrección que no mueva
-    el conteo es invisible a la sonda, y re-barrer no lo mitiga porque repite
-    la misma sonda. Detectarla exigiría volver a traer el día y comparar
-    hashes aunque el conteo cuadre: es una decisión de diseño del re-barrido
-    periódico, no algo que colar aquí."""
+    Por qué el resumen describe el rango, por qué se informa de cada día al
+    confirmarlo y qué no garantiza el barrido: spec, «What `barrer` returns» y
+    «Why the sweep asks again»."""
     if conn.autocommit:
         raise ValueError(
             "barrer necesita una conexión con autocommit=False: el barrido "
@@ -681,21 +605,16 @@ def _main() -> None:
     el cerrojo de corrida; si otra corrida lo tiene, el comando sale con 3
     (`registro.correr`).
 
-    Un script, sin argparse. El rango son dos fechas ISO, explícitas a
-    propósito: no hay "ventana activa" implícita. Sale con código distinto de
-    cero si algún día falló o si el rango quedó incompleto.
+    El rango son dos fechas ISO. Sale con código distinto de cero si algún día
+    falló o si el rango quedó incompleto.
 
         python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31
 
-    `--completitud` es de sólo lectura y no aplica migraciones: lo que necesita
-    de la base lo comprueba con `exigir_tablas`. Aplicarlas congelaría sus
-    checksums (fichero entero, comentarios incluidos) para siempre, que es la
-    acción más irreversible del proyecto, y lo haría antes de leer una sola
-    fila. Cuesta cero peticiones a BDNS.
+    `--completitud` es de sólo lectura, no aplica migraciones (comprueba las
+    tablas con `exigir_tablas`) y cuesta cero peticiones a BDNS.
 
-    El código de salida mira el rango y no sólo el bucle: a 365 días el modo de
-    fallo dominante no es el día que falló sino el día que no se intentó, y ése
-    no lo cuenta `fallos`."""
+    Por qué no hay ventana implícita, por qué `--completitud` no migra y por
+    qué la salida mira el rango: spec, «The command line»."""
     modo_completitud = len(sys.argv) == 4 and sys.argv[1] == "--completitud"
     if not modo_completitud and len(sys.argv) != 3:
         raise SystemExit(

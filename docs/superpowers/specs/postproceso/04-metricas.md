@@ -227,3 +227,120 @@ Health and defence barely appear because they are funded through budgets and con
 > Sanidad y defensa se financian por presupuesto y por contratos, no por
 > subvenciones: un gráfico de prioridades hecho sólo con subvenciones se
 > equivoca en una dirección conocida, y tiene que decirlo donde se muestre.
+
+## The `comandos/metricas.py` report
+
+This section holds the cases and the reasons of `comandos/metricas.py`, the read-only command
+that prints the `v_metrica_*` views. The module's docstrings state each rule in one line and
+point here. Where this page or a design already tells a rule, this section links to it and does
+not repeat it.
+
+### What the command refuses
+
+`metricas` applies no migration. Applying one freezes its checksum, comments included, for
+good, and that step belongs to the owner, not to someone who only wants to read a metric.
+
+The command exits 0, except in these cases, where it exits 2:
+
+1. The arguments are not a period: a malformed month, an inverted period, or more than two
+   arguments. It prints the reason and the usage before it measures anything and before it
+   connects.
+2. One of the two packaged test sets cannot be loaded or measured (see «The award-route
+   bracket» below).
+3. The schema is half there, and the command names what is missing. A base without `0035`
+   names the three contracts views of that migration. A base without `0039` names its two
+   views together with `v_cobertura_paginas`
+   ([A2b/A3b design, DAb-5](../2026-10-19-unidad-a2b-a3b-paginas-design.md)).
+4. A period is asked for on a base without `0036`. The command names that migration, because
+   the companions of such a base would be of everything loaded. On that base no companion
+   carries the period's mark (`cobertura.exigir_el_periodo`).
+
+### The period block
+
+Before the first metric the report always prints the block `## periodo: …`, with or without a
+period (the A8 note at the top of this page,
+[A8 design, DA8-4](../2026-10-16-unidad-a8-periodo-design.md)). It holds three things:
+
+1. The months requested, or `todo lo cargado` when none were.
+2. How each ledger is dated.
+3. What the data say, from the rows of `v_cobertura` of `FIGURAS_DE_PERIODO`: which BDNS
+   months were swept and which BOE days have a sumario.
+
+A requested month with no data in one ledger (no swept window, or no day with a sumario) is
+printed in that ledger saying so, and is never left out. Consecutive months with no data go on
+a single line with their count (`cobertura.lineas_periodo`).
+
+### Reading in one transaction
+
+With a period, the fourteen views, `v_cobertura` and `v_cobertura_paginas` read it from
+`SET LOCAL boe.periodo_desde` and `boe.periodo_hasta` (`0033`, `0036`, `0039`). `leer_metricas`
+sets both in the same transaction as every read (`lectura.leer_varias`,
+[A8 design, DA8-5](../2026-10-16-unidad-a8-periodo-design.md)), for two reasons:
+
+- A `SET LOCAL` setting dies with its transaction. A view read in another transaction would come
+  out of everything loaded, under the header of one month.
+- One snapshot for everything makes the metrics, their companions and the period describe the
+  same data.
+
+Checking the tables is enough. The three views of `0035` read `v_periodo` (`0033`) and the
+columns of `0029`, so a base that has them also has those two migrations. On a base that lacks
+them, the command names each view with its own migration (`migraciones.MIGRACION_DE_RELACION`).
+
+### Each view's block
+
+Each view prints as a block `## <vista> [<libro>] (N filas)`, where N is the true row count.
+Then come one line with the column names (except for `v_metrica_ruta`, which carries its own
+header) and at most `MAXIMO_FILAS` rows. A last line names the rest, `… y M filas más`.
+
+Right after the rows come that libro's companions, from the same loop step, as the opening note
+of this page says. They are the rows of `v_cobertura` with `ventana IS NULL`, in the form of
+`comandos/cobertura.py`. Under a period they split into two blocks, as the A8b note at the top of
+this page says.
+
+The companions of `v_cobertura_paginas` (`0039`) print only in their own view's block (see the
+[contracts section](#contracts--boe) above), after those of `v_cobertura` and under the same header
+(`COMPANERAS_PROPIAS`). The twelve older views print the same as without them
+([A2b/A3b design, DAb-2](../2026-10-19-unidad-a2b-a3b-paginas-design.md)).
+
+The three contracts views of `0035` (the buyer's top 3, the awardee's dependency, and the
+buyer→awardee pairs) go after `v_metrica_concentracion_organo`. The chat does not see them (the A5
+note in the [concentration section](#concentration--both-ledgers) above); the report and the `/metricas` page do. The
+two views of `0039` (the announcement's CPV and the SME mark of each award) go after
+`v_metrica_procedimiento` ([A2b/A3b design, DAb-3](../2026-10-19-unidad-a2b-a3b-paginas-design.md)),
+and the chat does not see them either (the A2b and A3b note in the
+[contracts section](#contracts--boe) above, and the design's opening).
+
+### Shares, warnings and absences
+
+Shares are pairs and `hhi` has no pair form, as the opening note of this page says. The report
+prints `hhi` as it is. It
+prints a share as `top1 = euros_top1/euros = %`, never as a bare percentage, and
+`db.entidades.Cuota` is the only definition of the ratio.
+
+`AVISOS` puts each warning between its view's header and its rows: `AVISO_PRIORIDADES` on
+`v_metrica_composicion` (the last section of this page), `AVISO_CPV` (the CPV rows do not add up
+across rows) and `AVISO_PYME` (without the mark does not mean "not an SME"), both told in the
+A2b and A3b note in the [contracts section](#contracts--boe) above.
+
+`NO_COMPUTABLES` closes the report: what is missing is named and never printed as zero
+([P7 design, §1.6 and §5](../2026-09-23-unidad-p7-metricas-design.md)). After it the command
+prints `ETIQUETA_COMPROMISOS` (the figures are commitments, not payments). That label is not part
+of `lineas_informe`: the `/metricas` page carries it from `base.html`, and with both it would
+appear twice.
+
+### The award-route bracket
+
+The P5b and P5c notes in the [award-route section](#award-route--grants) above tell the bracket and the two months'
+errors beneath it, never summed. The rest:
+
+- Per `nivel1`, the four routes stand side by side in pairs `n/N` and `e/E`, R5 and R6 under the
+  direct one, with no percentage
+  ([P5b design, DP5b-8 and DP5b-9](../2026-09-25-unidad-p5b-ruta-design.md)).
+- The two test sets are January's and February's (`cargar_prueba` and `cargar_prueba_febrero`).
+  They are never summed because they come from different populations and quotas
+  ([P5c design, §2.6](../2026-09-28-unidad-p5c-prueba-febrero-design.md)). Each block names its
+  month and who labelled it, read from its own rows, and decides its own floor line.
+- Both errors are computed before connecting. If either file fails, the command exits 2 without
+  printing anything and names that file.
+- When `VERSION` is not the version the test set measured (`VERSION_DE_LA_PRUEBA`), a single line
+  says so, with no error and no bracket.

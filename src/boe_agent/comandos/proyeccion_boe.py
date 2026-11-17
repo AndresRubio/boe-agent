@@ -1,35 +1,28 @@
 """El conductor del BOE: L0 de documentos (`l0_documentos`) -> L1 (`contrato`).
 
-No sale a la red, nunca: ni el módulo ni ninguna función suya recibe un
-`Cliente`, y ni siquiera de forma transitiva importa `httpx`.
-
 Invariantes:
+- No sale a la red, nunca: ni el módulo ni ninguna función suya recibe un
+  `Cliente`, y ni siquiera de forma transitiva importa `httpx`.
 - Tres destinos y ninguno se confunde: una formalización da contratos, una
   licitación no da nada y no es un defecto, y lo que adjudica y no se entiende
-  va a cuarentena con sus coordenadas L0. Eso incluye el anuncio con un lote
-  que la base rechaza (`ContratoIncoherente`): sus otros lotes se escriben, el
-  anuncio se anota una vez y la ventana sigue.
-- La población de todas las guardas son las formalizaciones, no los anuncios:
-  meter licitaciones en el denominador diluiría la tasa con la mitad del día
-  que nunca puede fallar.
-- Una ventana vacía es un error: "ese día no tuvo contratos" y "ese día no se
-  ha recogido" son afirmaciones distintas. La excepción es cuando la fuente dice
-  por qué está vacía (diseño 2026-10-16-arreglos-baratos, sección B11): si la
-  última observación del día en `observaciones_boe` es `sin_edicion` o `sin_5a`,
-  el día está vacío por la fuente, que no es un fallo (`VentanaVaciaPorLaFuente`).
-  Con cualquier otra observación, o ninguna, sigue siendo `VentanaSinDocumentos`.
-- Cada ventana confirma por su cuenta, y reproyectar es idempotente: lo que ya
-  está sale `sin_cambios` sin emitir una escritura.
-- Un contrato vigente por anuncio, lote y adjudicatario: un anuncio con una
-  clave de adjudicatario repetida en un lote va entero a cuarentena sin escribir
-  nada, y lo que una lectura nueva ya no trae se cierra lote a lote.
+  va a cuarentena con sus coordenadas L0, también el anuncio con un lote que
+  la base rechaza (S9b §2.2).
+- La población de todas las guardas son las formalizaciones, no los anuncios.
+- Una ventana vacía es un error salvo si la fuente dice por qué
+  (`VentanaVaciaPorLaFuente`, arreglos-baratos, sección B11).
+- Cada ventana confirma por su cuenta, y reproyectar es idempotente.
+- Un contrato vigente por anuncio, lote y adjudicatario (S9c §2.1).
 
-Spec: `docs/superpowers/specs/2026-09-17-unidad-9-boe-barrido-design.md`.
+Spec: `docs/superpowers/specs/ingestion/07-layers.md`; su sección «The
+projection in `comandos/proyeccion_boe.py`» tiene las razones que no cuenta
+ningún diseño.
+Diseño: `docs/superpowers/specs/2026-09-17-unidad-9-boe-barrido-design.md`; un
+"diseño §N" a secas es suyo.
 Otros diseños que citan sus comentarios:
-- `docs/superpowers/specs/2026-09-30-unidad-s9b-importe-cero-design.md`
-- `docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design.md`
-- `docs/superpowers/specs/2026-10-02-unidad-s9e-cuarentena-parcial-design.md`
-- `docs/superpowers/specs/2026-10-16-arreglos-baratos-design.md`
+- S9b: `docs/superpowers/specs/2026-09-30-unidad-s9b-importe-cero-design.md`
+- S9c: `docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design.md`
+- S9e: `docs/superpowers/specs/2026-10-02-unidad-s9e-cuarentena-parcial-design.md`
+- arreglos-baratos: `docs/superpowers/specs/2026-10-16-arreglos-baratos-design.md`
 - `docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md`
 """
 
@@ -66,7 +59,7 @@ LARGO_DEL_ERROR = 400
 #: formalizaciones de lo que el rango ha llegado a leer ya no es anomalía de la
 #: fuente. Es una intención declarada, no derivada: el corpus medido admite una
 #: tasa real de hasta el 9,81 %, así que esta guarda informa y no certifica
-#: (spec §5.2).
+#: (diseño §5.2 y §5.3).
 UMBRAL_CUARENTENA_RANGO_BOE = 0.25
 
 #: El primer suelo: ventanas confirmadas para que la cuota diga algo que la guarda
@@ -289,47 +282,10 @@ _FALLOS_DE_VENTANA = (VentanaSinDocumentos,)
 class Resultado(NamedTuple):
     """Lo que le pasó a una ventana al proyectarla.
 
-    `resueltas` no es un destino más: cuántas filas de `contrato_cuarentena`
-    pendientes al empezar esta pasada han quedado cerradas porque esta misma
-    pasada escribió sus contratos. Cuenta filas y no anuncios, al revés que
-    `cuarentena_pendiente`: un anuncio con dos filas pendientes (dos versiones
-    del parser que no lo entendieron) sale como dos resueltas. Es lo que prueba
-    que reprocesar funciona, y sin él el parte seguiría nombrando lo ya arreglado.
-
-    `reabiertas` es su inverso y es un subconjunto de `cuarentenados`, no un
-    destino aparte: de los anuncios que hoy van a cuarentena, cuántos ya se
-    habían dado por resueltos alguna vez. "Se ha roto algo nuevo" y "se ha vuelto
-    a romper lo que dábamos por arreglado" son dos frases distintas, y sólo una
-    dice que una corrección no aguantó.
-
-    `parciales` es otro subconjunto de `cuarentenados` (diseño
-    2026-10-02-unidad-s9e-cuarentena-parcial §2.2): de los anuncios que hoy van a
-    cuarentena por el camino del lote que la base rechaza, cuántos tenían algún
-    lote escrito o ya vigente sin cambios en esta pasada. Cuenta cada lote
-    que `guardar_contrato` devuelve sin lanzar, también el que sale `sin_cambios`,
-    así que una segunda pasada sobre la misma ventana mantiene el anuncio como
-    parcial: lo que importa es que el anuncio tenga contrato vigente, no que esta
-    pasada lo haya tocado. Se cuenta por anuncio desde esos lotes, nunca porque la
-    lista de rechazados no esté vacía: un anuncio con todos sus lotes rechazados
-    está en cuarentena y no es parcial, y una cuarentena del parser o de clave
-    repetida nunca lo es. La guarda de día no los cuenta como día entero, y sin
-    esta cifra el parte no distinguiría un día perdido de un día con un lote suelto
-    perdido.
-
-    `reparseados` es, como `sin_cambios`, un subconjunto de `contratos`: los que
-    se re-escribieron porque cambió el parser y no la fuente (los bytes de L0 que
-    los produjeron ya estaban cuando se escribió su versión viva,
-    `db/contratos.py::guardar_contrato`). Sin él, subir `PARSER_VERSION` se leería
-    en el parte como treinta correcciones del BOE.
-
-    `retirados` no es un subconjunto de `contratos`: son filas vigentes que esta
-    pasada cerró porque la lectura del anuncio ya no las trae
-    (`db/contratos.py::cerrar_ausentes`). `sustituidos` es un subconjunto de
-    `retirados`: los de un lote en el que la misma pasada escribió una clave nueva
-    (un adjudicatario que cambió por otro, o el mismo con otra clave). Se separan
-    porque "el BOE quitó un adjudicatario" y "el BOE puso otro en su lugar" son dos
-    correcciones distintas, y sólo la primera deja un lote con menos
-    adjudicatarios."""
+    `resueltas` y `retirados` son cifras aparte; `reabiertas` y `parciales` son
+    subconjuntos de `cuarentenados`, `reparseados` y `sin_cambios` de
+    `contratos`, y `sustituidos` de `retirados`. Qué cuenta cada una y por qué:
+    spec, «What a projected window counts», y `parciales` en S9e §2.2."""
 
     ventana: str
     documentos: int
@@ -378,43 +334,21 @@ def _contar_reabierta(desenlace: str) -> int:
 
 
 def proyectar_ventana(conn, ventana: str) -> Resultado:
-    """Proyecta a L1 todos los anuncios de una ventana ya recogida. Lanza
-    `VentanaSinDocumentos` si L0 no tiene nada de ese día.
+    """Proyecta a L1 todos los anuncios de una ventana ya recogida. Si L0 no
+    tiene nada de ese día, lanza `VentanaVaciaPorLaFuente` cuando la fuente
+    dice por qué y `VentanaSinDocumentos` si no.
 
     Transacción: la confirma por dentro, por contrato y por cuarentena
     (`db/contratos.py`).
 
     Idempotente: lo que ya está sale `sin_cambios` sin emitir una escritura, y
-    una cuarentena que sigue rota sobre la misma observación y el mismo parser no
-    añade fila (lo fija el grano de `contrato_cuarentena`, que
-    `db/contratos.py::poner_en_cuarentena` nombra en su `ON CONFLICT`). Eso
-    permite volver a correr un rango entero sin pensarlo, porque proyectar cuesta
-    cero peticiones. Lo que no es idempotente, y por eso se cuenta: un anuncio que
-    se dio por resuelto y hoy vuelve a romperse reabre su fila y suma en
-    `reabiertas`.
+    un anuncio resuelto que vuelve a romperse suma en `reabiertas`. Un lote que
+    la base rechaza no termina la ventana: se escriben los demás lotes y el
+    anuncio va una vez a cuarentena (S9b §2.2). Un anuncio con una clave
+    repetida en un lote va entero a cuarentena sin escribir nada, y tras
+    escribir se cierra lote a lote lo que la lectura ya no trae (S9c §2.1).
 
-    Un lote que la base rechaza (`ContratoIncoherente`) no termina la ventana: se
-    escriben los demás lotes del anuncio, y el anuncio va una vez a cuarentena con
-    `invariante = 'contrato_incoherente'` y un `detalle` que nombra cada lote y su
-    restricción. Cuenta en `cuarentenados` y no se da por resuelto en esta pasada.
-    Si además tiene algún lote escrito o ya vigente sin cambios, cuenta también en
-    `parciales`. No se lanza: lanzar dejaba sin proyectar el resto de la ventana
-    y, en el rango, la anotaba como fallo sin ninguna fila de cuarentena que
-    dijera cuál era el anuncio.
-
-    El grano es anuncio, lote y adjudicatario (diseño
-    2026-10-01-unidad-s9c-varios-adjudicatarios §2.1), y de ahí dos pasos más por
-    anuncio:
-
-    - Antes de escribir, las claves leídas tienen que ser únicas por lote: dos
-      filas con una clave se pisarían en cada corrida. Si no lo son, el anuncio
-      entero va a cuarentena (`sin_adjudicatarios`, con la clave repetida en el
-      `detalle`) y no se escribe ni se cierra nada.
-    - Después de escribir, `cerrar_ausentes` cierra lo vigente que la lectura ya
-      no trae, lote a lote, sin tocar un lote con una fila rechazada. Cuenta en
-      `retirados`, y en `sustituidos` si su lote recibió en esta pasada una clave
-      nueva. El camino de la cuarentena del parser no cierra nada: un anuncio que
-      no se entiende no dice qué falta."""
+    El resto de los casos y sus razones: spec, «Projecting one window»."""
     filas = docs.anuncios_de(conn, ventana)
     if not filas:
         _por_que_esta_vacia(conn, ventana)
@@ -639,22 +573,14 @@ def _verificar_cuota_de_cuarentena_del_rango(
     `UMBRAL_CUARENTENA_RANGO_BOE` de las formalizaciones que ha llegado a leer.
     Lanza `CuotaDeCuarentenaDeRangoExcedida`.
 
-    Los dos números son acumulados del rango, no de una ventana: `formalizaciones`
-    sólo suma las ventanas de `proyectadas` (una que falló no leyó nada y no
-    aporta denominador) y `cuarentenados` es el mismo numerador que publica el
-    resumen. Los dos suelos son decisiones distintas, cada una con su constante:
-    `MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO` (esto es un rango o es una ventana
-    con otro nombre) y `MINIMO_DE_FORMALIZACIONES_PARA_JUZGAR_EL_RANGO` (el
-    denominador da para decir algo que la guarda de día no diga ya).
-
-    Cuenta todas las cuarentenas, también las parciales: `parciales` no se resta
-    del numerador, sólo se nombra en el mensaje ("P de ellas con lotes escritos",
-    cuando P > 0) y se guarda en la excepción. Un lote que no se guarda es una
-    pérdida aunque el resto del anuncio sí esté, y el rango es donde se ve un
-    rechazo sistemático, que ningún día suelto enseña.
+    Los dos números son acumulados de las ventanas de `proyectadas`, y cuenta
+    todas las cuarentenas, también las parciales: `parciales` no se resta,
+    sólo se nombra en el mensaje y se guarda en la excepción (S9e §2.2).
 
     Es pura, con todo por parámetro: el umbral, los suelos y sus bordes se prueban
-    así a escalas que ninguna base de tests va a sostener."""
+    así a escalas que ninguna base de tests va a sostener.
+
+    Por qué esos dos números y esos dos suelos: spec, «The BOE range quota»."""
     if len(proyectadas) < MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO:
         return
     if formalizaciones < MINIMO_DE_FORMALIZACIONES_PARA_JUZGAR_EL_RANGO:

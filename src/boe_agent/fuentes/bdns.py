@@ -10,7 +10,9 @@ Invariantes:
   inventan aquí.
 - Un resultado vacío es un estado de error, no un dato.
 
-Spec: docs/superpowers/specs/ingestion/02-api-bdns.md
+Spec: docs/superpowers/specs/ingestion/02-api-bdns.md; su sección «The
+source module `fuentes/bdns.py`» tiene los casos de los recorridos y sus
+razones. Capas (07-layers): `docs/superpowers/specs/ingestion/07-layers.md`.
 """
 
 from __future__ import annotations
@@ -190,28 +192,23 @@ def recorrer_grandes_beneficiarios(
 
     Devuelve `{"paginas", "recibidos", "total_elements"}`.
 
-    Este endpoint no tiene parámetro de día (es un agregado anual por diseño),
-    así que la regla de "traer datos es por día" no le aplica. Sí le aplica el
-    modo de fallo rector de esta API: un filtro ignorado devuelve la tabla
-    completa sin avisar.
+    Lanza `VentanaVacia` si la fuente declara 0 filas (un recuento que puede
+    ser 0 se pide a `contar_grandes_beneficiarios`), `PaginacionIncompleta`
+    con las guardas de `recorrer_dia`, `FiltroDeNifIgnorado` si se pidió
+    `nifCif` y una fila no lo trae como primer token (o no trae
+    `beneficiario` legible), `RespuestaInvalida` si el sobre o la huella
+    `(idPersona, ejercicio)` de la primera fila no tienen la forma esperada y
+    `ValueError` si `page_size < 1`, y deja pasar los errores de
+    `Cliente.get_json_con_url` (`BloqueoWAF`, `ClienteParado`,
+    `AusenciaEsperada` ante un 404, `httpx.TransportError` tras los
+    reintentos).
 
-    Las cuatro comprobaciones son las de `recorrer_dia`, por las mismas
-    razones y con las mismas excepciones. Sólo cambia la huella de página:
-    aquí es `(idPersona, ejercicio)` del primer registro, porque el endpoint
-    no trae `id` y ese par es la clave natural.
-
-    Un `totalElements` de 0 se rechaza, aunque un `nifCif` inexistente lo
-    produzca legítimamente: para eso está `contar_grandes_beneficiarios`,
-    donde el 0 es la respuesta. Aquí el 0 llega al final de un recorrido que
-    se va a escribir o a conciliar, y un resumen de ceros con aspecto sano es
-    justo lo que `VentanaVacia` impide.
-
-    No es un generador, por el motivo de `recorrer_dia`: las comprobaciones
-    sólo pueden hacerse al terminar, y un `break` de quien llama las saltaría
-    en silencio.
-
-    El ritmo de las peticiones no está aquí: lo impone `cliente.Cliente`
+    No es un generador, para que un `break` no salte las comprobaciones
+    finales. El ritmo de las peticiones lo impone `cliente.Cliente`
     (`PAUSA_POR_DEFECTO`), para que haya un solo sitio donde cambiarlo.
+
+    Por qué la regla de traer por día no le aplica, la huella y el rechazo del
+    0: spec, «Walking `grandesbeneficiarios`».
     """
     if page_size < 1:
         raise ValueError(f"page_size debe ser >= 1, no {page_size}")
@@ -379,24 +376,11 @@ class FiltroDeFechaIgnorado(ErrorIngesta):
 class PaginacionIncompleta(ErrorIngesta):
     """No se puede afirmar que el día se haya recorrido entero.
 
-    Cuatro situaciones con la misma consecuencia (la cobertura que se
-    publicaría no es la que se midió) comparten excepción:
-
-    1. La suma de los `content` recibidos no llega (o se pasa) del
-       `totalElements` que declara la propia respuesta.
-    2. Una página llega vacía quedando registros por recibir. No puede ser
-       la señal de parada, que daría el día por completo con menos registros
-       de los que dice el sobre, ni dejar el bucle pidiendo páginas vacías
-       indefinidamente.
-    3. `totalElements` cambia a mitad del recorrido: la suma compararía el
-       recorrido de un estado contra el tamaño de otro (un día puede ganar o
-       perder registros entre dos peticiones).
-    4. Una página empieza por el mismo registro que otra anterior: la forma
-       que tomaría un `page` descartado en silencio. El servidor devolvería
-       tres veces la página 0, la suma daría exactamente `totalElements` y
-       la guarda 1 pasaría mientras faltan dos tercios del día. Una guarda
-       satisfecha mientras se incumple lo que protege es el modo de fallo
-       característico de este proyecto.
+    Cuatro guardas: (1) la suma recibida no cuadra con
+    `totalElements`, (2) una página llega vacía quedando registros, (3)
+    `totalElements` cambia a mitad del recorrido, (4) una página empieza por
+    el mismo registro que otra anterior. La razón de cada una: spec,
+    «Incomplete pagination».
     """
 
 
@@ -404,41 +388,15 @@ class Reanudacion(NamedTuple):
     """Lo que hace falta saber de un día ya empezado para seguirlo sin volver
     a la página 0.
 
-    Son cinco valores desnudos a propósito. Los calcula
-    `db.paginas_redactadas`, que sabe qué hay almacenado; aquí sólo se
-    comparan, y `recorrer_dia` sigue siendo dueña de su bucle y de sus
-    comprobaciones. Hacer reanudable un recorrido a la ligera las pierde,
-    porque las guardas de paginación completa sólo pueden comprobarse al
-    terminar.
+    La calcula `db.paginas_redactadas` (07-layers, «Resuming an interrupted
+    day»); aquí sólo se compara. `pagina_control` es la última página
+    almacenada, que se vuelve a pedir; `content_hash` y `descartados` son los
+    suyos; `total_elements` es el que declaraban las páginas almacenadas;
+    `recibidos_antes` es lo recibido por las páginas anteriores a ella.
+    Ninguno tiene valor por defecto.
 
-    Hay una página de control y no un simple `desde_pagina` porque reanudar
-    es justo la operación capaz de fabricar una ventana que parece completa
-    y no lo es: la mitad de las páginas de una pasada, la mitad de otra, y la
-    suma cuadrando. Entre pasadas separadas por horas cambian dos cosas, y
-    ninguna ve a la otra:
-
-    1. El total declarado se mueve. Si difiere del que declaraban las páginas
-       almacenadas, unas y otras describen estados distintos y no se pueden
-       sumar.
-    2. El contenido se desplaza sin que ninguna cifra se mueva. Un registro
-       retirado y otro dado de alta dejan el total intacto y corren una
-       posición todas las páginas siguientes. Ninguna suma lo delata
-       (`cobertura()` cuadraría igual): sólo se ve volviendo a pedir la
-       última página almacenada y comparando. Eso es `pagina_control`.
-
-    `content_hash` es el sha256 de la serialización canónica de los
-    supervivientes, lo que almacena `l0_paginas.content_hash`. `descartados`
-    viaja aparte porque el hash no ve las personas físicas: una página con
-    las mismas organizaciones y personas físicas nuevas tiene el mismo hash y
-    no es la misma página.
-
-    `recibidos_antes` es lo recibido por las páginas 0..`pagina_control`-1 (la
-    de control no: se vuelve a pedir y se cuenta en esta pasada). Sin él, la
-    comprobación final compararía 20 páginas contra un total de 220.
-
-    Ninguno de los cinco tiene valor por defecto: una reanudación sin hash o
-    sin total no es construible. Un `desde_pagina` suelto sería la puerta de
-    atrás que esquiva `PaginacionIncompleta`."""
+    Por qué una página de control y no un `desde_pagina`, y qué ve cada valor:
+    spec, «Resuming a walk»."""
 
     pagina_control: int
     recibidos_antes: int
@@ -599,42 +557,33 @@ def recorrer_dia(
     llamando `al_recibir(pagina)` con cada una ya filtrada.
 
     Devuelve el resumen del recorrido: `paginas`, `desde_pagina`, `recibidos`,
-    `registros` (supervivientes), `descartados` y `total_elements`. Los cuatro
-    del medio son los de esta pasada, no la cobertura del día: eso lo contesta
-    `paginas_redactadas.cobertura`, y confundirlos es cómo un resumen de
-    aspecto sano acaba describiendo otra cosa. `desde_pagina` es la página por
-    la que el recorrido acabó empezando: 0, salvo que se reanudara de verdad.
+    `registros` (supervivientes), `descartados` y `total_elements`.
+    `paginas`, `recibidos`, `registros` y `descartados` cuentan sólo esta
+    pasada, no la cobertura del día, que contesta
+    `paginas_redactadas.cobertura`; `total_elements` es el que la fuente
+    declara para el día entero. `desde_pagina` es la página por la que el
+    recorrido acabó empezando: 0, salvo que se reanudara de verdad.
 
-    Un día grande tarda decenas de minutos, y sin reanudar un fallo tardío
-    tiraría todas las peticiones y lo ya escrito en L0. Con una
-    `Reanudacion` (la calcula quien sabe qué hay almacenado, no este módulo)
-    el recorrido empieza en la página de control en vez de en la 0.
+    Con una `Reanudacion` empieza en la página de control. Si no encaja, la
+    abandona sin lanzar y recorre el día entero desde la página 0, con las
+    cuatro guardas de `PaginacionIncompleta` intactas.
 
-    Si la reanudación no encaja, se abandona y se recorre el día entero desde
-    la página 0. No se lanza: lanzar no convergería, porque el barrido
-    re-paginaría, `paginas_redactadas` ofrecería la misma reanudación, y el día
-    se quedaría en rojo para siempre. La reanudación es una optimización;
-    cuando su precondición no se cumple, se paga el recorrido completo.
+    Lanza `VentanaVacia` si la fuente declara 0 registros,
+    `PaginacionIncompleta` si no se puede afirmar que el día esté entero,
+    `FiltroDeFechaIgnorado` si llega un registro de otro día o sin
+    `fechaConcesion`, `BeneficiarioAusente` si un registro no trae
+    `beneficiario` legible, `RespuestaInvalida` si el sobre o el `id` del
+    primer registro no tienen la forma esperada y `ValueError` si
+    `page_size < 1`, y deja pasar los errores de `Cliente.get_json_con_url`
+    (`BloqueoWAF`, `ClienteParado`, `AusenciaEsperada` ante un 404,
+    `httpx.TransportError` tras los reintentos).
 
-    La reanudación no apaga ninguna de las cuatro guardas de
-    `PaginacionIncompleta`. La comparación final es contra
-    `recibidos_antes + recibidos`, así que sigue midiendo la ventana entera y
-    no el trozo traído ahora. Y aunque el diccionario de primeros registros
-    arranque casi vacío, la página de control entra en él: un `page` descartado
-    en silencio, que devolvería la página 0 una y otra vez, no coincide con la
-    de control, abandona la reanudación y se estrella contra la guarda 4 en la
-    pasada completa.
+    No es un generador, para que quien consume no pueda saltar las
+    comprobaciones finales. Las páginas se piden secuencialmente, sin
+    concurrencia contra la API.
 
-    No es un generador a propósito. Las comprobaciones que hacen falsificable
-    "la paginación es completa" sólo pueden hacerse al terminar, y en un
-    generador sólo se ejecutan si quien consume lo agota: un `break`, un
-    `next()` suelto o un `islice` las saltarían sin ruido, dejando el día a
-    medias con aspecto de completo. Con el callback el bucle es de esta
-    función y no se pueden esquivar. Mismo patrón que
-    `taxonomias.cargar_todas(al_completar=)`: informar según se avanza, porque
-    lo ya escrito es estado real aunque el recorrido acabe lanzando.
-
-    Las páginas se piden secuencialmente, sin concurrencia contra la API.
+    Por qué reanudar, por qué no lanza al abandonar, cómo siguen valiendo las
+    guardas y por qué un callback: spec, «Walking a day».
     """
     if page_size < 1:
         raise ValueError(f"page_size debe ser >= 1, no {page_size}")

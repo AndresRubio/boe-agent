@@ -9,11 +9,11 @@ Ingestion is specified separately in [../ingestion/](../ingestion/README.md).
 |---|---|
 | [IMPLEMENTATION-ORDER.md](IMPLEMENTATION-ORDER.md) | Ordered schema build |
 | [00-decisions.md](00-decisions.md) | Decisions 11-18 |
-| [01-model.md](01-model.md) | Tables and grain |
+| [01-model.md](01-model.md) | Tables and grain, and the rules of BOE's contract store |
 | [02-importes.md](02-importes.md) | Which column is the money |
 | [03-entidades.md](03-entidades.md) | Entity dimension, legal form vs entity type |
 | [04-taxonomias.md](04-taxonomias.md) | finalidad, CPV, dominio_politica |
-| [05-versionado.md](05-versionado.md) | Append-only versions, tombstones |
+| [05-versionado.md](05-versionado.md) | Append-only versions, tombstones, and the rules of the grants store |
 
 ## Naming rule
 

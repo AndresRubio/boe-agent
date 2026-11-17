@@ -297,3 +297,62 @@ Every published figure is accompanied by its coverage numbers ([ingestion 06](..
 > and design criterion C10 keeps it that way. Either a `0015` adds the CHECK and the grain
 > becomes a date, or the column stays free and every consumer keeps parsing text. This page
 > does not decide which.
+
+## The contract store in `db/contratos.py`
+
+This section holds the cases and reasons of `db/contratos.py`, BOE's L1 store, and the module's docstrings point here. The grain and the closing of absent winners come from the [S9c design](../2026-10-01-unidad-s9c-varios-adjudicatarios-design.md), §2.1.
+
+### What `guardar_contrato` returns
+
+`guardar_contrato` stores one contract and commits. Its `fetched_at` is that of the `l0_documentos` observation whose bytes produced the contract. The function compares the contract with the current version of its grain, `(documento_id, lote, winner key)`, and returns one of four states:
+
+| State | When | What it writes |
+|---|---|---|
+| `nuevo` | there is no current version | one row |
+| `sin_cambios` | the `fila_hash` is the same | nothing |
+| `reparseado` | the `fila_hash` differs, and those bytes were already in L0 when the current version was written (`fetched_at <= valid_from`) | closes the current version and adds the new one |
+| `modificado` | the `fila_hash` differs, and the bytes were observed later | closes the current version and adds the new one |
+
+`reparseado` means the source did not change and the parser did. Normally the parser comes with another `PARSER_VERSION`. If the version is the same, the parser changed without bumping it: that is a defect of ours, and it is still not a correction by the BOE. `modificado` means the BOE published something else. When the parser changed as well, the correction wins, because it is the stronger statement, the same as in `concesiones_versionadas`.
+
+`reparseado` and `modificado` write the same thing. Only the way they are counted differs.
+
+A winner whose key changes is another grain: name only to NIF, a corrected typo in a name without a NIF, a NIF that loses its mask. `guardar_contrato` returns `nuevo` for it, and `cerrar_ausentes` closes the row of the old key, not this function (see "Closing absent winners" below).
+
+### Why `guardar_contrato` compares dates
+
+The function compares a date, not a hash of the bytes. `contrato` has no `content_hash` (`0010`), and adding one would put a column outside the closed set that [decision 16](00-decisions.md) watches.
+
+The date is enough because `proyeccion_boe` always projects the last observation of each announcement (`documentos_integros.anuncios_de`), and L0 only adds an observation when the bytes change (`documentos_integros.guardar_documento`). So if today's observation already existed when the current version was written, the current version came from these same bytes. The database clock (`now()`) sets both marks.
+
+The date has a limit: it judges the announcement's bytes, not this row's. Any new L0 observation that did not change this row's `fila_hash` leaves this row's `valid_from` old. Two examples are a correction to a sibling lot and bytes the parser ignores, such as `<documento fecha_actualizacion>`. A later parser bump then labels that row `modificado`. This only inflates `modificado`. It never hides a correction, provided the collection and the projection of the same day do not run at the same time: each mark is the `now()` of the start of its transaction, and `documentos_integros.anuncios_de` reads the bytes when the pass begins.
+
+### Quarantining an announcement
+
+`poner_en_cuarentena` records an announcement that awards contracts and was not understood, and commits. Its three outcomes mean the same thing on return: there is a pending row for this grain. That is the only reason the driver can count an announcement as "in quarantine". The outcomes differ in what it took to leave that row:
+
+| Outcome | When | What it writes |
+|---|---|---|
+| `nueva` | there was no row for this grain | one row |
+| `replay` | there was one, still pending | nothing |
+| `reabierta` | there was one, resolved, and the same grain broke again | the row is pending again |
+
+The function is idempotent over the same observation and the same parser, and this is a requirement: a range has to be re-runnable, since L0 keeps the bytes and re-projecting costs seconds. Without this property, every pass over a window that is still broken would add one more row. Three runs of a month with one unreadable announcement would leave three pending rows for the same `documento_id`. The report that names them, the third guard of the projection (the one that speaks whatever happens), would name it three times, and an operator reading "3 en cuarentena" would count three broken announcements where there is one.
+
+`0010` declares the grain, not this file. It is the UNIQUE `contrato_cuarentena_grano`, `(fuente, endpoint, ventana, documento_id, fetched_at, parser_version)`. `parser_version` is inside on purpose: a new parser that still does not understand the announcement is a different fact and deserves its own row. The module names the constraint and does not copy it. The `ON CONFLICT ON CONSTRAINT` cites it by name, so there is no second column list that could disagree with the schema's.
+
+A resolved row that breaks again is reopened, and that is the third outcome. `contrato_cuarentena_grano` does not include `resuelta_en`, so the new break collides with the old row. The `DO UPDATE` sets `resuelta_en = NULL` with today's invariant, `detalle` and `parcial`. It also leaves a note in `detalle` saying since when the row was believed fixed, so that reopening does not silently erase that it was once resolved. The easy alternative, `DO NOTHING`, swallows the whole row. Measured with BDNS on the same grain (`0007`): `cuarentenados=289` with `cuarentena_pendiente=0`. Here it would be worse, because `cuarentena_pendiente` filters on `resuelta_en IS NULL`, and the broken announcement would disappear from the report.
+
+The `SELECT` of the first statement decides nothing. It is a shortcut that can only save work. If it finds the pending row, the function ends with no write and without burning a value of the sequence that gives the `id`s, which a stable day with chronic quarantines would spend on every replay. If it does not find the row, the database engine decides in one statement, with no race window: it inserts if there was no row, reopens if the row was resolved, and does nothing if someone left a pending row in between. `xmax = 0` is how the function asks the engine which of the two branches ran: in a freshly inserted row the visible version's `xmax` is 0, and in an updated one it carries the `xid` of this transaction. The function asks the engine rather than deducing it from the `SELECT`, which may be stale.
+
+### Resolving a quarantine
+
+`marcar_cuarentena_resuelta` closes the pending quarantine rows of one announcement and commits. A caller calls it only when the current pass actually wrote that announcement's contracts, never because the announcement's `id` is current: that proxy, measured on BDNS, lied. Here the grain makes the rule easy. BOE's quarantine is anchored to `documento_id`, which is the whole document, so "this announcement has been written" and "the row that flagged it no longer describes the present" are the same statement. In BDNS they are not, because there the coordinate is `(pagina, posicion)` of a cut that gets re-paged.
+
+Without this function nobody would write `contrato_cuarentena.resuelta_en`. The column exists since `0010`, and the partial index `contrato_cuarentena_pendiente` filters on it, so the list of pending rows would only grow. The projection's report would keep naming an announcement fixed three runs earlier, which reports a false fact in the very guard that exists to report.
+
+Its key is coarser than the quarantine grain, and that is today's only path to a reopening. It closes by `(ventana, documento_id)`, without `fetched_at` or `parser_version`, because what stopped being true is "this announcement is not understood", and that does not depend on which version said it. The consequence: a pass with parser B closes the row parser A left, and a later pass with A (going back to an earlier checkout, reverting the `PARSER_VERSION` bump) breaks that same grain again. That grain is now resolved, so `poner_en_cuarentena` reopens it. The parser does not need to change behaviour: it is enough that a version that already wrote here comes back.
+
+### Closing absent winners
+
+`cerrar_ausentes` follows the cases of the [S9c design](../2026-10-01-unidad-s9c-varios-adjudicatarios-design.md), §2.1, and its §1 gives the reason the function is needed. A row the database did not accept is not an absent row, and its lot cannot be judged, so the function never touches a lot in `lotes_rechazados`. Under the grain of `0029` it is also the only path that closes the row of a key that changed: `guardar_contrato` writes the new key as `nuevo` and leaves the old row alone.

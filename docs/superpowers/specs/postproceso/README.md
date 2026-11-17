@@ -12,7 +12,7 @@ See also [../ingestion/](../ingestion/README.md) and [../storage/](../storage/RE
 | [01-derivadas.md](01-derivadas.md) | Derived columns and how each is produced |
 | [02-busqueda.md](02-busqueda.md) | The search layer, and why there is no vector index |
 | [03-clasificacion.md](03-clasificacion.md) | Award route: the only uncertain classification in the project |
-| [04-metricas.md](04-metricas.md) | What is computable, and what decision 16 removed |
+| [04-metricas.md](04-metricas.md) | What is computable, what decision 16 removed, and the rules of the `metricas` report |
 
 ## The shape of this step
 

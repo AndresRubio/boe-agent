@@ -1,45 +1,23 @@
 """El conductor de BDNS: proyecta L0 (`l0_paginas`) sobre L1 (`concesion`).
-
-No sale a la red: ninguna función recibe un `Cliente`, y importar el módulo
-no carga `httpx` ni `red.cliente`, tampoco de forma transitiva
-(`tests/comandos/test_proyeccion.py::TestPurezaEstructural`, en un intérprete
-limpio). Llega a `fuentes.bdns` por dos caminos (lo importa él y lo importa
-`db.paginas_redactadas`), y `fuentes.bdns` sólo nombra `red.cliente` bajo
-`TYPE_CHECKING`, para sus anotaciones.
+No sale a la red: importar el módulo no carga `httpx` ni `red.cliente`, tampoco
+de forma transitiva.
 
 Invariantes:
 - Una transacción por ventana: un `commit` al final, `rollback` si algo sube.
-  Una ventana a medias no puede quedar confirmada.
-- Los `id` que el parser apartó se le nombran a `guardar_concesiones`
-  (`ids_cuarentenados`), o su paso de lápidas entierra lo vigente por ausente.
-- Una merma (un día que pierde más de lo que `guardar_concesiones` consiente, o
-  todo) sólo se aplica si una observación completa del libro declara el total del
-  recorte 12 h o más después de su página más nueva. Y sólo hasta los registros
-  menos que el recorte declara frente al ancla, el recorte que leyó la última
-  proyección confirmada (`lapidas_consentidas`, diseño B6 §2.2). Este conductor
-  calcula la cota y el almacén la recibe. Cada proyección confirmada anota su
-  recorte en `db/mermas.py`.
-- Lo que la regla no aplica sola (una merma por encima de su cota, un día vacío)
-  lo aplica una persona con `--aceptar-merma` (`merma_aceptada`, diseño B6 §2.3).
-  La aceptación vale mientras sea más nueva que la página más nueva de L0 del
-  día. Cubre todas sus versiones vigentes si su total es el del recorte, y si es
-  0 proyecta el día vacío sin leer L0. Un 0 caduca también con una observación
-  completa del libro con registros posterior a él. La proyección sólo lee las
-  aceptaciones: el comando las escribe, y rechaza un 0 que la última fila del
-  libro no dice y un total que la última sonda con total desmiente.
-- Cada registro viaja con su procedencia de L0 (`procedencia_por_id`). Una
-  concesión que L0 guarda bajo dos días queda bajo el de la observación más
-  nueva, y la copia vieja se cuenta `desplazada` sin escribirse. Si el otro día
-  no se puede leer, la ventana no se proyecta (`DiaAjenoIlegible`, que se anota
-  como fallo y espera) y L1 se queda como está (diseño B6 §2.4).
+- Los `id` que el parser apartó se le nombran a `guardar_concesiones`.
+- Una merma sólo se aplica confirmada y hasta su cota (`lapidas_consentidas`).
+- Lo que esa regla no aplica sola lo aplica una persona con `--aceptar-merma`.
+- Una concesión que L0 guarda bajo dos días queda bajo la observación más nueva.
 - La cuarentena de un registro se escribe al descubrirlo, en esa misma transacción.
-- Tras proyectar una ventana, cada registro suyo tiene un solo juicio vivo: lo
-  pendiente de otra observación o de otro parser se cierra sustituido.
+- Tras proyectar una ventana, cada registro suyo tiene un solo juicio vivo.
 - Tres guardas: por ventana (`CuarentenaExcesiva`), por rango
   (`CuotaDeCuarentenaDeRangoExcedida`) y `_NO_SE_ANOTA`, que aborta la corrida.
 
-Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
-Diseño B6: `docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md`.
+Spec: `docs/superpowers/specs/ingestion/07-layers.md`; su sección «The BDNS
+projection» tiene la razón de cada invariante y los casos de cada función.
+Diseño B6: `docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md`;
+la merma confirmada en §2.2, la aceptación en §2.3 y la concesión bajo dos días
+en §2.4.
 """
 
 import logging
@@ -146,27 +124,16 @@ class CuarentenaExcesiva(ErrorIngesta):
 
 class CuotaDeCuarentenaDeRangoExcedida(ErrorIngesta):
     """El rango entero, no una ventana, ha dejado en cuarentena más de
-    `UMBRAL_CUARENTENA_RANGO` de lo que llegó a leer. La corrida se para.
-
-    No deshace nada: cada ventana hace su propio `commit`, así que lo ya
-    confirmado sigue escrito, con su cuarentena, que es el camino de vuelta
-    desde L0. Sólo deja de escribir más: `_main` sale con código distinto de
-    cero y el parte va rotulado.
-
-    Hay dos desenlaces y se rotulan distinto (`rango_intentado_entero`). Con
-    ventanas por intentar, la corrida se paró a mitad y se reanuda por la primera
-    sin intentar. Sin ninguna, el rango se intentó entero y termina por encima de
-    la cuota: lo que hay que mirar es la tasa. Confundirlos manda al operador a
-    buscar una ventana que no existe.
+    `UMBRAL_CUARENTENA_RANGO` de lo que llegó a leer. La corrida se para y no
+    deshace nada: lo ya confirmado sigue escrito.
 
     Lleva en atributos lo que hace falta para reanudar: `proyectadas`,
     `con_fallo` y `sin_intentar` (las tres listas exactas) más
     `leidos`/`cuarentenados`. `resumen` lo rellena `proyectar` con el parte
     parcial acumulado hasta el corte.
 
-    `CuarentenaExcesiva` juzga cada ventana por separado, así que un año al 99 %
-    pasa día a día. Ésta no se anota como fallo de ventana porque describe la
-    corrida, no un día."""
+    Sus dos desenlaces y por qué no se anota como fallo de ventana: spec, «The
+    range quota»."""
 
     def __init__(
         self,
@@ -221,37 +188,10 @@ _NO_SE_ANOTA = (
 class ResultadoVentana(NamedTuple):
     """Lo que le pasó a una ventana al proyectarla.
 
-    `leidos` es lo que L0 sostenía para la ventana al leerla, y reconcilia:
     `leidos == nuevas + sin_cambios + corregidas + reparseadas + desplazadas +
-    cuarentenados`. `lapidas` queda fuera de esa suma a propósito: describe
-    registros ausentes del lote, no leídos en esta pasada.
-
-    `desplazadas` son registros leídos que no se escribieron porque L1 los guarda
-    bajo otro día, donde L0 los sostiene con una observación igual de nueva o más:
-    la copia de esta ventana no mueve una concesión que L0 ve bajo dos días
-    (diseño B6 §2.4). Si ese otro día no se puede leer, no hay desplazadas: la
-    ventana no se proyecta (`DiaAjenoIlegible`). Se cuentan aparte de
-    `sin_cambios` porque distinto de cero dice que L0 guarda una concesión dos
-    veces, y sin la cifra la reconciliación no cuadraría ni ese hecho se vería.
-
-    `cuarentenados` suma dos orígenes que aquí no se distinguen (el detalle por
-    fila está en `concesiones_versionadas.cuarentena_pendiente`): lo que el
-    parser apartó antes de escribir nada y lo que el almacén rechazó ya con la
-    fila delante.
-
-    `reabiertas` es un subconjunto de `cuarentenados`, no un destino más, y por
-    eso tampoco entra en la reconciliación: cuenta las cuarentenas de esta pasada
-    que cayeron sobre una fila ya resuelta. Distinto de cero dice que algo
-    arreglado se ha vuelto a romper (una taxonomía que retrocede, una corrección
-    de la fuente que se deshace). Sin él, la fila nueva se la traga el `ON
-    CONFLICT` de la vieja mientras `cuarentenados` sigue sumando.
-
-    `sustituidas` no es un destino de esta pasada ni entra en la reconciliación:
-    cuenta filas de cuarentena de pasadas anteriores que ésta ha cerrado porque
-    apuntaban a otra observación de L0 o a otro parser
-    (`concesiones_versionadas.marcar_sustituida`). Es lo único que dice que la
-    ventana se re-paginó o cambió de parser con registros rotos dentro, y sin
-    cerrarlas cada registro se contaba una vez por fila."""
+    cuarentenados`; `lapidas`, `reabiertas` y `sustituidas` quedan fuera de esa
+    suma. Qué cuenta cada campo y por qué: spec, «What `ResultadoVentana`
+    counts»."""
 
     ventana: str
     leidos: int
@@ -461,38 +401,15 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
     """Cierra las filas de cuarentena pendientes de `ventana` que esta pasada ha
     vuelto a juzgar, y devuelve cuántas cerró como sustituidas.
 
-    Cada fila pendiente de esta proyección (`bdns`, `ENDPOINT_CONCESIONES`) cae
-    en uno de cuatro casos, por este orden:
-
-    1. su coordenada L0 completa (`_Coordenada`) está en `escritas`: el registro
-       está en `concesion` desde la observación que la fila señaló, y se cierra
-       admitida (`marcar_resuelta`), sea cual sea su `parser_version`: lo
-       admitido gana;
-    2. su coordenada está en `desplazadas`: otro día habla por ese registro (lo
-       sostiene con una observación igual de nueva o más), así que no se escribió
-       aquí y su juicio pendiente es el de una copia que no manda. Se cierra
-       sustituida (`marcar_sustituida`) aunque la observación y el parser sean
-       los de hoy (diseño B6 §2.4);
-    3. la observación vigente de su página no es la suya, o su `parser_version`
-       no es `PARSER_VERSION`: esta pasada juzgó el registro desde otra
-       observación o con otro parser (lo escribió, lo cuarentenó con el grano de
-       hoy, o ya no está en la fuente). Se cierra sustituida (`marcar_sustituida`);
-    4. si no, es el propio rechazo de esta pasada, y sigue abierta.
-
-    Una fila de otra fuente u otro endpoint no la ha juzgado esta pasada, que
-    sólo lee los suyos.
+    Una fila de esta proyección cuya coordenada L0 está en `escritas` se cierra
+    admitida; en `desplazadas`, sustituida; si su página ya no tiene esa
+    observación o es de otro `parser_version`, sustituida; si no, sigue abierta.
+    Los casos
+    y por qué vive en la transacción de la ventana: spec, «Closing the
+    quarantine a pass judged again».
 
     Transacción: del llamante, la misma que la escritura que justifica la marca,
-    o entran las dos o ninguna. Aquí no se clasifica para el operador: eso es el
-    reparto de `reprocesar_cuarentena`.
-
-    Vive dentro de la transacción de la ventana, no sólo en
-    `reprocesar_cuarentena`: sin esto, reproyectar un día arreglado lo deja con
-    sus registros bien escritos y sus filas de cuarentena `resuelta_en IS NULL`
-    para siempre, y cada reproceso posterior vuelve a reproyectar ese día. Cierra
-    también lo sustituido porque el grano de `cuarentena` lleva la observación y
-    el parser: un registro que sigue roto tras re-paginar o cambiar de parser
-    recibe una fila nueva, y con la vieja abierta se contaba una vez por fila."""
+    o entran las dos o ninguna."""
     sustituidas = 0
     for fila in concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana):
         if (fila.fuente, fila.endpoint) != (paginas_redactadas.FUENTE_BDNS, ENDPOINT_CONCESIONES):
@@ -541,20 +458,10 @@ def merma_confirmada(
 
     `declaracion` es la del recorte vigente (`declaracion_vigente`) y `filas` las
     del libro posteriores a `declaracion.observada_en`, tal cual las da
-    `conteos.totales_desde`. Una fila de `fallo` ni confirma ni bloquea, y una sin
-    total no cuenta nunca: un recorrido que falló antes de escribir puede dejar en
-    el libro otro total sin que L0 vaya por detrás de la fuente (diseño B6 §2.2).
+    `conteos.totales_desde`.
 
-    El recorrido propio es la primera observación y la fila posterior la segunda:
-    el barrido que dejó ese recorte ya vio el total, y que otra observación
-    completa lo vea igual doce horas después es lo que un momento malo de la
-    fuente no suele dar. La última palabra tiene que ser ésa: una sonda posterior
-    que vio otro total, aunque su recorrido fallara, es lo último que dijo la
-    fuente. Con ella la merma no se aplica hasta que otra observación lo aclare,
-    igual que una aceptación a mano se rechaza
-    (`_exigir_que_la_fuente_no_lo_desmienta`). Un `fallo` sigue sin confirmar nada
-    por sí solo, y deja de frenar en cuanto llega una fila más nueva con el total
-    del recorte."""
+    Por qué estas dos condiciones: diseño B6 §2.2 y spec, «When a shrink counts
+    as confirmed»."""
     if declaracion is None:
         return False
     con_total = [fila for fila in filas if fila.total_elements is not None]
@@ -1241,46 +1148,22 @@ def proyectar(
 
 
 def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = None) -> dict:
-    """Reprocesa las filas de `cuarentena` pendientes (`resuelta_en IS NULL`),
-    agrupadas por ventana, reproyectando cada ventana entera: el paso de lápidas
-    de `guardar_concesiones` cierra todo `id` vigente de la ventana que no venga
-    en el lote, así que un lote parcial enterraría el resto.
-
-    `ventana=None` reprocesa todas las que tengan algo pendiente; una ventana
-    concreta limita el reproceso a ella. Devuelve `{'ventanas', 'admitidas',
+    """Reprocesa las filas de `cuarentena` pendientes (`resuelta_en IS NULL`)
+    reproyectando entera cada ventana que tenga alguna; una `ventana` concreta
+    limita el reproceso a ella. Devuelve `{'ventanas', 'admitidas',
     'siguen_en_cuarentena', 'sin_id_origen', 'sin_observacion_vigente',
-    'desplazadas', 'reabiertas', 'sustituidas', 'fallos'}`. `sustituidas` y
-    `reabiertas` no reparten las pendientes: cuentan lo que las reproyecciones
-    encontraron o cerraron por su cuenta. En `sustituidas` caen las
-    `sin_observacion_vigente` y las `desplazadas`. Se informa `reabiertas` porque
-    "algo que dabas por arreglado no lo está" es lo primero que necesita saber
-    quien ejecuta este camino.
+    'desplazadas', 'reabiertas', 'sustituidas', 'fallos'}`.
 
-    Transacción: la de cada reproyección, más un `commit` por ventana.
-
-    Una fila se cierra admitida si y sólo si esta reproyección la ha escrito de
-    verdad en `concesion`, desde la misma observación que la cuarentena señaló,
-    por su coordenada L0 completa (`_Coordenada`). La marca la pone la propia
-    reproyección dentro de su transacción; aquí sólo se clasifica.
-    - Una fila cuya `pagina` ya no tiene la observación que guardó cuenta en
-      `sin_observacion_vigente` sin más comprobación. Su reproyección la ha
-      cerrado sustituida (`marcar_sustituida`): el registro tiene ya su juicio
-      sobre la observación vigente, y la fila no queda abierta para siempre.
-    - Una fila cuya copia la reproyección contó como `desplazada` (otro día habla
-      por esa concesión) cuenta en `desplazadas`, y también la ha cerrado
-      sustituida (diseño B6 §2.4).
-    - De las demás que no se escribieron, `siguen_en_cuarentena` son las que
-      conservan su `id_origen` y `sin_id_origen` las que no dejaron leer ni su
-      `id`. Se reconcilian igual en cuanto se escriben; lo que falta es el `id`
-      para ir a mirarlas.
-    - Una fila de otro parser sobre la observación vigente cae en esas dos
-      también: la reproyección la ha cerrado sustituida y ha abierto la de hoy,
-      así que el registro sigue en cuarentena aunque la fila contada ya no esté
-      abierta.
+    Cada pendiente cuenta en `sin_observacion_vigente` si su página ya no tiene la
+    observación que guardó, en `admitidas` si la reproyección la escribió, en `desplazadas`
+    si otro día habla por ella, y si no en `sin_id_origen` o
+    `siguen_en_cuarentena`. Qué dice cada cifra y por qué se reproyecta la
+    ventana entera: spec, «Reprocessing the quarantine».
 
     Una ventana cuya reproyección lance un `ErrorIngesta` cuenta en `fallos` y
-    sus pendientes se dejan tal cual, sin repartir, porque no se sabe cómo están.
-    `_NO_SE_ANOTA` sube en crudo, igual que en `proyectar`."""
+    sus pendientes se quedan sin repartir. `_NO_SE_ANOTA` sube en crudo.
+
+    Transacción: la de cada reproyección, más un `commit` por ventana."""
     pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana)
     ventanas = sorted({fila.ventana for fila in pendientes})
 
@@ -1390,20 +1273,13 @@ def _main() -> None:
         python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena
         python -m boe_agent.comandos.proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo"
 
-    `--aceptar-merma` es para un día que la regla automática no aplica solo (una
-    merma por encima de su cota, o un día que la fuente declara vacío) y que una
-    persona ha comprobado en la fuente: escribe la aceptación y proyecta ese día en
-    una transacción (`aceptar_merma_y_proyectar`). Sale distinto de cero, sin
-    escribir nada, si TOTAL no es el del recorte vigente ni 0, si el libro de
-    conteos lo desmiente (una sonda posterior al recorte con otro total) o si es un 0
-    y la última fila del libro posterior a L0 no dice que la fuente declaró 0
-    (diseño B6 §2.3).
+    `--aceptar-merma` escribe la aceptación y proyecta ese día en una transacción
+    (`aceptar_merma_y_proyectar`), y sale distinto de cero sin escribir nada si
+    TOTAL no se puede aceptar (diseño B6 §2.3).
 
     Sale con código distinto de cero si alguna ventana falló, y también si habló
-    la cuota de rango. Sus dos desenlaces se imprimen distinto, porque cambia lo
-    que tiene que hacer el operador: PARCIAL si la corrida se paró a mitad,
-    COMPLETO PERO POR ENCIMA DE LA CUOTA si el rango se intentó entero y terminó
-    sucio.
+    la cuota de rango, rotulada PARCIAL o COMPLETO PERO POR ENCIMA DE LA CUOTA
+    (spec, «The range quota»).
 
     Los argumentos se validan antes de conectar, para que un uso incorrecto no
     haya tocado la base."""

@@ -12,7 +12,9 @@ se iba a escribir coincide con el de la versión viva, no se toca nada: ni una
 fila nueva, ni `ingested_at`. Mover `ingested_at` diría que se volvió a
 observar algo que no se volvió a mirar.
 
-Spec: `docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design.md`.
+Spec: `docs/superpowers/specs/storage/01-model.md`; su sección «The contract
+store in `db/contratos.py`» tiene los casos de cada función y sus razones.
+Diseño: `docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design.md`.
 """
 
 from __future__ import annotations
@@ -213,49 +215,22 @@ def guardar_contrato(
     """Guarda un contrato y confirma. Devuelve uno de los cuatro `CONTRATO_*`.
 
     `fetched_at` es el de la observación de `l0_documentos` cuyos bytes
-    produjeron `contrato`. Frente a la versión viva de su grano
-    `(documento_id, lote, clave del adjudicatario)`:
+    produjeron `contrato`. Frente a la versión viva de su grano: sin viva,
+    `nuevo`; mismo `fila_hash`, `sin_cambios` (no escribe nada); otro
+    `fila_hash`, `reparseado` si esos bytes ya estaban en L0 al escribirse la
+    viva (`fetched_at <= valid_from`) y `modificado` si no. Los dos últimos
+    cierran la viva y añaden la nueva.
 
-    - no hay versión viva: `nuevo`;
-    - mismo `fila_hash`: `sin_cambios`, y cero escrituras;
-    - otro `fila_hash`, y esos bytes ya estaban en L0 cuando se escribió la
-      viva (`fetched_at <= valid_from`): `reparseado`. La fuente no cambió,
-      cambió el parser. Normalmente con otro `PARSER_VERSION`; si la versión
-      es la misma, el parser cambió sin subirla, un defecto nuestro que sigue
-      sin ser una corrección del BOE;
-    - otro `fila_hash` y bytes observados después: `modificado`, porque el BOE
-      publicó otra cosa. Si además cambió el parser, manda la corrección, la
-      afirmación más fuerte, igual que en `concesiones_versionadas`.
+    Lanza `ValueError` antes de escribir nada si `fetched_at` es `None` o no
+    lleva zona horaria, y `ContratoIncoherente` si la fila incumple una CHECK
+    que la fuente puede violar.
 
-    `reparseado` y `modificado` escriben lo mismo: cierran la viva y añaden
-    la nueva. Sólo cambia cómo se cuentan.
+    Transacción: confirma por dentro y hace `rollback` en el camino
+    `sin_cambios` y ante cualquier excepción al escribir; un fallo de la
+    lectura previa deja la transacción al llamante.
 
-    Un adjudicatario que cambia de clave (sólo nombre -> NIF, una errata
-    corregida en un nombre sin NIF, un NIF que pierde la máscara) es otro
-    grano: sale `nuevo`, y la fila de la clave vieja la cierra
-    `cerrar_ausentes`, no esta función.
-
-    Se compara la fecha y no un hash de los bytes: `contrato` no tiene
-    `content_hash` (`0010`), y añadirlo sería una columna fuera del conjunto
-    cerrado que la decisión 16 (`storage/00-decisions.md`) vigila. La fecha basta porque `proyeccion_boe`
-    proyecta siempre la última observación de cada anuncio
-    (`documentos_integros.anuncios_de`) y L0 sólo añade una observación cuando
-    los bytes cambian (`documentos_integros.guardar_documento`): si la de hoy
-    ya existía al escribirse la viva, la viva salió de estos mismos bytes. Las
-    dos marcas las pone el reloj de la base (`now()`).
-
-    Límites: la fecha juzga los bytes del anuncio, no los de esta fila: toda
-    observación nueva de L0 que no cambió el `fila_hash` de esta fila (la
-    corrección de un lote hermano, o bytes que el parser ignora, como
-    `<documento fecha_actualizacion>`) deja viejo el `valid_from` de esta
-    fila, y una subida posterior del parser la etiqueta `modificado`. Eso
-    sólo infla `modificado`. Nunca esconde una corrección, siempre que la
-    recogida y la proyección del mismo día no corran a la vez: las dos
-    marcas son el `now()` del comienzo de su transacción, y
-    `documentos_integros.anuncios_de` lee los bytes al empezar la pasada.
-
-    `fetched_at` tiene que llevar zona horaria: sin ella, o si es `None`,
-    se lanza `ValueError` antes de escribir nada."""
+    Qué significa cada estado y por qué basta comparar fechas: spec, «What
+    `guardar_contrato` returns» y «Why `guardar_contrato` compares dates»."""
     if fetched_at is None or fetched_at.utcoffset() is None:
         raise ValueError(
             f"{contrato.documento_id} lote {contrato.lote}: fetched_at sin zona"
@@ -346,45 +321,16 @@ def poner_en_cuarentena(
     los tres, y la única razón por la que el conductor puede contar un anuncio
     como "en cuarentena".
 
-    Es idempotente sobre la misma observación y el mismo parser, y no es un
-    lujo: un rango tiene que poder volver a correrse (L0 guarda los bytes,
-    reproyectar cuesta segundos). Sin esa propiedad, cada pasada sobre una
-    ventana que sigue rota añadiría una fila más: tres corridas de un mes con un
-    anuncio ilegible dejarían tres filas pendientes del mismo `documento_id`, y
-    el parte que las nombra (la tercera guarda de la proyección, la que habla
-    pase lo que pase) lo nombraría tres veces. Un operador leyendo "3 en
-    cuarentena" contaría tres anuncios rotos donde hay uno.
+    Es idempotente sobre la misma observación y el mismo parser: el grano es
+    la UNIQUE `contrato_cuarentena_grano` de `0010`, y una fila resuelta que se
+    vuelve a romper se reabre con una nota en `detalle`.
 
-    El grano lo declara `0010` y no este fichero. Es la UNIQUE
-    `contrato_cuarentena_grano`, `(fuente, endpoint, ventana, documento_id,
-    fetched_at, parser_version)`, con `parser_version` dentro a propósito: un
-    parser nuevo que sigue sin entender el anuncio es un hecho distinto y merece
-    su fila. Aquí se la nombra y no se la copia: el `ON CONFLICT ON CONSTRAINT`
-    la cita por su nombre, así que no hay una segunda lista de columnas que
-    pueda discrepar de la del esquema.
+    Transacción: confirma por dentro y hace `rollback` en el replay y ante
+    cualquier excepción.
 
-    Una fila resuelta que se vuelve a romper se reabre, y es el tercer
-    desenlace. `contrato_cuarentena_grano` no incluye `resuelta_en`, así que esa
-    rotura choca con la fila vieja; el `DO UPDATE` le devuelve
-    `resuelta_en = NULL` con el invariante, el detalle y el parcial de hoy, y le
-    deja en el `detalle` una nota que dice desde cuándo se la creía arreglada,
-    para que reabrir no borre en silencio que una vez se resolvió. La
-    alternativa cómoda, `DO NOTHING`, se traga la fila entera: medido con BDNS
-    en el mismo grano (`0007`), `cuarentenados=289` con
-    `cuarentena_pendiente=0`. Aquí saldría peor, porque `cuarentena_pendiente`
-    filtra por `resuelta_en IS NULL` y el anuncio roto desaparecería del parte.
-
-    El `SELECT` de la primera sentencia no decide nada: es un atajo que sólo
-    puede ahorrar trabajo. Si encuentra la fila pendiente, esta función termina
-    sin una sola escritura ni un valor quemado de la secuencia que da los `id`
-    (lo que un día estable con cuarentenas crónicas gastaría en cada replay). Si
-    no la encuentra, la decisión la toma el motor en una sola sentencia, sin
-    ventana de carrera: inserta si no había fila, reabre si la había resuelta, y
-    no hace nada si entre medias alguien dejó una pendiente. `xmax = 0` es cómo
-    se le pregunta al motor cuál de las dos ramas corrió (en una fila recién
-    insertada el `xmax` de la versión visible es 0 y en una actualizada lleva el
-    `xid` de esta transacción); se le pregunta a él en vez de deducirlo del
-    `SELECT`, que puede haber quedado obsoleto."""
+    Por qué es idempotente, qué guarda el grano, por qué reabrir y no
+    `DO NOTHING`, y qué decide el primer `SELECT`: spec, «Quarantining an
+    announcement»."""
     version = _parser_version()
     grano = (
         fuente, endpoint, ventana, cuarentena.documento_id, fetched_at, version,
@@ -448,30 +394,14 @@ def marcar_cuarentena_resuelta(conn, *, ventana: str, documento_id: str) -> int:
     cuántas cerró.
 
     Se llama sólo cuando esta pasada ha escrito de verdad los contratos de ese
-    anuncio, nunca porque su `id` esté vigente: ese proxy, medido en BDNS, mentía. Aquí
-    el grano lo hace fácil y hay que decir por qué: la cuarentena del BOE se
-    ancla al `documento_id`, que es el documento entero, así que "este anuncio
-    se ha escrito" y "la fila que lo señalaba ya no describe el presente" son la
-    misma afirmación. En BDNS no lo son, porque allí la coordenada es
-    `(pagina, posicion)` de un recorte que se repagina.
+    anuncio, nunca porque su `id` esté vigente. Cierra por
+    `(ventana, documento_id)`, sin `fetched_at` ni `parser_version`.
 
-    Sin esta función, nadie escribiría `contrato_cuarentena.resuelta_en`: la
-    columna existe desde `0010` y el índice parcial
-    `contrato_cuarentena_pendiente` filtra por ella, así que la lista de
-    pendientes sólo crecería. El parte de la proyección seguiría nombrando un
-    anuncio arreglado hace tres corridas, que es informar de un hecho falso
-    justo en la guarda que existe para informar.
+    Transacción: confirma por dentro; una excepción deja la transacción al
+    llamante.
 
-    Su clave es más gruesa que el grano de la cuarentena, y de ahí sale el único
-    camino por el que hoy se llega a una reapertura. Cierra por
-    `(ventana, documento_id)`, sin `fetched_at` ni `parser_version`, porque lo
-    que ha dejado de ser cierto es "este anuncio no se entiende" y eso no
-    depende de con qué versión se dijo. La consecuencia: una pasada con el
-    parser B cierra la fila que dejó el parser A, y una pasada posterior con A
-    (volver a un `checkout` anterior, revertir el bump de `PARSER_VERSION`)
-    vuelve a romper ese mismo grano, que ahora está resuelto, y
-    `poner_en_cuarentena` lo reabre. No hace falta que el parser cambie de
-    comportamiento: basta con que vuelva una versión que ya escribió aquí."""
+    Por qué basta el `documento_id`, qué pasaría sin esta función y cómo su
+    clave lleva a una reapertura: spec, «Resolving a quarantine»."""
     with conn.cursor() as cur:
         cur.execute(
             f"UPDATE {TABLA_CUARENTENA} SET resuelta_en = now()"
@@ -543,25 +473,16 @@ def cerrar_ausentes(
     cerrados, en orden de lote y clave.
 
     `claves_leidas` son las de `claves()` sobre lo que el parser devolvió.
-    Frente a ellas, una fila vigente se cierra si su `(lote, clave)` no está,
-    salvo que su lote esté en `lotes_rechazados`:
+    Una fila vigente se cierra si su `(lote, clave)` no está en ellas, salvo
+    que su lote esté en `lotes_rechazados`; un lote que ya no aparece cierra
+    así todas sus filas. Cerrar es poner `valid_to`; nada se borra.
 
-    - en un lote que sigue en el anuncio, las claves que faltan se cierran;
-    - un lote que ya no aparece cierra todas sus filas;
-    - un lote con una fila rechazada no se toca: una fila que la base no
-      admitió no es una fila ausente, y su lote no se puede juzgar.
+    Transacción: confirma por dentro; sin nada que cerrar no escribe y hace
+    `rollback`, y también ante cualquier excepción al escribir; un fallo de
+    la lectura deja la transacción al llamante.
 
-    Cerrar es el `SET valid_to = now()` de siempre; nada se borra.
-
-    Lee antes de escribir, y sin nada que cerrar no manda el `UPDATE`: una
-    reproyección limpia no emite una sola escritura (la disciplina de
-    `guardar_contrato`, y el rollback cierra la lectura por su mismo motivo).
-
-    Hace falta porque, sin ella, nada cerraría un contrato sin sustituirlo: un
-    adjudicatario que una corrección del BOE quitara se quedaría vigente para
-    siempre y `registros retirados` sólo podría valer 0. Con el grano de
-    `0029` es además el único camino por el que se cierra la fila de una clave
-    que cambió."""
+    Los casos y por qué hace falta: diseño §2.1 y §1, y spec, «Closing absent
+    winners»."""
     leidas = set(claves_leidas)
     intocables = set(lotes_rechazados)
     with conn.cursor() as cur:

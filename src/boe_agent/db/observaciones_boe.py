@@ -1,27 +1,18 @@
 """El libro de observaciones del BOE: una fila por cada vez que se intenta
 un día y se averigua cómo salió.
 
-Hermano de `conteos`: aquel libro anota lo que declaró la sonda `pageSize=1`
-de BDNS, y éste anota un desenlace, porque el BOE no tiene sonda y el sumario
-es a la vez la declaración y el documento. Por qué `conteos_dia` no se puede
-reutilizar aunque tenga columna `fuente`: encabezado de
-`0011_observaciones_boe.sql`.
-
 Contesta lo que `documentos_integros` no puede: qué días de un rango se
-intentaron alguna vez. Un domingo del BOE contesta 404 y `recogida_boe` vuelve
-antes de escribir nada, así que en `l0_documentos` `sin_edicion` y
-`nunca_intentado` son la misma ausencia: 4 de los 31 días de enero de 2025
-(13%) y 52 de los 365 del año (14,2%).
+intentaron alguna vez.
 
 Invariantes:
-- No decide ningún desenlace. Mirar si la diferencia de conjuntos está vacía,
-  si el día era domingo o si el fallo merece parar el rango es del conductor
-  (`recogida_boe` y el barrido).
-- No compara la secuencia de ediciones: es una decisión de rango. `sumario_id`
-  se guarda para que se pueda (un hueco en `BOE-S-AAAA-N` es evidencia de un
-  día que nunca vimos, sin gastar una petición), pero la regularidad no es un
-  invariante: se cumplió en los 27 días de publicación de enero de 2025 y
-  falla fuera del mes (2025-08-15, desviada en +1).
+- No decide ningún desenlace: eso es del conductor (`recogida_boe` y el
+  barrido).
+- No compara la secuencia de ediciones: es una decisión de rango.
+
+Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md`; su sección «The
+ledger in `db/observaciones_boe.py`» tiene por qué existe el libro, los casos
+de cada función y sus razones.
+Diseño: `docs/superpowers/specs/2026-09-17-unidad-9-boe-barrido-design.md`.
 """
 
 from collections.abc import Sequence
@@ -126,38 +117,24 @@ def registrar_observacion(
     error: str | None = None,
     observado_en: datetime | None = None,
 ) -> str:
-    """Anota cómo salió `ventana` y confirma. Devuelve el estado:
+    """Anota cómo salió `ventana` y confirma. Devuelve `"nueva"`,
+    `"sin_cambios"` (no escribe nada, ni mueve `observado_en`) o `"cambiada"`
+    (añade una observación y conserva la anterior). Compara
+    `_COLUMNAS_OBSERVADAS`, no sólo el desenlace.
 
-    - `"nueva"`: no había ninguna observación previa de ese día.
-    - `"sin_cambios"`: la última observación dice exactamente lo mismo.
-      No se emite ninguna escritura, ni siquiera para mover `observado_en`:
-      moverlo diría que se volvió a observar lo que no se volvió a mirar.
-    - `"cambiada"`: el día dice algo distinto; se añade una observación y la
-      anterior se conserva intacta.
-
-    Qué desenlace corresponde a un día lo decide quien llama. La coherencia
-    entre `desenlace` y las cuatro columnas la impone la base
-    (`observaciones_boe_desenlace_coherente`, total sobre los cinco
-    desenlaces) y no se repite en Python, para que no haya dos sitios que
-    puedan diverger.
-
-    Se comparan `_COLUMNAS_OBSERVADAS` y no sólo el desenlace: un día que pasa
-    de 41-de-42 a 20-de-42 sigue siendo `incompleto` y ha cambiado de verdad.
-    `observado_en` no entra en la comparación. Es para pruebas y para un
-    barrido que quiera un instante común a toda la pasada; si no se pasa, lo
-    resuelve el `DEFAULT now()`.
+    Qué desenlace toca lo decide quien llama, y su coherencia con las cifras la
+    impone la base (`observaciones_boe_desenlace_coherente`). `observado_en` no
+    entra en la comparación: es para pruebas y para un barrido que quiera un
+    instante común a toda la pasada; si no se pasa, lo resuelve el
+    `DEFAULT now()`.
 
     Lanza `ObservacionIncoherente` si el identificador del sumario está mal
     formado o su año no es el de la ventana. Cualquier otra violación sube
     cruda: son fallos de quien llama, no anomalías que informar.
 
-    Transacción: la abre y la confirma, como `guardar_documento` y a
-    diferencia de `conteos.registrar_observacion`. Es deliberado: el veredicto
-    de un día tiene que sobrevivir a lo que pase después, y un rollback del día
-    siguiente que se llevara la fila de ayer sería el agujero otra vez. Por lo
-    mismo el `rollback` tras un rechazo lo hace este módulo: el día siguiente
-    tiene que poder escribir su fila sin que el conductor recuerde ninguna
-    regla."""
+    Transacción: la abre y la confirma, y hace el `rollback` tras un rechazo.
+
+    Cada estado y por qué confirma por dentro: spec, «Recording an observation»."""
     ultima = ultima_observacion(conn, ventana=ventana)
     if ultima is not None:
         observado = (desenlace, sumario_id, declarados, almacenados, error)
@@ -224,28 +201,16 @@ def cobertura_del_rango(
     conn: psycopg.Connection, *, ventanas: Sequence[str]
 ) -> dict[str, dict | None]:
     """La última observación de cada día de `ventanas`, y `None` para los
-    que no tienen ninguna.
+    que no tienen ninguna, con las claves en el orden de `ventanas`. Es la
+    cobertura de nivel 2: se lee como "completo contra el sumario que la
+    fuente sirvió", nunca "completo".
 
-    Es la cobertura de nivel 2, la que habla del calendario. Lo que contesta se
-    lee con su población entera: "completo contra el sumario que la fuente
-    sirvió", nunca "completo". No hay segundo testigo del sumario: si el BOE
-    declara de menos, nuestro almacén coincide con la declaración corta y esto
-    informaría del 100%.
+    Lanza `ValueError` si `ventanas` está vacío.
 
-    El calendario llega entero y manda: `LEFT JOIN` contra `unnest(ventanas)`
-    con el calendario a la izquierda, así que un día sin ninguna fila sale con
-    `None`. Un `WHERE ventana = ANY(...)` devolvería cero filas sobre un libro
-    vacío, y cero filas leídas como "nada que informar" es el barrido roto que
-    sale en verde. Aquí un enero entero sobre un libro vacío devuelve 31
-    `None`.
+    Transacción: del llamante.
 
-    `ventanas` vacío se rechaza en vez de devolver `{}`: una cobertura de cero
-    días no tiene nada que decir y lo diría en verde, el mismo motivo por el
-    que `dias_del_rango` rechaza un rango invertido.
-
-    El orden de las claves es el de `ventanas`.
-
-    Transacción: del llamante."""
+    Por qué manda el calendario y por qué se rechaza el vacío: spec,
+    «Coverage of a range of days»."""
     if not ventanas:
         raise ValueError(
             "cobertura_del_rango necesita al menos una ventana: una "

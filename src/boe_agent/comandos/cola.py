@@ -1,48 +1,27 @@
 """El conductor de la cola de trabajo: encolar un rango de días, procesarlos
-uno a uno por el barrido de su fuente, volver a barrer los ya hechos y ver
-cómo está un calendario.
-
-    python -m boe_agent.comandos.cola encolar  bdns 2025-01-01 2025-01-31
-    python -m boe_agent.comandos.cola procesar bdns --maximo 31
-    python -m boe_agent.comandos.cola estado   bdns 2025-01-01 2025-01-31
-    python -m boe_agent.comandos.cola rebarrer bdns 2025-01-01 2025-01-31
-
-No añade nada al día: cada ventana que reclama pasa por el barrido público de
-su fuente (`barrido.barrer` o `barrido_boe.barrer` con `desde = hasta =
-ventana`), que ya sondea, pagina, respeta la pausa del `Cliente` y escribe su
-libro. La cola añade que el día fallido vuelva a intentarse solo, con espera
-creciente, y que el que agota sus intentos quede a la vista en `dead_letter`.
-Nada por debajo de `barrer` sabe de la cola, y la cola no sabe nada de páginas.
+uno a uno por el barrido de su fuente, volver a barrer los ya hechos, reabrir
+los `dead_letter` y ver cómo está un calendario. No añade nada al día, y la
+cola no sabe nada de páginas (diseño O1 §2.4).
 
 Invariantes:
-- Un día es `hecho` si y sólo si los motivos de salida del barrido sobre ese
-  día (`motivos_de_salida` de su módulo) salen vacíos: es la misma decisión
-  que pone en rojo el código de salida del barrido, una sola.
-- Cada día reclamado acaba en un estado anotado (diseño T1 §2.3): `hecho`,
-  `fallido` o `dead_letter` con la causa del libro al principio de
-  `ultimo_error`, o de vuelta en `pendiente` sin gastar un intento cuando el
-  cliente se paró o subió una `ParadaDura`, que además sigue subiendo.
-  `KeyboardInterrupt`, `SystemExit` y un fallo de la base al deshacer, devolver
-  o cerrar la fila la dejan `en_curso`, y su arrendamiento caduca.
-- Una pasada acaba porque la cola no da más días, porque llegó a `maximo`,
-  porque el cliente se paró o, si quien llama pide `parar_tras_fallidos`,
-  porque esa cantidad de días seguidos acabó `fallido` o `dead_letter`: la
-  `Pasada` dice `cortada` y los demás días no se tocan (diseño T2 §2.4). A mano
-  no se pide, y la pasada sigue hasta el final.
-- `cerrar_huerfanas` falla, con un intento, cada fila `en_curso` de una fuente:
-  sólo la llama quien tiene el cerrojo de corrida, bajo el que ningún proceso
-  vivo es dueño de ellas.
-- Se reclama un día cada vez y se abre un `Cliente` por proceso (diseño §6).
-- `estado` es de sólo lectura y no aplica migraciones: comprueba las tablas
-  con `exigir_tablas` y sale con 2 si falta alguna.
+- Un día es `hecho` si y sólo si los `motivos_de_salida` de su barrido salen vacíos.
+- Cada día reclamado acaba en un estado anotado (diseño T1 §2.3).
+- Una pasada acaba sin más días, en `maximo`, con el cliente parado o tras
+  `parar_tras_fallidos` días seguidos `fallido` o `dead_letter` (diseño T2 §2.4).
+- `cerrar_huerfanas` sólo la llama quien tiene el cerrojo de corrida.
+- Se reclama un día cada vez y se abre un `Cliente` por proceso.
+- `estado` es de sólo lectura, no aplica migraciones y sale con 2 si falta una tabla.
 - `encolar`, `rebarrer` y `reabrir` rechazan un rango que acaba hoy o después
-  en Madrid, y `reabrir_temporales` reabre los `dead_letter` cuya causa un
-  reintento puede cambiar (diseño T1 §2.3).
+  en Madrid; `reabrir_temporales` sólo reabre los `dead_letter` cuya causa un
+  reintento puede cambiar.
 - Ninguna cifra sale suelta: todo es un par `n/m [poblacion]`.
 
-Spec: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.4, §5).
+Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md`; su sección
+«`comandos/cola.py`, the queue's driver» tiene las razones de cada invariante.
+Diseño O1: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.4, §5).
 Diseño T1: `docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md`
 Diseño T2: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
+Diseño 2026-10-20-registro: `docs/superpowers/specs/2026-10-20-registro-design.md`
 """
 
 import logging
@@ -476,35 +455,22 @@ def _devolver(conn: psycopg.Connection, trabajo: cola.Trabajo, empieza: float,
 def _procesar_uno(
     conn: psycopg.Connection, cliente: Cliente, trabajo: cola.Trabajo
 ) -> str:
-    """Pasa `trabajo` por el barrido de su fuente, lo cierra de una de cuatro
-    maneras (diseño T1 §2.3) y devuelve el estado en que queda la fila
-    (`pendiente` si se devolvió). Por orden:
+    """Pasa `trabajo` por el barrido de su fuente, lo cierra y devuelve el
+    estado en que queda la fila (`pendiente` si se devolvió). Por orden: una
+    `ParadaDura` o un cliente parado lo devuelven (la `ParadaDura` sigue
+    subiendo), unos motivos de salida vacíos lo completan, y unos motivos que
+    quedan o cualquier otra `Exception` lo fallan, con `causa; motivos` o
+    `texto_del_fallo(exc)`.
 
-    - subió una `ParadaDura`: `devolver`, y la excepción sigue subiendo;
-    - el cliente quedó parado, haya devuelto o lanzado lo que sea el barrido:
-      `devolver`, y la corrida de esta fuente acaba;
-    - los motivos de salida del barrido sobre el día salen vacíos: `completar`;
-    - quedaron motivos, o subió cualquier otra `Exception`: `fallar`, con la
-      causa que anotó el libro delante de los motivos (`causa; motivos`), o con
-      `texto_del_fallo(exc)`.
-
-    `KeyboardInterrupt` y `SystemExit` suben sin tocar la fila, y un fallo de
-    la base en `rollback`, `devolver`, `fallar` o `completar` también la deja:
-    queda `en_curso` hasta que caduque su arrendamiento.
+    `KeyboardInterrupt`, `SystemExit` y un fallo de la base al deshacer o al
+    cerrar la fila la dejan `en_curso` hasta que caduque su arrendamiento.
 
     Transacción: `barrer` confirma la del día; `completar`, `fallar` y
-    `devolver`, la suya. Ante una excepción se deshace lo que el barrido
-    dejara a medias antes de cerrar la fila, porque cerrarla confirma y
-    confirmaría también eso.
+    `devolver`, la suya. Ante una excepción se deshace lo del barrido antes de
+    cerrar la fila.
 
-    Se devuelve ante una parada porque un bloqueo o un tope no dicen nada del
-    día, y una parada dura es un bug nuestro: contar el intento la resolvería
-    por agotamiento a la quinta corrida. Se falla ante cualquier otra
-    excepción porque una fila `en_curso` se reclamaría primero en cada
-    corrida, la tumbaría otra vez y no llegaría nunca a `dead_letter` (diseño
-    T1 §1.5). Se usan los motivos del barrido, no el contador de fallos,
-    porque son la decisión que ya pone el barrido en rojo, releída del libro y
-    de L0."""
+    Las cuatro maneras: diseño T1 §2.3. Sus razones: spec, «How
+    `_procesar_uno` closes a day» y «When a day is `hecho`»."""
     modulo = _BARRIDOS[trabajo.fuente]
     dia = date.fromisoformat(trabajo.ventana)
     empieza = time.monotonic()
@@ -643,16 +609,8 @@ def procesar(
     Transacción: `reclamar`, `completar`, `fallar` y `devolver` confirman la
     suya y `barrer` la del día; las lecturas finales se deshacen.
 
-    Un día cada vez: el reclamo confirma antes de empezar, y un proceso que se
-    llevara diez y muriese en el primero dejaría nueve `en_curso` tres horas
-    sin que nadie los hiciera (diseño §6). La ventana: una corrida diaria no puede
-    llevarse por delante de ayer los días viejos que devolvió el re-barrido
-    del domingo (diseño T1 §2.3). El corte: una ventana de mantenimiento de
-    BDNS contesta cada petición a los 60 s y el cliente la reintenta tres
-    veces, así que sin corte una corrida sin nadie mirando gastaría un intento
-    de cada día de la ventana y la retendría horas; tres días fallidos
-    seguidos bastan para saber que la fuente no contesta (diseño T2 §9,
-    respuesta 3)."""
+    Por qué un día cada vez y por qué el corte: spec, «Why `procesar` claims
+    one day at a time». Por qué la ventana: diseño T1 §2.3."""
     if parar_tras_fallidos is not None and parar_tras_fallidos < 1:
         raise ValueError(
             f"parar_tras_fallidos necesita ser >= 1 o None, no {parar_tras_fallidos!r}: "

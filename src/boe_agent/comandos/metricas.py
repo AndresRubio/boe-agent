@@ -1,9 +1,6 @@
 """Punto de entrada de sólo lectura que imprime las vistas `v_metrica_*`,
-cada una seguida de sus compañeras.
-
-No aplica migraciones: aplicarlas congela sus checksums, comentarios incluidos,
-para siempre, y ese gesto es del propietario, no de quien sólo quiere leer una
-métrica.
+cada una seguida de sus compañeras. No aplica migraciones: aplicarlas es del
+propietario.
 
 Uso: `python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]`: sin meses,
 todo lo cargado; con uno, ese mes; con dos, de uno a otro, los dos incluidos.
@@ -11,70 +8,28 @@ Un mes mal escrito, un periodo al revés o más de dos argumentos salen con 2 y
 el uso, antes de medir ni de conectar.
 
 Invariantes:
-- Antes de la primera métrica sale siempre el bloque `## periodo: …`: qué meses
-  se pidieron (o `todo lo cargado`), cómo se fecha cada libro y, de los datos
-  (las filas de `v_cobertura` de `FIGURAS_DE_PERIODO`), qué meses de BDNS se
-  barrieron y qué días del BOE tienen sumario. Un mes pedido sin datos en un
-  libro (sin ventana barrida, o sin ningún día con sumario) sale diciéndolo en
-  ese libro, nunca se omite. Los meses seguidos sin datos van en una sola línea
-  con su cuenta (`cobertura.lineas_periodo`).
-- Con un periodo, las catorce vistas, `v_cobertura` y `v_cobertura_paginas` lo
-  leen de `SET LOCAL boe.periodo_desde` y `boe.periodo_hasta` (`0033`, `0036`,
-  `0039`), puestos en la misma transacción que todas las lecturas
-  (`lectura.leer_varias`). Una base sin `0036` sale con 2 nombrándola: sus
-  compañeras serían de todo lo cargado.
-- Cada vista sale como un bloque `## <vista> [<libro>] (N filas)` con la cuenta
-  verdadera, una línea con los nombres de columna (salvo `v_metrica_ruta`, que
-  lleva su propia cabecera) y como mucho `MAXIMO_FILAS` filas (el resto, `… y M
-  filas más`). Justo después va `compañeras [<libro>]:` con todas las filas de
-  `v_cobertura` de ese libro (`ventana IS NULL`), en la forma de
-  `comandos/cobertura.py`. Con un periodo, ese bloque se parte en dos por la
-  marca de la población: `compañeras [<libro>] (del periodo):` y `compañeras
-  [<libro>] (de todo lo cargado, no tienen fecha):`. Una métrica sin sus
-  compañeras no se imprime: las dos salen del mismo bucle.
-- Las compañeras de `v_cobertura_paginas` (`0039`) salen sólo en el bloque de su
-  vista, tras las de `v_cobertura` y bajo la misma cabecera
-  (`COMPANERAS_PROPIAS`): `lote sin CPV legible` tras `v_metrica_cpv`,
-  `adjudicatario sin marca PYME` tras `v_metrica_pyme`. Las doce vistas de antes
-  imprimen lo mismo que sin ellas.
-- Ninguna cuota sale como porcentaje suelto: `top1 = euros_top1/euros = %`, con
-  `db.entidades.Cuota` como única definición del cociente. `hhi` se imprime tal
-  cual, porque no tiene forma de par.
-- Las tres vistas de contratos de `0035` (top-3 del órgano, dependencia del
-  adjudicatario y pares órgano→adjudicatario) van tras
-  `v_metrica_concentracion_organo`. El chat no las ve (diseño
-  `2026-10-17-unidad-a5-metricas-contratos-design.md`); el informe y la página
-  `/metricas`, sí. Una base sin `0035` sale con 2 nombrándolas.
-- Las dos de `0039` (el CPV del anuncio y la marca PYME de cada adjudicación) van
-  tras `v_metrica_procedimiento`. El chat tampoco las ve (diseño
-  `2026-10-19-unidad-a2b-a3b-paginas-design.md`). Una base sin `0039` sale con 2
-  nombrándolas, con `v_cobertura_paginas`.
-- `AVISOS` pone su aviso entre la cabecera de su vista y sus filas:
-  `AVISO_PRIORIDADES` en `v_metrica_composicion`, `AVISO_CPV` (las filas del CPV
-  no se suman entre sí) y `AVISO_PYME` (sin la marca no es "no PYME").
-  `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca se imprime
-  como cero. Tras él, el comando imprime `ETIQUETA_COMPROMISOS` (las cifras son
-  compromisos, no pagos). No es de `lineas_informe`: la página `/metricas` la
-  lleva de `base.html`, y con las dos saldría dos veces.
-- `v_metrica_ruta` sale como horquilla: por nivel1, las cuatro rutas lado a lado
-  en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, ningún porcentaje. Debajo
-  va el error medido de `regex-v1` en cada conjunto de prueba, enero y febrero
-  (`cargar_prueba` y `cargar_prueba_febrero`), uno debajo del otro y nunca
-  sumados: salen de poblaciones y cuotas distintas. Cada bloque nombra su mes y
-  a quién etiquetó (de sus propias filas) y decide su propia línea del suelo.
-  Los dos se calculan antes de conectar: si falla cualquiera de los dos
-  ficheros, sale con 2 sin imprimir nada, nombrándolo. Con una `VERSION` que no
-  es la del conjunto de prueba (`VERSION_DE_LA_PRUEBA`), una sola línea lo dice,
-  sin error ni horquilla.
-- Sale con 0, salvo con el esquema a medias: sale con 2 y nombra lo que falta.
+- Antes de la primera métrica sale siempre el bloque `## periodo: …`.
+- Un mes pedido sin datos en un libro sale diciéndolo, nunca se omite.
+- Con un periodo, todas las lecturas van en la transacción de sus `SET LOCAL`.
+- Cada vista sale con su cabecera, sus filas y en seguida sus compañeras.
+- Las compañeras de `v_cobertura_paginas` salen sólo tras su vista.
+- Ninguna cuota sale como porcentaje suelto: el cociente es `db.entidades.Cuota`.
+- Las vistas de `0035` y `0039` no las ve el chat (diseños A5 y A2b-A3b).
+- Cada aviso de `AVISOS` va entre la cabecera de su vista y sus filas.
+- `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca sale como cero.
+- `v_metrica_ruta` sale como horquilla, con el error de cada mes debajo, sin sumar.
+- Sale con 0; con 2 si el esquema está a medias o falla un fichero de prueba, y nombra lo que falta o el fichero.
 
-Spec: `docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1.
+Spec: `docs/superpowers/specs/postproceso/04-metricas.md`; su sección «The
+`comandos/metricas.py` report» tiene la razón de cada invariante.
+Diseño P7: `docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md`
+Diseño A5: `docs/superpowers/specs/2026-10-17-unidad-a5-metricas-contratos-design.md`
 Spec: `docs/superpowers/specs/2026-10-16-unidad-a8-periodo-design.md`
 Spec: `docs/superpowers/specs/2026-10-17-unidad-a8b-cobertura-periodo-design.md`
 Spec: `docs/superpowers/specs/2026-09-24-unidad-p5-clasificador-design.md`
 Spec: `docs/superpowers/specs/2026-09-28-unidad-p5c-prueba-febrero-design.md`
 Spec: `docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md`
-Spec: `docs/superpowers/specs/2026-10-19-unidad-a2b-a3b-paginas-design.md`
+Diseño A2b-A3b: `docs/superpowers/specs/2026-10-19-unidad-a2b-a3b-paginas-design.md`
 """
 
 import sys
@@ -746,15 +701,8 @@ def leer_metricas(conn, periodo: Periodo | None = None) -> Lectura:
 
     Transacción: la abre y la deshace.
 
-    Va en una sola porque los ajustes de `SET LOCAL` mueren con su transacción,
-    y una vista leída en otra saldría de todo lo cargado bajo la cabecera de un
-    mes. Una instantánea para todo hace además que las métricas, sus compañeras
-    y el periodo describan los mismos datos.
-
-    Basta con comprobar las tablas: las tres vistas de `0035` leen `v_periodo`
-    (`0033`) y las columnas de `0029`, así que una base que las tiene tiene
-    también esas dos migraciones. Una que no, sale nombrándolas con la suya
-    (`migraciones.MIGRACION_DE_RELACION`)."""
+    Por qué va todo en una y por qué basta con comprobar las tablas: spec,
+    «Reading in one transaction»."""
     consultas: dict = {vista: (_consulta(vista), None) for vista in VISTAS}
     consultas[_COMPANERAS] = (CONSULTA_COMPANERAS, None)
     consultas[_DEL_PERIODO] = (CONSULTA_PERIODO, {"figuras": list(FIGURAS_DE_PERIODO)})
