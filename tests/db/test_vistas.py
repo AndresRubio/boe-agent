@@ -1388,6 +1388,11 @@ class TestLasCompaneras:
             "v_cobertura_paginas",
             "v_metrica_cpv",
             "v_metrica_pyme",
+            # `0045` (ALM-1): el recorte de L0 de cada ventana, la regla de
+            # `0043` en una sola vista. No sirve ninguna cifra ni lleva `libro`:
+            # lo leen `v_cobertura` y `v_ventanas_barridas`, que ya tienen el
+            # suyo.
+            "v_recorte_l0",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "
