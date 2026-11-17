@@ -7,10 +7,11 @@ todos los `.py` que cambian frente a BASE, los nuevos también. Salida 0 si el
 código es el mismo, 1 si alguno difiere (se nombra) y 2 si no había nada que
 comparar.
 
-Código es el `ast` sin las cadenas sueltas, que es lo que son los docstrings,
-más las marcas `# noqa` y `# type: ignore` con sus códigos: añadir o quitar una
-difiere. Un programa que lea `__doc__` queda fuera de lo que esto prueba. Sólo
-biblioteca estándar.
+Código es el texto de cada línea hasta su último token, sin las cadenas sueltas
+(que es lo que son los docstrings) ni los comentarios, más las marcas `# noqa`
+y `# type: ignore` con sus códigos. Un espacio cambiado en una línea de código
+difiere, y añadir o quitar una marca también. Un programa que lea `__doc__`
+queda fuera de lo que esto prueba. Sólo biblioteca estándar.
 """
 
 from pathlib import Path
@@ -30,36 +31,55 @@ _MARCA = re.compile(
 )
 
 
-def _es_cadena_suelta(sentencia: ast.stmt) -> bool:
-    return (
-        isinstance(sentencia, ast.Expr)
-        and isinstance(sentencia.value, ast.Constant)
-        and isinstance(sentencia.value.value, str)
-    )
+#: Los tokens que no son código: comentarios, saltos dentro de una sentencia y sangrías.
+_SIN_PESO = frozenset(
+    {tokenize.COMMENT, tokenize.NL, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER}
+)
 
 
-def _marcas(texto: str) -> list[str]:
-    """Las marcas `noqa` y `type: ignore` de `texto`, ordenadas."""
-    comentarios = (
-        t.string
-        for t in tokenize.generate_tokens(io.StringIO(texto).readline)
-        if t.type == tokenize.COMMENT
-    )
+def _tokens(texto: str) -> list[tokenize.TokenInfo]:
+    return list(tokenize.generate_tokens(io.StringIO(texto).readline))
+
+
+def _marcas(tokens: list[tokenize.TokenInfo]) -> list[str]:
+    """Las marcas `noqa` y `type: ignore` de los comentarios, ordenadas."""
+    comentarios = (t.string for t in tokens if t.type == tokenize.COMMENT)
     return sorted(marca for comentario in comentarios for marca in _MARCA.findall(comentario))
 
 
-def codigo(texto: str) -> str:
-    """El `ast` de `texto` sin cadenas sueltas, volcado, y tras él sus marcas.
-    Lanza `SyntaxError`.
+def _sentencias(tokens: list[tokenize.TokenInfo]) -> list[list[tokenize.TokenInfo]]:
+    """Los tokens con peso de cada línea lógica."""
+    sentencias: list[list[tokenize.TokenInfo]] = [[]]
+    for token in tokens:
+        if token.type == tokenize.NEWLINE:
+            sentencias.append([])
+        elif token.type not in _SIN_PESO:
+            sentencias[-1].append(token)
+    return sentencias
 
-    Un cuerpo que se queda vacío pasa a ser `pass`: una clase con sólo su
-    docstring no cambia si alguien lo sustituye por `pass`."""
-    arbol = ast.parse(texto)
-    for nodo in ast.walk(arbol):
-        cuerpo = getattr(nodo, "body", None)
-        if isinstance(cuerpo, list):
-            cuerpo[:] = [s for s in cuerpo if not _es_cadena_suelta(s)] or [ast.Pass()]
-    return "\n".join([ast.dump(arbol), *_marcas(texto)])
+
+def codigo(texto: str) -> str:
+    """El texto de las líneas de código de `texto`, cada una hasta su último
+    token, y tras él sus marcas. Lanza `SyntaxError`.
+
+    Una sentencia hecha sólo de cadenas no se ejecuta: es un docstring o una
+    cadena suelta, y se salta."""
+    ast.parse(texto)
+    # Las líneas que ve `tokenize`: `str.splitlines` parte también en `\x0c` y
+    # en ` `, y las columnas dejarían de casar.
+    lineas = [linea.rstrip("\n") for linea in io.StringIO(texto).readlines()]
+    tokens = _tokens(texto)
+    hasta: dict[int, int] = {}
+    for sentencia in _sentencias(tokens):
+        if all(token.type == tokenize.STRING for token in sentencia):
+            continue
+        for token in sentencia:
+            (fila, _), (ultima, columna) = token.start, token.end
+            for intermedia in range(fila, ultima):
+                hasta[intermedia] = len(lineas[intermedia - 1])
+            hasta[ultima] = max(hasta.get(ultima, 0), columna)
+    de_codigo = [lineas[fila - 1][: hasta[fila]] for fila in sorted(hasta)]
+    return "\n".join([*de_codigo, *_marcas(tokens)])
 
 
 def _git(raiz: Path, *args: str) -> subprocess.CompletedProcess[str]:

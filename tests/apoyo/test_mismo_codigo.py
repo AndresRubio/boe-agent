@@ -38,10 +38,40 @@ def test_lo_que_se_ejecuta_si_es_codigo(nuevo: str) -> None:
     assert codigo(nuevo) != codigo(BASE)
 
 
-def test_un_cuerpo_que_era_solo_docstring_equivale_a_pass() -> None:
-    con_doc = 'class E(Exception):\n    """Por qué existe."""\n'
-    assert codigo(con_doc) == codigo("class E(Exception):\n    pass\n")
-    assert codigo(con_doc) != codigo("class E(Exception):\n    x = 1\n")
+@pytest.mark.parametrize(
+    "nuevo",
+    [
+        'def f(x):\n    """Doc."""\n    return x+1  # suma\n',
+        'def f(x):\n    """Doc."""\n    return (\n        x + 1\n    )\n',
+        'def f(x):\n    """Doc."""\n    pass\n    return x + 1\n',
+    ],
+    ids=["espacios dentro de la línea", "la misma expresión en más líneas", "un pass de más"],
+)
+def test_el_texto_de_una_linea_de_codigo_cuenta(nuevo: str) -> None:
+    assert codigo(nuevo) != codigo(BASE)
+
+
+def test_un_comentario_dentro_de_una_expresion_no_es_codigo() -> None:
+    sin = "x = (\n    a\n    + b\n)\n"
+    con = "x = (\n    a  # el primero\n    # y el segundo\n    + b\n)  # fin\n"
+    assert codigo(con) == codigo(sin)
+
+
+def test_una_cadena_de_varias_lineas_que_se_usa_es_codigo() -> None:
+    assert codigo('SQL = """\n  SELECT 1\n"""\n') != codigo('SQL = """\n  SELECT 2\n"""\n')
+    assert codigo('SQL = """\n  SELECT 1\n"""\n') != codigo('SQL = """\n SELECT 1\n"""\n')
+
+
+def test_un_separador_que_no_es_salto_de_linea_no_descuadra_las_lineas() -> None:
+    con_separadores = 'A = "x y"  # nota\n\x0c\nB = 2  # otra\n'
+    assert codigo(con_separadores) == codigo('A = "x y"\n\x0c\nB = 2\n')
+    assert codigo(con_separadores) != codigo('A = "x y"\n\x0c\nB = 3\n')
+
+
+def test_una_clase_con_solo_docstring_no_cambia_al_reescribirlo() -> None:
+    assert codigo('class E(Exception):\n    """Por qué existe."""\n') == codigo(
+        'class E(Exception):\n    """Otra razón,\n    en dos líneas."""\n'
+    )
 
 
 CON_MARCA = "import os  # noqa: F401 -- se reexporta\nx: int = f()  # type: ignore[assignment]  # f no tiene tipos\n"
