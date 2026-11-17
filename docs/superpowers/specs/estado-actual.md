@@ -76,7 +76,9 @@ updates this section together with its `PROGRESS.md` section.
   person's acceptances) on 5433 on 2026-11-14 at the owner's word, with `migraciones.aplicar` from `main` at
   `7474829` after a full backup (O-18), and the three are pinned in `tests/db/test_migraciones_congeladas.py`. The
   full projection that anchors every window (`carga-de-meses.md`) has not run yet. The demo copy on 5434 does not have them yet: it picks them up from the
-  pipeline's next dump. The next migration is `0045`. Since §79 `db/conexion.conectar` starts every
+  pipeline's next dump. `0045` (a BDNS day counts as swept only when its L0 cut adds up, ALM-1) and `0046`
+  (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
+  are written and applied nowhere (§108); applying them on 5433 is O-20. The next migration is `0047`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
