@@ -2162,13 +2162,23 @@ a throwaway demo database: the first showed the grants coverage alone, the secon
   (an error leans towards more ledgers). `v_metrica_solapamiento` still counts as both. The review's fix, unchanged.
   `plan()` is now also called when the result has a `libro` column and the text names nothing; `flujo.py` hands over
   the plan it already read, so no query is added.
-- Tests: `tests/pregunta/test_libros.py` gains three (the union, the forged column, the cross join) and its
-  layer-order test now expects `libro`=`contratos` over `v_adjudicacion`; its old first line asserted the narrowing
-  itself (column `concesiones` over `v_adjudicacion` gave one ledger). `tests/web/test_preguntar.py` gains a
+- Tests: `tests/pregunta/test_libros.py` gains four (the union, the forged column, the cross join, the
+  composicion query) and its layer-order test, renamed `test_sin_columna_libro_manda_el_texto_y_si_no_el_plan`,
+  loses its old first line, which asserted the narrowing itself (column `concesiones` over `v_adjudicacion` gave
+  one ledger). `tests/web/test_preguntar.py` gains a
   parametrised page test: both queries show `AVISO_DOS_LIBROS`, both coverage blocks, and `libros` of
   `["concesiones", "contratos"]` in `chat.pregunta`. `test_flujo.py:79` (`SELECT 'contratos' AS libro, 1 AS n`) keeps
   passing. Mutation check with `tests.apoyo.mutar`: restoring the old `return` turns 3 tests of `test_libros.py` and
   both page tests red; dropping the plan fallback turns 2 more red.
+- Known cost: `v_metrica_composicion` is both ledgers in `LIBRO_DE` and only `v_cobertura` has the `libro = '…'`
+  filter rule, so `SELECT libro, eje, euros FROM v_metrica_composicion WHERE libro = 'concesiones' AND eje =
+  'tipo_entidad'` (the shape `esquema.py` suggests) counted as concesiones through the column and now shows the
+  two-ledger warning and the contracts coverage too. A test pins it. Extending the `v_cobertura` filter rule to
+  composicion is the owner's option if the false warning bothers them: it would let the SQL text narrow the ledgers
+  again, and the filter is forgeable (`WHERE (libro = 'concesiones') <= true` passes `_NEGACION`). Main already
+  warned on composicion whenever the result had no `libro` column (demo question p15). `evaluar_preguntas` and
+  `pregunta/evaluacion.py` never read `Respuesta.libros` (they score rows, `sql_prohibida` and the `UNION` mark), so
+  no evaluation reference changes.
 - Docs: demo-web design §5.1 step 7 said the column came first and the other layers only "otherwise"; it now says
   the layers are joined. `pendientes.md` strikes DEM-2.
 - Suite: `uv run pytest -n 4` (other agents were using the machine): 5858 passed, 1 failed, 127 warnings in 830.12s

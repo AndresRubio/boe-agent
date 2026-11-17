@@ -50,12 +50,20 @@ def test_el_plan_como_ultimo_recurso():
     assert por_plan([{"Plan": {"Node Type": "Result"}}]) == frozenset()
 
 
-def test_el_orden_de_las_capas():
-    assert libros_leidos(("libro",), [("contratos",)], "SELECT * FROM v_adjudicacion",
-                         _sin_plan) == {CONTRATOS}
+def test_sin_columna_libro_manda_el_texto_y_si_no_el_plan():
     assert libros_leidos(("n",), [(1,)], "SELECT * FROM v_adjudicacion", _sin_plan) == {CONTRATOS}
     assert libros_leidos(("n",), [(1,)], "SELECT 1",
                          lambda: [{"Plan": {"Relation Name": "contrato"}}]) == {CONTRATOS}
+
+
+def test_una_composicion_filtrada_a_un_libro_lee_los_dos():
+    # `v_metrica_composicion` está en `LIBRO_DE` como los dos libros y sólo `v_cobertura` tiene
+    # la regla del filtro `libro = '…'`: fiarse del filtro del texto, que se falsea, dejaría
+    # que el SQL estreche los libros otra vez. La forma que sugiere `esquema.py` da el aviso.
+    sql = ("SELECT libro, eje, euros FROM v_metrica_composicion"
+           " WHERE libro = 'concesiones' AND eje = 'tipo_entidad'")
+    assert libros_leidos(("libro", "eje", "euros"), [("concesiones", "tipo_entidad", 1)], sql,
+                         _sin_plan) == AMBOS
 
 
 def test_la_columna_libro_suma_a_lo_que_el_texto_nombra_y_nunca_lo_recorta():

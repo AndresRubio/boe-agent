@@ -525,6 +525,12 @@ Each question runs under one budget of 120 s (`flujo.py`): each model call gets
 
    The ledgers are layer 1's values joined with layer 2's, or layer 3's when layer 2 is
    empty. `v_metrica_solapamiento` is both ledgers whatever its column says.
+   Known cost: `v_metrica_composicion` is both ledgers and only `v_cobertura` has the
+   `libro = '…'` filter rule, so a composicion query filtered to one ledger shows the
+   two-ledger warning and both coverage blocks (before DEM-2 its column gave one ledger,
+   and with no `libro` column it already gave both). Extending the `v_cobertura` filter
+   rule to it is the owner's option if the false warning bothers them, at the cost of a
+   forgeable narrowing (`WHERE (libro = 'concesiones') <= true` passes the negation check).
 
    The answer ends with that ledger's coverage rows from `v_cobertura` (the same rows
    `metricas` prints as companions), read filtered by `libro`. If both ledgers were read, a

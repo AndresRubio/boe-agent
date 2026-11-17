@@ -153,6 +153,13 @@ def libros_leidos(columnas, filas, sql: str,
     columna nunca estrecha lo que el texto o el plan leen; el error va hacia
     más libros, no hacia menos.
 
+    Coste conocido: `v_metrica_composicion` cuenta como los dos libros y sólo
+    `v_cobertura` tiene la regla del filtro `libro = '…'`, así que una consulta
+    de composición filtrada a un libro lleva el aviso de los dos. Extenderle
+    la regla de `v_cobertura` es decisión del dueño, a costa de que el texto
+    pueda estrechar los libros otra vez con un filtro falseable
+    (`WHERE (libro = 'concesiones') <= true` pasa `_NEGACION`).
+
     Por qué el solapamiento aparte: esa vista lee los dos libros pero su
     columna `libro` dice `contratos` en todas las filas."""
     if "v_metrica_solapamiento" in _nombres(sql.lower()):
