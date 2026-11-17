@@ -292,9 +292,12 @@ class Resultado(NamedTuple):
 
     `resueltas` no es un destino más: cuántas filas de `contrato_cuarentena`
     **pendientes al empezar esta pasada** han quedado cerradas porque esta misma
-    pasada escribió sus contratos. Cuenta filas y no anuncios, al revés que
-    `cuarentena_pendiente`: un anuncio con dos filas pendientes (dos versiones
-    del parser que no lo entendieron) sale como dos resueltas.
+    pasada escribió sus contratos, o leyó una modalidad que dice que el anuncio
+    no adjudica (`anuncios.MODALIDADES_SIN_ADJUDICACION`, RV-2), después de
+    cerrar sus contratos (R-9). Cuenta
+    filas y no anuncios, al revés que `cuarentena_pendiente`: un anuncio con
+    dos filas pendientes (dos versiones del parser que no lo entendieron) sale
+    como dos resueltas.
 
     `reabiertas` es su inverso y **es un subconjunto de `cuarentenados`**, no un
     destino aparte: de los anuncios que hoy van a cuarentena, cuántos ya se
@@ -327,7 +330,8 @@ class Resultado(NamedTuple):
 
     `retirados` no es un subconjunto de `contratos`: son filas vigentes que
     esta pasada **cerró** porque la lectura del anuncio ya no las trae
-    (`db/contratos.py::cerrar_ausentes`, S9c). `sustituidos` es un
+    (`db/contratos.py::cerrar_ausentes`, S9c), también todas las de un anuncio
+    que hoy se lee como uno que no adjudica (R-9). `sustituidos` es un
     subconjunto de `retirados`: los de un lote en el que la misma pasada
     escribió una clave nueva -- un adjudicatario que cambió por otro, o el
     mismo con otra clave. Por qué se separan: "el BOE quitó un adjudicatario"
@@ -422,7 +426,12 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
       lectura ya no trae, lote a lote, sin tocar un lote con una fila
       rechazada. Cuenta en `retirados`, y en `sustituidos` si su lote recibió
       en esta pasada una clave nueva. El camino de la cuarentena del parser
-      no cierra nada: un anuncio que no se entiende no dice qué falta."""
+      no cierra nada: un anuncio que no se entiende no dice qué falta. Un
+      anuncio cuya modalidad dice que no adjudica
+      (`anuncios.MODALIDADES_SIN_ADJUDICACION`) sí lo dice, todo: no trae
+      ningún lote, así que `cerrar_ausentes` cierra todo lo vigente suyo y
+      cuenta en `retirados` (R-9). Una modalidad que falta, vacía o
+      desconocida no cierra nada, y `Otros` tampoco."""
     filas = docs.anuncios_de(conn, ventana)
     if not filas:
         _por_que_esta_vacia(conn, ventana)
@@ -440,8 +449,29 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     for documento_id, contenido, source_url, fetched_at in filas:
         try:
             salida = anuncios.parsear(contenido, documento_id)
-        except anuncios.NoEsUnaFormalizacion:
+        except anuncios.NoEsUnaFormalizacion as senal:
             sin_adjudicacion += 1
+            if not senal.dice_que_no_adjudica:
+                # Sin etiqueta de modalidad, vacía, `Otros` (el cajón de sastre)
+                # o una que no conocemos: la lectura no se entiende como
+                # formalización, pero no dice que el anuncio no adjudique.
+                # Cerrar por ella sería tomar un documento que no dice nada
+                # por uno que dice "nada".
+                continue
+            # R-9: la lectura de hoy dice que el anuncio no adjudica (una
+            # observación nueva con otros bytes, o un parser que lo lee
+            # mejor), así que no trae ningún lote y lo vigente se cierra, como
+            # un lote que la lectura ya no trae (S9c). Lee antes de escribir:
+            # una licitación sin contratos no manda ninguna escritura.
+            retirados += len(db_contratos.cerrar_ausentes(conn, documento_id, []))
+            # RV-2: una fila pendiente decía "esta formalización no se
+            # entiende", y ya no hay formalización. Sólo lo pendiente al
+            # empezar, como en el camino escrito: una licitación sin fila no
+            # cuesta ni una sentencia.
+            if documento_id in pendientes_al_empezar:
+                resueltas += db_contratos.marcar_cuarentena_resuelta(
+                    conn, ventana=ventana, documento_id=documento_id
+                )
             continue
 
         formalizaciones += 1
