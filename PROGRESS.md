@@ -2346,7 +2346,9 @@ a throwaway demo database: the first showed the grants coverage alone, the secon
 - Suite: `uv run pytest -n 4` (other agents were using the machine): 5858 passed, 1 failed, 127 warnings in 830.12s
   (0:13:50). The failure, `tests/pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco_es_un_error_de_postgres`,
   hit the statement timeout (`tiempo` instead of `postgres`) under that load and passes alone (15 passed in 27.62s,
-  the file's other tests included). `scripts/check.sh` (ruff, mypy and the smoke layer): 2675 passed.
+  the file's other tests included). `scripts/check.sh` (ruff, mypy and the smoke layer): 2675 passed. The clean run
+  came on `claude/revision-arreglos` at `17fa5ec`, with the five fixes joined, on a quiet machine: `uv run pytest -n
+  auto`, 6120 passed.
 
 ---
 
@@ -2396,8 +2398,9 @@ way. Both walks now keep every key received in the pass and raise `PaginacionInc
 - Suite: `uv run pytest -n 4` under the load of five parallel agents: 5863 passed, 1 failed, 127 warnings in 998.78s
   (0:16:38). The failure is the statement-timeout test
   `tests/pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco_es_un_error_de_postgres`, in a package this unit
-  does not touch; alone it passes (15 of 15 in that file). The clean `-n auto` run on a quiet machine is owed before
-  merge: the lead runs it and updates this line.
+  does not touch; alone it passes (15 of 15 in that file). The clean run came on the branch that joins the five fixes,
+  `claude/revision-arreglos` at `17fa5ec`, on a quiet machine: `uv run pytest -n auto`, 6120 passed, 133 warnings in
+  219.97s (0:03:39).
 
 ### Open for the owner
 
