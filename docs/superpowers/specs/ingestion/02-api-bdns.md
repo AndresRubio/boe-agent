@@ -198,7 +198,24 @@ This section holds the cases and the reasons behind the walks in `fuentes/bdns.p
 1. The sum of the `content` arrays received falls short of the `totalElements` that the response itself declares, or exceeds it.
 2. A page arrives empty while records remain to be received. That page cannot be the stop signal, which would declare the day complete with fewer records than the envelope states. It cannot leave the loop requesting empty pages indefinitely either.
 3. `totalElements` changes in the middle of the walk. The sum would then compare the walk of one state against the size of another, and a day can gain or lose records between two requests.
-4. A page starts with the same record as an earlier page. That is the shape a silently dropped `page` parameter would take. The server would return page 0 three times, the sum would come to exactly `totalElements`, and guard 1 would pass while two thirds of the day are missing. A guard that is satisfied while what it protects is broken is this project's characteristic failure mode.
+4. A record arrives twice in the same pass. It takes two shapes, and in both the lengths add up to the total:
+   - A silently dropped `page` parameter. The server would return page 0 three times, the sum would come to exactly `totalElements`, and guard 1 would pass while two thirds of the day are missing.
+   - A day that shifts. A new record with the highest id at the front and a withdrawal further down leave the total intact and move every later page by one position, so a page starts with the last record of the page before it (ING-1, local review of 2026-11-13).
+
+   A guard that is satisfied while what it protects is broken is this project's characteristic failure mode.
+
+### Seeing a record twice
+
+`_sin_repetidos` is guard 4. It adds the keys of each page to the set of keys seen in the pass, and raises `PaginacionIncompleta` before the page reaches `al_recibir` if one was already there.
+
+It looks at every key. Checking the first record of each page alone would miss the overlap that matters, which does not start at the first record. When a day shifts, the next page starts with the last record of the previous one and no first record repeats. The lengths adding up to the total does not reveal it, and the window would count as complete with one record seen twice and another never seen (ING-1, `2026-11-13-revision-local.md`).
+
+It keeps a `set`, and does not compare borders (the first record of each page against the last of the page before), on purpose. Comparing borders is only valid if the source orders strictly by key, an order that no specification guarantees and the request does not ask for. Measured: 2,199,126 integers, the largest day of 2025 ([`hechos-medidos.md`](../hechos-medidos.md)), take about 137 MB in a `set`.
+
+The key of a record depends on the endpoint:
+
+- In `recorrer_dia` it is the record's `id` when that is an integer (`_clave_de_concesion`), because an integer takes little room: the largest day fits in those 137 MB. A record without an integer `id` gets the whole record as its key, a string that can never be confused with an `id`. Such a record is not refused. Refusing it brought the whole day down, and the queue retried the day until `dead_letter`, over one bad record. It reaches L0 with the others, and the projection quarantines it alone (`INVARIANTE_TIPO`, `parseo/concesiones.py`), which is what happened before guard 4 looked at every key.
+- In `recorrer_grandes_beneficiarios` it is the whole record in canonical form (`_clave_entera`), because the endpoint carries no `id`. A record that the shift repeats arrives identical, byte for byte, on both pages, and two records that differ in anything are two records. Nobody knows whether a part of the row already tells them apart: that `(idPersona, ejercicio)` is unique in `grandesbeneficiarios` is only measured within 2025 ([`08-measurements.md`](08-measurements.md)), and a missing `id` tells nothing apart. Taking a part without measuring it would fail every pass over two legitimate rows. Two rows equal byte for byte do fail every pass, as they failed with the pair, and whether the source publishes any is not measured.
 
 ### Walking a day
 
@@ -213,7 +230,9 @@ When the resumption does not fit, `recorrer_dia` abandons it and walks the whole
 Resuming switches off none of the four guards of `PaginacionIncompleta`:
 
 - The final comparison is against `recibidos_antes + recibidos`, so it still measures the whole window, the pages fetched before this pass included.
-- The dictionary of first records starts almost empty, but the control page enters it. A silently dropped `page`, which would return page 0 over and over, does not match the control page. The walk then abandons the resumption and hits guard 4 in the full pass.
+- The set of keys seen starts empty, but a silently dropped `page`, which would return page 0 over and over, does not match the control page. The walk then abandons the resumption and hits guard 4 in the full pass.
+
+Resuming does not see everything. The pages before the control page come from another pass, and the control page does not answer for them. If records enter and leave in equal number inside those pages between the two passes (a new record at the front and a withdrawal on page 1), the control page stays identical and the total intact, the sum adds up, and L0 keeps the withdrawn record and lacks the new one. No guard sees it. Only `ingesta_de_un_dia` resumes: the sweep, the queue and the scheduled run do not. It is ING-4 in [`pendientes.md`](../pendientes.md).
 
 `recorrer_dia` is not a generator, on purpose. The checks that make "the pagination is complete" falsifiable can only run at the end, and in a generator they run only if the consumer exhausts it. A `break`, a lone `next()` or an `islice` would skip them without a sound, and leave a half-walked day that looks complete. With a callback the loop belongs to `recorrer_dia`, and nobody can dodge the checks. `taxonomias.cargar_todas(al_completar=)` follows the same pattern: it reports as it goes, because what is already written is real state even when the walk ends up raising.
 
@@ -238,7 +257,7 @@ None of the five values has a default, so a resumption without a hash or without
 
 The endpoint has no day parameter, since it is an annual aggregate by design, so the rule that fetching data is day-scoped ([04, Query scoping](04-sync.md#query-scoping)) does not apply to it. This API's governing failure mode does apply: an ignored filter returns the full table without warning.
 
-Its four checks are those of `recorrer_dia`, for the same reasons and with the same exceptions. Only the page fingerprint changes. Here it is the `(idPersona, ejercicio)` of the first record, because the endpoint carries no `id` and that pair is its natural key.
+Its four checks are those of `recorrer_dia`, for the same reasons and with the same exceptions. Only the key of a record changes: here it is the whole row (`_clave_entera`), because the endpoint carries no `id`. As in `recorrer_dia`, guard 4 looks at every key received in the pass. The reason for the whole row is in [Seeing a record twice](#seeing-a-record-twice).
 
 A `totalElements` of 0 is refused, although a nonexistent `nifCif` produces it legitimately. `contar_grandes_beneficiarios` exists for that question, and there 0 is the answer. In the walk, the 0 arrives at the end of a pass that will be written or reconciled, and a summary of zeros that looks healthy is exactly what `VentanaVacia` prevents.
 

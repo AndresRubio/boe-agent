@@ -88,6 +88,27 @@ def test_los_dos_libros_llevan_el_aviso(demo):
     assert grupos == ["compañeras [concesiones]:", "compañeras [contratos]:"]
 
 
+#: DEM-2: una columna `libro` que dice un solo libro no recorta lo que el texto nombra.
+COLUMNA_LIBRO_INVENTADA = (
+    "SELECT 'concesiones' AS libro, (SELECT sum(ayuda_equivalente) FROM concesion)"
+    " + (SELECT sum(importe_propio) FROM v_adjudicacion) AS total")
+VISTA_CON_TOTAL_AJENO = (
+    "SELECT p.*, g.ayuda FROM v_metrica_procedimiento p CROSS JOIN"
+    " (SELECT sum(ayuda_equivalente) AS ayuda FROM concesion WHERE valid_to IS NULL) g")
+
+
+@pytest.mark.parametrize("sql", (COLUMNA_LIBRO_INVENTADA, VISTA_CON_TOTAL_AJENO),
+                         ids=("libro inventado", "cross join"))
+def test_una_columna_libro_no_esconde_el_aviso_de_los_dos_libros(demo, sql):
+    with capturado() as eventos:
+        html = _cliente(demo, sql).get("/preguntar", params={"q": "¿y?"}).text
+    assert AVISO_DOS_LIBROS in html
+    grupos = [linea for linea in lineas_de(html) if not linea.startswith("   ")]
+    assert grupos == ["compañeras [concesiones]:", "compañeras [contratos]:"]
+    [registro] = eventos.de("chat.pregunta")
+    assert registro["libros"] == ["concesiones", "contratos"]
+
+
 def test_mas_de_doscientas(demo):
     html = _cliente(demo, "SELECT g FROM generate_series(1, 300) AS g").get(
         "/preguntar", params={"q": "¿muchas?"}).text

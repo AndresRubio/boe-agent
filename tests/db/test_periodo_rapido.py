@@ -144,10 +144,15 @@ def test_el_texto_del_esquema_del_chat_no_cambia(conexion_bd, dsn_contenedor, tm
     assert instrucciones.huella(despues, instrucciones.cargar_ejemplos()) == instrucciones.HUELLA
 
 
-def _nodos(plan: dict):
+def _nodos_de_la_lectura(plan: dict):
+    """Los nodos de `plan` fuera de sus `InitPlan` y `SubPlan`. Desde `0046`
+    (ALM-3) las métricas de concesiones llevan un `InitPlan` que lee por su
+    índice parcial las pocas vigentes sin NIF (`v_concesion_clave`): esa
+    lectura es pequeña a propósito y no es la de la vista."""
     yield plan
     for hijo in plan.get("Plans", []):
-        yield from _nodos(hijo)
+        if hijo.get("Parent Relationship") not in ("InitPlan", "SubPlan"):
+            yield from _nodos_de_la_lectura(hijo)
 
 
 class TestElPlanDeLaConcentracionPorConvocante:
@@ -195,7 +200,8 @@ class TestElPlanDeLaConcentracionPorConvocante:
         finally:
             conn.rollback()
         assert fila is not None
-        lecturas = [n for n in _nodos(fila[0][0]["Plan"]) if n.get("Relation Name") == "concesion"]
+        lecturas = [n for n in _nodos_de_la_lectura(fila[0][0]["Plan"])
+                    if n.get("Relation Name") == "concesion"]
         assert lecturas, "el plan no lee `concesion`"
         bajas = [
             f"{n['Node Type']}: {n['Plan Rows']} de {self.FILAS}"

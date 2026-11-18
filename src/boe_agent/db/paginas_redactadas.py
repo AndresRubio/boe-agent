@@ -959,8 +959,9 @@ def observaciones_de(
     puede decir, para ese día, qué copia es más nueva. Lee una sola ventana:
     quien compare dos días llama una vez por cada uno. Si un `id` está en dos
     páginas del recorte gana la posterior, que se recorre después. Un registro sin
-    `id` lanza `KeyError`: no puede darse en las concesiones, que siempre lo
-    traen, y callarlo escondería un L0 que no es el que se cree.
+    `id` entero no aparece: `recorrer_dia` lo deja llegar a L0 para que la
+    proyección lo ponga en cuarentena él solo (`_clave_de_concesion`), y no es
+    ninguno de los buscados, que son `id` de concesiones de L1.
 
     Transacción: del llamante.
 
@@ -988,6 +989,7 @@ def observaciones_de(
     for fila in recorte.filas:
         assert isinstance(fila, _FilaVigenteConContenido)  # lo pedido con `con_contenido=True`
         for registro in json.loads(fila.contenido):
-            if registro["id"] in buscados:
-                vistas[registro["id"]] = fila.fetched_at
+            id_ = registro.get("id")
+            if id_ in buscados:
+                vistas[id_] = fila.fetched_at
     return vistas

@@ -76,7 +76,9 @@ updates this section together with its `PROGRESS.md` section.
   person's acceptances) on 5433 on 2026-11-14 at the owner's word, with `migraciones.aplicar` from `main` at
   `7474829` after a full backup (O-18), and the three are pinned in `tests/db/test_migraciones_congeladas.py`. The
   full projection that anchors every window (`carga-de-meses.md`) has not run yet. The demo copy on 5434 does not have them yet: it picks them up from the
-  pipeline's next dump. The next migration is `0045`. Since §79 `db/conexion.conectar` starts every
+  pipeline's next dump. `0045` (a BDNS day counts as swept only when its L0 cut adds up, ALM-1) and `0046`
+  (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
+  are written and applied nowhere (§108); applying them on 5433 is O-20. The next migration is `0047`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
@@ -214,6 +216,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | S9f | `dinero retirado` breaks a tie by `version_id`; deferred minors | migration `0031` (§43) |
 | demo | the local web demo: search, dossier, metrics, coverage, delays, and a text-to-SQL chat over a copy on 5434 | `web/`, `pregunta/`, `comandos/web.py`, `evaluar_preguntas.py`, `modelfile.py` (entry points 20–22), `despliegue/` (§44, §45) |
 | G1 | the chat's first guardrails: cost gate, rate limits, role limits, masked echo | `pregunta/`, `web/cupo.py`, `despliegue/roles_demo.sql` (§46) |
+| DEM-1 | `/buscar` and `/ficha?q=` refuse, before connecting, input that could match a natural person's NIF the page shows masked, so a guessed NIF is never confirmed (the owner's stop-gap of 2026-11-17) | `web/enlaces.es_busqueda_de_persona`, `web/app.py` (§112) |
 | review | the 2026-10-15 review fixes: the queue re-arms done days (`cola rebarrer`); the BDNS quarantine counts each record once; two rows say whether L1 holds what L0 holds; the person guard no longer stores the person | migration `0032` (written, not applied), `db/cola.py`, `comandos/proyeccion.py`, `db/concesiones_versionadas.py`, `db/paginas_redactadas.py` (§52) |
 | A8 | the metrics take a month period (`metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); every report states its period from data; `metricas` reads in one transaction | migration `0033`, `comandos/metricas.py`, `comandos/cobertura.py`, `web/` (§55) |
 | A9, B11, B13 | the "compromisos, no pagos" label on every money report and page; `proyeccion_boe` no longer counts a day the BOE left empty (`sin_edicion`, `sin_5a`) as a failure; `metricas` lists the largest amounts first | `dominio/compromisos.py`, `comandos/proyeccion_boe.py`, `comandos/metricas.py`, `web/plantillas/base.html` (§57) |

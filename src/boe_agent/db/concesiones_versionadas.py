@@ -222,6 +222,11 @@ INDICES_QUE_NO_RESTRINGEN = frozenset(
         # `0040`: el orden del `DISTINCT ON` de lo retirado en `v_cobertura`,
         # con las columnas que lee.
         "concesion_por_codigo_idx",
+        # `0046`: las vigentes sin NIF y las vigentes con NIF, por
+        # `id_persona`, para la tabla de búsqueda de `v_concesion_clave`.
+        # Parciales.
+        "concesion_id_persona_sin_nif_actual_idx",
+        "concesion_id_persona_con_nif_actual_idx",
     }
 )
 
@@ -723,9 +728,15 @@ def _ids_del_lote(concesiones: list[Concesion], ventana: str) -> set[int]:
     depura: el mensaje mandaría a mirar el parser y el esquema cuando la
     ventana trajo el mismo registro dos veces.
 
-    Que el caso sea alcanzable es una inferencia sin medir: nada en L0 lo
-    impediría, porque un registro repetido en dos páginas cuadra contra
-    `total_elements` igual que dos distintos."""
+    El caso tiene un mecanismo: un día que se desplaza a mitad de pasada (un
+    alta con el id más alto delante y una baja más abajo, con el total
+    intacto) repite en la página siguiente el último registro de la anterior,
+    y eso cuadra contra `total_elements` igual que dos registros distintos.
+    `bdns.recorrer_dia` lo rechaza con `PaginacionIncompleta` antes de que la
+    página llegue a L0, así que esta guarda no debería saltar con L0 escrita
+    por el código actual. Sigue ahí por lo que L0 ya tuviera de antes (ninguna
+    ventana almacenada en el 5433 lo tenía, medido el 2026-11-17) y porque el
+    esquema no impide que lo tenga."""
     repetidos: list[int] = []
     del_lote: set[int] = set()
     for concesion in concesiones:

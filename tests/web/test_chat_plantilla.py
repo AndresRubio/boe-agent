@@ -239,7 +239,7 @@ P10_UNION = ("SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion 
 
 @pytest.mark.parametrize("libros", (
     frozenset({"concesiones", "contratos"}),
-    # Una columna `libro` que dice un solo libro manda en `libros_leidos`; el texto, no.
+    # La tarjeta lleva el aviso de la columna aunque `libros` traiga uno solo: no lo lee de ahí.
     frozenset({"concesiones"}),
 ))
 def test_los_dos_libros_en_una_columna_llevan_su_propio_aviso(libros):

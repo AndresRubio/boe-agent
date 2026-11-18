@@ -36,7 +36,7 @@ from boe_agent.pregunta import esquema, instrucciones
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 from tests.db.test_metricas import _g
 from tests.db.test_periodo import sembrar_dos_meses
-from tests.db.test_periodo_rapido import PERIODOS, _nodos
+from tests.db.test_periodo_rapido import PERIODOS, _nodos_de_la_lectura
 from tests.db.test_vistas import _sembrar_concesiones
 
 pytestmark = pytest.mark.db
@@ -186,7 +186,8 @@ class TestElPlanDeLaConcentracionPorConvocante:
         finally:
             conn.rollback()
         assert fila is not None
-        lecturas = [n for n in _nodos(fila[0][0]["Plan"]) if n.get("Relation Name") == "concesion"]
+        lecturas = [n for n in _nodos_de_la_lectura(fila[0][0]["Plan"])
+                    if n.get("Relation Name") == "concesion"]
         assert lecturas, "el plan no lee `concesion`"
         bajas = [
             f"{n['Node Type']}: {n['Plan Rows']} de {self.FILAS}"
