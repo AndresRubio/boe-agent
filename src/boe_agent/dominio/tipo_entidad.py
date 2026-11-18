@@ -1,8 +1,7 @@
 """El mapeo `prefijo de NIF -> tipo_entidad`, más la lista curada de `Q`.
 
-Capa `dominio/`: sólo librería estándar (`csv`, `importlib.resources`) y
-`boe_agent.dominio.nif` (dominio -> dominio). No abre conexiones, no sale a
-la red y no sabe qué es un `entidad`.
+Sólo librería estándar y `boe_agent.dominio.nif` (dominio -> dominio): no abre
+conexiones, no sale a la red y no sabe qué es un `entidad`.
 
 Invariantes:
 - `Q` nunca tiene fila de prefijo: un `Q` no curado es `SIN_CLASIFICAR`, y
@@ -48,15 +47,13 @@ def cargar_prefijos(*, ruta: Path | None = None) -> dict[str, str]:
     Lanza `ValueError` si un `tipo` no está en `TIPOS`, si un prefijo no es
     una de `LETRAS_DE_PERSONA_JURIDICA`, si una fila trae `Q` (prohibido: el
     default de un `Q` no curado es `SIN_CLASIFICAR`), si un prefijo aparece
-    dos veces o si una fila trae un prefijo vacío. No sale a la red.
+    dos veces o si una fila trae un prefijo vacío. Un mapa que acepta una fila
+    `Q`, o un `tipo` inventado, es un fichero que nadie audita de verdad: el
+    error temprano es lo que hace fiable el CSV como dato.
 
-    Cacheada con `functools.cache`, clave `ruta` incluida: el CSV publicado
-    no cambia entre llamadas dentro de un proceso, y la caché es por `ruta`
-    para que un fichero temporal de test y el CSV publicado no se pisen.
-
-    Por qué: un mapa que acepta una fila `Q`, o un `tipo` inventado, es un
-    fichero que nadie audita de verdad -- el error temprano es lo que hace
-    el CSV fiable como dato."""
+    Cacheada con `functools.cache` por `ruta`: el CSV publicado no cambia
+    dentro de un proceso, y la clave evita que un fichero temporal de test y
+    el CSV publicado se pisen."""
     texto = _leer_csv_empaquetado(_NOMBRE_CSV_PREFIJOS, ruta)
     mapa: dict[str, str] = {}
     lector = csv.DictReader(texto.splitlines())
@@ -103,14 +100,14 @@ def cargar_excepciones(*, ruta: Path | None = None) -> dict[str, str]:
     Lanza `ValueError` si un `tipo` no está en `TIPOS`, si un `nif` no
     empieza por `Q`, si el `tipo` es `SIN_CLASIFICAR` (una fila curada que
     diga "no sé" es una fila que nadie curó), si un `nif` aparece dos veces
-    o si una fila trae un `nif` vacío. No sale a la red.
+    o si una fila trae un `nif` vacío.
 
-    Cacheada con `functools.cache` por `ruta`, igual que `cargar_prefijos`.
+    La lista curada es la única fuente para el resto de `Q`: valen aquí las
+    mismas garantías (error temprano, nunca un valor inventado), y
+    `SIN_CLASIFICAR` prohibido evita una fila que finge estar curada sin
+    decir nada.
 
-    Por qué: la lista curada es la única fuente para el resto de `Q`, así
-    que sus mismas garantías -- error temprano, nunca un valor inventado --
-    tienen que valer aquí también, y `SIN_CLASIFICAR` prohibido evita una
-    fila que finge estar curada sin decir nada."""
+    Cacheada con `functools.cache` por `ruta`, igual que `cargar_prefijos`."""
     texto = _leer_csv_empaquetado(_NOMBRE_CSV_EXCEPCIONES, ruta)
     mapa: dict[str, str] = {}
     lector = csv.DictReader(texto.splitlines())
@@ -155,10 +152,8 @@ def organismos_fuera(*, ruta: Path | None = None) -> frozenset[str]:
     propósito, leídos del CSV publicado (o de `ruta`, para los tests).
 
     Son los `Q` cuyo nombre no dice qué clase de entidad son: la tubería
-    programada los deja fuera de su informe. No sale a la red.
-
-    Por qué: sólo un test leía este fichero; quien deba apartar estos
-    organismos necesita un lector, no otra copia del parseo."""
+    programada los deja fuera de su informe. Quien deba apartarlos usa este
+    lector y no otra copia del parseo."""
     texto = _leer_csv_empaquetado(_NOMBRE_CSV_FUERA, ruta)
     return frozenset(fila["nif"].strip() for fila in csv.DictReader(texto.splitlines()))
 
@@ -167,12 +162,10 @@ def tipo_de(nif: str | None) -> str:
     """El `tipo_entidad` de `nif`: la excepción curada si existe, si no el
     prefijo, si no `SIN_CLASIFICAR`.
 
-    Total: `None` da el centinela. Nunca `KeyError`. No sale a la red.
-
-    Por qué: `03-entidades.md` exige la misma regla que su mapeo hermano
-    (`dominio_politica`) -- que el código nunca reviente sobre un NIF no
-    catalogado -- y aplica aquí igual: un `KeyError` sobre los 414 colegios
-    sin curar tumbaría la proyección el primer día."""
+    Total: `None` da el centinela. Nunca `KeyError`. `03-entidades.md` exige,
+    como en `dominio_politica`, que el código nunca reviente sobre un NIF no
+    catalogado: un `KeyError` sobre los 414 colegios sin curar tumbaría la
+    proyección el primer día."""
     if nif is None:
         return SIN_CLASIFICAR
     excepciones = cargar_excepciones()

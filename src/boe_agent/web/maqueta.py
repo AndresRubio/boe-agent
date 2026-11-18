@@ -6,15 +6,14 @@ tiene cada línea; aquí se decide sólo dónde va cada bloque: en qué tarjeta,
 y qué medidas seguidas se dibujan juntas (sus barras alineadas en columna).
 
 Invariante, que comprueban `tests/web/test_maqueta.py` y la prueba de las
-páginas: **cada bloque sale exactamente una vez y en su orden**. Recorrer las
+páginas: cada bloque sale exactamente una vez y en su orden. Recorrer las
 tarjetas, sus tramos y los hijos de cada tramo devuelve la lista de bloques
 de entrada, tal cual (`bloques_de`). Nada se reordena: un bloque que no
 encaja en la tarjeta abierta abre otra, nunca salta a una anterior.
 
-Por qué aparte de `app.py`: la regla §4.1 de la demo se vigila sobre el
-HTML; si una agrupación perdiera un bloque, la prueba de las páginas lo
-vería, pero sólo con los datos de la semilla. Pura, se prueba con líneas al
-azar sin base.
+Está aparte de `app.py` porque la regla §4.1 de la demo se vigila sobre el
+HTML, y la prueba de las páginas sólo ve los datos de la semilla; al ser
+pura, aquí se prueba con líneas al azar sin base.
 """
 
 from collections.abc import Iterable, Sequence
@@ -124,8 +123,8 @@ def por_libro(bloques: Iterable[Bloque]) -> list[Tarjeta]:
 
 
 def bloques_de(tarjetas: Iterable[Tarjeta]) -> list[Bloque]:
-    """Los bloques de `tarjetas` en el orden en que se dibujan: la invariante
-    es que sea la lista de entrada."""
+    """Los bloques de `tarjetas` en el orden en que se dibujan: ha de ser la
+    lista de entrada."""
     salida: list[Bloque] = []
 
     def recorrer(lista: Iterable[Tramo]) -> None:

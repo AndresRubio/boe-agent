@@ -1,19 +1,18 @@
-"""La demo: las páginas de sólo lectura y, desde la tarea 11, el chat
+"""La demo: las páginas de sólo lectura y el chat
 (diseño 2026-10-01-demo-web §4, §5).
 
 Capa `web/`, a la altura de `comandos/`: importa `db/`, `dominio/`,
 `pregunta/` y los lectores y constructores de líneas de `comandos/`; nada
 la importa. Cada página abre su conexión como `boe_demo_paginas` y la
 cierra al acabar: ninguna conexión se comparte entre peticiones (§3, 4).
-Los endpoints son `def` y no `async def` (AGENTS.md: sin async); FastAPI
-los corre en su pool de hilos.
+Los endpoints son `def` (AGENTS.md: sin async); FastAPI los corre en su
+pool de hilos.
 
 Invariantes:
 - Una página pinta las líneas que imprime su comando, ni una más ni una menos
-  (§4.1), con el NIF de cada persona física enmascarado (OD-1, el dueño,
-  2026-10-17): la regla del chat, `enlaces.enmascarar_personas`, en toda la
-  pantalla. El comando lo sigue imprimiendo entero.
-- Una persona física no tiene enlace ni ficha (DW-11).
+  (§4.1), con el NIF de cada persona física enmascarado por la regla del
+  chat, `enlaces.enmascarar_personas`. El comando lo sigue imprimiendo entero.
+- Una persona física no tiene enlace ni ficha.
 """
 
 import json
@@ -48,21 +47,19 @@ from boe_agent.web.forma import formar
 
 PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
 
-#: `web.peticion`, `web.error`, `chat.pregunta` y `chat.rechazo` (diseño
+#: Emite `web.peticion`, `web.error`, `chat.pregunta` y `chat.rechazo` (diseño
 #: 2026-10-20-registro). Ninguno lleva la consulta de la URL, la dirección del
 #: visitante ni una fila: el chat tapa lo suyo antes de emitirlo.
 log = logging.getLogger(__name__)
 
 
 class Cronometro:
-    """Middleware ASGI: `web.peticion` por cada petición HTTP, con el método,
-    la ruta **de la plantilla** (`/ficha/{nif}`, no la ruta pedida: un NIF de
-    persona tecleado en la URL no llega al registro), el estado y los
-    milisegundos.
+    """Middleware ASGI: emite `web.peticion` por cada petición HTTP, con el
+    método, la ruta de la plantilla (`/ficha/{nif}`: un NIF de persona tecleado
+    en la URL no llega al registro), el estado y los milisegundos.
 
-    Por qué un `async def` en un proyecto sin async (AGENTS.md): el estado de la
-    respuesta sólo se ve desde un middleware, y Starlette sólo los llama así. No
-    hace más que mirar pasar el mensaje de inicio de la respuesta."""
+    Es `async def` en un proyecto sin async (AGENTS.md) porque el estado de la
+    respuesta sólo se ve desde un middleware, y Starlette sólo los llama así."""
 
     def __init__(self, app) -> None:
         self.app = app
@@ -92,11 +89,10 @@ class Cronometro:
                         "ms": round((time.monotonic() - inicio) * 1000)}})
 
 
-# Los filtros reciben el conjunto de órganos como argumento posicional de Jinja
-# (`{{ linea | enlazar(sin_enlace) }}`); las funciones lo piden por nombre. Sin
-# valor por defecto y exigiendo un `frozenset`: una plantilla que olvide pasarlo
-# (o pase una variable que no está en el contexto, un `Undefined` que itera como
-# vacío) enlazaría todos los órganos en silencio; así falla en las pruebas.
+# El conjunto de órganos no tiene valor por defecto y ha de ser un `frozenset`:
+# una plantilla que lo olvide (o pase una variable ausente del contexto, un
+# `Undefined` que itera como vacío) enlazaría todos los órganos en silencio;
+# así falla en las pruebas.
 def _conjunto(sin_enlace) -> frozenset[str]:
     if not isinstance(sin_enlace, frozenset):
         raise TypeError(f"sin_enlace ha de ser un frozenset, no {type(sin_enlace).__name__}")
@@ -104,9 +100,9 @@ def _conjunto(sin_enlace) -> frozenset[str]:
 
 
 def _filtro_enlazar(texto, sin_enlace):
-    """Lo que pinta una parte de una línea: como el chat, primero se tapan las
-    personas físicas y después se enlazan los NIF (OD-1). Es la segunda capa:
-    las líneas ya llegan tapadas enteras (`_tapadas`)."""
+    """Lo que pinta una parte de una línea: primero se tapan las personas
+    físicas y después se enlazan los NIF. Las líneas ya llegan tapadas enteras
+    (`_tapadas`): ésta es la segunda capa."""
     return enlaces.para_el_chat(texto, sin_enlace=_conjunto(sin_enlace))
 
 
@@ -114,8 +110,8 @@ def _filtro_chat(texto, sin_enlace):
     return enlaces.para_el_chat(texto, sin_enlace=_conjunto(sin_enlace))
 
 
-#: Lo más que una celda del chat enseña en pantalla. Por qué (enmienda A14): una
-#: fila puede traer un valor de 1 MB y caben 201 filas bajo los límites del rol.
+#: Lo más que una celda del chat enseña en pantalla: una fila puede traer un
+#: valor de 1 MB y caben 201 filas bajo los límites del rol.
 MAXIMO_DE_CELDA = 500
 
 
@@ -123,9 +119,9 @@ def _filtro_chat_texto(texto) -> str:
     """Lo que el modelo o Postgres escribieron (el SQL, un error, la salida
     cruda, un aviso), con las personas físicas enmascaradas y nada enlazado.
 
-    Por qué (A5): el SQL y los mensajes de Postgres repiten datos
-    (`invalid input syntax for type integer: "12345678Z"`), y un NIF en una
-    ficha enlazada no tiene sentido dentro de un `<pre>`. Jinja lo escapa."""
+    El SQL y los mensajes de Postgres repiten datos (`invalid input syntax for
+    type integer: "12345678Z"`), y un NIF en una ficha enlazada no tiene
+    sentido dentro de un `<pre>`. Jinja lo escapa."""
     return enlaces.enmascarar_personas(texto)
 
 
@@ -133,13 +129,13 @@ def _filtro_celda(valor, sin_enlace):
     """Una celda del chat: `para_el_chat`, cortada a `MAXIMO_DE_CELDA`
     caracteres con `…`.
 
-    Por qué se corta después de enmascarar y se vuelve a enmascarar: cortar
-    antes podría partir un DNI y dejar ocho de sus nueve caracteres a la vista;
-    cortar después sólo parte una máscara (`****5`, nada que ocultar). Y un
-    corte puede dejar al final una palabra de nueve caracteres que antes era
-    la cabeza de una más larga (`12345678Z999` → `12345678Z`), por eso la
-    segunda pasada. Una celda cortada no se enlaza: lo que queda es el
-    principio de un texto largo, no un NIF."""
+    Se corta después de enmascarar y se vuelve a enmascarar: cortar antes
+    podría partir un DNI y dejar ocho de sus nueve caracteres a la vista,
+    mientras que cortar después sólo parte una máscara (`****5`, nada que
+    ocultar). Y un corte puede dejar al final una palabra de nueve caracteres
+    que antes era la cabeza de una más larga (`12345678Z999` → `12345678Z`).
+    Una celda cortada no se enlaza: lo que queda es el principio de un texto
+    largo, no un NIF."""
     conjunto = _conjunto(sin_enlace)
     texto = enlaces.enmascarar_personas(valor)
     if len(texto) <= MAXIMO_DE_CELDA:
@@ -154,7 +150,7 @@ PLANTILLAS.env.filters["celda"] = _filtro_celda
 
 #: Una celda que es una cifra tal cual la imprime el comando (`2010449.44`,
 #: `-3`, `100.000%`) o una razón con su cuenta (`top1 = 28223.34/28223.34 =
-#: 100.000%`): se alinea a la derecha. Sólo decide el dibujo.
+#: 100.000%`) se alinea a la derecha.
 _CIFRA = re.compile(r"^-?[0-9][0-9.,]*%?$")
 _RAZON = re.compile(r"^[a-z0-9_]+ = -?[0-9][0-9.,]*/-?[0-9][0-9.,]* = [0-9][0-9.]*%$")
 
@@ -166,8 +162,7 @@ def _es_cifra(texto) -> bool:
 
 def _cifras_por_columna(celdas) -> frozenset[int]:
     """Los índices de columna en los que todas las celdas de `celdas`, pares
-    `(índice, texto)`, son cifras. La regla de una sola celda es `_es_cifra`;
-    ésta la extiende a la columna, para alinear su cabecera."""
+    `(índice, texto)`, son cifras: así se alinea también la cabecera."""
     columnas: dict[int, bool] = {}
     for i, texto in celdas:
         columnas[i] = columnas.get(i, True) and _es_cifra(texto)
@@ -175,10 +170,9 @@ def _cifras_por_columna(celdas) -> frozenset[int]:
 
 
 def _columnas_de_cifras(bloque) -> frozenset[int]:
-    """Los índices de las columnas de una `tabla` en las que todas las celdas
-    son cifras: la columna entera, con su cabecera, se alinea a la derecha. El
-    índice cuenta los separadores, como la plantilla. Un `-` es el hueco que
-    imprime el comando (el NULL del chat): no decide la columna."""
+    """Los índices de las columnas de una `tabla` cuyas celdas son todas
+    cifras. El índice cuenta los separadores, como la plantilla. Un `-` es el
+    hueco que imprime el comando (el NULL del chat): no decide la columna."""
     def celdas():
         for fila in bloque.extra.get("filas", ()):
             i = 0
@@ -192,22 +186,20 @@ def _columnas_de_cifras(bloque) -> frozenset[int]:
 
 def _columnas_de_cifras_del_chat(filas) -> frozenset[int]:
     """Lo mismo para las filas que devuelve una consulta del chat. Un NULL no
-    decide: se pinta vacío, y una columna de sumas con huecos sigue siendo de
-    cifras."""
+    decide: una columna de sumas con huecos sigue siendo de cifras."""
     return _cifras_por_columna(
         (i, valor) for fila in filas for i, valor in enumerate(fila) if valor is not None)
 
 
 PLANTILLAS.env.globals["columnas_de_cifras"] = _columnas_de_cifras
 PLANTILLAS.env.globals["columnas_de_cifras_del_chat"] = _columnas_de_cifras_del_chat
-# A9: `base.html` la pone en toda página, así que una página con cifras no
-# puede omitirla; los constructores de líneas de los comandos no la llevan, y
-# no sale dos veces.
+# `base.html` la pone en toda página, así que una página con cifras no puede
+# omitirla. Los constructores de líneas de los comandos no la llevan: no sale
+# dos veces.
 PLANTILLAS.env.globals["etiqueta_compromisos"] = ETIQUETA_COMPROMISOS
 
 #: Cómo se reparten los bloques de cada página en tarjetas (diseño de la
-#: interfaz §3): por libro las de `v_cobertura`, por sección `##` las de
-#: métricas y la ficha, por grupo las de `buscar`.
+#: interfaz §3).
 _TARJETAS = {
     "inicio": maqueta.por_libro,
     "cobertura": maqueta.por_libro,
@@ -218,9 +210,9 @@ _TARJETAS = {
 
 
 def _tapadas(lineas) -> list[str]:
-    """`lineas` con cada persona física enmascarada, línea a línea (OD-1).
+    """`lineas` con cada persona física enmascarada, línea a línea.
 
-    Por qué la línea entera y antes de `formar`: `forma` parte una línea en
+    Tapa la línea entera, y antes de `formar`: `forma` parte una línea en
     piezas por espacios y signos (`## 12345678 Z` da `12345678` y ` Z`), y
     ninguna pieza, sola, es un NIF; tapada entera, la forma con espacio o con
     guiones no se escapa. La máscara no cambia la forma de una línea: sólo
@@ -232,18 +224,17 @@ def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formul
                        valor="", estado=200, linea_de_frescura=None) -> dict:
     """Lo que `lineas.html` pinta: las líneas del comando, con las personas
     físicas tapadas (`_tapadas`), en bloques (`forma`) y en tarjetas
-    (`maqueta`), la clave de la página (su descripción fija) y la entrada
-    activa de la navegación. `valor`, lo tecleado que vuelve a la caja, sale
-    tapado también: un DNI buscado no se repite en pantalla, como en el chat.
+    (`maqueta`), la clave de la página y la entrada activa de la navegación.
+    `valor`, lo tecleado que vuelve a la caja, sale tapado también: un DNI
+    buscado no se repite en pantalla.
 
-    Por qué una función y no dentro de `pagina`: las pruebas pintan la
-    plantilla con líneas sin base y sin petición, y han de ver el mismo
-    contexto que la app. `sin_enlace` no tiene valor por defecto, por lo
-    mismo que los filtros: olvidarlo enlazaría los órganos en silencio.
+    Es función aparte porque las pruebas pintan la plantilla sin base ni
+    petición y han de ver el mismo contexto que la app. `sin_enlace` no tiene
+    valor por defecto: olvidarlo enlazaría los órganos en silencio.
 
-    `linea_de_frescura` es la de `web.frescura.linea` de `/` y `/cobertura` (T2c, diseño
-    §12.4), o `None` en las demás: mobiliario de la página, no una de las líneas del
-    comando (§4.1), así que no entra en `lineas` ni se tapa ni se reparte en tarjetas."""
+    `linea_de_frescura` es la de `web.frescura.linea` de `/` y `/cobertura`
+    (diseño 2026-11-12-unidad-t2-tuberia-mac §12.4), o `None` en las demás. No es una línea del comando (§4.1):
+    no entra en `lineas`, ni se tapa ni se reparte en tarjetas."""
     lineas = _tapadas(lineas)
     valor = enlaces.enmascarar_personas(valor)
     bloques = formar(lineas)
@@ -254,9 +245,9 @@ def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formul
             "estado": estado, "sin_enlace": sin_enlace, "frescura": linea_de_frescura}
 
 
-#: Lo más largo que puede ser una pregunta. Por qué: el prompt fijo deja `MARGEN`
-#: fichas de holgura en `NUM_CTX`; una pregunta de miles de caracteres lo
-#: desbordaría y Ollama truncaría por el principio, que es el esquema.
+#: Lo más largo que puede ser una pregunta: el prompt fijo deja `MARGEN` fichas
+#: de holgura en `NUM_CTX`, y una pregunta de miles de caracteres lo desbordaría
+#: y Ollama truncaría por el principio, que es el esquema.
 LARGO_MAXIMO_PREGUNTA = 500
 MENSAJE_PREGUNTA_LARGA = (
     f"la pregunta es demasiado larga: como mucho {LARGO_MAXIMO_PREGUNTA} caracteres")
@@ -264,11 +255,11 @@ MENSAJE_PREGUNTA_LARGA = (
 AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros nunca se suman"
 #: El aviso de una respuesta con filas cuyo SQL apila los dos libros con `UNION`
 #: (`revision.junta_libros`): la revisión la devolvió al modelo y el segundo intento
-#: corrió tal cual (C12, diseño §3, 5). Va en lugar de `AVISO_DOS_LIBROS`.
+#: corrió tal cual (diseño 2026-10-18-unidad-c12-revision-del-sql §3, punto 5). Va en lugar de `AVISO_DOS_LIBROS`.
 AVISO_LIBROS_EN_UNA_COLUMNA = (
     "esta consulta apila con UNION filas de concesiones y de contratos en una misma columna:"
     " son cifras de dos libros, que nunca se suman, aunque compartan cabecera")
-#: Una respuesta `vacia` (diseño 2026-10-25, D1): la consulta corrió y no encontró nada. La
+#: Una respuesta `vacia` (diseño 2026-10-25): la consulta corrió y no encontró nada. La
 #: causa más vista en las corridas es un filtro que no casa con los datos tal como están
 #: escritos; la página lo dice para que un cero no se lea como un cero medido.
 AVISO_SIN_FILAS = (
@@ -279,9 +270,9 @@ AVISO_SOLO_CEROS = (
     "la consulta no encontró nada: una fila de ceros y vacíos, que es lo que count y sum dan"
     " cuando el filtro no casa con ninguna fila. Compruébalo en las páginas antes de leerlo"
     " como un cero")
-#: Delante de cada `advertencias` de la respuesta (D2): lo que la revisión del SQL dice de
+#: Delante de cada `advertencias` de la respuesta: lo que la revisión del SQL dice de
 #: la consulta que corrió en el segundo intento. No dice que el primero lo tuviera: el
-#: segundo intento puede traer un problema nuevo (revisión adversaria del 2026-10-25).
+#: segundo intento puede traer un problema nuevo.
 ROTULO_ADVERTENCIA = "la revisión del SQL avisa de esto, y la consulta corrió igual"
 
 #: Las preguntas de ejemplo del chat (diseño de la interfaz §3): p16, p14 y
@@ -309,10 +300,10 @@ TITULO_DEL_RESULTADO = {
 #: (una llamada de aviso con la pregunta en la caja): la pregunta larga y las del cupo.
 SIN_TARJETA = ("pregunta_larga", "cupo", "ocupado")
 
-#: DW-11 (el dueño, 2026-10-02): una demo en pantalla no hace fichas de personas.
+#: Una demo en pantalla no hace fichas de personas.
 MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
-#: DEM-1 (el dueño, 2026-11-17): lo que `/buscar` contesta a una entrada que
-#: `enlaces.es_busqueda_de_persona` da por un NIF de persona física, sin leer la base.
+#: Lo que `/buscar` contesta a una entrada que `enlaces.es_busqueda_de_persona`
+#: da por un NIF de persona física, sin leer la base.
 MENSAJE_BUSQUEDA_DE_PERSONA = (
     "la demo no busca NIF de personas físicas, ni nada con siete cifras seguidas,"
     " que pueden ser parte de uno")
@@ -322,9 +313,9 @@ def _es_de_persona(clave: str) -> bool:
     """`True` si `clave` no tiene ficha en la demo: la de una persona física
     (`nif:X`) o una `idp:N`.
 
-    Por qué `idp:N` (DW-18, el dueño, 2026-10-05): es un beneficiario al que
-    BDNS ocultó el NIF, lo que hace con las personas físicas; tratarlo como una
-    persona evita un expediente de alguien a quien no se puede identificar."""
+    `idp:N` es un beneficiario al que BDNS ocultó el NIF, lo que hace con las
+    personas físicas: tratarlo como una persona evita un expediente de alguien
+    a quien no se puede identificar."""
     # Una clave con `*` sería un NIF enmascarado: no llega a ficha aunque hoy
     # ninguna se resuelva así (la 0029 les deja la clave en NULL).
     if clave.startswith("idp:"):
@@ -336,22 +327,21 @@ def _es_de_persona(clave: str) -> bool:
 def contexto_del_chat(valor, r, lineas, *, sin_enlace, periodo) -> dict:
     """Lo que `preguntar.html` pinta: la pregunta en la caja, la respuesta
     (`r`, o `None` sin pregunta), el bloque del periodo de los datos con que
-    acaba su tarjeta (`periodo`, líneas de `metricas`, B8) y las compañeras de
+    acaba su tarjeta (`periodo`, líneas de `metricas`) y las compañeras de
     los libros que leyó, como líneas y en bloques (`forma`) repartidos en
     tramos (`maqueta`). Unas y otras, con las personas tapadas (`_tapadas`).
 
-    Por qué una función, como `contexto_de_pagina`: las pruebas pintan la
-    plantilla con una `Respuesta` hecha a mano, sin base ni modelo. Y por qué
-    `periodo` sin valor por defecto: olvidarlo quitaría el periodo de cada
-    tarjeta en silencio."""
+    Es función aparte porque las pruebas pintan la plantilla con una
+    `Respuesta` hecha a mano, sin base ni modelo. `periodo` no tiene valor por
+    defecto: olvidarlo quitaría el periodo de cada tarjeta en silencio."""
     lineas = _tapadas(lineas)
     periodo = _tapadas(periodo)
     return {
         "titulo": "preguntar", "valor": valor, "r": r, "lineas": lineas,
         "periodo": periodo, "tramos_del_periodo": maqueta.tramos(formar(periodo)),
         "calidad": maqueta.tramos(formar(lineas)),
-        # C13: la ficha de cada NIF de la pregunta, con las reglas de `enlazar`
-        # (nunca una persona, DW-11, ni un órgano de `sin_enlace`, DW-17).
+        # La ficha de cada NIF de la pregunta, con las reglas de `enlazar`
+        # (nunca una persona ni un órgano de `sin_enlace`).
         "fichas_de_la_pregunta": (
             enlaces.nifs_enlazables(r.pregunta, sin_enlace=sin_enlace) if r is not None else ()),
         "dos_libros": r is not None and len(r.libros) == 2,
@@ -369,7 +359,7 @@ def contexto_del_chat(valor, r, lineas, *, sin_enlace, periodo) -> dict:
     }
 
 
-#: Lo que dice la página cuando una pregunta no entra (G1 §2.3), sin tarjeta.
+#: Lo que dice la página cuando una pregunta no entra, sin tarjeta.
 MENSAJE_CUPO_MINUTO = ("demasiadas preguntas seguidas desde esta dirección:"
                        " vuelve a intentarlo en {segundos} s")
 MENSAJE_CUPO_DIA = "la demo ha agotado las preguntas de hoy: vuelve mañana"
@@ -378,7 +368,7 @@ MENSAJE_OCUPADO = "hay otra pregunta en marcha: vuelve a intentarlo en unos segu
 
 def forma_del_periodo(ruta: str) -> str:
     """Lo que dice la página `ruta` de un periodo mal pedido, debajo del
-    motivo (DA8-6; `/cobertura` desde A8b, DA8b-6)."""
+    motivo."""
     return (
         f"el periodo se pide en meses AAAA-MM: {ruta}?desde=AAAA-MM (ese mes) o"
         f" {ruta}?desde=AAAA-MM&hasta=AAAA-MM (de uno a otro, los dos incluidos)"
@@ -391,15 +381,13 @@ FORMA_DEL_PERIODO = forma_del_periodo("/metricas")
 def leer_periodo_cargado(conn) -> tuple[str, ...]:
     """El bloque del periodo que imprime `metricas` sin periodo
     (`metricas.lineas_del_periodo`): `## periodo: …`, la línea de las fechas de
-    los dos libros (B10) y lo que dicen las filas con ventana de
-    `v_cobertura` (`db.ficha.CONSULTA_PERIODO`). Lanza `EsquemaIncompleto` si
-    a la copia le falta una tabla. No cierra `conn`; la transacción se deshace.
+    los dos libros y lo que dicen las filas con ventana de `v_cobertura`
+    (`db.ficha.CONSULTA_PERIODO`). Lanza `EsquemaIncompleto` si a la copia le
+    falta una tabla. No cierra `conn`; la transacción se deshace.
 
-    Por qué al arrancar y no con cada pregunta (B8): el chat no dice el
-    periodo en el prompt; lo lee `leer_cargado` al arrancar y en cada recarga
-    (T2c: la copia puede cambiar bajo la web, `web.recarga`) y se sirve de
-    `Recarga.actual`, no se lee con la pregunta. `Configuracion.periodo` es
-    sólo el valor inicial."""
+    No se lee con cada pregunta: el chat no dice el periodo en el prompt. Lo
+    lee `leer_cargado` al arrancar y en cada recarga (la copia puede cambiar
+    bajo la web, `web.recarga`) y se sirve de `Recarga.actual`."""
     filas = leer_varias(
         conn, tablas=cobertura.TABLAS_EXIGIDAS,
         consultas={"periodo": (db_ficha.CONSULTA_PERIODO,
@@ -410,20 +398,21 @@ def leer_periodo_cargado(conn) -> tuple[str, ...]:
 
 def leer_cargado(conn_paginas, conn_chat, *,
                  reloj: Callable[[], float] = time.monotonic) -> tuple[recarga.Cargado, float]:
-    """Lo que la web lee de la copia y puede cambiar, en la única secuencia que
-    se usa al arrancar (`comandos.web`) y en cada recarga (`web.recarga`): el sello
-    con las páginas, el periodo con las páginas y las listas cerradas con el chat.
-    Devuelve el `Cargado` y los segundos que tardaron las listas, con tres decimales.
-    No cierra ninguna conexión; las transacciones se deshacen.
+    """Lo que la web lee de la copia y puede cambiar, al arrancar
+    (`comandos.web`) y en cada recarga (`web.recarga`): el sello con las
+    páginas, el periodo con las páginas y las listas cerradas con el chat.
+    Devuelve el `Cargado` y los segundos que tardaron las listas, con tres
+    decimales. No cierra ninguna conexión; las transacciones se deshacen.
 
-    Por qué el sello primero: lo que se lee después sólo puede ser más nuevo que él.
-    Si se leyera al final, un cambio entre las dos lecturas quedaría escondido tras un
-    sello nuevo y la web serviría datos viejos sin saberlo. Por qué el `rollback`: el
-    sello deja abierta la transacción de `conn_paginas` y `leer_periodo_cargado` abre
-    la suya, de sólo lectura y con la instantánea fija.
+    El sello va primero: lo que se lee después sólo puede ser más nuevo que él.
+    Si se leyera al final, un cambio entre las dos lecturas quedaría escondido
+    tras un sello nuevo y la web serviría datos viejos sin saberlo. El
+    `rollback` es porque el sello deja abierta la transacción de `conn_paginas`
+    y `leer_periodo_cargado` abre la suya, de sólo lectura y con la instantánea
+    fija.
 
-    Las dos lecturas se llaman por el nombre del módulo, para que las pruebas las
-    sustituyan donde ya lo hacen."""
+    Las dos lecturas se llaman por el nombre del módulo, para que las pruebas
+    las sustituyan."""
     sello = corridas.sello(conn_paginas)
     conn_paginas.rollback()
     periodo = leer_periodo_cargado(conn_paginas)
@@ -438,23 +427,24 @@ def periodo_de_la_peticion(desde: str, hasta: str) -> metricas.Periodo | None:
     (`metricas.leer_periodo`): ninguno, todo lo cargado; `desde` solo, ese
     mes; los dos, de uno a otro. Un valor vacío es un valor ausente (un
     formulario enviado sin rellenar). Lanza `metricas.PeriodoNoValido` con
-    `hasta` sin `desde` o con lo que el comando rechaza. Pura.
+    `hasta` sin `desde` o con lo que el comando rechaza.
 
-    Por qué `hasta` solo se rechaza: no hay un primer mes del que contar, y
-    "hasta febrero" leído como "sólo febrero" o como "desde el principio"
-    sería una cifra de otro periodo que el pedido."""
+    `hasta` solo se rechaza: no hay un primer mes del que contar, y "hasta
+    febrero" leído como "sólo febrero" o como "desde el principio" sería una
+    cifra de otro periodo que el pedido."""
     if hasta and not desde:
         raise metricas.PeriodoNoValido("hasta sin desde: el periodo empieza por desde")
     return metricas.leer_periodo([valor for valor in (desde, hasta) if valor])
 
 
-#: Los parámetros de libpq de las dos conexiones de una recarga (revisión del líder, N-2):
-#: diez segundos para conectar, y una conexión muda se da por muerta tras unos 60 s
-#: (30 s sin tráfico y tres sondas de 10 s). Por qué: la recarga corre en su hilo y no
-#: hay otra mientras dure; una red que pierde paquetes sin cortar (una conmutación de
-#: RDS) la tendría esperando el keepalive del sistema, unas dos horas, sin un evento.
-#: Una consulta lenta la cortan los `statement_timeout` de la base (30 s las páginas,
-#: `esquema.LIMITE_LISTAS` las listas), y un servidor vivo contesta a las sondas.
+#: Los parámetros de libpq de las dos conexiones de una recarga: diez segundos
+#: para conectar, y una conexión muda se da por muerta tras unos 60 s (30 s sin
+#: tráfico y tres sondas de 10 s). La recarga corre en su hilo y no hay otra
+#: mientras dure: una red que pierde paquetes sin cortar (una conmutación de
+#: RDS) la tendría esperando el keepalive del sistema, unas dos horas, sin un
+#: evento. Una consulta lenta la cortan los `statement_timeout` de la base (30 s
+#: las páginas, `esquema.LIMITE_LISTAS` las listas), y un servidor vivo contesta
+#: a las sondas.
 CONEXION_DE_LA_RECARGA = {"connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30,
                           "keepalives_interval": 10, "keepalives_count": 3}
 
@@ -468,13 +458,13 @@ def conectar_para_recargar(dsn: str) -> psycopg.Connection:
 class Configuracion:
     """Lo que la app necesita, leído del entorno por `comandos/web.py`.
 
-    `cupo` es un `cupo.Cupo` (G1 §2.3), o `None` para uno con los valores por
-    defecto; `cabecera_ip`, la cabecera de la que leer la dirección del
-    cliente cuando hay un proxy de confianza delante (vacía: la de la
-    conexión, y un cliente no elige la suya); `cargado`, lo leído de la copia con
-    que arranca la app (`leer_cargado`: el sello, el bloque del periodo con que acaba
-    cada tarjeta del chat, B8, y las listas cerradas de la revisión del SQL, D4), que
-    `Recarga` sustituye si la copia cambia (T2c)."""
+    `cupo` es un `cupo.Cupo`, o `None` para uno con los valores por defecto;
+    `cabecera_ip`, la cabecera de la que leer la dirección del cliente cuando
+    hay un proxy de confianza delante (vacía: la de la conexión, y un cliente
+    no elige la suya); `cargado`, lo leído de la copia con que arranca la app
+    (`leer_cargado`: el sello, el bloque del periodo con que acaba cada
+    tarjeta del chat y las listas cerradas de la revisión del SQL), que
+    `Recarga` sustituye si la copia cambia."""
 
     dsn_paginas: str
     dsn_chat: str
@@ -487,17 +477,17 @@ class Configuracion:
     cupo: Cupo | None = None
     cabecera_ip: str = ""
     #: Por defecto sin sello, sin periodo y sin listas (que entonces no se comprueban). Sin
-    #: sello la app no vigila la copia y sirve siempre lo de la configuración (DT2c-10): un
-    #: valor por defecto que vigilara haría que cada app de prueba recargara su periodo
-    #: de la base a espaldas del test.
+    #: sello la app no vigila la copia y sirve siempre lo de la configuración: un valor por
+    #: defecto que vigilara haría que cada app de prueba recargara su periodo de la base a
+    #: espaldas del test.
     cargado: recarga.Cargado = field(default_factory=lambda: recarga.Cargado(
         sello=None, periodo=(), listas_cerradas={}))
 
 
 def _tapar_valores(valor):
     """`valor` leído de una línea JSON, con cada valor de texto, a cualquier
-    profundidad, pasado por `enlaces.enmascarar_para_el_registro`. Las claves de un
-    objeto se quedan como están."""
+    profundidad, pasado por `enlaces.enmascarar_para_el_registro`. Las claves
+    de un objeto se quedan como están."""
     if isinstance(valor, str):
         return enlaces.enmascarar_para_el_registro(valor)
     if isinstance(valor, dict):
@@ -510,24 +500,23 @@ def _tapar_valores(valor):
 def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
     """La línea de registro de `r` con cada valor de texto tapado: la pregunta que el
     visitante tecleó, el SQL que el modelo copió de ella y cualquier campo nuevo que
-    llegue. Se tapan los NIF de personas físicas y, desde 2026-11-03, los correos,
-    teléfonos e IBAN (`enlaces.enmascarar_para_el_registro`).
+    llegue. Se tapan los NIF de personas físicas, los correos, los teléfonos y los
+    IBAN (`enlaces.enmascarar_para_el_registro`).
 
-    Por qué los valores y nunca el texto de la línea: `json.dumps` escribe un salto
+    Se tapan los valores y nunca el texto de la línea: `json.dumps` escribe un salto
     de línea, un tabulador o un retorno como `\\n`, `\\t` o `\\r`. La `n` de
-    `\\n12345678Z` pega el DNI a una letra y la máscara ya no ve su borde izquierdo
-    (revisión adversaria, 2026-10-18), y en `\\n@x.es` el correo es `n@x.es`: su
-    rótulo se comía la `n` y dejaba `\\[correo]`, que no es JSON (revisión del
-    2026-11-03). Cada valor, leído de vuelta, es el texto tal cual."""
+    `\\n12345678Z` pega el DNI a una letra y la máscara ya no ve su borde izquierdo,
+    y en `\\n@x.es` el correo es `n@x.es`: su rótulo se comería la `n` y dejaría
+    `\\[correo]`, que no es JSON. Cada valor, leído de vuelta, es el texto tal cual."""
     campos = _tapar_valores(json.loads(flujo.linea_de_registro(r)))
     return json.dumps(campos, ensure_ascii=False)
 
 
 def registrar_pregunta(r: flujo.Respuesta) -> None:
-    """`chat.pregunta`: los campos de `linea_de_registro_tapada`, con cada valor de
-    texto ya tapado, más las revisiones, las advertencias y los libros leídos, que
-    no llevan texto del visitante. INFO sólo con filas que encontraron algo: una
-    respuesta `vacia` es un aviso, como las demás salidas (D1)."""
+    """`chat.pregunta`: los campos de `linea_de_registro_tapada`, más las
+    revisiones, las advertencias y los libros leídos, que no llevan texto del
+    visitante. INFO sólo con filas que encontraron algo: una respuesta `vacia`
+    es un aviso, como las demás salidas."""
     campos = json.loads(linea_de_registro_tapada(r))
     campos["revisiones"] = len(r.revisiones)
     campos["advertencias"] = len(r.advertencias)
@@ -549,9 +538,9 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
     pruebas dan un reloj que mueven ellas y un `iniciar` que corre la comprobación en
     el acto; en producción son el reloj monótono y un hilo demonio.
 
-    Por qué cada petición llama a `copia.tocar` (una dependencia global): la
-    comprobación del sello y la recarga corren en un hilo y la visita no espera (DT2c-4);
-    el chat y los órganos leen lo que `copia.actual` sirve en ese momento."""
+    Cada petición llama a `copia.tocar` (una dependencia global): la comprobación del
+    sello y la recarga corren en un hilo y la visita no espera. El chat y los órganos
+    leen lo que `copia.actual` sirve en ese momento."""
 
     @contextmanager
     def conexion():
@@ -589,18 +578,19 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
     organos_de_compra: dict[str, tuple[corridas.Sello | None, frozenset[str]]] = {}
 
     def sin_enlace() -> frozenset[str]:
-        """Los NIF de `organo` (DW-17), leídos con el rol de las páginas la
-        primera vez que una página los pide y guardados mientras el sello que sirve la
+        """Los NIF de `organo`, leídos con el rol de las páginas la primera vez
+        que una página los pide y guardados mientras el sello que sirve la
         recarga (`copia.actual.sello`) sea el mismo con que se leyeron (si no
         salen vacíos).
 
-        Por qué el sello: una recarga detecta que la copia cambió, y los órganos de
-        la copia vieja no valen para la nueva. Se lee el sello antes que los NIF, y
-        con él se guardan: si la recarga sustituye `actual` mientras se leen, quedan
-        etiquetados con el sello viejo y la página siguiente los lee otra vez. Sin
-        sello (`None`: la app no vigila la copia) se leen una vez, como siempre.
+        El sello importa porque una recarga detecta que la copia cambió, y los
+        órganos de la copia vieja no valen para la nueva. Se lee el sello antes
+        que los NIF, y con él se guardan: si la recarga sustituye `actual`
+        mientras se leen, quedan etiquetados con el sello viejo y la página
+        siguiente los lee otra vez. Sin sello (`None`: la app no vigila la
+        copia) se leen una vez.
 
-        Por qué perezoso: crear la app no conecta, y los 503 han de poder
+        La lectura es perezosa: crear la app no conecta, y los 503 han de poder
         pintarse con la copia caída. Si la lectura falla no se guarda nada, y
         el error sigue su camino por los manejadores de abajo."""
         sello = copia.actual.sello
@@ -671,12 +661,12 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
 
     @app.exception_handler(StarletteHTTPException)
     def ruta_desconocida(request: Request, exc: StarletteHTTPException):
-        # RV-6: sin esto, una URL desconocida contesta el JSON de FastAPI
+        # Sin esto, una URL desconocida contesta el JSON de FastAPI
         # (`{"detail":"Not Found"}`) donde todo lo demás es una página. La
-        # línea es fija: la ruta tecleada no se repite (es entrada del
-        # visitante). Sin `web.error`: una URL desconocida es del visitante
-        # (o de un escáner), no un fallo de la app, y `web.peticion` ya la
-        # registra como `sin_ruta`.
+        # línea es fija: la ruta tecleada es entrada del visitante y no se
+        # repite. Sin `web.error`: una URL desconocida es del visitante (o de
+        # un escáner), no un fallo de la app, y `web.peticion` ya la registra
+        # como `sin_ruta`.
         if exc.status_code == 404:
             return pagina(request, "esa página no existe",
                           ["404: ninguna página tiene esa dirección"], clave="error",
@@ -740,7 +730,7 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         texto = q.strip()
         if not texto:
             return pagina(request, "buscar", [], clave="buscar", formulario="buscar")
-        # DEM-1: antes de conectar, para que la cifra buena y la mala den lo mismo.
+        # Antes de conectar, para que la cifra buena y la mala den lo mismo.
         if enlaces.es_busqueda_de_persona(texto):
             return pagina(request, "buscar", [MENSAJE_BUSQUEDA_DE_PERSONA], clave="buscar",
                           formulario="buscar", valor=texto)
@@ -752,20 +742,19 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
 
     def lineas_de_ficha(texto: str) -> tuple[list[str], int]:
         """Lo que `comandos.ficha` imprimiría para `texto` (con el siguiente
-        paso de la web, `en_la_web`, RV-6) y el estado HTTP, salvo las dos
-        negativas de la demo: lo enmascarado (como el comando, antes de
-        conectar) y un NIF de persona física, tecleado, dentro del texto
-        buscado (DEM-1, `enlaces.es_busqueda_de_persona`, antes de conectar) o
-        resuelto (DW-11).
+        paso de la web, `en_la_web`) y el estado HTTP, salvo las dos negativas
+        de la demo: lo enmascarado (como el comando, antes de conectar) y un NIF
+        de persona física, tecleado, dentro del texto buscado
+        (`enlaces.es_busqueda_de_persona`, antes de conectar) o resuelto.
 
-        El estado (RV-7): 404 cuando nada coincide (`Ninguna`), porque esa
-        dirección no nombra ningún recurso; 200 en el resto, también las
-        candidatas y la ficha vacía (páginas con contenido) y las dos
-        negativas (una política de la demo, no un recurso ausente).
+        El estado es 404 cuando nada coincide (`Ninguna`), porque esa dirección
+        no nombra ningún recurso; 200 en el resto, también las candidatas y la
+        ficha vacía (páginas con contenido) y las dos negativas (una política
+        de la demo, no un recurso ausente).
 
-        Por qué `Texto` para `LANZAROTE`: `clasificar` lo da por `Nif` (las
-        formas K, L y M aceptan cuerpos sin dígitos); sin dígito no es una
-        persona ni un NIF, y se busca como un nombre (A1)."""
+        `LANZAROTE` va como `Texto`: `clasificar` lo da por `Nif` (las formas
+        K, L y M aceptan cuerpos sin dígitos); sin dígito no es una persona ni
+        un NIF, y se busca como un nombre."""
         entrada = clasificar(texto)
         if isinstance(entrada, Enmascarado):
             return [ficha.MENSAJE_ENMASCARADO], 200
@@ -820,13 +809,13 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
     def respuesta_del_chat(request, texto, r, *, cargado, sin=frozenset(), estado=200,
                            espera=None):
         lineas = []
-        # Sin cobertura (se pasó del límite, CH-2) no hay compañeras: sólo la cabecera
+        # Sin cobertura (se pasó del límite) no hay compañeras: sólo la cabecera
         # vacía de cada libro, y el aviso de la respuesta ya dice por qué.
         if r is not None and r.cobertura:
             for libro in sorted(r.libros):
                 lineas.extend(metricas.lineas_companeras(libro, r.cobertura))
         cabeceras = {"Retry-After": str(espera)} if espera is not None else None
-        # La pregunta vuelve tapada (G1 §2.6): un DNI tecleado no se repite en pantalla.
+        # La pregunta vuelve tapada: un DNI tecleado no se repite en pantalla.
         valor = enlaces.enmascarar_personas(texto)
         if r is not None:
             r = replace(r, pregunta=enlaces.enmascarar_personas(r.pregunta))
@@ -854,9 +843,9 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
             return respuesta_del_chat(
                 request, texto, flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo"),
                 cargado=cargado)
-        # La plaza y el cupo (G1 §2.3), antes de tocar el modelo: lo que no
-        # entra no cuesta nada y lo sabe en el acto. La plaza primero: un 503,
-        # por plaza ocupada o por la copia caída, no gasta el minuto ni el día.
+        # La plaza y el cupo, antes de tocar el modelo: lo que no entra no
+        # cuesta nada y lo sabe en el acto. La plaza primero: un 503, por plaza
+        # ocupada o por la copia caída, no gasta el minuto ni el día.
         with el_cupo.plaza() as libre:
             if not libre:
                 registrar_rechazo("ocupado", 503)

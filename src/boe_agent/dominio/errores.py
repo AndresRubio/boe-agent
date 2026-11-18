@@ -6,16 +6,15 @@ o de lote inaceptable, para que el orquestador pueda escribir un solo
 
 También define la jerarquía de los errores de fuente (`ErrorFuente` y sus
 cuatro hijas), que `red/cliente.py` lanza y reexporta. Viven aquí y no allí
-porque `fuentes/` y, a través de ella, `db/` y `comandos/` las lanzan o las
-capturan, e importarlas desde `red/cliente.py` cargaba `httpx` en módulos que
-no salen a la red: era la fuga que medía el `xfail` de
-`tests/comandos/test_proyeccion.py::TestPurezaEstructural` (2026-10-14).
+porque `fuentes/`, `db/` y `comandos/` las lanzan o las capturan, e
+importarlas desde `red/cliente.py` cargaría `httpx` en módulos que no salen a
+la red.
 
-Y `ParadaDura`, la base de los fallos que describen un bug nuestro: la
-lista cerrada de once que fija `tests/guardas/test_paradas_duras.py`.
+`ParadaDura` es la base de los fallos que describen un bug nuestro: la lista
+cerrada de once que fija `tests/guardas/test_paradas_duras.py`.
 
-También `CorridaEnCurso`, que `comandos/registro.correr` captura sin importar
-`db/`; `db/cerrojo.py` la lanza.
+`CorridaEnCurso` la lanza `db/cerrojo.py` y la captura `comandos/registro.correr`
+sin importar `db/`.
 """
 
 
@@ -53,11 +52,11 @@ class ClienteParado(ErrorFuente):
     """El cliente se negó a pedir: un bloqueo del WAF o su tope de
     peticiones lo pararon antes, y un cliente parado ya no sale a la red.
 
-    Es un `ErrorFuente` a propósito (diseño T1 §2.1): los manejadores de día
-    que ya existen (`_FALLOS_DE_UN_DIA` de los dos barridos) convierten la
+    Es un `ErrorFuente` a propósito (diseño 2026-11-11-unidad-t1-endurecimiento §2.1): los manejadores de día
+    existentes (`_FALLOS_DE_UN_DIA` de los dos barridos) convierten la
     petición negada en la fila `fallo` del día en su libro, y ningún bucle
     necesita una cláusula nueva. Qué significa la parada para una corrida lo
-    decide quien lee `Cliente.parada`, más arriba."""
+    decide quien lee `Cliente.parada`."""
 
 
 class ParadaDura(ErrorIngesta):
@@ -65,12 +64,12 @@ class ParadaDura(ErrorIngesta):
     lo que se escribió, o se iba a escribir, contradice una regla que el
     código tenía que cumplir.
 
-    Sigue siendo un `ErrorIngesta`, así que ningún `except` que ya existe
-    cambia. Lo que añade es un nombre para la pregunta de quien corre sin
-    nadie mirando: ¿esto se reintenta o se para? Bajo la cola el día vuelve a
-    `pendiente` sin gastar un intento y la excepción sube.
+    Sigue siendo un `ErrorIngesta`, así que ningún `except` existente cambia.
+    Añade un nombre para la pregunta de quien corre sin nadie mirando: ¿esto se
+    reintenta o se para? Bajo la cola el día vuelve a `pendiente` sin gastar un
+    intento y la excepción sube.
 
-    Por qué no se cuentan intentos: a la quinta corrida el día quedaría en
+    No se cuentan intentos: a la quinta corrida el día quedaría en
     `dead_letter` y la sexta seguiría como si nada, que es resolver la parada
     por agotamiento (diseño `2026-11-11-unidad-t1-endurecimiento-design.md`
     §2.4). La lista es cerrada: `tests/guardas/test_paradas_duras.py` compara

@@ -2,16 +2,15 @@
 congelado por fuente: su libro, cómo se proyecta un día, dónde mira L0, qué
 tabla cuenta la puerta, qué recomputa y cómo empiezan sus incoherentes.
 
-Capa `comandos/`. No es un punto de entrada: lo leen `comandos/tuberia.py`,
-`comandos/proyeccion_de_corrida.py`, `comandos/avisos_de_corrida.py` y
-`comandos/lecturas_de_corrida.py`, y no importa a ninguno de los cuatro.
+No es un punto de entrada: lo leen varios módulos de la corrida, y no importa
+a ninguno de ellos.
 
-Por qué un registro: sin él, cada paso de la corrida repetía su propio
-`if nombre == "bdns"` o su propio mapa por fuente, y una fuente nueva habría
-tenido que encontrarlos todos. Aquí cada dato de una fuente está una vez.
+Es un registro para que cada dato de una fuente esté una vez: sin él, cada
+paso de la corrida repetiría su `if nombre == "bdns"` o su mapa por fuente, y
+una fuente nueva tendría que encontrarlos todos.
 
-Por qué los ejecutables van envueltos: un `lambda` lee la función de su
-módulo al llamarla, no al importar este, así que una prueba que sustituye
+Los ejecutables van envueltos porque un `lambda` lee la función de su módulo
+al llamarla, no al importar este, así que una prueba que sustituye
 `proyeccion.proyectar` o `db_organos.proyectar_organos` en su módulo sigue
 viéndose desde la corrida.
 
@@ -26,9 +25,8 @@ from typing import Any, Protocol
 
 import psycopg
 
-# Un módulo de `comandos/` importa aquí a dos comandos hermanos, como `cola`
-# importa a los barridos: `AGENTS.md` prohíbe que alguien de DEBAJO importe
-# `comandos/`. `proyeccion` y `proyeccion_boe` proyectan un día de cada libro.
+# `proyeccion` y `proyeccion_boe` son comandos hermanos: `AGENTS.md` sólo
+# prohíbe importar `comandos/` desde debajo. Proyectan un día de cada libro.
 from boe_agent.comandos import proyeccion, proyeccion_boe
 from boe_agent.db import (
     concesiones_versionadas,
@@ -59,17 +57,18 @@ class FuenteDeCorrida:
       puerta;
     - `cerradas_del_resumen`: el campo del resumen de una proyección con las
       filas vigentes que cerró a propósito (lápidas de BDNS, contratos
-      retirados del BOE), que la puerta descuenta (diseño T2 §2.6, paso 10);
+      retirados del BOE), que la puerta descuenta (diseño §2.6, paso 10);
     - `prefijo_de_incoherentes`: el principio de las claves de los
       incoherentes que dejan sus recomputos;
     - `rebarrido_diario`: si su plan vuelve a pedir cada día los últimos días
-      (BDNS, que registra concesiones con meses de retraso; diseño T2 §11,
-      punto 3) en vez de reclamar su día abierto más antiguo (el BOE);
+      (BDNS, que registra concesiones con meses de retraso; diseño §11, punto
+      3) en vez de reclamar su día abierto más antiguo (el BOE);
     - `proyectar`: proyecta `[desde, hasta]` de su libro y devuelve el resumen;
     - `ventanas_tocadas`: las ventanas de su L0 con algo guardado desde un
       instante;
     - `ventanas_por_reproyectar`: las que hay que volver a proyectar aunque su
-      L0 no se haya movido (en BDNS, un 0 aceptado que caducó: diseño B6 §2.3);
+      L0 no se haya movido (en BDNS, un 0 aceptado que caducó: diseño
+      2026-11-14-unidad-b6-dia-menguante §2.3);
     - `recomputos`: los recomputos de sus dimensiones, en orden, cada uno con
       el nombre de su paso."""
 

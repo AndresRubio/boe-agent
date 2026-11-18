@@ -2,7 +2,8 @@
 
 BDNS no expone fecha de modificación y advierte que sus datos son "de
 naturaleza dinámica ... sometidos a correcciones". El hash de contenido es
-la única manera de detectar que un registro cambió tras publicarse. Ver
+la única manera de detectar que un registro cambió tras publicarse. No sale a
+la red. Ver
 docs/superpowers/specs/storage/05-versionado.md y
 docs/superpowers/specs/storage/04-taxonomias.md.
 """
@@ -16,13 +17,12 @@ from psycopg import sql
 
 from boe_agent.dominio.errores import ErrorIngesta
 
-#: Se guarda junto a cada fila cargada para poder saber, en retrospectiva,
-#: qué versión de esta lógica produjo esa fila.
+#: Se guarda junto a cada fila para saber qué versión de esta lógica la produjo.
 PARSER_VERSION = "taxonomias/1"
 
 #: Columnas extra que puede llevar un registro, además de id/descripcion.
 #: Solo `regiones` las trae hoy; una tabla sin estas claves en sus
-#: registros simplemente no las inserta.
+#: registros no las inserta.
 _COLUMNAS_EXTRA = ("id_padre", "nivel")
 
 #: Se rechaza un lote que conserve menos filas vigentes que esta proporción de
@@ -31,10 +31,10 @@ _COLUMNAS_EXTRA = ("id_padre", "nivel")
 #: tabla vacía el umbral vale cero, así que la primera carga no es un caso
 #: especial.
 #:
-#: Lo que se mide es la *supervivencia* --cuántos ids vigentes siguen en el
-#: lote--, no su tamaño: 21 registros con ids 101..121 frente a 21 vigentes con
-#: ids 1..21 cumple `21 >= 0.8 * 21` y tumba las 21 filas, que es justo el
-#: vaciado silencioso que esta guarda impide.
+#: Se mide la supervivencia (cuántos ids vigentes siguen en el lote) y no el
+#: tamaño: 21 registros con ids 101..121 frente a 21 vigentes con ids 1..21
+#: cumple `21 >= 0.8 * 21` y tumba las 21 filas, que es justo el vaciado
+#: silencioso que esta guarda impide.
 #:
 #: La comparación es en coma flotante y 0.8 no es 4/5 exacto en binario
 #: (`0.8*6` da 4.800000000000001). Importaría si `0.8*n` cayera justo por
@@ -49,8 +49,7 @@ class LoteConIdDuplicado(ErrorIngesta):
 
     Se lanza en `cargar`, antes de escribir nada: no hay forma no ambigua de
     decidir cuál de las dos apariciones es "la" entrante, y tratar la segunda
-    como corrección escondería que el lote está mal formado.
-    """
+    como corrección escondería que el lote está mal formado."""
 
 
 class LoteVacio(ErrorIngesta):
@@ -59,8 +58,7 @@ class LoteVacio(ErrorIngesta):
     Se lanza en `cargar`, antes de escribir nada: un lote vacío tumbaría
     (como retirada) la fila vigente de todos los ids de la dimensión. La
     fuente tiene modos de fallo que devuelven HTTP 200 vacío, así que esto es
-    un fallo de obtención, no una observación real.
-    """
+    un fallo de obtención y no una observación real."""
 
 
 class JerarquiaRota(ErrorIngesta):
@@ -68,11 +66,10 @@ class JerarquiaRota(ErrorIngesta):
     (`regiones`) queda incoherente: una fila vigente con `id_padre` sin fila
     vigente a la que apuntar, o con `nivel` que no cuadra con su padre.
 
-    Se lanza en `cargar`, sobre el estado *resultante* tras escribir, dentro
-    de la misma transacción -- `id_padre` no lleva FOREIGN KEY (ver
+    Se lanza en `cargar`, sobre el estado resultante tras escribir y dentro de
+    la misma transacción. `id_padre` no lleva FOREIGN KEY (ver
     `migraciones/0002_taxonomias.sql`) porque con versionado no hay una única
-    fila del padre a la que apuntar sin ambigüedad.
-    """
+    fila del padre a la que apuntar sin ambigüedad."""
 
 
 class LoteMenguado(ErrorIngesta):
@@ -80,12 +77,10 @@ class LoteMenguado(ErrorIngesta):
     `UMBRAL_MERMA` permite frente a las que hay actualmente vigentes.
 
     Se lanza en `cargar` cuando el lote no está vacío pero sus ids no son
-    (en su mayoría) los vigentes -- el mismo riesgo que `LoteVacio` visto a
-    medio camino: tumbar la dimensión con contadores de aspecto normal. No
-    hay forma de saltarse esta guarda: una recodificación real de la fuente
-    se aplica subiendo `UMBRAL_MERMA` deliberadamente, no relajándola para
-    este caso.
-    """
+    (en su mayoría) los vigentes: es el riesgo de `LoteVacio` a medio camino,
+    tumbar la dimensión con contadores de aspecto normal. No hay forma de
+    saltarse esta guarda: una recodificación real de la fuente se aplica
+    subiendo `UMBRAL_MERMA` deliberadamente, no relajándola para este caso."""
 
 
 def _verificar_lote_no_vacio(tabla: str, registros: list[dict]) -> None:
@@ -100,9 +95,9 @@ def _verificar_lote_no_menguado(
     tabla: str, registros: list[dict], actuales: dict, ids_entrantes: set
 ) -> None:
     """Rechaza el lote si conserva menos de `UMBRAL_MERMA` de las filas
-    vigentes. `ids_entrantes` es el conjunto de ids del lote, ya calculado
-    por `cargar`; `_verificar_sin_ids_duplicados` ha corrido antes, así que
-    su tamaño coincide con el número de registros."""
+    vigentes. `ids_entrantes` son los ids del lote, ya calculados por
+    `cargar`; `_verificar_sin_ids_duplicados` corrió antes, así que su tamaño
+    coincide con el número de registros."""
     supervivientes = len(ids_entrantes & set(actuales))
     if supervivientes >= UMBRAL_MERMA * len(actuales):
         return
@@ -129,29 +124,29 @@ def _ejemplos(filas: list, describir: Callable) -> str:
 
 def _tabla_tiene_jerarquia(cur, tabla: str, tabla_sql: sql.Identifier) -> bool:
     """¿Tiene `tabla` columna `id_padre`? Se le pregunta al catálogo por la
-    *misma relación* contra la que se acaba de escribir.
+    misma relación contra la que se acaba de escribir.
 
-    Mirar si `id_padre` está en `registros[0]` --lo que se hacía-- sólo
-    funciona mientras el aplanador emita la clave también para las raíces, con
-    valor None. En cuanto dejara de emitir las claves nulas, el primer registro
-    (una raíz) se queda sin ella y la puerta se apaga sola y sin señal. Una
-    lista a mano de qué tablas llevan jerarquía es otra copia de la verdad, y
-    se desfasa igual.
+    Mirar si `id_padre` está en `registros[0]` sólo funciona mientras el
+    aplanador emita la clave también para las raíces, con valor None. En cuanto
+    dejara de emitir las claves nulas, el primer registro (una raíz) se queda
+    sin ella y la puerta se apaga sola y sin señal. Una lista a mano de qué
+    tablas llevan jerarquía es otra copia de la verdad, y se desfasa igual.
 
-    Se usa `to_regclass` sobre el identificador ya citado --el mismo texto que
-    compone la SQL de escritura-- y no `information_schema.columns` filtrado
-    por `current_schema()`, porque la puerta tiene que resolver exactamente la
-    tabla que resuelven las escrituras. Éstas usan `sql.Identifier(tabla)` sin
+    Se usa `to_regclass` sobre el identificador ya citado, el mismo texto que
+    compone la SQL de escritura, y no `information_schema.columns` filtrado por
+    `current_schema()`: la puerta tiene que resolver exactamente la tabla que
+    resuelven las escrituras. Éstas usan `sql.Identifier(tabla)` sin
     cualificar, así que las resuelve el `search_path`; `current_schema()` es
     sólo su primer esquema, y bastaría con que estas tablas vivieran en otro
     para que la consulta no las encontrara, devolviera False y apagara la
     comprobación en silencio. `to_regclass` aplica la misma resolución que el
     motor al ejecutar el INSERT, así que no puede divergir por construcción.
 
-    Si `to_regclass` no resuelve nada se lanza, en vez de responder "no lleva
-    jerarquía". Hoy es inalcanzable --el SELECT de `actuales` habría fallado
-    antes con `UndefinedTable`--, pero una puerta que no puede resolver su
-    tabla no tiene derecho a dar la respuesta que desactiva la comprobación.
+    Si `to_regclass` no resuelve nada se lanza `ValueError`, en vez de
+    responder "no lleva jerarquía". Hoy es inalcanzable (el SELECT de
+    `actuales` habría fallado antes con `UndefinedTable`), pero una puerta que
+    no puede resolver su tabla no tiene derecho a dar la respuesta que
+    desactiva la comprobación.
 
     Es barata, y las siete dimensiones planas se ahorran con ella la consulta
     de huérfanos, que sí es cara."""
@@ -183,17 +178,16 @@ def _verificar_jerarquia(cur, tabla: str, tabla_sql: sql.Identifier) -> None:
     2. Que `nivel` es coherente con `id_padre`: toda raíz tiene `nivel`
        0, y toda fila con padre tiene el `nivel` del padre más uno.
 
-    Lo segundo hace dos trabajos: convierte `nivel` en un dato que se lee --se
-    escribía y no lo leía nadie, así que una fila podía pasar a raíz
-    conservando su `nivel` anterior y quedar descrita a la vez como raíz y como
-    hija-- y caza los ciclos de paso, porque un ciclo pasa la comprobación de
-    huérfanos (cada fila tiene padre vigente) pero no puede tener `nivel`
-    estrictamente creciente a lo largo del ciclo. Sin esto, un lote que
-    convirtiera dos filas en un 2-ciclo se confirmaba en silencio y cualquier
-    recorrido recursivo daría vueltas para siempre.
+    Lo segundo hace dos trabajos. Convierte `nivel` en un dato que se lee: sin
+    ello, una fila podía pasar a raíz conservando su `nivel` anterior y quedar
+    descrita a la vez como raíz y como hija. Y caza los ciclos, porque un ciclo
+    pasa la comprobación de huérfanos (cada fila tiene padre vigente) pero no
+    puede tener `nivel` estrictamente creciente a lo largo del ciclo. Sin esto,
+    un lote que convirtiera dos filas en un 2-ciclo se confirmaba en silencio y
+    cualquier recorrido recursivo daría vueltas para siempre.
 
-    Sólo para las dimensiones con jerarquía; el estado que se comprueba es el
-    resultante y no el lote entrante -- ver `JerarquiaRota`."""
+    Sólo para las dimensiones con jerarquía. Se comprueba el estado resultante
+    y no el lote entrante (`JerarquiaRota`)."""
     cur.execute(
         sql.SQL(
             "SELECT h.id, h.id_padre FROM {t} h "
@@ -266,24 +260,22 @@ def _verificar_sin_ids_duplicados(tabla: str, registros: list[dict]) -> None:
 def hash_contenido(registro: dict) -> str:
     """Hash sha256 (hex) del contenido de `registro`.
 
-    La codificación es canónica -- claves ordenadas, sin espacio
-    incidental -- para que el mismo registro hashee igual sin importar el
-    orden de claves con el que llegó, y de forma estable entre ejecuciones
-    y procesos.
+    La codificación es canónica (claves ordenadas, sin espacio incidental)
+    para que el mismo registro hashee igual sin importar el orden de claves con
+    el que llegó, y de forma estable entre ejecuciones y procesos.
 
     Cubre `registro` completo tal cual llega de la fuente, no sólo las columnas
     que `_insertar` persiste: el hecho que se registra es "la fuente devolvió
     un contenido distinto", y eso puede ser cierto por un campo que todavía no
-    se almacena. La consecuencia es que un campo nuevo en la API puede producir
-    una versión "modificada" cuyas columnas persistidas sean idénticas.
+    se almacena. Un campo nuevo en la API puede producir una versión
+    "modificada" cuyas columnas persistidas sean idénticas.
 
-    Excepción: `regiones`, donde lo que llega es el nodo *derivado* de
+    Excepción: `regiones`, donde lo que llega es el nodo derivado de
     `bdns.aplanar_regiones` ({id, descripcion, id_padre, nivel}) y no el
-    original, que viene anidado bajo `children` con el subárbol entero --
+    original, que viene anidado bajo `children` con el subárbol entero:
     hashear el crudo marcaría como "modificados" a todos los ancestros de
     cualquier cambio. El precio: un campo nuevo de la API en `regiones` no se
-    nota aquí, porque `aplanar_regiones` ya lo descartó.
-    """
+    nota aquí, porque `aplanar_regiones` ya lo descartó."""
     canonico = json.dumps(
         registro, sort_keys=True, ensure_ascii=False, separators=(",", ":")
     )
@@ -329,7 +321,7 @@ def cargar(conn: psycopg.Connection, tabla: str, registros: list[dict], source_u
       ("tombstones").
 
     Lanza `LoteVacio` si `registros` viene vacío, `LoteConIdDuplicado` si trae
-    el mismo id dos veces, y `LoteMenguado` si *conserva* menos del
+    el mismo id dos veces, y `LoteMenguado` si conserva menos del
     `UMBRAL_MERMA` de las filas vigentes (se cuentan los ids vigentes que el
     lote mantiene, no los registros que trae). Las tres lanzan antes de que el
     bucle de escritura se ejecute, así que ninguna deja el lote a medio
@@ -340,15 +332,17 @@ def cargar(conn: psycopg.Connection, tabla: str, registros: list[dict], source_u
     `id_padre` apuntando a una fila que ya no lo está, o con un `nivel`
     incoherente (raíz con nivel distinto de 0, o hija cuyo nivel no es el del
     padre más uno, lo que descarta también los ciclos). Ésta se comprueba
-    *después* de escribir y *antes* del commit, en la misma transacción: un
-    lote que la incumple deja la tabla intacta igual que los otros tres casos,
-    pero por rollback en vez de por no haber escrito.
+    después de escribir y antes del commit, en la misma transacción: un lote
+    que la incumple deja la tabla intacta igual que los otros tres casos, pero
+    por rollback en vez de por no haber escrito.
 
-    Precondición: `conn.autocommit` debe ser False, igual que en
-    `migraciones.aplicar` -- el todo-o-nada depende de controlar la transacción
-    explícitamente, y en autocommit un fallo a mitad de lote deja la tabla a
-    medio aplicar sin avisar.
-    """
+    Quien llama debe pasar `conn.autocommit` en False, igual que en
+    `migraciones.aplicar`, o lanza `ValueError`: el todo-o-nada depende de
+    controlar la transacción, y en autocommit un fallo a mitad de lote deja la
+    tabla a medio aplicar sin avisar.
+
+    Transacción: la abre y la confirma, y la deshace ante cualquier
+    excepción."""
     if conn.autocommit:
         raise ValueError(
             "cargar necesita una conexión con autocommit=False: "
@@ -369,9 +363,8 @@ def cargar(conn: psycopg.Connection, tabla: str, registros: list[dict], source_u
                 )
             )
             actuales: dict[int, str] = dict(cur.fetchall())
-            # Los ids del lote se calculan una sola vez: los necesita la
-            # guarda de merma (para contar supervivientes) antes de que el
-            # bucle empiece, y luego el UPDATE de tombstoning.
+            # Los necesita la guarda de merma antes del bucle y luego el
+            # UPDATE de tombstoning.
             ids_entrantes = {registro["id"] for registro in registros}
             _verificar_lote_no_menguado(tabla, registros, actuales, ids_entrantes)
 
@@ -389,11 +382,9 @@ def cargar(conn: psycopg.Connection, tabla: str, registros: list[dict], source_u
                     _insertar(cur, tabla_sql, registro, hash_, source_url)
                     contadores["modificados"] += 1
 
-            # Todo id que estaba actual antes de este lote y no aparece en
-            # él se tumba: BDNS no borra registros, así que su ausencia es
-            # una observación (retirada, o corrección que cambió el id),
-            # no una señal de que nunca existió. cur.rowcount da el
-            # conteo exacto sin necesidad de iterar en Python.
+            # Todo id actual que no aparece en el lote se tumba: BDNS no borra
+            # registros, así que su ausencia es una observación (retirada, o
+            # corrección que cambió el id) y no una señal de que nunca existió.
             ids_desaparecidos = list(set(actuales) - ids_entrantes)
             cur.execute(
                 sql.SQL(
@@ -404,10 +395,9 @@ def cargar(conn: psycopg.Connection, tabla: str, registros: list[dict], source_u
             )
             contadores["tombstones"] = cur.rowcount
 
-            # Quien decide si hay jerarquía es la propia tabla contra la que
-            # se acaba de escribir: si tiene `id_padre`, se comprueba. Mirar
-            # la forma del lote apagaría la comprobación justo cuando más
-            # falta hace -- ver `_tabla_tiene_jerarquia`.
+            # Decide la tabla y no la forma del lote: mirar el lote apagaría
+            # la comprobación justo cuando más falta hace
+            # (`_tabla_tiene_jerarquia`).
             if _tabla_tiene_jerarquia(cur, tabla, tabla_sql):
                 _verificar_jerarquia(cur, tabla, tabla_sql)
     except Exception:
@@ -418,8 +408,7 @@ def cargar(conn: psycopg.Connection, tabla: str, registros: list[dict], source_u
 
 
 #: La tabla de la taxonomía de instrumentos de ayuda. Se compone con
-#: `sql.Identifier`, el hábito de esta base de código, aunque hoy sea
-#: constante.
+#: `sql.Identifier`, como toda tabla en este código, aunque hoy sea constante.
 TABLA_INSTRUMENTOS = "instrumentos"
 
 
@@ -428,11 +417,10 @@ def instrumentos_vigentes(conn: psycopg.Connection) -> list[tuple[int, str]]:
     `instrumentos`, en la forma `(id, descripcion)` que
     `parseo.concesiones.indice_de_instrumentos` espera.
 
-    Transacción: del llamante. No sale a la red.
+    Transacción: del llamante.
 
-    Por qué vive aquí: la tabla es de este módulo. La consulta nació en
-    `comandos/proyeccion` porque aquí sólo había escritura, y un `SELECT` que
-    nombra una tabla ajena es el nombre de esa tabla escrito dos veces."""
+    Vive aquí porque la tabla es de este módulo: un `SELECT` que nombra una
+    tabla ajena es el nombre de esa tabla escrito dos veces."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL("SELECT id, descripcion FROM {t} WHERE valid_to IS NULL").format(

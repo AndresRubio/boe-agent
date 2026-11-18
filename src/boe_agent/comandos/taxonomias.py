@@ -1,4 +1,4 @@
-"""Punto de entrada de la unidad 1: cargar las 8 taxonomías de BDNS.
+"""Punto de entrada: cargar las 8 taxonomías de BDNS.
 
     python -m boe_agent.comandos.taxonomias
 
@@ -6,8 +6,8 @@ Abre la conexión configurada en `BOE_AGENT_DSN`, aplica las migraciones
 pendientes y carga las 8 taxonomías. Sin argumentos.
 
 `cargar_todas` vive aquí y no en `db/taxonomias`: es el bucle que une la
-fuente con el almacén --pide, aplana y llama a `cargar` tabla por tabla--, y
-un almacén que toma un `Cliente` y pagina es un almacén que sale a la red.
+fuente con el almacén (pide, aplana y llama a `cargar` tabla por tabla), y un
+almacén que toma un `Cliente` y pagina es un almacén que sale a la red.
 """
 
 from collections.abc import Callable
@@ -30,14 +30,14 @@ def cargar_todas(
     como árbol y se aplana con `bdns.aplanar_regiones` antes de cargarla;
     el resto ya son la lista plana que `cargar` espera.
 
-    El `source_url` que se guarda es la URL *efectiva* que devolvió
-    `traer_taxonomia` -- la que se pidió de verdad, con `vpd=GE` --, no
-    `url_taxonomia(nombre)`, que lo omite y describiría otra petición.
+    El `source_url` que se guarda es la URL efectiva que devolvió
+    `traer_taxonomia`, la que se pidió de verdad, con `vpd=GE`. La de
+    `url_taxonomia(nombre)` lo omite y describiría otra petición.
 
     `al_completar(tabla, contadores)`, si se pasa, se llama según cada tabla
-    termina y no al final: `cargar` confirma por tabla, así que lo cargado
-    antes de un fallo es estado real y duradero, y un informe emitido sólo al
-    final se lo lleva por delante la excepción.
+    termina: `cargar` confirma por tabla, así que lo cargado antes de un
+    fallo es estado real y duradero, y un informe emitido sólo al final se lo
+    lleva por delante la excepción.
 
     Devuelve el dict de contadores de `cargar` por nombre de tabla.
     """
@@ -53,16 +53,14 @@ def cargar_todas(
 
 
 def _main() -> None:
-    """Punto de entrada: aplica migraciones pendientes y carga las 8
-    taxonomías contra la base configurada en BOE_AGENT_DSN. Antes de aplicar
-    toma el cerrojo de corrida; si otra corrida lo tiene, el comando sale con
-    3 (`registro.correr`). Un script, no un CLI: sin argparse, sin opciones."""
+    """Aplica migraciones pendientes y carga las 8 taxonomías contra la base
+    de `BOE_AGENT_DSN`. Antes de aplicar toma el cerrojo de corrida; si otra
+    corrida lo tiene, el comando sale con 3 (`registro.correr`)."""
     conn = abrir()
     try:
         with Cliente() as cliente:
-            # Se informa de cada tabla según termina, no al final: si una
-            # falla, las anteriores ya se vieron y no se pierden en la
-            # excepción.
+            # Cada tabla se informa según termina: si una falla, las anteriores
+            # ya se vieron.
             cargar_todas(
                 conn,
                 cliente,

@@ -1,29 +1,34 @@
-"""El punto de entrada de sólo lectura de F1:
+"""El punto de entrada de sólo lectura de la ficha:
 `python -m boe_agent.comandos.ficha <NIF | texto>`.
 
-Imprime la ficha de UNA entidad: cabecera y grafías, el bloque de
+Imprime la ficha de una entidad: cabecera y grafías, el bloque de
 concesiones, el bloque de contratos (su dinero es el propio; los lotes que
 comparte con otros adjudicatarios van aparte, en `compartidos`, con el
-importe del lote entero y sin sumarlo, S9c; después, A2b+A3b, qué se compró
-por código CPV del anuncio y cuántas adjudicaciones marca el BOE como PYME),
-las filas de `v_cobertura` de los dos libros con los periodos barridos y las
-dos de `v_cobertura_paginas`, y el aviso. **No aplica ninguna migración,
-no escribe nada y no sale a la red.** Los dos bloques no se suman en
-ninguna línea. Un texto se busca por su nombre en los dos libros (P3b):
-concesiones y contratos del BOE; lo enmascarado o sin NIF nunca tiene
-ficha, sólo se cuenta y se dice en una línea, `linea_sin_ficha`.
+importe del lote entero y sin sumarlo; después, qué se compró por código CPV
+del anuncio y cuántas adjudicaciones marca el BOE como PYME), las filas de
+`v_cobertura` de los dos libros con los periodos barridos y las dos de
+`v_cobertura_paginas`, y el aviso. No aplica migraciones, no escribe nada y no
+sale a la red. Los dos bloques no se suman en ninguna línea. Un texto se busca
+por su nombre en los dos libros (concesiones y contratos del BOE); lo
+enmascarado o sin NIF nunca tiene ficha, sólo se cuenta y se dice en una
+línea, `linea_sin_ficha`.
 
-Una ficha leída (con filas o vacía) acaba con `ETIQUETA_COMPROMISOS` (A9):
-sus cifras son compromisos, no pagos. La imprime `_main` y no
-`lineas_salida`, porque la página `/ficha` la lleva de `base.html`.
+Una ficha leída (con filas o vacía) acaba con `ETIQUETA_COMPROMISOS`: sus
+cifras son compromisos, no pagos. La imprime `_main` y no `lineas_salida`,
+porque la página `/ficha` la lleva de `base.html`.
 
 Salidas: 0 ficha impresa; 1 ninguna coincidencia, varias, o una clave (por
 NIF o por nombre) sin filas en ningún libro; 2 sin argumento, entrada con
 `*`, o esquema incompleto. Las dos primeras de 2 salen sin conectar.
 
+Los constructores de líneas que la página `/ficha` reutiliza (`linea_sin_ficha`,
+`lineas_cobertura`, `lineas_ficha`, `lineas_candidatas` y `lineas_salida`) son
+puros: no tocan la base ni la red.
+
 Spec: `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.4.
 Spec: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2.4.
 Spec: `docs/superpowers/specs/2026-10-19-unidad-a2b-a3b-paginas-design.md` DAb-4.
+Spec: `docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design.md`
 """
 
 import sys
@@ -51,13 +56,12 @@ AVISO = (
 
 
 def linea_sin_ficha(texto: str, n: int, *, en_la_web: bool = False) -> str:
-    """La línea que dice cuántos contratos casaron sin NIF completo: no
-    tienen ficha, y sin esta línea una ficha abierta por nombre se leería
-    como si el nombre sólo hubiera casado con ella.
+    """La línea que dice cuántos contratos casaron sin NIF completo: no tienen
+    ficha, y sin esta línea una ficha abierta por nombre se leería como si el
+    nombre sólo hubiera casado con ella.
 
-    `en_la_web` (RV-6): la página pinta estas líneas tal cual, y una página
-    no puede dar una orden de terminal como siguiente paso; en la web el
-    paso es la búsqueda de la propia demo."""
+    Con `en_la_web`, el siguiente paso es la búsqueda de la propia demo: la
+    página pinta estas líneas tal cual y no puede dar una orden de terminal."""
     como = (
         "la búsqueda de la página los lista con el mismo texto"
         if en_la_web
@@ -69,11 +73,11 @@ def linea_sin_ficha(texto: str, n: int, *, en_la_web: bool = False) -> str:
     )
 
 
-#: La nota bajo la agrupación por CPV (A2b+A3b, DAb-4).
+#: La nota bajo la agrupación por CPV.
 NOTA_CPV = "un anuncio con varios códigos cuenta en cada código; estas filas no se suman"
 
 #: Lo que dice una adjudicación sin la marca PYME: el BOE imprime la frase
-#: cuando lo es y nada cuando no, así que la falta no es un "no" (DAb-2).
+#: cuando lo es y nada cuando no, así que la falta no es un "no".
 NOTA_SIN_MARCA = "sin marca: el anuncio no dice si el adjudicatario es PYME; el BOE no publica un «no»"
 
 MAXIMO_FILAS = 20
@@ -113,12 +117,11 @@ def _lineas_grafias(etiqueta: str, grafias: tuple[tuple[str, int], ...]) -> list
 
 def lineas_cobertura(f: ficha.Ficha) -> list[str]:
     """Los periodos y todas las compañeras, con los formateadores de
-    `comandos/cobertura.py` (`lineas_periodo`, que comparte con `metricas`,
-    y `lineas`): una sola forma de escribir una fila de `v_cobertura` en
-    toda la casa. Pura.
+    `comandos/cobertura.py` (`lineas_periodo` y `lineas`): una sola forma de
+    escribir una fila de `v_cobertura` en toda la casa.
 
-    Por qué devuelve líneas: la página `/ficha` de la demo pinta exactamente
-    lo que el comando imprime."""
+    Devuelve líneas porque la página `/ficha` de la demo pinta exactamente lo
+    que el comando imprime."""
     salida = ["## cobertura", *cobertura.lineas_periodo(f.periodo)]
     salida.append("compañeras:")
     salida.extend(cobertura.lineas(f.companeras))
@@ -132,13 +135,12 @@ def _cobertura(f: ficha.Ficha) -> None:
 
 
 def lineas_ficha(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> list[str]:
-    """La ficha en el orden fijo del diseño §2.4. No toca la base y no sale
-    a la red. Pura.
+    """La ficha en el orden fijo del diseño 2026-09-23-unidad-f1-ficha §2.4. Si
+    llega `aviso_sin_ficha`, va justo después de la cabecera (diseño
+    2026-09-24-unidad-p3b-adjudicatarios §2.4).
 
-    Si llega `aviso_sin_ficha`, va justo después de la cabecera (P3b §2.4).
-
-    Por qué no hay línea de total: los dos libros no se suman, y una línea
-    que los juntara sería la única forma de que la ficha lo hiciera."""
+    No hay línea de total: los dos libros no se suman, y una línea que los
+    juntara sería la única forma de que la ficha lo hiciera."""
     salida = []
     cab = f.cabecera
     if cab.nombre_preferido is None:
@@ -193,11 +195,11 @@ def lineas_ficha(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> list[
 
 
 def _lineas_cpv_y_pyme(k: ficha.BloqueContratos) -> list[str]:
-    """Las líneas de A2b+A3b del bloque de contratos (DAb-4): qué se compró,
-    por código CPV del anuncio, y la marca PYME de las adjudicaciones. Con los
-    valores por defecto de `BloqueContratos`, ninguna. Pura.
+    """Las líneas del bloque de contratos sobre qué se compró, por código CPV
+    del anuncio, y la marca PYME de las adjudicaciones. Con los valores por
+    defecto de `BloqueContratos`, ninguna.
 
-    Por qué la lista por adjudicación sólo con marcas mezcladas: si todas
+    La lista por adjudicación sale sólo con marcas mezcladas: si todas
     coinciden, el par ya dice lo que lleva cada una."""
     salida = []
     if k.por_cpv:
@@ -223,7 +225,7 @@ def _lineas_cpv_y_pyme(k: ficha.BloqueContratos) -> list[str]:
 
 
 def informar(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> None:
-    """Imprime `lineas_ficha(f, aviso_sin_ficha=...)`. No toca la base."""
+    """Imprime `lineas_ficha(f, aviso_sin_ficha=...)`."""
     for linea in lineas_ficha(f, aviso_sin_ficha=aviso_sin_ficha):
         print(linea)
 
@@ -240,9 +242,8 @@ def _candidata(fila: tuple) -> str:
 
 def lineas_candidatas(texto: str, r: ficha.Candidatas, *, en_la_web: bool = False) -> list[str]:
     """Las claves que casan, con su cuenta total, y cómo repetir con una sola.
-    Pura. `en_la_web` (RV-6): en la página los NIF de la lista ya salen
-    enlazados a su ficha, así que el paso es pulsar uno, no teclear un
-    comando."""
+    Con `en_la_web`, el paso es pulsar un NIF, no teclear un comando: en la
+    página los de la lista ya salen enlazados a su ficha."""
     salida = [f'"{texto}": {r.total} claves coinciden; la ficha necesita una.']
     salida.extend(_candidata(fila) for fila in r.filas)
     if r.total > len(r.filas):
@@ -263,13 +264,13 @@ def _candidatas(texto: str, r: ficha.Candidatas) -> None:
 def lineas_salida(buscado: str, resolucion, leida, *, en_la_web: bool = False) -> tuple[list[str], int]:
     """Lo que `_main` imprime por stdout tras leer, y su código de salida: 0
     con una ficha con filas, 1 con ninguna coincidencia, con candidatas o
-    con una ficha vacía. `leida` es `None` salvo con `Unica`. Pura.
+    con una ficha vacía. `leida` es `None` salvo con `Unica`.
 
-    Por qué: la página `/ficha` de la demo pinta exactamente esto; con la
-    rama de cada caso escrita una sola vez, la página no puede olvidar la
-    línea de los contratos sin ficha ni la cobertura de una ficha vacía.
-    `en_la_web` (RV-6) sólo cambia el siguiente paso de las dos líneas que
-    en el terminal es un comando."""
+    La página `/ficha` de la demo pinta exactamente esto: con la rama de cada
+    caso escrita una sola vez, la página no puede olvidar la línea de los
+    contratos sin ficha ni la cobertura de una ficha vacía. `en_la_web` sólo
+    cambia el siguiente paso de las dos líneas que en el terminal es un
+    comando."""
     sin_ficha = (
         linea_sin_ficha(buscado, resolucion.sin_ficha, en_la_web=en_la_web)
         if resolucion.sin_ficha
@@ -289,15 +290,12 @@ def lineas_salida(buscado: str, resolucion, leida, *, en_la_web: bool = False) -
 def _main() -> None:
     """Lee `sys.argv[1:]` unido con espacios, lo clasifica y, si hay algo
     que leer, conecta a `BOE_AGENT_DSN`, resuelve y lee la ficha en una
-    sola instantánea. Sale como dice el docstring del módulo. **No aplica
-    ninguna migración y no escribe nada.** Cierra siempre la conexión. No
-    sale a la red.
+    sola instantánea. Sale como dice el docstring del módulo.
 
     Transacción: las de `db.ficha`, deshechas siempre.
 
-    Por qué lo enmascarado sale antes de conectar: rechazarlo después de
-    leer ya habría consultado la base por un valor que no identifica a
-    nadie."""
+    Lo enmascarado sale antes de conectar: rechazarlo después de leer ya
+    habría consultado la base por un valor que no identifica a nadie."""
     texto = " ".join(sys.argv[1:])
     if not texto.strip():
         print(USO, file=sys.stderr)
@@ -323,8 +321,8 @@ def _main() -> None:
     for linea in lineas:
         print(linea)
     if leida is not None:
-        # Sólo tras una ficha: las candidatas y "ninguna coincide" no
-        # imprimen dinero.
+        # Sólo tras una ficha: las candidatas y "ninguna coincide" no imprimen
+        # dinero.
         print(ETIQUETA_COMPROMISOS)
     if codigo:
         raise SystemExit(codigo)

@@ -19,9 +19,10 @@ class DsnAusente(Exception):
     No es un `ErrorIngesta`: es configuración, y ningún `except` de un bucle
     de ingesta debe tragársela.
 
-    Por qué no hay valor por defecto: apuntaba a `localhost:5432`, donde la base
+    No hay valor por defecto porque apuntaba a `localhost:5432`, donde la base
     de desarrollo no escucha (está en 5433), y un comando sin la variable
-    escribía en lo que contestara allí (diseño T1 §2.9, DT1-9)."""
+    escribía en lo que contestara allí (diseño 2026-11-11-unidad-t1-endurecimiento
+    §2.9)."""
 
 
 #: Lo que cada conexión pide al arrancar, detrás de las `options` que ya traiga
@@ -47,13 +48,12 @@ def dsn() -> str:
 
 
 def conectar(cadena: str | None = None) -> psycopg.Connection:
-    """Abre una conexión nueva a `cadena` (o a la que devuelva `dsn()` si no
-    se especifica). `dsn()` lee `BOE_AGENT_DSN` y lanza `DsnAusente` si no
-    está definida.
+    """Abre una conexión nueva a `cadena`, o a la de `dsn()` si no se
+    especifica; lanza `DsnAusente` si esa no está definida. Arranca con
+    `OPCIONES_DE_SESION`.
 
-    autocommit se fija explícitamente a False: cada conexión empieza en una
-    transacción implícita que el llamador controla con commit()/rollback().
-    Arranca con `OPCIONES_DE_SESION`.
+    Transacción: del llamante. `autocommit` es False, así que quien llama
+    confirma con `commit()` o deshace con `rollback()`.
     """
     cadena = cadena if cadena is not None else dsn()
     # Pasar `options` tapa el `PGOPTIONS` que libpq leería si el DSN no trae

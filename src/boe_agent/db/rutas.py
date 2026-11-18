@@ -1,11 +1,10 @@
-"""La ruta de concesión de cada convocatoria, guardada (unidad P5b).
+"""La ruta de concesión de cada convocatoria, guardada.
 
-Capa `db/`: recibe una conexión abierta, lee los títulos de `concesion`,
-los clasifica con `boe_agent.dominio.clasificador_ruta` y escribe
-`ruta_convocatoria`. No abre ni cierra la conexión, **no confirma** y no
-sale a la red: clasifica títulos, nada más.
+Lee los títulos de `concesion`, los clasifica con
+`boe_agent.dominio.clasificador_ruta` y escribe `ruta_convocatoria`.
 
 Invariantes:
+- No abre ni cierra la conexión, no confirma y no sale a la red.
 - Una fila por `(id_convocatoria, version)`; nunca `DELETE` ni `TRUNCATE`.
 - Una fila que no cambia no se escribe: ni `INSERT` ni `UPDATE`, así que su
   `xmin` y su `clasificado_en` no se mueven.
@@ -15,8 +14,7 @@ Invariantes:
 - Con varios títulos vigentes en una convocatoria, se clasifica el de la
   versión más reciente (`valid_from DESC, version_id DESC`) y se cuentan.
 
-Spec: `docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md`
-(DP5b-1, DP5b-5, DP5b-6).
+Spec: `docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md`.
 """
 
 from __future__ import annotations
@@ -48,8 +46,8 @@ CONSULTA_EXISTENTES = (
 )
 
 #: Sólo recibe filas nuevas o cambiadas: el `DO UPDATE` es una fila cuya
-#: clasificación `(clase, regla, metodo)` cambió, no una reescritura de todo;
-#: un título que cambia y se clasifica igual no llega aquí.
+#: clasificación `(clase, regla, metodo)` cambió. Un título que cambia y se
+#: clasifica igual no llega aquí.
 ESCRITURA = (
     "INSERT INTO ruta_convocatoria (id_convocatoria, version, clase, regla, metodo)"
     " VALUES (%s, %s, %s, %s, %s)"
@@ -60,10 +58,9 @@ ESCRITURA = (
 
 
 class ResultadoRutas(NamedTuple):
-    """Lo que hizo una pasada. No lleva ningún reparto por clase.
-
-    Por qué: la horquilla se imprime en `metricas`, al lado de su error
-    medido; un reparto aquí sería la cuota suelta que el dueño descartó."""
+    """Lo que hizo una pasada. No lleva ningún reparto por clase: la horquilla
+    se imprime en `metricas`, al lado de su error medido, y un reparto aquí
+    sería la cuota suelta que se descartó en el diseño."""
 
     version: str
     convocatorias_vigentes: int
@@ -83,7 +80,8 @@ def clasificar_rutas(
 ) -> ResultadoRutas:
     """Clasifica el título de cada convocatoria con concesiones vigentes y
     escribe en `ruta_convocatoria` las filas de `version` nuevas o cambiadas.
-    Transacción: del llamante, que confirma. No sale a la red.
+
+    Transacción: del llamante, que confirma.
 
     Una fila existente se reescribe cuando cambia la clasificación de su
     título vigente, `(clase, regla, metodo)`, y no cuando cambia el título:
@@ -93,9 +91,8 @@ def clasificar_rutas(
     `clasificar`, `version` y `metodo` se inyectan sólo en los tests (dos
     versiones que conviven); el punto de entrada usa los de `regex-v1`.
 
-    Por qué se lee lo que ya hay antes de escribir: una fila que no cambia
-    no debe recibir ni un `UPDATE` -- la regla de la casa para lo que no
-    cambia, y lo que hace que correr el comando dos veces sea inocuo."""
+    Lee lo que ya hay antes de escribir porque una fila que no cambia no debe
+    recibir ni un `UPDATE`, y así correr el comando dos veces es inocuo."""
     with conn.cursor() as cur:
         cur.execute(CONSULTA_TITULOS)
         titulos = cur.fetchall()

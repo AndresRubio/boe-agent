@@ -1,4 +1,4 @@
-"""La ruta de concesión desde el título de una convocatoria (P5).
+"""La ruta de concesión desde el título de una convocatoria.
 
 Una regex ordenada: la primera que casa decide; ninguna da `sin_determinar`.
 Sólo biblioteca estándar, sin E/S.
@@ -7,7 +7,7 @@ Invariantes:
 - `clasificar(...).clase` está siempre en `CLASES` (de `ruta_concesion`, sin
   redefinirlo).
 - `VERSION` cambia con cualquier cambio de patrón u orden: la medida de
-  prueba de `regex-v1` está fijada por un test y no se hereda (DP5-5).
+  prueba de `regex-v1` está fijada por un test y no se hereda.
 
 Spec: `docs/superpowers/specs/2026-09-24-unidad-p5-clasificador-design.md`.
 """
@@ -29,9 +29,9 @@ VERSION = "regex-v1"
 class Clasificacion:
     """La clase de un título y la regla que la decidió.
 
-    `clase` está en `CLASES`; `regla` es el código de la guía de P4 (`R1`,
-    `R1+D`, `R2`...`R7`, `R4-PAC` para la trampa de la PAC) o `"ninguna"`,
-    para poder compararla con el prefijo de `nota` de las etiquetas."""
+    `regla` es el código de la guía de etiquetado (`R1`, `R1+D`, `R2`...`R7`,
+    `R4-PAC` para la trampa de la PAC) o `"ninguna"`, para poder compararla
+    con el prefijo de `nota` de las etiquetas."""
 
     clase: str
     regla: str
@@ -39,7 +39,7 @@ class Clasificacion:
 
 def normalizar(titulo: str) -> str:
     """`casefold`, sin marcas diacríticas (NFKD) y con los espacios
-    colapsados. La única normalización de títulos en Python; la de `0018`
+    colapsados. Es la única normalización de títulos en Python; la de `0018`
     sirve a la búsqueda en SQL y no se comparte."""
     sin_marcas = "".join(
         c for c in unicodedata.normalize("NFKD", titulo) if not unicodedata.combining(c)
@@ -82,14 +82,14 @@ _ENTIDAD_SINGULAR = (
     r"|comarca|consorcio|consorci|patronato|universidad|universitat)"
 )
 #: Preposición y artículo opcionales ("a la", "al", "ao" gallego, "a l'"
-#: catalán). Por qué: muchos títulos ponen el destinatario sin preposición
-#: ("SUBVENCIÓN COFRADÍA …"). No incluye "para": introduce la finalidad
-#: ("para la sociedad de la información"), no el destinatario.
+#: catalán): muchos títulos ponen el destinatario sin preposición
+#: ("SUBVENCIÓN COFRADÍA …"). No incluye "para", que introduce la finalidad
+#: ("para la sociedad de la información") y no el destinatario.
 _DESTINATARIO = r"(?:(?:a|al|ao|a favor de) )?(?:la |el |l['’`] ?)?"
 
 #: (regla, patrón sobre el título normalizado, clase), en orden de precedencia
-#: de la guía de P4 §1: convenio antes que directa, las trampas antes que la
-#: palabra "directa", etc. El nombre de la regla sale en `Clasificacion.regla`.
+#: de la guía de etiquetado (`2026-09-24-p4-guia-de-etiquetado.md` §1):
+#: convenio antes que directa, las trampas antes que la palabra "directa", etc.
 _REGLAS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     # R1+D: un convenio que además dice que la subvención es directa sigue siendo convenio.
     ("R1+D", re.compile(rf"^(?=.*{_CONVENIO})(?=.*(?:{_DIRECTA}))"), "convenio"),
@@ -170,8 +170,8 @@ class Evaluacion(NamedTuple):
     por clase, precisión y exhaustividad como pares; y la cuota directa
     etiquetada frente a la predicha.
 
-    Por qué: pares, nunca tasas sueltas (la regla del reportero de P7); una
-    precisión sobre cero predicciones es `0/0`, no 0 %."""
+    Son pares, nunca tasas sueltas: una precisión sobre cero predicciones es
+    `0/0`, no 0 %."""
 
     estrato: str
     filas: int

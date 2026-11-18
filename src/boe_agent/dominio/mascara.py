@@ -33,9 +33,9 @@ def es_mascara_inicial(valor: str) -> bool:
     """True si `valor`, recortado de espacios, empieza por `MASCARA`: el patrón
     exacto con el que BDNS oculta el nombre de una persona física.
 
-    Por qué: se recorta antes de mirar el prefijo porque BDNS rellena otros
-    campos con espacios (`"ES - ESPAÑA "`); un `startswith` pelado
-    convertiría a esa persona en organización si lo hiciera también aquí.
+    Se recorta antes de mirar el prefijo porque BDNS rellena otros campos con
+    espacios (`"ES - ESPAÑA "`); un `startswith` pelado convertiría a esa
+    persona en organización si el relleno llegara también aquí.
     """
     return valor.strip().startswith(MASCARA)
 
@@ -44,8 +44,8 @@ def contiene_mascara(valor: str) -> bool:
     """True si `MASCARA` aparece en cualquier posición: el espejo exacto de
     `NOT LIKE '%*%'`.
 
-    Por qué: superconjunto de `es_mascara_inicial` (el prefijo es un caso
-    particular) pero no al revés, y esa diferencia separa "persona física"
-    de "fila inescribible" en `parseo/concesiones.py`.
+    Es superconjunto de `es_mascara_inicial` (el prefijo es un caso particular)
+    pero no al revés, y esa diferencia separa "persona física" de "fila
+    inescribible" en `parseo/concesiones.py`.
     """
     return MASCARA in valor

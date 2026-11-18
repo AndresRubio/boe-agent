@@ -2,21 +2,22 @@
 restaurar un volcado al lado de la base servida, compararlo con su origen y cambiar de base.
 
 Diseño `2026-11-12-unidad-t2-tuberia-mac-design.md` §2.5, §1.4, §1.5 y §11 punto 31. Los dos programas
-son los de la versión 16 y corren como procesos hijos. La clave nunca llega a una línea de
-órdenes, donde la vería `ps`: la conexión viaja en `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
-y `PGDATABASE` del entorno del hijo. Ese entorno es el del proceso con esas cinco variables
-cambiadas (`entorno`), así que el hijo hereda también el resto, `BOE_AGENT_DSN` y
-`BOE_TUBERIA_DSN_COPIA` incluidos.
+son los de la versión 16 y corren como procesos hijos.
+
+La clave nunca llega a una línea de órdenes, donde la vería `ps`: la conexión viaja en
+`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` y `PGDATABASE` del entorno del hijo. Ese entorno
+es el del proceso con esas cinco variables cambiadas (`entorno`), así que el hijo hereda
+también el resto, `BOE_AGENT_DSN` y `BOE_TUBERIA_DSN_COPIA` incluidos.
 
 `pg_dump` escribe en su salida y Python guarda el fichero mientras calcula su suma;
-`pg_restore` lee el fichero por su entrada. Por qué por las tuberías y no por rutas:
-las pruebas corren los programas dentro de un contenedor (`Herramientas.prefijo`) y así
-no necesitan un sistema de ficheros compartido con él.
+`pg_restore` lee el fichero por su entrada. Va por tuberías y no por rutas porque las
+pruebas corren los programas dentro de un contenedor (`Herramientas.prefijo`) sin sistema
+de ficheros compartido con él.
 
 Un volcado se escribe en `<destino>.parcial`, se lee entero con `pg_restore -f /dev/null`
 y sólo entonces ocupa su nombre con un `os.replace`: un fichero con el nombre final
-siempre pasó la lectura. Por qué entero y no `pg_restore --list`: la lista sólo lee el
-índice y deja pasar un volcado cortado (diseño §1.4).
+siempre pasó la lectura. Se lee entero y no con `pg_restore --list` porque la lista sólo
+lee el índice y deja pasar un volcado cortado (diseño §1.4).
 
 La copia de la demo se rehace al lado: `restaurar_al_lado` deja el volcado en
 `<base>_nueva`, `comprobar_copia` la compara con su origen y `cambiar` la pone en el
@@ -24,10 +25,12 @@ lugar de `<base>` con dos renombres bajo el cerrojo de corrida. `<base>` sigue s
 mientras tanto. Un cambio que falla se deshace en el acto, y uno que se mató a medias lo
 deshace `reparar`, que corre antes de cada restauración: en cualquier caso `<base>` vuelve
 a contestar con las filas que debe, y `<base>_vieja` sólo se borra cuando `<base>`
-contesta. Cada orden que no necesita otra base corre desde la base `postgres` del
-servidor, en una conexión en autocommit: `CREATE DATABASE` y `DROP DATABASE` no corren
-dentro de una transacción; los `ALTER DATABASE` de este módulo sí podrían (sólo `SET
-TABLESPACE` no), y van en autocommit por compartir la conexión.
+contesta.
+
+Cada orden que no necesita otra base corre desde la base `postgres` del servidor, en una
+conexión en autocommit. `CREATE DATABASE` y `DROP DATABASE` no corren dentro de una
+transacción; los `ALTER DATABASE` de este módulo sí podrían (sólo `SET TABLESPACE` no), y
+van en autocommit por compartir la conexión.
 
 No importa nada de `comandos/`.
 """
@@ -51,13 +54,13 @@ from boe_agent.db import cerrojo, migraciones
 from boe_agent.db.conexion import conectar
 
 #: Las copias que escribe la corrida: `boe-5433-AAAAMMDDTHHMMSSZ.dump`.
-#: Por qué la forma y no `boe-5433-*.dump`: `rotar` sólo borra copias con el nombre
+#: La forma y no `boe-5433-*.dump` porque `rotar` sólo borra copias con el nombre
 #: que esta corrida escribe, y una con nombre a mano (`boe-5433-antes-de-x.dump`) no lo tiene.
 PATRON_DE_COPIA = "boe-5433-????????T??????Z.dump"
 
-#: El nombre de la base que sirve la copia local de la demo (5434), por omisión de
-#: `reparar`, `restaurar_al_lado`, `dsn_de_la_nueva`, `cambiar` y de la corrida. Las
-#: pruebas pasan otro, único en el clúster compartido.
+#: El nombre de la base que sirve la copia local de la demo (5434), la que usan por
+#: omisión las funciones de este módulo.
+#: Las pruebas pasan otro, único en el clúster compartido.
 BASE_SERVIDA = "boe"
 
 #: El sufijo del fichero a medio escribir.
@@ -66,10 +69,10 @@ SUFIJO_PARCIAL = ".parcial"
 _TROZO = 1 << 20
 
 #: Lo que se deja correr a cada `pg_dump` y a cada `pg_restore`, en segundos: media hora.
-#: Por qué tanto: el respaldo de 5433 más lento medido tardó 88,7 s y la publicación entera
-#: más lenta 279,2 s (`PROGRESS.md` §101), así que 1.800 s son unas veinte veces lo primero
-#: y seis lo segundo (diseño T2 §13.1, DT2d-8). Por qué un plazo y no esperar: una
-#: herramienta colgada sin él deja la corrida sin fila hasta que el envoltorio la para.
+#: El respaldo de 5433 más lento medido tardó 88,7 s y la publicación entera más lenta
+#: 279,2 s (`PROGRESS.md` §101): 1.800 s son unas veinte veces lo primero y seis lo segundo
+#: (diseño §13.1). Hay plazo porque una herramienta colgada deja la corrida sin fila
+#: hasta que el envoltorio la para.
 PLAZO_DE_UNA_HERRAMIENTA = 1800
 
 #: Qué variable del entorno del hijo lleva cada parte del DSN.
@@ -91,9 +94,9 @@ class Herramientas:
     """Cómo se llega a `pg_dump` y a `pg_restore`: una costura para las pruebas.
 
     `prefijo` va delante de cada orden (vacío en la imagen; `docker exec -i ...` en las
-    pruebas) y `traducir_dsn` lleva el DSN que usa el código al que ven las herramientas
-    (el mismo en la imagen; el del propio contenedor en las pruebas). `plazo` son los
-    segundos que corre cada `pg_dump` y cada `pg_restore` antes de que se los mate."""
+    pruebas) y `traducir_dsn` lleva el DSN del código al que ven las herramientas (el
+    mismo en la imagen; el del propio contenedor en las pruebas). `plazo` son los
+    segundos que corre cada herramienta antes de que se la mate."""
 
     prefijo: tuple[str, ...] = ()
     traducir_dsn: Callable[[str], str] = field(default=_tal_cual)
@@ -118,10 +121,10 @@ class VolcadoIlegible(Exception):
     pasó su plazo.
 
     El mensaje nombra el programa y su código de salida, y a lo sumo la última línea de
-    lo que escribió por su salida de error si en ella no están ni el DSN ni la clave. Si
-    el programa no llegó a correr (falta la herramienta, o no se pudo abrir el volcado),
-    nombra el programa y la clase y el `errno` del error, sin el camino. Si pasó
-    `Herramientas.plazo` y se lo mató, nombra el programa y el plazo, y nada más.
+    su salida de error si en ella no están ni el DSN ni la clave. Si el programa no llegó
+    a correr (falta la herramienta, o no se pudo abrir el volcado), nombra el programa y
+    la clase y el `errno` del error, sin el camino. Si pasó `Herramientas.plazo` y se lo
+    mató, nombra el programa y el plazo, y nada más.
 
     El mensaje es para quien lee a mano un traceback, y nunca debe llegar a un evento, a
     una fila, a la salida estándar ni a `aviso.txt`: la última línea de la salida de error
@@ -136,8 +139,8 @@ class CopiaDistinta(Exception):
 def entorno(dsn: str, herramientas: Herramientas = EN_LA_IMAGEN) -> dict[str, str]:
     """El entorno de un hijo: el del proceso con las cinco variables `PG*` de `dsn` traducido.
 
-    Por qué quitar las que `dsn` no trae: una `PGPASSWORD` heredada no debe llegar a un
-    servidor al que no se le dio."""
+    Quita las que `dsn` no trae: una `PGPASSWORD` heredada no debe llegar a un servidor
+    al que no se le dio."""
     partes = conninfo_to_dict(herramientas.traducir_dsn(dsn))
     hijo = dict(os.environ)
     for clave, variable in _VARIABLES.items():
@@ -157,8 +160,8 @@ def _secretos(dsn: str) -> tuple[str, ...]:
 def _fallo(programa: str, codigo: int, error: IO[bytes], secretos: Sequence[str]) -> VolcadoIlegible:
     """El `VolcadoIlegible` de un `programa` que salió con `codigo`; `error` es su salida de error.
 
-    Añade la última línea de esa salida sólo si en ella no está ninguno de los `secretos`. Esa
-    línea puede citar datos de una fila, así que el mensaje no sale de un traceback
+    Añade la última línea de esa salida sólo si en ella no está ninguno de los `secretos`.
+    Esa línea puede citar datos de una fila, así que el mensaje no sale de un traceback
     (véase `VolcadoIlegible`)."""
     error.seek(0)
     mensaje = f"{programa} terminó con el código {codigo}"
@@ -173,7 +176,7 @@ def _fallo(programa: str, codigo: int, error: IO[bytes], secretos: Sequence[str]
 def _sin_arrancar(programa: str, fallo: OSError) -> VolcadoIlegible:
     """El `VolcadoIlegible` de un `programa` que no llegó a correr por `fallo`.
 
-    Por qué sin el texto del error: el de un `OSError` lleva el camino del fichero."""
+    Sin el texto del error: el de un `OSError` lleva el camino del fichero."""
     return VolcadoIlegible(
         f"{programa} no llegó a correr: {type(fallo).__name__}, errno {fallo.errno}"
     )
@@ -194,8 +197,8 @@ def volcar(
     (`--exclude-table`) y `sin_privilegios` añade `--no-privileges`: un volcado con
     permisos no se restaura donde falta su rol (diseño §1.5). Un `.parcial` que dejó una
     corrida muerta se sobrescribe sólo si el destino repite el nombre (el
-    `boe_demo.dump.nuevo.parcial` de la publicación); el de una copia de seguridad lleva el
-    instante en su nombre y lo borra `borrar_parciales` antes de la copia siguiente.
+    `boe_demo.dump.nuevo.parcial` de la publicación); el de una copia de seguridad lleva
+    el instante en su nombre y lo borra `borrar_parciales` antes de la copia siguiente.
 
     Cualquier fallo borra el `.parcial` y lanza `VolcadoIlegible`; el fichero que hubiera
     en `destino` queda como estaba."""
@@ -231,10 +234,11 @@ def _volcar_en(
     """Corre `orden` y guarda su salida en `parcial`; devuelve los octetos y la suma SHA-256.
 
     Si el programa sigue vivo pasados `plazo` segundos, un temporizador lo mata y se lanza
-    `VolcadoIlegible` con el plazo. Por qué un temporizador aquí y `subprocess.run(timeout=)` en
-    `_pg_restore`: la salida de `pg_dump` se lee como una corriente, y esa lectura está
-    bloqueada mientras el programa calla; matarlo es lo que cierra la tubería y la libera. La
-    de `pg_restore` no se lee, y `run` ya lleva su plazo. Al salir no queda hilo vivo."""
+    `VolcadoIlegible` con el plazo. Aquí hay un temporizador y en `_pg_restore` un
+    `subprocess.run(timeout=)`, porque la salida de `pg_dump` se lee como una corriente y
+    esa lectura está bloqueada mientras el programa calla; matarlo cierra la tubería y la
+    libera. La de `pg_restore` no se lee, y `run` ya lleva su plazo. Al salir no queda hilo
+    vivo."""
     suma = hashlib.sha256()
     octetos = 0
     with tempfile.TemporaryFile() as error, parcial.open("wb") as fichero:
@@ -247,7 +251,7 @@ def _volcar_en(
         vencido = threading.Event()
 
         def pasar_el_plazo() -> None:
-            # Por qué mirar antes de avisar: un volcado que acaba justo ahora no pasó su plazo.
+            # Se mira antes de avisar: un volcado que acaba justo ahora no pasó su plazo.
             if hijo.poll() is None:
                 vencido.set()
                 hijo.kill()
@@ -255,7 +259,7 @@ def _volcar_en(
         temporizador = threading.Timer(plazo, pasar_el_plazo)
         temporizador.daemon = True
         try:
-            # Por qué dentro del `try`: si el hilo no arranca, el `finally` mata y recoge al hijo.
+            # Dentro del `try`: si el hilo no arranca, el `finally` mata y recoge al hijo.
             temporizador.start()
             assert hijo.stdout is not None
             while trozo := hijo.stdout.read(_TROZO):
@@ -265,8 +269,8 @@ def _volcar_en(
             codigo = hijo.wait()
         finally:
             temporizador.cancel()
-            # Por qué esperarlo: `cancel` sólo avisa, y sin `join` el hilo sigue vivo un instante
-            # tras volver. Uno cancelado despierta en el acto; uno que ya disparó sólo mata al hijo.
+            # `cancel` sólo avisa: sin `join` el hilo sigue vivo un instante tras volver. Uno
+            # cancelado despierta en el acto; uno que ya disparó sólo mata al hijo.
             if temporizador.is_alive():
                 temporizador.join()
             if hijo.poll() is None:
@@ -284,7 +288,7 @@ def _volcar_en(
 def comprobar(fichero: Path, *, herramientas: Herramientas = EN_LA_IMAGEN) -> None:
     """Lee `fichero` entero con `pg_restore -f /dev/null`; lanza `VolcadoIlegible` si falla.
 
-    Por qué entero: la lista del índice deja pasar un volcado cortado, y `-f /dev/null`
+    Entero porque la lista del índice deja pasar un volcado cortado, y `-f /dev/null`
     recorre cada bloque de datos (diseño §1.4)."""
     _pg_restore(["-f", os.devnull], fichero, dict(os.environ), (), herramientas)
 
@@ -315,7 +319,7 @@ def _pg_restore(
             if hecho.returncode != 0:
                 raise _fallo("pg_restore", hecho.returncode, error, secretos)
     except subprocess.TimeoutExpired:
-        # Por qué sin el texto de la excepción: lleva la línea de órdenes entera.
+        # Sin el texto de la excepción: lleva la línea de órdenes entera.
         raise VolcadoIlegible(f"pg_restore superó su plazo de {herramientas.plazo:g} s") from None
     except OSError as fallo:
         raise _sin_arrancar("pg_restore", fallo) from None
@@ -330,9 +334,9 @@ def rotar(
     instante; un `.parcial` o un fichero con otro nombre ni cuenta ni se borra.
 
     `nueva` es la copia que esta corrida acaba de escribir: no se borra nunca y cuenta
-    entre las `conservar`. Por qué: su nombre lleva el `now()` de 5433, el reloj de la
-    máquina virtual de Docker, y si va atrasado respecto a los nombres de siete copias
-    anteriores, la recién escrita y comprobada ordenaría la primera y se borraría."""
+    entre las `conservar`. Su nombre lleva el `now()` de 5433, el reloj de la máquina
+    virtual de Docker, y si va atrasado respecto a los nombres de siete copias anteriores,
+    la recién escrita y comprobada ordenaría la primera y se borraría."""
     if conservar < 1:
         raise ValueError(f"conservar debe ser al menos 1, no {conservar}")
     copias = sorted(ruta for ruta in directorio.glob(PATRON_DE_COPIA) if ruta.is_file())
@@ -348,7 +352,7 @@ def borrar_parciales(directorio: Path) -> tuple[Path, ...]:
     """Borra de `directorio` los `.parcial` de las copias de seguridad y los devuelve.
 
     Sólo los nombres de `PATRON_DE_COPIA` más `SUFIJO_PARCIAL`, los que escribe la corrida:
-    una copia a mano o un fichero ajeno se queda. Por qué hace falta: un `.parcial` lleva el
+    una copia a mano o un fichero ajeno se queda. Hace falta porque un `.parcial` lleva el
     instante de la corrida que lo escribió, así que la siguiente no lo sobrescribe, y una
     corrida muerta a medias dejaría su resto en el disco para siempre. Quien llama tiene el
     cerrojo de corrida: ninguna otra corrida está escribiendo una copia."""
@@ -386,10 +390,10 @@ def direccion_tcp(dsn: str) -> tuple[str, int] | None:
     host o lo trae como la ruta de un socket. Lanza `psycopg.ProgrammingError` si `dsn` no
     se puede leer. No abre nada.
 
-    Por qué: quien llama sondea esa dirección (`red.sonda.escucha`) para saber si el
-    servidor está parado, porque psycopg da `OperationalError` sin SQLSTATE tanto a un
-    servidor parado como a una clave equivocada o a una base que falta. Sin dirección TCP
-    no hay sonda, y cualquier fallo al conectar es un fallo de verdad."""
+    Quien llama sondea esa dirección (`red.sonda.escucha`) para saber si el servidor está
+    parado, porque psycopg da `OperationalError` sin SQLSTATE tanto a un servidor parado
+    como a una clave equivocada o a una base que falta. Sin dirección TCP no hay sonda, y
+    cualquier fallo al conectar es un fallo de verdad."""
     partes = conninfo_to_dict(dsn)
     host = partes.get("host")
     if not host or str(host).startswith("/"):
@@ -424,8 +428,8 @@ def _desde_postgres(dsn_admin: str) -> Iterator[psycopg.Connection]:
 def _ejecutar(admin: psycopg.Connection, orden: sql.Composed) -> None:
     """Corre `orden` en `admin`. Es la costura por la que las pruebas hacen fallar un paso.
 
-    Por qué una costura: en el servidor real un paso falla por algo que una prueba no
-    provoca a voluntad, como una sesión de otro que sostiene la base mientras se renombra."""
+    En el servidor real un paso falla por algo que una prueba no provoca a voluntad, como
+    una sesión de otro que sostiene la base mientras se renombra."""
     admin.execute(orden)
 
 
@@ -433,8 +437,7 @@ def _contestar(dsn: str) -> None:
     """Abre una conexión nueva a `dsn` y corre `SELECT 1`; lanza el error de psycopg si no contesta.
 
     Es la costura por la que las pruebas simulan una `<base>` nueva que rechaza las
-    conexiones tras el cambio, que es lo que `cambiar` comprueba antes de dar el cambio
-    por bueno."""
+    conexiones tras el cambio, que `cambiar` comprueba antes de darlo por bueno."""
     with conectar(dsn) as conn:
         conn.execute("SELECT 1")
 
@@ -478,7 +481,7 @@ def _volver_a_la_vieja(admin: psycopg.Connection, base: str) -> None:
 
     Cierra `<base>` a conexiones nuevas, termina las suyas, la renombra a `<base>_nueva`,
     renombra `<base>_vieja` a `<base>` y la abre. `<base>_nueva` queda para que la borre
-    la próxima restauración. Lo comparten `reparar` y `cambiar`."""
+    la próxima restauración."""
     _ejecutar(admin, _permitir_conexiones(base, False))
     _ejecutar(admin, _terminar_sesiones(base))
     _ejecutar(admin, _renombrar(base, _nueva(base)))
@@ -497,8 +500,8 @@ def reparar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> tuple[str, ...]:
     - Al final, si `<base>` no acepta conexiones (se paró antes del primer renombre, o la
       dejó así una rama de arriba), la abre.
 
-    Sin nada que deshacer devuelve `()`. Por qué preguntar si `<base>` contesta antes de
-    borrar `<base>_vieja`: borrarla es irreversible, y si la nueva no sirve es la única
+    Sin nada que deshacer devuelve `()`. Pregunta si `<base>` contesta antes de borrar
+    `<base>_vieja` porque borrarla es irreversible, y si la nueva no sirve es la única
     copia que sirve."""
     vieja = _vieja(base)
     hecho: list[str] = []
@@ -538,8 +541,8 @@ def restaurar_al_lado(
     Primero `reparar`. Luego, desde `postgres`, borra una `<base>_nueva` que sobrara y la
     crea; `pg_restore --exit-on-error` con el volcado por la entrada; dentro de ella
     `ANALYZE` y el texto de `roles` (la copia de `roles_demo.sql` de la imagen), y confirma.
-    Por qué `roles` dentro: cambia la base en la que corre y una nueva no hereda nada de
-    la anterior (diseño §1.8).
+    Los roles van dentro porque su texto cambia la base en la que corre, y una base nueva
+    no hereda nada de la anterior (diseño §1.8).
 
     Un fallo borra `<base>_nueva` si puede y se relanza; `<base>` no se toca. Una
     herramienta que falla lanza `VolcadoIlegible`."""
@@ -561,7 +564,7 @@ def restaurar_al_lado(
                 conn.execute("ANALYZE")
                 conn.execute(roles.read_text(encoding="utf-8"))
         except BaseException:
-            # Por qué callar un fallo al borrar: el que se relanza es el que importa, y una
+            # Se calla un fallo al borrar: el que se relanza es el que importa, y una
             # `<base>_nueva` que quede la borra la próxima restauración.
             with contextlib.suppress(psycopg.Error):
                 _ejecutar(admin, _borrar(nueva))
@@ -581,8 +584,8 @@ def _contar(conn: psycopg.Connection, consulta: LiteralString) -> int:
 
 
 def dsn_de_la_nueva(dsn_admin: str, *, base: str = BASE_SERVIDA) -> str:
-    """`dsn_admin` apuntando a `<base>_nueva`: la copia que deja `restaurar_al_lado` y lee
-    `comprobar_copia`. Por qué aquí: el nombre de la nueva es cosa de este módulo."""
+    """`dsn_admin` apuntando a `<base>_nueva`, la copia que deja `restaurar_al_lado`. El
+    nombre de la nueva es cosa de este módulo."""
     return _en(dsn_admin, _nueva(base))
 
 
@@ -608,8 +611,8 @@ def comprobar_copia(
 def _deshacer_antes_de_los_renombres(admin: psycopg.Connection, base: str) -> None:
     """Deshace un cambio que falló antes de sus renombres: abre `<base>` y borra `<base>_nueva`.
 
-    Por qué callar sus fallos: quien llama relanza el fallo que importa, y lo que quede lo
-    deshace `reparar` y la próxima restauración."""
+    Calla sus fallos: quien llama relanza el fallo que importa, y lo que quede lo deshace
+    `reparar` y la próxima restauración."""
     with contextlib.suppress(psycopg.Error):
         _ejecutar(admin, _permitir_conexiones(base, True))
     with contextlib.suppress(psycopg.Error):
@@ -617,13 +620,13 @@ def _deshacer_antes_de_los_renombres(admin: psycopg.Connection, base: str) -> No
 
 
 def cambiar(dsn_admin: str, *, base: str = BASE_SERVIDA) -> bool:
-    """Pone `<base>_nueva` en el lugar de `<base>` y borra la que servía (diseño §2.5, DT2-13).
+    """Pone `<base>_nueva` en el lugar de `<base>` y borra la que servía (diseño §2.5).
 
     Toma el cerrojo de corrida en `<base>` sin esperar (`CorridaEnCurso` se propaga sin
     tocar nada), cierra `<base>` a conexiones nuevas, suelta el cerrojo cerrando su
     conexión, termina las sesiones de `<base>` y de `<base>_nueva`, renombra `<base>` a
     `<base>_vieja` y `<base>_nueva` a `<base>`, abre la nueva `<base>`, comprueba que
-    contesta y borra `<base>_vieja`. Por qué también las sesiones de `<base>_nueva`: una
+    contesta y borra `<base>_vieja`. Las sesiones de `<base>_nueva` también, porque una
     abierta allí hace fallar el segundo renombre cuando el primero ya se llevó `<base>`.
 
     Un fallo se deshace en el acto y se relanza:

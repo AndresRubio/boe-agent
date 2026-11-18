@@ -2,12 +2,12 @@
 deshacer, el reloj de la base, el motivo de un fallo sin su mensaje, los días
 que la fila anterior dejó por proyectar y las ventanas que L0 tocó.
 
-Capa `comandos/`. No es un punto de entrada: lo usan `comandos/tuberia.py` y
-`comandos/proyeccion_de_corrida.py`, y no importa a ninguno de los dos.
+No es un punto de entrada: lo usan la corrida y su proyección
+(`comandos/tuberia.py` y `comandos/proyeccion_de_corrida.py`), y no importa a
+ninguna de las dos.
 
-Por qué aparte: vivían en `proyeccion_de_corrida` y `tuberia` las tomaba de
-allí, así que la corrida dependía de la proyección para leer su propio reloj.
-Aquí cada lectura está una vez y los dos módulos la importan del mismo sitio.
+Está aparte para que la corrida no dependa de la proyección para leer su propio
+reloj: cada lectura está una vez y los dos módulos la importan del mismo sitio.
 
 Invariantes:
 - Cada lectura deshace la transacción que abre: nada queda abierto mientras la
@@ -25,21 +25,19 @@ from datetime import datetime
 
 import psycopg
 
-# Un módulo de `comandos/` importa aquí a dos comandos hermanos, como `cola`
-# importa a los barridos: `AGENTS.md` prohíbe que alguien de DEBAJO importe
-# `comandos/`. `cola` aporta el texto de un fallo; `fuentes_de_corrida`, el
-# registro de una fuente con el lector de su L0.
+# `cola` y `fuentes_de_corrida` son comandos hermanos: `AGENTS.md` sólo prohíbe
+# importar `comandos/` desde debajo. `cola` aporta el texto de un fallo;
+# `fuentes_de_corrida`, el registro de una fuente con el lector de su L0.
 from boe_agent.comandos import cola
 from boe_agent.comandos.fuentes_de_corrida import FuenteDeCorrida
 from boe_agent.db import corridas
 
 
 def leer[T](conn: psycopg.Connection, lectura: Callable[[], T]) -> T:
-    """Corre `lectura` y deshace la transacción que abre. No sale a la red.
+    """Corre `lectura` y deshace la transacción que abre.
 
-    Por qué: los lectores de `db/` dejan la transacción al llamante, y una
-    corrida que la dejara abierta mientras sale a la red fijaría el `xmin`
-    durante horas."""
+    Los lectores de `db/` dejan la transacción al llamante, y una corrida que
+    la dejara abierta mientras sale a la red fijaría el `xmin` durante horas."""
     try:
         return lectura()
     finally:
@@ -56,9 +54,9 @@ def reloj_de_la_base(conn: psycopg.Connection) -> datetime:
 def motivo(exc: Exception) -> str:
     """Por qué un día o una corrida no acabó bien: un `psycopg.Error` como su
     clase y su SQLSTATE (`cola.texto_del_fallo`), cualquier otra excepción
-    como su clase. No toca la base.
+    como su clase.
 
-    Por qué sin mensaje: el de psycopg puede citar una fila, y el de una
+    Va sin mensaje porque el de psycopg puede citar una fila, y el de una
     proyección no le dice al dueño nada que no diga su clase; rehacer el día a
     mano con `proyeccion` enseña el resto."""
     if isinstance(exc, psycopg.Error):
@@ -68,11 +66,11 @@ def motivo(exc: Exception) -> str:
 
 def sin_proyectar_antes(conn: psycopg.Connection, nombre: str) -> tuple[str, ...]:
     """Los días que la fila anterior de `nombre` dejó por proyectar. Deshace la
-    lectura. No sale a la red."""
+    lectura."""
     return leer(conn, lambda: corridas.sin_proyectar(conn, fuente=nombre))
 
 
 def tocadas(conn: psycopg.Connection, fuente: FuenteDeCorrida, desde: datetime) -> list[str]:
     """Las ventanas del L0 de `fuente` con algo guardado desde `desde`. Deshace
-    la lectura. No sale a la red."""
+    la lectura."""
     return leer(conn, lambda: fuente.ventanas_tocadas(conn, desde))

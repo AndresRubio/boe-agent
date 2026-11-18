@@ -1,48 +1,27 @@
 """El conductor de la cola de trabajo: encolar un rango de días, procesarlos
-uno a uno por el barrido de su fuente, volver a barrer los ya hechos y ver
-cómo está un calendario.
-
-    python -m boe_agent.comandos.cola encolar  bdns 2025-01-01 2025-01-31
-    python -m boe_agent.comandos.cola procesar bdns --maximo 31
-    python -m boe_agent.comandos.cola estado   bdns 2025-01-01 2025-01-31
-    python -m boe_agent.comandos.cola rebarrer bdns 2025-01-01 2025-01-31
-
-Capa `comandos/`. Es el decimosexto punto de entrada y **no añade nada al
-día**: cada ventana que reclama la pasa por el barrido público de su fuente
-(`barrido.barrer` o `barrido_boe.barrer` con `desde = hasta = ventana`), que
-ya sondea, pagina, respeta la pausa del `Cliente` y escribe su libro. Lo que
-este módulo añade es lo que el barrido no tenía: que el día fallido vuelva a
-intentarse solo, con espera creciente, y que el que agota sus intentos se
-quede **a la vista** en `dead_letter`. Todo lo de debajo de `barrer` no sabe
-nada de la cola, y la cola no sabe nada de páginas.
+uno a uno por el barrido de su fuente, volver a barrer los ya hechos, reabrir
+los `dead_letter` y ver cómo está un calendario. No añade nada al día, y la
+cola no sabe nada de páginas (diseño O1 §2.4).
 
 Invariantes:
-- Un día es `hecho` si y sólo si los motivos de salida del barrido sobre ese
-  día (`motivos_de_salida` de su módulo) salen vacíos -- la misma decisión que
-  pone en rojo el código de salida del barrido, no una segunda.
-- Cada día reclamado acaba en un estado anotado (diseño T1 §2.3): `hecho`,
-  `fallido` o `dead_letter` con la causa del libro al principio de
-  `ultimo_error`, o de vuelta en `pendiente` sin gastar un intento cuando el
-  cliente se paró o subió una `ParadaDura`, que además sigue subiendo.
-  `KeyboardInterrupt`, `SystemExit` y un fallo de la base al deshacer, devolver
-  o cerrar la fila la dejan `en_curso`, y su arrendamiento caduca.
-- Una pasada acaba porque la cola no da más días, porque llegó a `maximo`,
-  porque el cliente se paró o, si quien llama pide `parar_tras_fallidos`,
-  porque esa cantidad de días seguidos acabó `fallido` o `dead_letter`: la
-  `Pasada` dice `cortada` y los demás días no se tocan (diseño T2 §2.4). A mano
-  no se pide, y la pasada sigue hasta el final.
-- `cerrar_huerfanas` falla, con un intento, cada fila `en_curso` de una fuente:
-  sólo lo llama quien tiene el cerrojo de corrida, bajo el que ningún proceso
-  vivo es dueño de ellas.
-- Se reclama **un día cada vez** y se abre **un `Cliente` por proceso** (DO1-8).
-- `estado` es de sólo lectura, y eso incluye **no aplicar migraciones**:
-  comprueba las tablas con `exigir_tablas` y sale con 2 si falta alguna.
+- Un día es `hecho` si y sólo si los `motivos_de_salida` de su barrido salen vacíos.
+- Cada día reclamado acaba en un estado anotado (diseño T1 §2.3).
+- Una pasada acaba sin más días, en `maximo`, con el cliente parado o tras
+  `parar_tras_fallidos` días seguidos `fallido` o `dead_letter` (diseño T2 §2.4).
+- `cerrar_huerfanas` sólo la llama quien tiene el cerrojo de corrida.
+- Se reclama un día cada vez y se abre un `Cliente` por proceso.
+- `estado` es de sólo lectura, no aplica migraciones y sale con 2 si falta una tabla.
 - `encolar`, `rebarrer` y `reabrir` rechazan un rango que acaba hoy o después
-  en Madrid, y `reabrir_temporales` reabre los `dead_letter` cuya causa un
-  reintento puede cambiar (diseño T1 §2.3).
+  en Madrid; `reabrir_temporales` sólo reabre los `dead_letter` cuya causa un
+  reintento puede cambiar.
 - Ninguna cifra sale suelta: todo es un par `n/m [poblacion]`.
 
-Spec: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.4, §5).
+Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md`; su sección
+«`comandos/cola.py`, the queue's driver» tiene las razones de cada invariante.
+Diseño O1: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.4, §5).
+Diseño T1: `docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md`
+Diseño T2: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
+Diseño 2026-10-20-registro: `docs/superpowers/specs/2026-10-20-registro-design.md`
 """
 
 import logging
@@ -55,10 +34,9 @@ import httpx
 import psycopg
 from psycopg import sql
 
-# Un comando importa aquí a otros tres, como `barrido_boe` importa a
-# `recogida_boe`: `AGENTS.md` prohíbe que alguien de DEBAJO importe
-# `comandos/`, no que un conductor reutilice el barrido de otro. `cobertura`
-# aporta el formato de una fila de `v_cobertura`, para que haya uno solo.
+# Un conductor puede reutilizar el barrido de otro: `AGENTS.md` sólo prohíbe
+# importar `comandos/` desde debajo. `cobertura` aporta el formato de una fila
+# de `v_cobertura`, para que haya uno solo.
 from boe_agent.comandos import barrido, barrido_boe, cobertura
 from boe_agent.db import cola, conteos
 from boe_agent.db import observaciones_boe as obs
@@ -69,8 +47,8 @@ from boe_agent.dominio.calendario import describir, dias_del_rango, hoy_en_madri
 from boe_agent.dominio.errores import ParadaDura
 from boe_agent.red.cliente import Cliente, Parada, RespuestaInvalida
 
-#: `cola.trabajo` (diseño 2026-10-20-registro): cada día que sale de la cola, con
-#: su estado al cerrarse y, si falló, el motivo que va a su fila.
+#: Evento `cola.trabajo` (diseño 2026-10-20-registro §3): cada día que sale de
+#: la cola, con su estado al cerrarse y, si falló, el motivo que va a su fila.
 log = logging.getLogger("boe_agent.comandos.cola")  # no `__name__`: bajo `python -m` vale `__main__`
 
 #: Hasta dónde se copia el motivo de un fallo en `cola.trabajo` (la fila lo
@@ -88,32 +66,29 @@ def _registrar_trabajo(trabajo: cola.Trabajo, estado: str, empieza: float,
                        error: str | None = None) -> None:
     log.log(_NIVEL_DEL_ESTADO.get(estado, logging.WARNING), "cola.trabajo",
             extra={"campos": {"fuente": trabajo.fuente, "ventana": trabajo.ventana,
-                              # Lo mismo que imprime `_informar_trabajo`: las veces que se ha
-                              # intentado el día, ésta incluida, y para el día devuelto los
-                              # fallos que lleva, que no cambian.
+                              # Como `_informar_trabajo`: las veces que se ha intentado el
+                              # día, ésta incluida; un día devuelto conserva sus fallos.
                               "estado": estado,
                               "intentos": trabajo.intentos if estado == cola.ESTADO_PENDIENTE
                               else trabajo.intentos + 1,
-                              # Con tope, como el de la proyección: el de un sumario ilegible
-                              # copia el elemento que no entendió.
+                              # Con tope: el error de un sumario ilegible copia el elemento
+                              # que no entendió.
                               "error": None if error is None else error[:LARGO_DEL_ERROR],
                               "segundos": round(time.monotonic() - empieza, 3)}})
 
-#: Qué barrido procesa cada `fuente` de la cola. Módulos y no funciones: se
-#: leen `barrer` y `motivos_de_salida` en el momento de usarlos, de un mismo
-#: sitio, así que no pueden desemparejarse.
+#: El barrido de cada `fuente`. Son módulos: `barrer` y `motivos_de_salida` se
+#: leen del mismo sitio y no pueden desemparejarse.
 _BARRIDOS = {"bdns": barrido, "boe": barrido_boe}
 
 #: El libro de `v_cobertura` donde vive la compañera `dias en dead_letter` de
 #: cada fuente (`0021`).
 _LIBROS = {"bdns": "concesiones", "boe": "contratos"}
 
-#: El tope de peticiones por fuente de una corrida diaria sin nadie mirando
-#: (diseño T1 §2.3, DT1-4; respuesta 2 del dueño, 2026-11-11). Cabe el peor
-#: día medido con cada petición enviada tres veces: 663 para BDNS (2025-11-03,
-#: 220 páginas y la sonda) y 504 para el BOE (2025-12-19, con su sumario),
-#: medidos en 5433 el 2026-11-11. Lo usa T2 al construir su `Cliente`; `cola
-#: procesar` a mano no lleva tope.
+#: El tope de peticiones por fuente de una corrida diaria sin nadie mirando,
+#: que fijó el dueño (diseño T1 §2.3 y §9, respuesta 2). Cabe el peor día medido con cada petición enviada tres veces: 663 para BDNS
+#: (2025-11-03, 220 páginas y la sonda) y 504 para el BOE (2025-12-19, con su
+#: sumario), medidos en 5433 el 2026-11-11. `cola procesar` a mano no lleva
+#: tope.
 TOPE_POR_FUENTE = {"bdns": 1000, "boe": 1000}
 
 
@@ -121,11 +96,11 @@ TOPE_POR_FUENTE = {"bdns": 1000, "boe": 1000}
 class Pasada:
     """Lo que dejó una pasada de `procesar` sobre la cola de una fuente.
 
-    - `cerradas`: cada día reclamado y cerrado, `(ventana, estado)`, en orden.
+    - `cerradas`: cada día cerrado, `(ventana, estado)`, en orden.
     - `devueltas`: los días que volvieron a `pendiente` sin gastar un intento
       porque el cliente se paró.
     - `parada`: la `Parada` del cliente, o `None`. Un cliente que ya venía
-      parado de antes de la pasada cuenta igual.
+      parado antes de la pasada cuenta igual.
     - `sin_cerrar`: las filas de la ventana que no están `hecho`, leídas de la
       base cuando el bucle acabó porque no había nada reclamable. Vacío si
       acabó por `maximo`, porque el cliente se paró o porque se cortó.
@@ -142,8 +117,8 @@ class Pasada:
     @property
     def limpio(self) -> bool:
         """Cierto si todo día cerrado acabó `hecho`, ninguno volvió, no queda
-        nada sin cerrar, el cliente no se paró y la pasada no se cortó: es lo
-        único que deja la salida de `procesar` en 0."""
+        nada sin cerrar, el cliente no se paró y la pasada no se cortó. Sólo
+        así sale `procesar` con 0."""
         return (
             all(estado == cola.ESTADO_HECHO for _, estado in self.cerradas)
             and not self.devueltas
@@ -178,21 +153,20 @@ _USO = (
 
 def _pares(reparto: dict[str, int], poblacion: str) -> list[str]:
     """Cada grupo de `reparto` como `grupo: n/total [poblacion]`, en el
-    orden en que `db.cola.reparto` los da. No toca la base.
+    orden en que `db.cola.reparto` los da.
 
-    Por qué el total en cada par: "3 fallidos" no es una cifra; "3/31 [dias
-    del rango]" sí, y el denominador es el calendario, no las filas."""
+    El total va en cada par: "3 fallidos" no es una cifra, "3/31 [dias del
+    rango]" sí, y el denominador es el calendario, no las filas."""
     total = sum(reparto.values())
     return [f"{grupo}: {n}/{total} [{poblacion}]" for grupo, n in reparto.items()]
 
 
 def _exigir_dia_terminado(hasta: date, hoy: date | None) -> None:
     """Lanza `ValueError` si `hasta` no ha terminado en Madrid: es `hoy` o
-    posterior. `hoy` lo inyectan las pruebas; sin él, `hoy_en_madrid()`. No
-    toca la base.
+    posterior (`hoy` es inyectable).
 
-    Por qué: un día encolado antes de terminar se sondea a medio publicar, y
-    al BOE no se le vuelve a preguntar por un día `hecho` (diseño T1 §2.3)."""
+    Un día encolado antes de terminar se sondea a medio publicar, y al BOE no
+    se le vuelve a preguntar por un día `hecho` (diseño T1 §2.3)."""
     hoy = hoy_en_madrid() if hoy is None else hoy
     if hasta >= hoy:
         raise ValueError(
@@ -211,12 +185,11 @@ def encolar(
 
     Lanza `ValueError` si el rango va al revés (`dias_del_rango`), o si
     `hasta` es hoy o después en Madrid (`hoy`, inyectable).
-    Transacción: confirma la de `db.cola.encolar`, que no lo hace. No sale a
-    la red.
 
-    Por qué no reabre: `encolar(..., reabrir=True)` es la única salida de
-    `dead_letter` y es una decisión de una persona; este conductor no la
-    toma por ella."""
+    Transacción: confirma la de `db.cola.encolar`, que no lo hace.
+
+    No reabre: `encolar(..., reabrir=True)` es la única salida de
+    `dead_letter` y es una decisión de una persona."""
     _exigir_dia_terminado(hasta, hoy)
     ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
     cuenta = cola.encolar(conn, fuente=fuente, ventanas=ventanas)
@@ -239,13 +212,12 @@ def reabrir(
     Lanza `ValueError` si el rango va al revés (`dias_del_rango`), o si
     `hasta` es hoy o después en Madrid (`hoy`, inyectable).
 
-    Transacción: confirma la de `db.cola.encolar`, que no lo hace. No sale a
-    la red.
+    Transacción: confirma la de `db.cola.encolar`, que no lo hace.
 
-    Por qué existe como subcomando: `dead_letter` sólo se abandona por una
-    decisión de una persona (DO1-9, `db/cola.py`), y esa persona no tiene
-    por qué abrir un intérprete de Python para tomarla; el rango escrito en
-    la línea de comandos es la decisión."""
+    Existe como subcomando porque `dead_letter` sólo se abandona por una
+    decisión de una persona (`db/cola.py`), y esa persona no tiene por qué
+    abrir un intérprete de Python: el rango escrito en la línea de comandos es
+    la decisión."""
     _exigir_dia_terminado(hasta, hoy)
     ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
     cuenta = cola.encolar(conn, fuente=fuente, ventanas=ventanas, reabrir=True)
@@ -265,16 +237,16 @@ def rebarrer(
     Lanza `ValueError` si el rango va al revés (`dias_del_rango`), o si
     `hasta` es hoy o después en Madrid (`hoy`, inyectable).
 
-    Transacción: confirma la de `db.cola.encolar`, que no lo hace. No sale a
-    la red: sale `procesar`, un día cada vez, por el `barrer` de la fuente,
-    que vuelve a sondear el día y sólo re-pagina si su conteo se movió
+    Transacción: confirma la de `db.cola.encolar`, que no lo hace. La red la
+    toca `procesar`, un día cada vez, por el `barrer` de la fuente: vuelve a
+    sondear el día y sólo re-pagina si su conteo se movió
     (`ingestion/04-sync.md`).
 
-    Por qué existe: un día `hecho` no se vuelve a reclamar nunca, y la fuente
-    sigue moviéndose detrás de él -- BDNS ha registrado una concesión 562
-    días después de su fecha (`hechos-medidos.md`), y retira otras --. Con
-    `encolar` el re-barrido diario sólo barre los días que nunca se habían
-    encolado; con éste, el rango entero."""
+    Un día `hecho` no se vuelve a reclamar nunca, y la fuente sigue moviéndose
+    detrás de él: BDNS ha registrado una concesión 562 días después de su
+    fecha (`hechos-medidos.md`) y retira otras. Con `encolar` el re-barrido
+    diario sólo barre los días que nunca se habían encolado; con éste, el
+    rango entero."""
     _exigir_dia_terminado(hasta, hoy)
     ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
     cuenta = cola.encolar(conn, fuente=fuente, ventanas=ventanas, rebarrer=True)
@@ -290,11 +262,11 @@ def _con_sus_subclases(clase: type) -> set[type]:
 
 
 #: Las causas que un reintento puede cambiar, por nombre de clase (diseño T1
-#: §2.3, DT1-5): una respuesta mal formada y cualquier fallo de transporte.
-#: Calculadas de las clases al importar, para que una subclase nueva de httpx
-#: entre sola. No están `BloqueoWAF` (un bloqueo ya no llega a `fallar`, se
-#: devuelve) ni `AusenciaEsperada` (un 404 entre semana espera a una persona),
-#: DT1-6. Vive aquí y no en `db/cola.py`, que no sabe nada de HTTP.
+#: §2.3): una respuesta mal formada y cualquier fallo de transporte. Se
+#: calculan al importar, para que una subclase nueva de httpx entre sola. No
+#: están `BloqueoWAF` (un bloqueo ya no llega a `fallar`, se devuelve) ni
+#: `AusenciaEsperada` (un 404 entre semana espera a una persona). Vive aquí
+#: porque `db/cola.py` no sabe nada de HTTP.
 CAUSAS_TEMPORALES = frozenset(
     clase.__name__
     for clase in {RespuestaInvalida, *_con_sus_subclases(httpx.TransportError)}
@@ -326,10 +298,9 @@ def nombre_de_la_causa(ultimo_error: str | None) -> str:
 def clase_del_error(ultimo_error: str | None) -> str:
     """La clase sola de `ultimo_error`, o `""`: lo que hay antes de los dos
     puntos de `describir` y antes del ` (` con que `texto_del_fallo` añade el
-    SQLSTATE de un `psycopg.Error`. No toca la base.
+    SQLSTATE de un `psycopg.Error`.
 
-    Por qué aparte de `nombre_de_la_causa`: sus llamadores la usan tal cual
-    (`reabrir_temporales`, el motivo de un día sin proyectar), y agrupar los
+    Va aparte de `nombre_de_la_causa`, que otros usan tal cual: agrupar los
     fallos por clase pide además quitar el SQLSTATE."""
     return nombre_de_la_causa(ultimo_error).split(" (", 1)[0]
 
@@ -340,12 +311,11 @@ def reabrir_temporales(conn: psycopg.Connection, *, fuente: str) -> Reapertura:
     `intentos = 0`, por `encolar(..., reabrir=True)`), y devuelve los
     reabiertos y los que se quedan, con su `ultimo_error`.
 
-    Transacción: la suya, confirmada antes de volver; si lanza, deshecha. No
-    sale a la red.
+    Transacción: la suya, confirmada antes de volver; si lanza, deshecha.
 
-    Por qué sólo esos: un reintento cambia un timeout o una respuesta
-    truncada, no una clave que el código no esperaba; esos siguen esperando a
-    una persona (`cola reabrir`). Lo llama T2 una vez por semana."""
+    Sólo esos: un reintento cambia un timeout o una respuesta truncada, no
+    una clave que el código no esperaba; los demás siguen esperando a una
+    persona (`cola reabrir`)."""
     try:
         muertas = [
             fila for fila in cola.sin_cerrar(conn, fuente=fuente)
@@ -375,14 +345,14 @@ def cerrar_huerfanas(conn: psycopg.Connection, *, fuente: str) -> tuple[str, ...
     """Falla, con un intento y la causa `CAUSA_INTERRUMPIDA`, cada día de
     `fuente` que sigue `en_curso`, y devuelve sus ventanas por orden.
 
-    **Sólo la llama quien tiene el cerrojo de corrida** (diseño T2 §2.4): bajo
-    él ningún proceso vivo es dueño de un `en_curso`. Sin el cerrojo, fallaría
-    el día que otro proceso está procesando.
+    Sólo la llama quien tiene el cerrojo de corrida (diseño T2 §2.4): bajo él
+    ningún proceso vivo es dueño de un `en_curso`. Sin el cerrojo, fallaría el
+    día que otro proceso está procesando.
 
     Transacción: lee con `sin_cerrar` y deshace la lectura; cada `fallar`
-    confirma la suya. No sale a la red.
+    confirma la suya.
 
-    Por qué un intento: un `en_curso` sin dueño se reclamaba otra vez, sin
+    Con un intento porque un `en_curso` sin dueño se reclamaba otra vez, sin
     gastar ninguno, al caducar sus tres horas, y un día que mata el proceso
     habría sido el primero de cada corrida y la habría tumbado cada vez. Con el
     intento llega a `dead_letter` a la quinta, y `CAUSA_INTERRUMPIDA` queda
@@ -403,9 +373,8 @@ def cerrar_huerfanas(conn: psycopg.Connection, *, fuente: str) -> tuple[str, ...
 
 
 def _disponible_en(conn: psycopg.Connection, trabajo: cola.Trabajo) -> datetime:
-    """El `disponible_en` que `fallar` acaba de escribir, leído de la fila y
-    no recalculado: la hora la puso el reloj de Postgres. Deshace la lectura.
-    No sale a la red."""
+    """El `disponible_en` que `fallar` acaba de escribir, leído de la fila:
+    la hora la puso el reloj de Postgres. Deshace la lectura."""
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -429,7 +398,7 @@ def _informar_trabajo(
 ) -> None:
     """Una línea por día procesado: `bdns 2025-01-03: hecho (intentos 1)`.
 
-    `intentos` cuenta las veces que se ha intentado el día **incluida ésta**
+    `intentos` cuenta las veces que se ha intentado el día, ésta incluida
     (`trabajo.intentos` son los fallos de antes del reclamo): un día hecho a
     la primera dice 1, y un fallido dice lo mismo que su fila. Un día
     devuelto dice cuántos fallos lleva, que no cambian."""
@@ -448,7 +417,7 @@ def _causa(anotados: list[object]) -> str | None:
     """La causa que el libro anotó del día, si falló: `error_accion` o
     `error` del `ResultadoDia` de BDNS, `error` del del BOE. Los dos son
     `describir(exc)`: la clase, dos puntos y el mensaje. `None` si el día no
-    falló o si `barrer` no llegó a anotarlo. No toca la base."""
+    falló o si `barrer` no llegó a anotarlo."""
     for resultado in anotados:
         if (isinstance(resultado, barrido.ResultadoDia)
                 and resultado.accion == conteos.ACCION_FALLO):
@@ -463,12 +432,12 @@ def texto_del_fallo(exc: Exception) -> str:
     """El texto con que un día falla por una excepción que el barrido no
     esperaba: `describir(exc)`, salvo si es un `psycopg.Error`, que va como su
     clase y su SQLSTATE (`CheckViolation (sqlstate 23514)`), sin el mensaje.
-    No toca la base.
 
-    Por qué: el mensaje de psycopg puede citar una fila de la base (`DETAIL:
-    Failing row contains (...)`) o el DSN, y ningún evento lleva eso
-    (`AGENTS.md`; diseño 2026-10-20-registro §2). El mismo texto va a la fila
-    y al evento. `describir` no se toca: `dominio/` no toma dependencias."""
+    El mensaje de psycopg puede citar una fila de la base (`DETAIL: Failing
+    row contains (...)`) o el DSN, y ningún evento lleva eso (`AGENTS.md`;
+    diseño 2026-10-20-registro §2). El
+    mismo texto va a la fila y al evento. `describir` no se toca: `dominio/`
+    no toma dependencias."""
     if isinstance(exc, psycopg.Error):
         clase = type(exc).__name__
         return clase if exc.sqlstate is None else f"{clase} (sqlstate {exc.sqlstate})"
@@ -486,34 +455,22 @@ def _devolver(conn: psycopg.Connection, trabajo: cola.Trabajo, empieza: float,
 def _procesar_uno(
     conn: psycopg.Connection, cliente: Cliente, trabajo: cola.Trabajo
 ) -> str:
-    """Pasa `trabajo` por el barrido de su fuente y lo cierra de una de
-    cuatro maneras (diseño T1 §2.3), en este orden:
+    """Pasa `trabajo` por el barrido de su fuente, lo cierra y devuelve el
+    estado en que queda la fila (`pendiente` si se devolvió). Por orden: una
+    `ParadaDura` o un cliente parado lo devuelven (la `ParadaDura` sigue
+    subiendo), unos motivos de salida vacíos lo completan, y unos motivos que
+    quedan o cualquier otra `Exception` lo fallan, con `causa; motivos` o
+    `texto_del_fallo(exc)`.
 
-    - subió una `ParadaDura`: `devolver`, y la excepción sigue subiendo;
-    - el cliente quedó parado, haya devuelto o lanzado lo que sea el barrido:
-      `devolver`, y la corrida de esta fuente acaba;
-    - los motivos de salida del barrido sobre el día salen vacíos: `completar`;
-    - quedaron motivos, o subió cualquier otra `Exception`: `fallar`, con la
-      causa que anotó el libro delante de los motivos (`causa; motivos`), o con
-      `texto_del_fallo(exc)` (`describir`, sin el mensaje si es de psycopg).
-
-    Devuelve el estado en que queda la fila: `pendiente` si se devolvió.
-    `KeyboardInterrupt` y `SystemExit` suben sin tocar la fila, y un fallo de
-    la base en `rollback`, `devolver`, `fallar` o `completar` también la deja:
-    queda `en_curso` hasta que caduque su arrendamiento.
+    `KeyboardInterrupt`, `SystemExit` y un fallo de la base al deshacer o al
+    cerrar la fila la dejan `en_curso` hasta que caduque su arrendamiento.
 
     Transacción: `barrer` confirma la del día; `completar`, `fallar` y
-    `devolver`, la suya. Ante una excepción se deshace lo que el barrido
-    dejara a medias **antes** de cerrar la fila, que confirma: si no,
-    confirmaría también eso. Sale a la red a través de `barrer`.
+    `devolver`, la suya. Ante una excepción se deshace lo del barrido antes de
+    cerrar la fila.
 
-    Por qué devolver ante una parada: un bloqueo o un tope no dicen nada del
-    día, y una parada dura es un bug nuestro; contar el intento la resolvería
-    por agotamiento a la quinta corrida (DT1-2, DT1-3). Por qué fallar ante
-    cualquier otra excepción: una fila `en_curso` se reclamaría primero en
-    cada corrida, la tumbaría otra vez y no llegaría nunca a `dead_letter`
-    (§1.5). Por qué los motivos del barrido y no el contador de fallos: son
-    la decisión que ya pone el barrido en rojo, releída del libro y de L0."""
+    Las cuatro maneras: diseño T1 §2.3. Sus razones: spec, «How
+    `_procesar_uno` closes a day» y «When a day is `hecho`»."""
     modulo = _BARRIDOS[trabajo.fuente]
     dia = date.fromisoformat(trabajo.ventana)
     empieza = time.monotonic()
@@ -557,11 +514,11 @@ def _procesar_uno(
 def _sin_cerrar_en(conn: psycopg.Connection, fuente: str, desde: str | None,
                    hasta: str | None) -> tuple[cola.FilaAbierta, ...]:
     """Las filas de `fuente` sin cerrar dentro de `[desde, hasta]`, o de toda
-    la fuente sin ventana. Deshace la lectura. No sale a la red.
+    la fuente sin ventana. Deshace la lectura.
 
-    Por qué filtrar por la ventana: una corrida con ventana sólo pudo tocar
+    Se filtra por la ventana porque una corrida con ventana sólo pudo tocar
     sus días, y juzgarla por los de fuera sería el parte de salud sobre lo que
-    no se miró que el diseño T1 §1.6 corrige."""
+    no se miró que corrige el diseño T1 §1.6."""
     try:
         filas = cola.sin_cerrar(conn, fuente=fuente)
     finally:
@@ -583,7 +540,7 @@ def _linea_abierta(fila: cola.FilaAbierta) -> str:
 
 def _fallidos_al_final(cerradas: tuple[tuple[str, str], ...]) -> int:
     """Cuántos días de `cerradas`, contados desde el último, no acabaron
-    `hecho`: la racha que cortó la pasada. No toca la base."""
+    `hecho`: la racha que cortó la pasada."""
     racha = 0
     for _, estado in reversed(cerradas):
         if estado == cola.ESTADO_HECHO:
@@ -597,7 +554,7 @@ def _informar_pasada(conn: psycopg.Connection, fuente: str, pasada: Pasada) -> N
     procesadas, la parada del cliente si la hubo, y lo que la base tiene sin
     cerrar. `nada que procesar` sólo cuando no se procesó nada, el cliente no
     se paró y no queda fila sin cerrar. Una pasada cortada dice tras cuántos
-    días seguidos fallidos. Lee la base y deshace la lectura."""
+    días seguidos fallidos. Deshace la lectura de la base."""
     procesadas = list(dict.fromkeys(
         [ventana for ventana, _ in pasada.cerradas] + list(pasada.devueltas)
     ))
@@ -643,26 +600,17 @@ def procesar(
     de días seguidos cierra `fallido` o `dead_letter` (la `Pasada` sale
     `cortada`). Un día `hecho` reinicia la cuenta; uno devuelto a `pendiente`
     ni cuenta ni reinicia. Imprime una línea por día y las de
-    `_informar_pasada`, y devuelve la `Pasada`.
+    `_informar_pasada`.
 
     Lanza `ValueError` si `parar_tras_fallidos` se da y es menor que 1, antes
     de reclamar nada. Lanza la `ParadaDura` que `_procesar_uno` relanza, sin
     líneas finales.
 
     Transacción: `reclamar`, `completar`, `fallar` y `devolver` confirman la
-    suya y `barrer` la del día; las lecturas finales se deshacen. Sale a la
-    red a través de `barrer`.
+    suya y `barrer` la del día; las lecturas finales se deshacen.
 
-    Por qué un día cada vez: el reclamo confirma antes de empezar, y un
-    proceso que se llevara diez y muriese en el primero dejaría nueve
-    `en_curso` tres horas sin que nadie los hiciera (DO1-8). Por qué la
-    ventana: una corrida diaria no puede llevarse por delante de ayer los días
-    viejos que devolvió el re-barrido del domingo (diseño T1 §2.3). Por qué
-    cortar: una ventana de mantenimiento de BDNS contesta cada petición a los
-    60 s y el cliente la reintenta tres veces, así que sin corte una corrida
-    sin nadie mirando gastaría un intento de cada día de la ventana y la
-    retendría horas; tres días fallidos seguidos bastan para saber que la
-    fuente no contesta (diseño T2 §9, respuesta 3). A mano no se pide."""
+    Por qué un día cada vez y por qué el corte: spec, «Why `procesar` claims
+    one day at a time». Por qué la ventana: diseño T1 §2.3."""
     if parar_tras_fallidos is not None and parar_tras_fallidos < 1:
         raise ValueError(
             f"parar_tras_fallidos necesita ser >= 1 o None, no {parar_tras_fallidos!r}: "
@@ -712,11 +660,10 @@ def estado(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -
     formato de `comandos/cobertura.py`.
 
     Lanza `EsquemaIncompleto` si falta alguna de `TABLAS_DE_ESTADO`, antes de
-    leer nada. **No aplica migraciones ni escribe nada.** Transacción: sólo
-    lee y la deshace siempre. No sale a la red.
+    leer nada. Transacción: sólo lee y la deshace siempre.
 
-    Por qué la compañera va detrás: el reparto es sobre un rango; la cifra de
-    `v_cobertura` es sobre toda la cola de la fuente, y es la que publican los
+    La compañera va detrás porque el reparto es sobre un rango y la cifra de
+    `v_cobertura` sobre toda la cola de la fuente, y es la que publican los
     informes. Enseñarlas juntas evita leer una por la otra."""
     ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
     try:
@@ -735,10 +682,10 @@ def estado(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -
 
 def _argumentos(argv: list[str]) -> tuple[str, str, dict]:
     """`(subcomando, fuente, opciones)` de `argv` (sin el nombre del
-    programa), o `SystemExit` con el uso. No toca la base.
+    programa), o `SystemExit` con el uso.
 
-    Por qué a mano y entero: sin argparse (casa), y una bandera mal escrita
-    (`--max`) tiene que enseñar el uso, no procesar la cola entera."""
+    Se hace a mano y sin argparse (casa): una bandera mal escrita (`--max`)
+    tiene que enseñar el uso, no procesar la cola entera."""
     if len(argv) < 2 or argv[1] not in _BARRIDOS:
         raise SystemExit(_USO)
     subcomando, fuente, resto = argv[0], argv[1], argv[2:]
@@ -767,24 +714,20 @@ def _main() -> None:
     `encolar`, `procesar`, `reabrir` y `rebarrer` aplican las migraciones
     pendientes: escriben, y el esquema que necesitan es suyo de crear. Antes
     de aplicar toman el cerrojo de corrida; si otra corrida lo tiene, el
-    comando sale con 3 (`registro.correr`). **`estado` no las aplica** ni
-    toma el cerrojo:
-    aplicarlas congelaría sus checksums -- fichero entero, comentarios
-    incluidos -- para contestar una pregunta; si falta una tabla lo dice por
-    stderr y sale con 2. `encolar`, `rebarrer` y `reabrir` rechazan un rango
-    cuyo último día no ha terminado en Madrid (`ValueError`).
+    comando sale con 3 (`registro.correr`). `estado` no las aplica ni toma el
+    cerrojo: aplicarlas congelaría sus checksums (fichero entero, comentarios
+    incluidos) para contestar una pregunta. Si falta una tabla lo dice por
+    stderr y sale con 2.
 
     Salida de `procesar`: 0 si la `Pasada` sale limpia; 1 si algún día
     acabó `fallido` o `dead_letter`, volvió a `pendiente` o quedó sin cerrar.
-    Cierra siempre la conexión. `procesar` sale a la red a través de
-    `barrer`, con un único `Cliente` (la pausa y el `User-Agent` de casa)."""
+    Usa un único `Cliente` (la pausa y el `User-Agent` de casa)."""
     subcomando, fuente, opciones = _argumentos(sys.argv[1:])
 
     conn = conectar() if subcomando == "estado" else abrir()
     try:
         if subcomando == "estado":
-            # Aquí la conexión es de `conectar`, no de `abrir`: ni cerrojo
-            # ni migraciones, y ese hueco es el punto.
+            # `conectar` y no `abrir`: ni cerrojo ni migraciones.
             try:
                 estado(conn, fuente=fuente, **opciones)
             except EsquemaIncompleto as falta:

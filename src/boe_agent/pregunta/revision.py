@@ -1,9 +1,9 @@
-"""La revisión del SQL del modelo antes de correrlo (C12, diseño
+"""La revisión del SQL del modelo antes de correrlo (diseño
 2026-10-18-unidad-c12-revision-del-sql §3 y §4).
 
-Capa `pregunta/`, pura. Cuatro errores que el modelo comete aunque el prompt los
-prohíbe, leídos del texto con expresiones regulares sobre una copia enmascarada
-(sin analizador de SQL: `sqlglot` no es dependencia):
+Cuatro errores que el modelo comete aunque el prompt los prohíbe, leídos del
+texto con expresiones regulares sobre una copia enmascarada (sin analizador de
+SQL: `sqlglot` no es dependencia):
 
 - un `GROUP BY` por posición que apunta a un agregado, que Postgres rechaza: si
   todo el `GROUP BY` es por posición y todo el `SELECT` son agregados, se quita;
@@ -13,7 +13,8 @@ prohíbe, leídos del texto con expresiones regulares sobre una copia enmascarad
   mensaje por forma de búsqueda (nivel2 y nivel3 juntas, uno);
 - un `UNION` en una consulta que lee los dos libros (`junta_libros`): se devuelve.
   Apila cifras de concesiones y de contratos bajo una cabecera, el paso antes de
-  sumarlas, y una suma sobre la unión las suma (p10, 2026-10-25).
+  sumarlas, y una suma sobre la unión las suma (p10 en
+  `2026-10-13-demo-aws/medicion-desarrollo-2026-10-25.txt`).
 
 Y dos más (diseño 2026-10-25-unidad-chat-vacias-y-fallos, D4), que no cambian
 el SQL y sólo corren cuando quien llama trae con qué:
@@ -28,18 +29,17 @@ el SQL y sólo corren cuando quien llama trae con qué:
 Invariantes:
 - Sólo pide lo que el prompt ya pide (diseño §3, 1): ninguna consulta de
   referencia ni ningún ejemplo del prompt dispara nada, y `ILIKE` sobre un
-  nombre pasa (la referencia de p23 lo usa). El `UNION` de los dos libros lo
-  prohíbe la regla de los dos libros, que no se suman: el prompt no lo nombra, y
-  nombrarlo movería la huella. Las listas cerradas las nombra como tales sin
-  dar sus valores, que vienen de la copia.
+  nombre pasa (la referencia de p23 lo usa). El `UNION` de los dos libros lo prohíbe la regla de
+  los dos libros, que no se suman: el prompt no lo nombra, y nombrarlo movería
+  la huella. Las listas cerradas las nombra como tales sin dar sus valores,
+  que vienen de la copia.
 - La máscara tiene el largo del original: una posición en ella es la misma en
   el texto, y la única reescritura corta el texto original.
 - Lo que no entiende lo deja pasar: el error que quede lo dirá Postgres. Una
   columna de lista envuelta (`lower(nivel1) = 'estado'`), el literal a la
   izquierda del `=`, una cadena `E'…'` o entre dólares, `= ANY(ARRAY[…])`, un
-  `CASE … WHEN` y un NIF dentro de un `LIKE` pasan sin mirarse (revisión
-  adversaria del 2026-10-25). Una relación sin filas no tiene lista: su
-  columna no se comprueba.
+  `CASE … WHEN` y un NIF dentro de un `LIKE` pasan sin mirarse. Una relación
+  sin filas no tiene lista: su columna no se comprueba.
 """
 
 import re
@@ -62,8 +62,9 @@ NIF_NO_PREGUNTADO = "nif que la pregunta no da"
 #: `esquema.listas_cerradas`. Sin ellas (`None`) la comprobación no corre.
 Listas = Mapping[str, Mapping[str, frozenset[str]]]
 
-#: Lo que vuelve al modelo con un `UNION` de los dos libros. Corto: con el mensaje de un
-#: nombre de adjudicatario tiene que caber en `instrucciones.LARGO_MAXIMO_ERROR`.
+#: Lo que vuelve al modelo con un `UNION` de los dos libros. Es corto: con el
+#: mensaje de un nombre de adjudicatario tiene que caber en
+#: `instrucciones.LARGO_MAXIMO_ERROR`.
 MENSAJE_LIBROS_EN_UNA_COLUMNA = (
     "UNION apila cifras de concesiones y de contratos en una columna, y los dos libros nunca"
     " se suman: da cada libro en su columna, con dos subconsultas y CROSS JOIN")
@@ -220,8 +221,7 @@ def _group_by(mascara: str, prof: list[int]) -> tuple[list[tuple[int, int]], lis
 def _nombres(mascara: str) -> list[str]:
     """Un mensaje por cada forma de búsqueda con alguna columna comparada con `=` o
     `LIKE` y un literal. Las columnas de una misma forma van juntas: repetir la forma
-    llevaba el mensaje más allá de `instrucciones.LARGO_MAXIMO_ERROR`, y el reintento
-    lo cortaba."""
+    pasaría de `instrucciones.LARGO_MAXIMO_ERROR` y el reintento cortaría el mensaje."""
     vistas: dict[str, str] = {}
     for m in _COLUMNA_DE_NOMBRE.finditer(mascara):
         despues = m.end()
@@ -330,7 +330,7 @@ def junta_libros(sql: str) -> bool:
     """`True` si `sql` tiene un `UNION` fuera de literales, identificadores entre comillas
     y comentarios, y nombra relaciones de los dos libros (`libros.por_nombres`).
 
-    Por qué todo el texto y no rama por rama: una CTE o una subconsulta llevan un libro a
+    Se mira todo el texto y no rama por rama: una CTE o una subconsulta llevan un libro a
     una rama con otro nombre, y el texto entero las nombra. El error va hacia avisar de
     más: un `UNION` dentro de un libro en una consulta que lee también el otro, o dos ramas
     de `v_metrica_composicion` filtradas por el mismo libro, también cuentan."""
@@ -358,8 +358,9 @@ def revisar(sql: str, *, pregunta: str = "", listas: Listas | None = None) -> Re
     if _SUMA_DE_LOTE.search(mascara) and not re.search(r"\brepresenta_al_lote\b", mascara, re.I):
         disparadas.append(LOTE)
         problemas.append(f"importe_lote se repite en cada adjudicatario del lote: suma {SUMA_DE_LOTES}")
-    # Las dos de 2026-10-25 antes de los nombres y del UNION: `instrucciones.reintento` corta
-    # la pista por el final, y éstas son cortas y dicen qué valor poner.
+    # Los valores fuera de lista y los NIF van antes de los nombres y del UNION:
+    # `instrucciones.reintento` corta la pista por el final, y éstos son cortos y
+    # dicen qué valor poner.
     fuera = _valores_fuera(mascara, sql, listas or {})
     if fuera:
         disparadas.append(VALOR_FUERA_DE_LISTA)
@@ -385,6 +386,6 @@ def pista(revision: Revision) -> str:
 
 def advertencias(revision: Revision) -> tuple[str, ...]:
     """Lo que la tarjeta avisa cuando lo revisado corre tal cual en el segundo
-    intento (diseño 2026-10-25, D2): los problemas, menos el del `UNION` de los
-    dos libros, que ya lleva su propio aviso en la tarjeta (C15)."""
+    intento: los problemas, menos el del `UNION` de los dos libros, que ya lleva
+    su propio aviso en la tarjeta."""
     return tuple(p for p in revision.problemas if p != MENSAJE_LIBROS_EN_UNA_COLUMNA)

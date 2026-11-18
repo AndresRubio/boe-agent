@@ -10,14 +10,14 @@ Storage schema (step 2) and everything downstream are out of scope here.
 | [IMPLEMENTATION-ORDER.md](IMPLEMENTATION-ORDER.md) | Ten ordered units, each testable and each leaving the system working |
 | [00-decisions.md](00-decisions.md) | The ten agreed decisions |
 | [01-sources.md](01-sources.md) | Which sources, historical depth, what was deferred and why |
-| [02-api-bdns.md](02-api-bdns.md) | BDNS request contract: verified parameters, response shapes |
+| [02-api-bdns.md](02-api-bdns.md) | BDNS request contract: verified parameters, response shapes, and the rules of the walks in `fuentes/bdns.py` |
 | [03-api-boe.md](03-api-boe.md) | BOE request contract: XML templates, parsing rule |
 | [04-sync.md](04-sync.md) | Trailing re-sweep, count ledger, pagination |
 | [05-scope-rules.md](05-scope-rules.md) | Entity keying, individual/organisation filtering |
 | [06-validation.md](06-validation.md) | Invariants, quarantine, the three HTTP-200 failure modes |
-| [07-layers.md](07-layers.md) | L0/L1/L2 contract and versioning |
+| [07-layers.md](07-layers.md) | L0/L1/L2 contract, versioning, and the rules of BDNS's page store and of the two projections |
 | [08-measurements.md](08-measurements.md) | Evidence. Original set verified live 2026-09-11; later entries carry their own date, and moved figures keep both readings. |
-| [09-orquestacion.md](09-orquestacion.md) | Work queue and scheduling, and why no Temporal or DBOS |
+| [09-orquestacion.md](09-orquestacion.md) | Work queue and scheduling, why no Temporal or DBOS, and the rules of the queue, the two sweeps and BOE's ledger |
 
 Every number in this set was measured against the live sources. Estimates are marked as such.
 

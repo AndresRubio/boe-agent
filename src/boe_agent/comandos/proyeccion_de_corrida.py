@@ -1,19 +1,17 @@
 """La proyección y los recomputos de una corrida de la tubería, por fuente, y
 las filas vigentes que cuenta su puerta.
 
-Capa `comandos/`. No es un punto de entrada: lo usa `comandos/tuberia.py`, que
-pliega en su estado lo que devuelven `proyectar_fuente` y `recomputar_fuente`.
-Cada una devuelve un valor congelado y no toca el estado de la corrida, así
-que nada privado cruza de un módulo a otro.
-
-Por qué aparte de `tuberia`: la corrida ya planea, llena, decide la semanal,
-escribe su fila y su aviso; la proyección y los recomputos son el paso 8 y el
-9 del diseño y se entienden solos (diseño T2 §2.6, DT2-5 y DT2-10).
+No es un punto de entrada: lo usa `comandos/tuberia.py`, que pliega en su estado
+lo que devuelven `proyectar_fuente` y `recomputar_fuente`. Cada una devuelve un
+valor congelado y no toca el estado de la corrida, así que nada privado cruza de
+un módulo a otro. Está aparte de `tuberia` porque la corrida ya planea, llena,
+decide la semanal y escribe su fila y su aviso, y la proyección y los recomputos
+se entienden solos.
 
 Invariantes:
 - Una fuente que proyecta deja por proyectar lo que no salió limpio y lo que
   no alcanzó, cada día con su motivo; lo que no saca de la lista lo arrastra
-  (diseño T2 §2.3).
+  (diseño §2.3).
 - Ningún motivo, recuento ni evento lleva el mensaje de una excepción: un
   `psycopg.Error` va como su clase y su SQLSTATE (`cola.texto_del_fallo`) y
   cualquier otra como su clase.
@@ -21,6 +19,7 @@ Invariantes:
 
 Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
 (§1.9, §2.6 pasos 8 a 10, §4 DT2-5 y DT2-10).
+Diseño B6: `docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md`.
 """
 
 import time
@@ -32,13 +31,11 @@ from typing import Any
 import psycopg
 from psycopg import sql
 
-# Un módulo de `comandos/` importa aquí a cinco comandos hermanos, como
-# `cola` importa a los barridos: `AGENTS.md` prohíbe que alguien de DEBAJO
-# importe `comandos/`. `fuentes_de_corrida` dice qué proyecta, qué recomputa y
-# qué cuenta cada fuente; `lecturas_de_corrida`, las lecturas que comparte con
-# `tuberia`; `proyeccion_boe` aporta la excepción de un día entero en
-# cuarentena; `cola`, la clase al principio de un motivo; `avisos_de_corrida`,
-# las claves de los incoherentes.
+# Cinco comandos hermanos: un módulo de `comandos/` puede importarlos, y `AGENTS.md` sólo
+# prohíbe que lo haga alguien de debajo. `fuentes_de_corrida` dice qué proyecta, recomputa y
+# cuenta cada fuente; `lecturas_de_corrida`, las lecturas que comparte con `tuberia`;
+# `proyeccion_boe`, la excepción de un día entero en cuarentena; `cola`, la clase al principio
+# de un motivo; `avisos_de_corrida`, las claves de los incoherentes.
 from boe_agent.comandos import avisos_de_corrida, cola, proyeccion_boe
 from boe_agent.comandos.fuentes_de_corrida import POR_NOMBRE
 from boe_agent.comandos.lecturas_de_corrida import (
@@ -102,8 +99,8 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
     proyección terminada (si no hubo ninguna, desde el principio de la primera
     corrida, o de ésta si es la primera), junto con los que la fila anterior
     dejó por proyectar y los que la fuente pide volver a proyectar aunque su L0
-    no se moviera (`ventanas_por_reproyectar`), uno por llamada (diseño T2 §2.6,
-    paso 8, y DT2-5; diseño B6 §2.3).
+    no se moviera (`ventanas_por_reproyectar`), uno por llamada (diseño §2.6,
+    paso 8; diseño 2026-11-14-unidad-b6-dia-menguante §2.3).
 
     - un día limpio sale de la lista;
     - un día en `ventanas_con_fallo`, un `DiaEnteroEnCuarentena` del BOE o
@@ -112,12 +109,11 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
       `TaxonomiaInstrumentosVacia` acaba la proyección como paso fallido; los
       días que no alcanzó se quedan.
 
-    Por qué el corte se lee antes que los días: bajo el cerrojo nadie más
-    escribe L0, así que dos cortes seguidos reparten sus escrituras sin
-    solaparse y cada día cambiado se proyecta una vez.
+    El corte se lee antes que los días: bajo el cerrojo nadie más escribe L0, así
+    que dos cortes seguidos reparten sus escrituras sin solaparse y cada día
+    cambiado se proyecta una vez.
 
-    Transacción: cada día confirma la suya; las lecturas se deshacen. No sale
-    a la red."""
+    Transacción: cada día confirma la suya; las lecturas se deshacen."""
     fuente = POR_NOMBRE[nombre]
     anteriores = sin_proyectar_antes(conn, nombre)
     corte = reloj_de_la_base(conn)
@@ -127,7 +123,7 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
         or empezada_en
     )
     # Más los que hay que volver a proyectar aunque su L0 no se moviera: en BDNS,
-    # un 0 aceptado que caducó (diseño B6 §2.3).
+    # un 0 aceptado que caducó (diseño 2026-11-14-unidad-b6-dia-menguante §2.3).
     por_reproyectar = leer(conn, lambda: fuente.ventanas_por_reproyectar(conn))
     dias = sorted(set(tocadas(conn, fuente, desde)) | set(anteriores) | set(por_reproyectar))
     sin_proyectar: dict[str, str] = {}
@@ -181,11 +177,11 @@ def proyectar_fuente(conn: psycopg.Connection, nombre: str, *,
 
 def recomputar_fuente(conn: psycopg.Connection, nombre: str) -> Recomputo:
     """Recomputa las dimensiones del libro de `nombre`, cada una seguida de su
-    `commit` (diseño T2 §2.6, paso 9). Una `ParadaDura` acaba la fuente; otra
-    excepción es un paso fallido; las dos se deshacen y paran los recomputos
-    que quedan. Devuelve los recuentos y los segundos de cada uno, y las
-    claves de los órganos o convocantes incoherentes cuando su recomputo
-    corrió. No sale a la red."""
+    `commit` (diseño §2.6, paso 9). Una `ParadaDura` acaba la fuente; otra
+    excepción es un paso fallido; las dos se deshacen y paran los recomputos que
+    quedan. Devuelve los
+    recuentos y los segundos de cada uno, y las claves de los órganos o
+    convocantes incoherentes cuando su recomputo corrió."""
     cuentas: dict[str, dict[str, int]] = {}
     segundos: dict[str, float] = {}
     incoherentes: frozenset[str] | None = None
@@ -217,8 +213,7 @@ def recomputar_fuente(conn: psycopg.Connection, nombre: str) -> Recomputo:
 
 
 def _contar_vigentes(conn: psycopg.Connection, tabla: str) -> int:
-    """Las filas vigentes (`valid_to IS NULL`) de `tabla`. Deshace la lectura.
-    No sale a la red."""
+    """Las filas vigentes (`valid_to IS NULL`) de `tabla`. Deshace la lectura."""
     consulta = sql.SQL("SELECT count(*) FROM {t} WHERE valid_to IS NULL").format(
         t=sql.Identifier(tabla))
     fila = leer(conn, lambda: conn.execute(consulta).fetchone())
@@ -227,15 +222,15 @@ def _contar_vigentes(conn: psycopg.Connection, tabla: str) -> int:
 
 
 def vigentes(conn: psycopg.Connection) -> dict[str, int]:
-    """Las filas vigentes de cada libro, por fuente. No sale a la red."""
+    """Las filas vigentes de cada libro, por fuente."""
     return {nombre: _contar_vigentes(conn, f.tabla_vigente) for nombre, f in POR_NOMBRE.items()}
 
 
 def menguadas(cerradas: Mapping[str, int], antes: Mapping[str, int],
               despues: Mapping[str, int]) -> list[str]:
     """Los libros con menos filas vigentes que antes del llenado menos las que
-    sus proyecciones cerraron a propósito (`cerradas`, por fuente; diseño T2
-    §2.6, paso 10). No toca la base."""
+    sus proyecciones cerraron a propósito (`cerradas`, por fuente; diseño §2.6,
+    paso 10)."""
     return [
         f.libro for nombre, f in POR_NOMBRE.items()
         if despues[nombre] < antes[nombre] - cerradas.get(nombre, 0)

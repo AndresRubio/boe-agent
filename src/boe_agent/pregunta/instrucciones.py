@@ -1,11 +1,10 @@
 """Las reglas, los ejemplos y el orden de los mensajes del prompt (diseño de
 la demo §5.1, 2 y §5.3).
 
-Capa `pregunta/`, sin base ni red. Las reglas salen de AGENTS.md y de las
-vistas; los ejemplos, de `datos/ejemplos_prompt.csv`, que no comparte ni
-texto ni plantilla de SQL con las preguntas de evaluación (§6). `huella`
-identifica el prompt congelado con el que se puntúa un modelo, y `HUELLA` es
-la de hoy, fijada por un test.
+Las reglas salen de AGENTS.md y de las vistas; los ejemplos, de
+`datos/ejemplos_prompt.csv`, que no comparte ni texto ni plantilla de SQL con
+las preguntas de evaluación (§6). `huella` identifica el prompt congelado con
+el que se puntúa un modelo, y `HUELLA` es la de hoy, fijada por un test.
 """
 
 import csv
@@ -20,10 +19,10 @@ from pathlib import Path
 from boe_agent.db.ficha import FIGURAS_DE_PERIODO
 from boe_agent.pregunta.traductor import Mensaje
 
-#: Las figuras de `v_cobertura` de cada libro, en orden alfabético (C8, diseño C1 a
-#: C8): la regla de cobertura las nombra de aquí, y un test de base
-#: (`tests/pregunta/test_figuras_de_cobertura.py`) exige que sean las de la vista, para
-#: que la migración que añada una falle hasta que el prompt la nombre.
+#: Las figuras de `v_cobertura` de cada libro, en orden alfabético: la regla de
+#: cobertura las nombra de aquí, y un test de base
+#: (`tests/pregunta/test_figuras_de_cobertura.py`) exige que sean las de la vista,
+#: para que la migración que añada una falle hasta que el prompt la nombre.
 FIGURAS_DE_COBERTURA = {
     "contratos": (
         "adjudicatario sin clave", "completitud del sumario", "comprador sin dominio mapeado",
@@ -46,7 +45,7 @@ FIGURAS_DE_COBERTURA = {
     ),
 }
 
-#: Cómo se busca un adjudicatario por su nombre (C3): normalizado como las búsquedas
+#: Cómo se busca un adjudicatario por su nombre: normalizado como las búsquedas
 #: (`normalizar_busqueda` pliega mayúsculas y tildes) y como subcadena, para no perder
 #: las grafías sin NIF ni el nombre de una UTE (`buscar_adjudicatarios` las perdería).
 #: Un test de base lo corre, tal cual, como consulta del chat.
@@ -54,12 +53,12 @@ PREDICADO_ADJUDICATARIO = (
     "normalizar_busqueda(adjudicatario_raw) LIKE '%' || normalizar_busqueda('texto') || '%'"
 )
 
-#: La suma del dinero de un conjunto de lotes (S9): `importe_lote` se repite en cada
+#: La suma del dinero de un conjunto de lotes: `importe_lote` se repite en cada
 #: adjudicatario del lote, y sólo la fila que representa al lote lo cuenta.
 SUMA_DE_LOTES = "sum(importe_lote) FILTER (WHERE representa_al_lote)"
 
 #: Cómo se busca cada clase de nombre. La regla de los nombres se escribe con estas formas,
-#: y la revisión del SQL (`revision`, C12) las repite al devolver una consulta que compara
+#: y la revisión del SQL (`revision`) las repite al devolver una consulta que compara
 #: un nombre tal cual: el texto del prompt, y su huella, no cambian por tenerlas aquí.
 COMO_SE_BUSCA = {
     "convocante": "v_concesion_rollup r JOIN buscar_convocantes('texto') b ON b.id = r.convocante_id",
@@ -152,7 +151,7 @@ def cargar_ejemplos(*, ruta: Path | None = None) -> tuple[Ejemplo, ...]:
 
 
 def _sistema(esquema_texto: str) -> str:
-    """El mensaje de sistema. Sin un periodo (B8): qué meses hay cargados lo dicen los
+    """El mensaje de sistema, sin un periodo: qué meses hay cargados lo dicen los
     datos, y si lo dijera el prompt cada carga nueva pediría hornear otra vez."""
     reglas = "\n".join(f"- {regla}" for regla in REGLAS)
     return (
@@ -175,10 +174,10 @@ def mensajes(esquema_texto: str, ejemplos, pregunta: str) -> list[Mensaje]:
     return salida
 
 
-#: Lo más largo que un error vuelve al modelo (G1 §2.2). Por qué: un error de
-#: Postgres puede repetir la consulta entera con su pista, y el modelo sólo
-#: necesita el principio para corregir; lo que ve el modelo es su propia salida
-#: y este texto, nunca una fila.
+#: Lo más largo que un error vuelve al modelo. Un error de Postgres puede
+#: repetir la consulta entera con su pista, y el modelo sólo necesita el
+#: principio para corregir; lo que ve el modelo es su propia salida y este
+#: texto, nunca una fila.
 LARGO_MAXIMO_ERROR = 400
 
 
@@ -210,7 +209,7 @@ def prefijo_horneado(system: str, mensajes_del_modelo, esquema_texto: str, ejemp
     """Cuántos mensajes del principio de `mensajes(...)` trae ya el modelo.
 
     - Sin `mensajes_del_modelo`: 0. El `system` por defecto del modelo base
-      da igual, porque el mensaje de sistema que envía la app lo sustituye.
+      da igual: el mensaje de sistema que envía la app lo sustituye.
     - `system` y mensajes iguales al sistema y los pares de ejemplos que la
       app enviaría: `1 + 2 × ejemplos`.
     - Cualquier otra cosa: `PromptDistinto`, con la huella esperada. La del

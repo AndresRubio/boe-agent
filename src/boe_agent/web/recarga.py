@@ -1,6 +1,5 @@
-"""La recarga de lo que la web lee al arrancar y puede cambiar bajo ella
-(T2c, diseño §12.2): el bloque del periodo del chat, las listas cerradas y el
-sello de la copia.
+"""La recarga de lo que la web lee al arrancar y puede cambiar bajo ella:
+el bloque del periodo del chat, las listas cerradas y el sello de la copia.
 
 Capa `web/`, de biblioteca estándar: no abre ninguna conexión, corre los
 lectores que le dan. Cada petición llama a `tocar`; como mucho una vez por
@@ -22,6 +21,8 @@ Invariantes:
   la conexión). Ni la comprobación ni `tocar` lanzan: la petición que tocó no
   acaba en un 500 por una recarga.
 - Sin sello inicial (`Cargado.sello is None`) no se vigila nada.
+
+Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md` §12.2.
 """
 
 import logging
@@ -34,7 +35,7 @@ from boe_agent.db import corridas
 
 INTERVALO = 60.0  # segundos entre dos comprobaciones, como mucho una por minuto
 #: Lo más que crece la espera tras fallos seguidos: 32 intervalos, media hora larga.
-#: Por qué: una lectura que falla siempre (una copia más lenta que `LIMITE_LISTAS`, un
+#: Una lectura que falla siempre (una copia más lenta que `LIMITE_LISTAS`, un
 #: rol sin una relación del chat) repetiría cada minuto los dos recorridos de
 #: `concesion` y tendría ocupada una de las cuatro conexiones del chat.
 MULTIPLO_MAXIMO = 32
@@ -54,10 +55,8 @@ class Cargado:
 
 
 def en_hilo(tarea: Callable[[], None]) -> None:
-    """Corre `tarea` en un hilo demonio con nombre (`boe-recarga`).
-
-    Por qué demonio: una recarga a medias no debe impedir que la web se pare.
-    """
+    """Corre `tarea` en un hilo demonio con nombre (`boe-recarga`): una recarga
+    a medias no debe impedir que la web se pare."""
     threading.Thread(target=tarea, name=NOMBRE_DEL_HILO, daemon=True).start()
 
 
@@ -98,7 +97,7 @@ class Recarga:
         try:
             self._iniciar(self._comprobar)
         except Exception as e:
-            # Por qué: si el hilo no arranca, nadie limpiaría la marca y no habría más
+            # Si el hilo no arranca, nadie limpiaría la marca y no habría más
             # comprobaciones; y la petición que tocó no ha de acabar en un 500 por ello.
             with self._candado:
                 self._en_marcha = False
@@ -128,7 +127,7 @@ class Recarga:
                 "segundos": round(self._reloj() - empezada, 3),
             }})
         except Exception as e:
-            # Por qué todo: un hilo que lanza imprime su traza, con el mensaje de psycopg.
+            # Se captura todo: un hilo que lanza imprime su traza, con el mensaje de psycopg.
             self._fallo(paso, e)
         finally:
             with self._candado:

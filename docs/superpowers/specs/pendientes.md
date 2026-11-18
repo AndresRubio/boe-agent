@@ -218,6 +218,52 @@ the [review](2026-11-13-revision-local.md), with the leads nobody confirmed.
 | ING-3 | Low. The mirror of ING-1, which the id set of §109 cannot see: a grant withdrawn from a page already fetched plus one with an older id entering below the boundary (for example a grant whose `fechaConcesion` was corrected into the day) shift the pages between them left, so the first record of the next page is never seen. Nothing repeats and `totalElements` holds. The ledger keeps it: the stored count equals the probe, so the sweep records `sin_cambios` and the daily re-sweep never re-pages the day. The aggregate (ordered by `beneficiario`, `_LEEME` in `tests/fixtures/grandesbeneficiarios_2026-09-13.json`) is exposed the same way. It needs a second look at the source, not an id check. | `fuentes/bdns.py`, `comandos/barrido.py` |
 | ING-4 | Low, older than ING-1, found in the review of PR 15. A resumed pass cannot vouch for the pages stored before its control page. If grants enter and leave those pages in equal number between the two passes (one added at the front, one withdrawn from page 1), the control page stays byte-identical and the total holds, so `_control_coincide` accepts the resumption, the sum adds up, and L0 keeps the withdrawn grant and never gets the new one. The stored count then equals the probe, so later sweeps record `sin_cambios`. Only `ingesta_de_un_dia` resumes; `barrido`, `cola` and the scheduled run never do. A resumption cannot see this without asking the source for those pages again, which costs what a full pass costs; dropping resumption would mean amending `09-orquestacion.md`, which asks for it on very large days. The owner chose on 2026-11-17 to register it. | `fuentes/bdns.py` (`recorrer_dia`), `db/paginas_redactadas.py` (`reanudacion_almacenada`), `comandos/ingesta_de_un_dia.py` |
 
+### Left by §113 (the comment rule, `CODING_STANDARDS.md` "Comments and docstrings")
+
+Not done, for the owner to rank:
+
+- COM-1. `tests/` and `despliegue/` are not under the rule yet. `tests/` holds 19,302 comment and docstring lines
+  for 54,171 of code (`tokenize` and `ast`, this branch). The first pass over `src/` cut about 5%, so the gain
+  there is cleaner text more than fewer lines.
+- COM-2. 1,726 lines still sit in docstrings of 20 lines or more, in 49 modules of `src/`. The next tier by
+  size: `parseo/anuncios.py`, `comandos/tuberia.py`, `db/taxonomias.py`, `comandos/recogida_boe.py` and
+  `db/volcados.py`. Each move costs a writer and a reviewer, and the reviews of §113 found an error in every one.
+  The 36-line comment on the mask's forms in `web/enlaces.py`, the rule's own example of a long comment, is
+  still there: its content belongs in the demo's spec. So do the docstrings §112 added to that file
+  (`es_busqueda_de_persona`, `_pliegue`, `_lleva_siete_cifras`), which came in as written.
+- COM-3. The humanizer hook does not read comments in `.py` files, so only review enforces the rule. Its check
+  for "not X but Y" also rejects the faithful translation of a real contrast, and twice a writer weakened a
+  negation to pass it. The hook lives in the plugin repository `AndresRubio/andres-skills`.
+- COM-4. §106's comments in `comandos/proyeccion_boe.py` name findings by their code (`# R-9:`, `# RV-2:`), and
+  two comments of `parseo/anuncios.py` cite "R-9 y RV-2 de `pendientes.md`". §111 and §112 added more: `ING-2` in
+  `parseo/anuncios.py`, and `DEM-1` and `DEM-3` in `web/enlaces.py`. The rule bars unit and review codes
+  from comments. The owner decides whether a `pendientes.md` id counts as one.
+
+Docs and code that already disagreed, found by §113's reviews and left as they were:
+
+- COM-5. `arquitectura.md` (~line 99) says `comandos/__init__.py` quotes the grep command in its docstring, and
+  (~line 112) points at a story in the docstring of `dominio/mascara.py`. Neither text is there: commit `98556e5`
+  removed the second.
+- COM-6. `AGENTS.md` lets a command import a sibling command's pure helper. `comandos/barrido_boe.py` imports
+  `recogida_boe.recoger_dia`, which does I/O.
+- COM-7. `DimensionMenguada` in `db/entidades.py` says it counts "grafías con recuento". The code counts the
+  surviving `recuentos` of each entity.
+- COM-8. "421 pagadores" in `db/convocantes.py` is a measured value with no date and no source.
+- COM-9. The docstring of `_main` in `comandos/conciliacion.py` says the exit is non-zero when coverage is
+  incomplete. The code also exits 1 on discrepancies.
+- COM-10. `db/__init__.py` promises a transaction line in every function. `vigentes` and `cuarentena_pendiente`
+  in `db/contratos.py` have none.
+- COM-11. `ingestion/04-sync.md` (~line 37) describes "the active window" and a "stored count". `comandos/barrido.py`
+  takes an explicit range and compares against `cobertura()`.
+- COM-12. The A8b design, DA8b-6, says the `con_periodo` argument of `lineas_companeras` goes. The code keeps it
+  (commit `2324c82`), and no note amends the design.
+- COM-13. The B6 design §2.2 says a `fallo` row of the ledger "neither confirms nor blocks" a shrink. In
+  `merma_confirmada` (`comandos/proyeccion.py`) the newest row with a total has to declare the cut's total
+  whatever its `accion`, so a `fallo` row that carries another total does hold the shrink back.
+  `ingestion/07-layers.md`, "When a shrink counts as confirmed", says what the code does; the design has no note.
+- COM-14. `tests/comandos/test_barrido.py` (~line 1048) quotes a phrase of the docstring of `guardar_pagina`
+  that commit `9a6718a` removed.
+
 ## 4. Older open decisions
 
 | id | Question | Detail |

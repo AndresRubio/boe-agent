@@ -2,10 +2,6 @@
 
     python -m boe_agent.comandos.organos
 
-Capa `comandos/`: abre la conexión, aplica migraciones, conduce la
-proyección e imprime. No sabe nada del esquema; `db/organos.py` no sabe
-nada de quién abre la conexión ni de si alguien va a mostrar el resultado.
-
 Invariantes:
 - La proyección es de toda la tabla vigente: este comando no toma ventana.
 - Toda cifra impresa sale con su denominador y el nombre de su población.
@@ -18,16 +14,15 @@ from boe_agent.db.organos import ResultadoOrganos, proyectar_organos
 
 
 def _informar(resultado: ResultadoOrganos) -> None:
-    """Imprime por pantalla el reparto y las nueve cuotas del resultado,
-    cada una con su denominador y el nombre de su población, y bajo la
-    última una línea por órgano con varios departamentos y otra por órgano
-    escrito sin mapear por llevar a dominios distintos. No devuelve nada, no
-    toca la base y no sale a la red.
+    """Imprime el reparto y las nueve cuotas del resultado, cada una con su
+    denominador y el nombre de su población, y bajo la última una línea por
+    órgano con varios departamentos y otra por órgano escrito sin mapear por
+    llevar a dominios distintos.
 
-    Por qué: se imprime `numerador/denominador` y **después** el
-    porcentaje, nunca el porcentaje solo. Un porcentaje suelto no dice
-    sobre qué población se mide, y dos poblaciones distintas del mismo día
-    dan cifras distintas que nadie puede distinguir al leerlas."""
+    Se imprime `numerador/denominador` y después el porcentaje, nunca el
+    porcentaje solo: un porcentaje suelto no dice sobre qué población se
+    mide, y dos poblaciones distintas del mismo día dan cifras distintas que
+    nadie puede distinguir al leerlas."""
     print(
         f"{resultado.contratos_vigentes} contratos vigentes; "
         f"órganos: {resultado.organos_vigentes} vigentes, "
@@ -68,18 +63,16 @@ def _informar(resultado: ResultadoOrganos) -> None:
 
 
 def _main() -> None:
-    """Aplica las migraciones pendientes, recomputa la dimensión entera
-    contra la base configurada en `BOE_AGENT_DSN`, confirma e imprime el
-    reparto. Cierra siempre la conexión. Un script, no un CLI: sin argparse
-    y sin opciones, y sin rango de fechas porque la proyección es de toda
-    la tabla vigente. Antes de aplicar toma el cerrojo de corrida; si otra
-    corrida lo tiene, el comando sale con 3 (`registro.correr`).
+    """Aplica las migraciones pendientes, recomputa la dimensión entera contra
+    la base de `BOE_AGENT_DSN`, confirma e imprime el reparto. Antes de aplicar
+    toma el cerrojo de corrida; si otra corrida lo tiene, el comando sale con 3
+    (`registro.correr`).
 
-    Transacción: **dos**, no una. `escritura.abrir` commitea por
-    dentro; la de la proyección es de este script, que la confirma aquí.
+    Transacción: dos. `escritura.abrir` confirma por dentro; la de la
+    proyección es de este script, que la confirma aquí.
 
-    Por qué el orden es ése: una migración confirmada antes de una
-    proyección fallida deja el esquema puesto y la dimensión intacta."""
+    El orden importa: una migración confirmada antes de una proyección fallida
+    deja el esquema puesto y la dimensión intacta."""
     conn = abrir()
     try:
         resultado = proyectar_organos(conn)

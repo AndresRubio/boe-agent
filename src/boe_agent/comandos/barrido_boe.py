@@ -5,32 +5,19 @@ el libro de observaciones una fila que diga cómo salió.
     python -m boe_agent.comandos.barrido_boe --completitud 2025-01-01 2025-01-31
     python -m boe_agent.comandos.barrido_boe --re-observar 2025-01-01 2025-01-31
 
-Capa `comandos/`. Es a `recogida_boe` lo que `barrido` es a
-`ingesta_de_un_dia`, y **sólo recoge**: proyectar a L1 es `proyeccion_boe`,
-porque re-proyectar es barato y volver a recoger no lo es.
+Sólo recoge: proyectar a L1 es `proyeccion_boe`.
 
 Invariantes:
-- Hace falta un libro y no basta con L0: un domingo contesta 404 y no deja un
-  byte, así que en L0 "no publicó" y "no se intentó" son la misma ausencia.
-- Los cinco desenlaces, y `sin_5a` / `sin_edicion` no se funden nunca:
+- Hace falta un libro y no basta con L0: en L0 "no publicó" y "no se intentó"
+  son la misma ausencia.
+- Cinco desenlaces, y `sin_5a` y `sin_edicion` no se funden nunca.
+- `SumarioIlegible` aborta el rango en vez de anotarse día a día.
+- La cobertura de un rango se llama `COBERTURA`, nunca `completo` a secas.
 
-      completo     el sumario declaró N > 0 anuncios 5A y están todos
-      incompleto   el sumario declaró N > 0 y falta alguno
-      sin_5a       hubo edición y declaró CERO anuncios de contratación
-      sin_edicion  se pidió, contestó 404, y es domingo
-      fallo        el día no se pudo cerrar; lleva diagnóstico
-
-  La separación la impone la base (`observaciones_boe_desenlace_coherente`) y
-  su porqué está en `db/observaciones_boe.py`; aquí no se rediscute.
-- `SumarioIlegible` aborta el rango (D9-5) en vez de anotarse día a día: no
-  son N días malos, es un cambio de esquema, y anotarlo N veces produce N
-  diagnósticos correctos sobre un solo defecto. Por eso
-  `_BUGS_QUE_NO_SE_ANOTAN` se comprueba **antes** que `_FALLOS_DE_UN_DIA`.
-- La cobertura de un rango no se llama nunca `completo` a secas, sino
-  `COBERTURA`: no hay segundo testigo del sumario, así que si el BOE declarase
-  de menos coincidiríamos con la declaración corta y publicaríamos el 100%.
-
-Spec: `docs/superpowers/specs/2026-09-17-unidad-9-boe-barrido-design.md`.
+Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md`; su sección «The
+sweep in `comandos/barrido_boe.py`» tiene los casos de cada función y sus
+razones.
+Diseño: `docs/superpowers/specs/2026-09-17-unidad-9-boe-barrido-design.md`.
 """
 
 import logging
@@ -43,13 +30,11 @@ from typing import NamedTuple
 import httpx
 import psycopg
 
+# `recogida_boe` aporta `recoger_dia` y su `Resultado`: este barrido recoge
+# cada día del rango con ellos en vez de copiarlos. `AGENTS.md` permite que
+# un comando importe a un hermano; lo que prohíbe es que alguien de debajo
+# importe `comandos/`.
 from boe_agent.comandos import recogida_boe
-
-# Tres auxiliares puros de `comandos.barrido`, dos de ellos privados: se
-# importan en vez de copiarse, porque dos guardas del mismo error divergen. Con
-# un tercer llamante el sitio correcto dejaría de ser el módulo donde nacieron.
-# `AGENTS.md` permite que un comando importe los auxiliares puros de otro; lo
-# que prohíbe es que alguien de debajo importe `comandos/`.
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.db.conexion import conectar
@@ -60,8 +45,9 @@ from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import boe
 from boe_agent.red.cliente import Cliente
 
-#: `barrido.dia` y `barrido.rango` con `fuente` boe (diseño 2026-10-20-registro):
-#: los mismos eventos que el barrido de BDNS, con los campos del libro del BOE.
+#: Eventos `barrido.dia` y `barrido.rango` con `fuente` boe (diseño
+#: 2026-10-20-registro §3): los mismos que el barrido de BDNS, con los campos
+#: del libro del BOE.
 log = logging.getLogger("boe_agent.comandos.barrido_boe")  # no `__name__`: bajo `python -m` vale `__main__`
 
 #: Lo que un día puede lanzar sin tumbar el barrido: se anota como `fallo` y se
@@ -70,14 +56,14 @@ log = logging.getLogger("boe_agent.comandos.barrido_boe")  # no `__name__`: bajo
 #: bug tragado aquí es un día saltado con parte de salud.
 _FALLOS_DE_UN_DIA = (ErrorIngesta, httpx.TransportError)
 
-#: La excepción a lo anterior (D9-5): describe un problema del RANGO, no de un
-#: día, y sube cruda. No entra `SinSeccion5A` --hermana y no subclase; un día
-#: publicado sin contratación es un desenlace legítimo-- ni
-#: `DocumentoIncoherente`, que es un día malo con su diagnóstico.
+#: La excepción a lo anterior: describe un problema del rango, no de un día, y
+#: sube cruda. No entra `SinSeccion5A` (hermana y no subclase: un día publicado
+#: sin contratación es un desenlace legítimo) ni `DocumentoIncoherente`, que
+#: es un día malo con su diagnóstico.
 _BUGS_QUE_NO_SE_ANOTAN = (boe.SumarioIlegible,)
 
 #: Nombre del contador del resumen para cada desenlace del libro. Explícito:
-#: **un desenlace nuevo tiene que romper aquí** en vez de dejar de contarse en
+#: un desenlace nuevo tiene que romper aquí en vez de dejar de contarse en
 #: silencio.
 _CONTADOR = {
     obs.DESENLACE_COMPLETO: "completos",
@@ -87,32 +73,31 @@ _CONTADOR = {
     obs.DESENLACE_FALLO: "fallos",
 }
 
-#: Los desenlaces que AFIRMAN que ese día hubo edición y que la recogimos.
-#: Son exactamente los que `completitud_del_rango` no se cree sin
-#: preguntárselo a `l0_documentos`.
+#: Los desenlaces que afirman que ese día hubo edición y que la recogimos: los
+#: que `completitud_del_rango` no se cree sin preguntárselo a `l0_documentos`.
 #:
-#: `sin_edicion` no está, y la asimetría es deliberada: el 404 no deja bytes,
-#: así que preguntarle a L0 sería pedirle que confirme una ausencia. `fallo`
-#: tampoco: ya cuenta como motivo por sí solo.
+#: `sin_edicion` no está, a propósito: el 404 no deja bytes, así que
+#: preguntarle a L0 sería pedirle que confirme una ausencia. `fallo` tampoco:
+#: ya cuenta como motivo por sí solo.
 _DESENLACES_QUE_AFIRMAN_EDICION = frozenset({
     obs.DESENLACE_COMPLETO, obs.DESENLACE_INCOMPLETO, obs.DESENLACE_SIN_5A,
 })
 
-#: El nombre de la población de la cobertura, **entero y con su salvedad
-#: dentro**: nunca `completo` a secas, porque no hay segundo testigo del
-#: sumario. Nombrado aquí y no escrito en cada `print` porque es texto publicado
-#: que un test tiene que poder exigir.
+#: El nombre de la población de la cobertura, entero y con su salvedad dentro:
+#: nunca `completo` a secas, porque no hay segundo testigo del sumario. Está
+#: aquí y no en cada `print` porque es texto publicado que un test tiene que
+#: poder exigir.
 COBERTURA = "completo contra el sumario que la fuente sirvió"
 
-#: La frase que dice POR QUÉ un día que el libro da por recogido no cuenta como
-#: cubierto. Nombrar el día no basta --sobre un rango de un solo día todos los
-#: motivos lo nombran--, y esto es lo único que ningún otro motivo dice.
+#: La frase que dice por qué un día que el libro da por recogido no cuenta como
+#: cubierto. Nombrar el día no basta (sobre un rango de un solo día todos los
+#: motivos lo nombran), y esto es lo único que ningún otro motivo dice.
 MOTIVO_SIN_RESPALDO = "constan recogidos en el libro y l0_documentos no los sostiene"
 
-#: Lo que `--completitud` necesita poder LEER, comprobado con `exigir_tablas` en
-#: vez de fabricado con `aplicar`. **Las dos siempre**: sobre un libro vacío no
-#: se consulta `l0_documentos` ni una vez, y exigir sólo el libro dejaría pasar
-#: en verde la base recién migrada. Derivadas de quien es dueño de cada tabla.
+#: Lo que `--completitud` necesita poder leer, comprobado con `exigir_tablas` en
+#: vez de fabricado con `aplicar`. Las dos siempre: sobre un libro vacío no se
+#: consulta `l0_documentos` ni una vez, y exigir sólo el libro dejaría pasar en
+#: verde la base recién migrada.
 TABLAS_DE_COMPLETITUD = (obs.TABLA, docs.TABLA)
 
 
@@ -120,12 +105,12 @@ class ResultadoDia(NamedTuple):
     """Lo que le pasó a un día, tal y como se anota en el libro, más lo que
     el libro no guarda pero el operador necesita ver.
 
-    Viaja entero al callback de progreso --igual que `barrido.ResultadoDia`--
-    para que quien informa no tenga que recomponerlo de argumentos sueltos.
+    Viaja entero al callback de progreso, para que quien informa no tenga que
+    recomponerlo de argumentos sueltos.
 
     `estado` es lo que devolvió `registrar_observacion` (`nueva`, `cambiada` o
-    `sin_cambios`) y `omitidos` son los anuncios que ya estaban en disco y **no
-    se volvieron a pedir**, o sea la factura que esta pasada NO le pasó al BOE.
+    `sin_cambios`) y `omitidos` son los anuncios que ya estaban en disco y no
+    se volvieron a pedir, la factura que esta pasada no le pasó al BOE.
     Ninguna de las dos se guarda: son cifras de la pasada, no del día.
     """
 
@@ -142,27 +127,13 @@ class ResultadoDia(NamedTuple):
 def _observacion_del_resultado(ventana: str, r: recogida_boe.Resultado) -> ResultadoDia:
     """Traduce el `Resultado` de un día recogido al desenlace que se anota.
 
-    Lanza `ValueError` si el día no encaja en ninguna rama. No consulta nada.
+    Sin edición da `sin_edicion` sin cifras, sin 5A da `sin_5a` con cero, y
+    `declarados > 0` da `completo` o `incompleto` según falte alguno. Lanza
+    `ValueError` ante lo demás: un cero declarado que no es ninguno de los
+    dos, o las dos banderas a la vez. `almacenados` es
+    `declarados - len(faltan)`, no `Resultado.almacenados`.
 
-    Las cuatro ramas, y la quinta que no es una rama:
-
-    - `sin_edicion`: sin sumario y **sin cifras**. Un 0 aquí diría "declaró
-      cero", que es `sin_5a`.
-    - `sin_5a`: hubo edición --luego hay identificador-- y `declarados = 0`.
-    - `completo`: `declarados > 0` y no falta ninguno.
-    - `incompleto`: `declarados > 0` y falta alguno.
-    - lo demás: `ValueError`. Un día con `declarados == 0` que no es `sin_5a`
-      ni `sin_edicion` es una contradicción, y que las dos banderas sean
-      ciertas a la vez también: son los dos hechos que esto existe para
-      separar.
-
-    Por qué es total y explícita: una clasificación parcial no falla, se queda
-    callada en el desenlace más benévolo. Y por qué `almacenados` es
-    `declarados - len(faltan)` y no `Resultado.almacenados`: cuentan poblaciones
-    distintas --de los declarados frente a los que hay en la ventana-- y un día
-    cuyo sumario encoge deja en L0 más anuncios de los que hoy se declaran, lo
-    que violaría la CHECK. La coherencia no se reimplementa aquí: quien decide
-    es `observaciones_boe_desenlace_coherente`.
+    Por qué cada rama y esa cifra: spec, «How a collected day becomes an outcome».
     """
     if r.sin_edicion and r.sin_5a:
         raise ValueError(
@@ -172,8 +143,8 @@ def _observacion_del_resultado(ventana: str, r: recogida_boe.Resultado) -> Resul
             f"contratación"
         )
     if r.sin_edicion:
-        # Sin cifras: nadie declaró nada, porque no hubo edición que
-        # declarase. Es la fila que `0011` existe para poder escribir.
+        # Sin cifras: no hubo edición que declarase. Es la fila que `0011`
+        # existe para poder escribir.
         return ResultadoDia(
             ventana, obs.DESENLACE_SIN_EDICION, None, None, None,
             omitidos=r.omitidos,
@@ -207,23 +178,21 @@ def _observar_dia(
     *,
     re_observar: bool,
 ) -> ResultadoDia:
-    """Recoge `dia` y devuelve lo que hay que anotar -- también cuando sale
-    mal.
+    """Recoge `dia` y devuelve lo que hay que anotar, también cuando sale mal.
 
-    Sube lo de `_BUGS_QUE_NO_SE_ANOTAN`, comprobado **antes**, que es lo único
-    que separa "anótalo y sigue" de "para, esto es del rango". Transacción:
-    deshace la del día que falla.
+    Sube lo de `_BUGS_QUE_NO_SE_ANOTAN`, comprobado antes, que es lo único que
+    separa "anótalo y sigue" de "para, esto es del rango". Transacción: deshace
+    la del día que falla.
 
-    Por qué los fallos se devuelven en vez de subir: un mes que muere en el
-    cuarto día deja 27 sin mirar y nada escrito de los tres que sí se miraron.
-    El `rollback` no es decorativo -- `recoger_dia` deja una transacción de
-    lectura abierta y puede dejarla abortada, y entonces la anotación fallaría a
-    su vez y el día se quedaría sin fila ninguna.
+    Los fallos se devuelven en vez de subir: un mes que muere en el cuarto día
+    deja 27 sin mirar y nada escrito de los tres que sí se miraron. El
+    `rollback` hace falta: `recoger_dia` deja una transacción de lectura
+    abierta y puede dejarla abortada, y entonces la anotación fallaría a su vez
+    y el día se quedaría sin fila ninguna.
 
     Un `fallo` no conserva el `sumario_id` aunque el sumario hubiera llegado:
     `recoger_dia` señala el fallo lanzando y un `NamedTuple` no viaja dentro de
-    una excepción. No se pierde nada -- si el sumario se escribió está en
-    `l0_documentos`.
+    una excepción. Si el sumario se escribió, está en `l0_documentos`.
     """
     ventana = dia.isoformat()
     try:
@@ -231,11 +200,9 @@ def _observar_dia(
             conn, cliente, dia, re_observar=re_observar
         )
     except _BUGS_QUE_NO_SE_ANOTAN:
-        # **Antes** que el `except` de abajo, y ése es todo el asunto:
-        # `SumarioIlegible` es un `ErrorIngesta`, así que con las cláusulas
-        # al revés se anotaría como un día malo más y el cambio de esquema
-        # que describe saldría del mes como treinta y una filas de
-        # diagnóstico correcto sobre un solo defecto.
+        # Antes del `except` de abajo: `SumarioIlegible` es un `ErrorIngesta`, y
+        # con las cláusulas al revés se anotaría como un día malo más, con
+        # treinta y una filas de diagnóstico correcto sobre un solo defecto.
         conn.rollback()
         raise
     except _FALLOS_DE_UN_DIA as exc:
@@ -250,31 +217,12 @@ def _observar_dia(
 def _l0_respalda(
     conn: psycopg.Connection, *, ventana: str, sumario_id: str | None, almacenados: int
 ) -> bool:
-    """¿Sostiene `l0_documentos` lo que el libro afirma de este día?
+    """¿Sostiene `l0_documentos` lo que el libro afirma de este día? Mira que
+    esté su sumario, con el mismo identificador, y que haya al menos tantos
+    anuncios como dice el libro (`>=`, no `==`).
 
-    No sale a la red. Dos preguntas:
-
-    1. **¿Está el sumario?** El orden de escritura de la unidad 7 lo guarda
-       *antes* de recorrer la 5A, así que un día que el libro da por recogido
-       y no tiene su sumario en L0 es una contradicción -- no puede haberse
-       calculado ninguna diferencia de conjuntos contra un sumario que no
-       está. Se compara el identificador, no la mera presencia de algo:
-       `observaciones_boe_sumario_anio_concuerda_con_ventana` caza el día
-       anotado bajo la ventana equivocada, y esto caza el sumario cambiado.
-    2. **¿Hay al menos tantos anuncios como el libro dice?** Se compara `>=`
-       y no `==` a propósito: L0 no borra nada, así que un día cuyo sumario
-       encogió conserva los anuncios de la declaración larga y tener de más
-       no contradice al libro. Tener de menos sí.
-
-    **Es una comparación de cifras, no la diferencia de conjuntos.** La
-    cobertura exacta exigiría releer el sumario y recorrer su 5A, y el conjunto
-    declarado **no es un regex sobre el sumario**: `BOE-B-\\d{4}-\\d+` devuelve
-    104 identificadores donde la 5A trae 46, porque la 5B usa el mismo prefijo.
-    El recorrido correcto es `fuentes.boe.identificadores_5a`, y repetirlo aquí
-    pondría una segunda copia de la cobertura de un día al lado de la que
-    `recoger_dia` ya calcula. Esto sólo caza lo que el libro no puede
-    desmentirse a sí mismo: que afirme haber recogido un día del que L0 no
-    tiene nada.
+    Es una comparación de cifras, no la diferencia de conjuntos. Por qué cada
+    pregunta y por qué no más: spec, «Whether L0 backs the ledger».
     """
     sumarios = docs.documentos_de(conn, ventana, endpoint=docs.ENDPOINT_SUMARIO)
     if sumario_id is None or sumario_id not in sumarios:
@@ -285,42 +233,18 @@ def _l0_respalda(
 def completitud_del_rango(
     conn: psycopg.Connection, *, desde: date, hasta: date
 ) -> dict:
-    """En qué estado está cada día de `[desde, hasta]` **sin pedirle nada al
-    BOE**.
+    """En qué estado está cada día de `[desde, hasta]`, sin pedirle nada al
+    BOE.
 
-    Una afirmación sobre el CALENDARIO, que es lo único que se puede afirmar
-    sobre un rango. Siete estados que son una **partición**: suman exactamente
-    `dias_pedidos`, y lanza `ValueError` si dejan de sumarlo. Transacción: del
-    llamante; lee y no cierra nada. Cuesta cero peticiones al BOE.
+    Siete estados que forman una partición del calendario: `completos`,
+    `sin_5a`, `sin_edicion`, `incompletos`, `fallidos`, `nunca_intentados` y
+    `sin_respaldo_en_l0`. Lanza `ValueError` si el rango va al revés, si
+    `cobertura_del_rango` y `dias_nunca_intentados` no dan los mismos días sin
+    intentar, o si los estados dejan de sumar `dias_pedidos`.
+    Transacción: del llamante; lee y no cierra nada.
 
-    - `completos`: el libro dice `completo` y L0 lo sostiene.
-    - `sin_5a`: el libro dice `sin_5a` y L0 tiene el sumario. Día publicado
-      con cero anuncios de contratación: **un éxito**, no un agujero, y esta
-      fila es el único sitio del sistema donde ese cero queda como cifra.
-    - `sin_edicion`: el libro dice `sin_edicion`. No se le pregunta a L0
-      (ver `_DESENLACES_QUE_AFIRMAN_EDICION`).
-    - `incompletos`: el libro dice `incompleto`. El sumario declaró anuncios
-      que no están.
-    - `fallidos`: el libro dice `fallo`.
-    - `nunca_intentados`: **el día no tiene ninguna fila en el libro**. Es el
-      modo de fallo dominante de un backfill, y sin libro no tendría forma de
-      salir a la luz: en L0 un domingo y un día sin mirar dejan el mismo
-      rastro, ninguno.
-    - `sin_respaldo_en_l0`: el libro afirma haber recogido el día y L0 no lo
-      sostiene. Son dos afirmaciones que no pueden ser las dos ciertas, y
-      creerse la del libro es publicar cobertura sobre un agujero.
-
-    **El denominador es el calendario, no las filas.** Sale de
-    `dias_del_rango`, que además rechaza un rango invertido: no hay forma de
-    pedir un rango de cero días y que conteste "completo".
-
-    **`cobertura_del_rango` decide y `dias_nunca_intentados` comprueba.** La
-    segunda está escrita sobre la primera, así que llamarlas a las dos es pagar
-    una consulta más por un contraste: si las dos listas dejaran de coincidir,
-    una de las definiciones habría cambiado bajo la otra y eso tiene que ser
-    ruidoso. Hoy no pueden discrepar, y la guarda se queda de todos modos --
-    para el día en que alguien escriba su propia consulta de "nunca intentado"
-    en vez de derivarla de la cobertura.
+    Cuándo cae un día en cada estado y por qué se pregunta dos veces por los
+    días sin intentar: spec, «The completeness of a BOE range».
     """
     dias = dias_del_rango(desde, hasta)
     ventanas = [dia.isoformat() for dia in dias]
@@ -342,9 +266,9 @@ def completitud_del_rango(
             continue
         desenlace = observacion["desenlace"]
         if desenlace not in obs.DESENLACES:  # pragma: no cover - conjunto cerrado
-            # Explícito, como `_CONTADOR`: un desenlace nuevo tiene que
-            # romper aquí en vez de desaparecer del reparto y hacer que las
-            # ramas dejen de sumar el denominador en silencio.
+            # Como `_CONTADOR`: un desenlace nuevo tiene que romper aquí en
+            # vez de desaparecer del reparto y hacer que las ramas dejen de
+            # sumar el denominador en silencio.
             raise ValueError(
                 f"la ventana {ventana!r} tiene el desenlace {desenlace!r}, que "
                 f"esta función no sabe clasificar"
@@ -375,9 +299,8 @@ def completitud_del_rango(
             f"{len(nunca_segun_el_libro)} según dias_nunca_intentados"
         )
 
-    # Las cifras de la partición, aparte y con su tipo: el resultado mezcla
-    # enteros, textos, listas y un booleano, y la comprobación de abajo sólo
-    # suma enteros.
+    # Las cifras aparte y con su tipo: el resultado mezcla enteros, textos,
+    # listas y un booleano, y la comprobación de abajo sólo suma enteros.
     dias_pedidos = len(dias)
     cifras: dict[str, int] = {
         "completos": len(completos),
@@ -401,9 +324,8 @@ def completitud_del_rango(
         "completo": not (nunca or incompletos or fallidos or sin_respaldo),
     }
 
-    # La partición, comprobada donde se construye: si las siete ramas dejaran
-    # de sumar el denominador, la cifra publicada tendría un agujero
-    # silencioso del tamaño de la diferencia.
+    # Si las siete ramas dejaran de sumar el denominador, la cifra publicada
+    # tendría un agujero silencioso del tamaño de la diferencia.
     repartidos = sum(
         cifras[clave] for clave in (
             "completos", "sin_5a", "sin_edicion", "incompletos", "fallidos",
@@ -422,37 +344,10 @@ def completitud_del_rango(
 def motivos_de_salida(resumen: dict) -> list[str]:
     """Por qué este barrido no puede salir con código 0. Vacía si puede.
 
-    No consulta nada: lee el resumen que se le pasa.
-
-    **El código de salida es una función del RANGO, no del bucle.** Los
-    contadores de `barrer` los produce el propio bucle --una vuelta, un
-    incremento--, así que ninguno puede delatar que el bucle haya cubierto
-    menos días de los pedidos: la cifra y lo que la cifra vigila salen del
-    mismo sitio. Por eso las cinco últimas ramas miran `completitud`, que se
-    relee del libro y de L0 cuando el bucle ha terminado. **Un barrido que
-    recogió 20 de 31 días no sale 0**, y los 11 que nunca se intentaron
-    cuentan contra el rango aunque el bucle no llegara a ellos: no tienen
-    fila, y la ausencia de fila es lo que la primera consulta pregunta.
-
-    **Cada motivo lleva su denominador y el nombre de su población**: "11 de 31
-    días de [2025-01-01, 2025-01-31]", nunca "11".
-
-    Qué rama puede alcanzar cada llamante, dicho en voz alta:
-
-        rama                     barrer              --completitud
-        fallos de la pasada      sí, redundante      no: `_main` la fija a 0
-        dias != dias_pedidos     sí: cliente parado  no: `_main` las iguala
-        nunca_intentados         sí                  sí
-        incompletos              sí                  sí
-        fallidos (del libro)     sí                  sí
-        sin_respaldo_en_l0       sí                  sí
-        guarda de cierre         no con estas seis   no
-
-    **La redundancia de la primera es deliberada**: es redundante por
-    pertenencia --todo día que falló pasó por el libro-- pero dice otra cosa, lo
-    que rompió ESTA invocación frente a lo que consta roto de pasadas
-    anteriores. Sobre un mes, ésa es la pregunta que separa "qué acabo de
-    romper" de "qué está roto".
+    Las cinco últimas ramas leen `completitud`, no los contadores del bucle,
+    y cada motivo lleva su denominador y el nombre de su población. Por qué,
+    qué rama alcanza cada llamante y por qué la primera es redundante: spec,
+    «The exit reasons».
     """
     completitud = resumen["completitud"]
     total = completitud["dias_pedidos"]
@@ -485,7 +380,7 @@ def motivos_de_salida(resumen: dict) -> list[str]:
             f"que no están en L0): "
             f"{', '.join(completitud['ventanas_incompletas'])}"
         )
-    # Los fallidos DEL RANGO, que no son los de `resumen["fallos"]`.
+    # Los fallidos del rango, que no son los de `resumen["fallos"]`.
     if completitud["fallidos"]:
         motivos.append(
             f"{completitud['fallidos']} de los {total} días de {rango} "
@@ -499,10 +394,9 @@ def motivos_de_salida(resumen: dict) -> list[str]:
             f"{', '.join(completitud['ventanas_sin_respaldo_en_l0'])}"
         )
     # La guarda de cierre: que `completo` sea falso y no haya ni un motivo
-    # sería un bug de esta función -- salida cero sobre un rango que la
-    # consulta acaba de declarar incompleto. No se puede provocar con las
-    # seis ramas de hoy; está para que una rama nueva no se cuele en
-    # silencio.
+    # sería un bug de esta función (salida cero sobre un rango que la consulta
+    # acaba de declarar incompleto). No se puede provocar con las seis ramas
+    # de hoy; está para que una rama nueva no se cuele en silencio.
     if not completitud["completo"] and not motivos:
         motivos.append(
             f"el rango {rango} no está {COBERTURA}: "
@@ -513,9 +407,9 @@ def motivos_de_salida(resumen: dict) -> list[str]:
     return motivos
 
 
-#: El nombre de antes de O1, que siguen usando `_main` y los tests: la
-#: función se hizo pública para `comandos/cola.py` (decide `completar` o
-#: `fallar` con ella) y el alias evita mover nada más.
+#: Alias del nombre privado de antes, que siguen usando `_main` y los tests: la
+#: función es pública porque `comandos/cola.py` decide con ella si `completar`
+#: o `fallar`.
 _motivos_de_salida = motivos_de_salida
 
 
@@ -530,48 +424,19 @@ def barrer(
 ) -> dict:
     """Barre `[desde, hasta]` día a día y devuelve el resumen.
 
-    Precondición: `conn.autocommit` False; lanza `ValueError` si no.
+    Lanza `ValueError` si `conn.autocommit` es True: hace falta False.
+    `SumarioIlegible` sube y para el rango; lo ya anotado queda anotado.
     Transacción: cada día confirma la suya, el día que falla la deshace, y al
     terminar deja la conexión sin transacción en curso.
 
-    **Una fila por día y por pasada** -- o ninguna sentencia y `sin_cambios` si
-    el día dice lo mismo que la última vez. Esa idempotencia es de
-    `registrar_observacion` y este barrido depende de ella: sin ella, un mes
-    re-barrido cinco veces tendría 155 filas describiendo 31 hechos.
+    Un día que falla se anota como `fallo` y el barrido sigue; con el cliente
+    parado, el bucle sale tras anotar ese día. El resumen reparte los días por
+    desenlace y lleva `completitud`, releída del libro y de L0 al terminar, que
+    es lo único que sirve para decidir la salida. `al_completar(resultado)` se
+    llama después del commit de cada día, y `re_observar` se reenvía a
+    `recoger_dia`.
 
-    El resumen reparte los días por desenlace (`completos`, `incompletos`,
-    `sin_5a`, `sin_edicion`, `fallos`), cuenta `omitidos` --los anuncios que
-    ya estaban en disco y no se le volvieron a pedir al BOE, que es la
-    factura que esta pasada NO le pasó a un servicio público-- y lleva
-    `dias`, `ventanas_con_fallo` y cuatro claves que **no dependen del
-    bucle**:
-
-    - `desde` / `hasta`: el rango, en ISO. `{'dias': 20}` no dice qué 20.
-    - `dias_pedidos`: el denominador, contado sobre `dias_del_rango`.
-    - `completitud`: el reparto del rango **releído del libro y de L0**
-      cuando el bucle ha terminado. Es lo único del resumen que puede
-      contradecir a los contadores, y por eso lo único que sirve para decidir
-      la salida.
-
-    `re_observar` se **reenvía** a `recoger_dia` y no se decide aquí (D9-4):
-    saltarse lo que ya está en disco es conocimiento de `documentos_integros` y
-    vive una capa más abajo. Por defecto se salta, que es lo correcto para un
-    rango histórico cerrado y lo discutible para uno reciente -- de ahí la
-    puerta explícita.
-
-    `al_completar(resultado)` se llama **después** del commit de cada día: lo
-    que se informa es lo que ya es duradero, y un informe emitido sólo al
-    devolver se lo lleva por delante la excepción.
-
-    Con el cliente parado (`Cliente.parada`, un bloqueo del WAF o su tope)
-    el bucle sale tras anotar ese día: los que quedan no tienen fila y
-    `completitud` los cuenta como nunca intentados.
-
-    **Un día que falla no tumba el barrido** pero tampoco desaparece: se anota
-    como `fallo` con su diagnóstico y el CLI sale distinto de cero.
-    `SumarioIlegible` sí lo tumba, a propósito (D9-5): lo ya anotado queda
-    anotado y el rango se para en vez de anotar treinta veces el mismo cambio
-    de esquema.
+    Las claves del resumen y la razón de cada regla: spec, «Sweeping a range».
     """
     if conn.autocommit:
         raise ValueError(
@@ -582,8 +447,8 @@ def barrer(
         )
     dias = dias_del_rango(desde, hasta)
 
-    # Los contadores y la lista de fallos, aparte y con su tipo, mientras el
-    # bucle los mueve; el resumen que mezcla los dos se compone al terminar.
+    # Aparte y con su tipo mientras el bucle los mueve; el resumen, que mezcla
+    # tipos, se compone al terminar.
     contadores: dict[str, int] = {
         "dias": 0,
         "completos": 0,
@@ -598,11 +463,11 @@ def barrer(
     for dia in dias:
         empieza = time.monotonic()
         resultado = _observar_dia(conn, cliente, dia, re_observar=re_observar)
-        # Deliberadamente **fuera** de cualquier `except`: si anotar falla, el
-        # barrido se cae. `_observar_dia` ya convirtió en `ResultadoDia` todo lo
-        # que la fuente puede hacer mal, así que lo único que queda aquí es que
-        # la fila no case con lo que la tabla acepta -- un bug nuestro, y
-        # tragarlo daría un barrido que sigue sin dejar constancia de nada.
+        # Fuera de cualquier `except`: si anotar falla, el barrido se cae.
+        # `_observar_dia` ya convirtió en `ResultadoDia` todo lo que la fuente
+        # puede hacer mal, así que lo único que queda aquí es que la fila no
+        # case con lo que la tabla acepta. Es un bug nuestro, y tragarlo daría
+        # un barrido que sigue sin dejar constancia de nada.
         estado = obs.registrar_observacion(
             conn,
             ventana=resultado.ventana,
@@ -633,7 +498,7 @@ def barrer(
         # una fila `ClienteParado`. El resto del rango queda sin intentar, y
         # `motivos_de_salida` lo dice por la rama `dias != dias_pedidos`.
         if cliente.parada is not None:
-            break  # el cliente se paró: lo que queda del rango, sin pedir
+            break
 
     # El denominador se cuenta sobre el calendario, no sobre las vueltas del
     # bucle: si el bucle dejara de cubrir su rango, `dias` y `dias_pedidos` se
@@ -659,8 +524,8 @@ def _informar(resultado: ResultadoDia) -> None:
     """Una línea por día, según se confirma.
 
     Cada desenlace se dice con su frase y ninguna puede leerse como otra: el
-    día sin edición no nombra la 5A --no hay sección que echar en falta en una
-    edición que no existe-- y el día sin 5A nombra el cero con su contexto.
+    día sin edición no nombra la 5A (no hay sección que echar en falta en una
+    edición que no existe) y el día sin 5A nombra el cero con su contexto.
     """
     if resultado.desenlace == obs.DESENLACE_FALLO:
         print(f"{resultado.ventana}: FALLO -- {resultado.error}")
@@ -685,14 +550,13 @@ def _informar(resultado: ResultadoDia) -> None:
 
 
 def _informar_completitud(completitud: dict) -> None:
-    """El parte del RANGO, con su denominador en cada línea.
+    """El parte del rango, con su denominador en cada línea.
 
-    Toda cifra publicada lleva su denominador y el nombre de su población.
-    "24" no es un resultado; "24 de 31 días de [2025-01-01, 2025-01-31]" sí. Y
-    el nombre de la población de la cobertura es
-    `COBERTURA` entero, con su salvedad dentro: no hay segundo testigo del
-    sumario, así que esto no puede decir "completo" a secas sin afirmar algo
-    que no ha comprobado nadie.
+    Toda cifra publicada lleva su denominador y el nombre de su población:
+    "24" no es un resultado, "24 de 31 días de [2025-01-01, 2025-01-31]" sí. El
+    nombre de la población de la cobertura es `COBERTURA` entero, con su
+    salvedad dentro: no hay segundo testigo del sumario, así que esto no puede
+    decir "completo" a secas sin afirmar algo que no ha comprobado nadie.
     """
     total = completitud["dias_pedidos"]
     print(
@@ -720,19 +584,19 @@ def _main() -> None:
     aplicar toma el cerrojo de corrida; si otra corrida lo tiene, el comando
     sale con 3 (`registro.correr`).
 
-    Un script, no un CLI: sin argparse. Las dos fechas van en ISO y son
-    explícitas a propósito -- no hay "ventana activa" implícita. Las banderas se
-    comparan **enteras** y no por prefijo: `--reobservar` mal escrita tiene que
-    enseñar el uso y sobre todo no puede caer en silencio en el camino que
-    salta, que es el que gasta menos y miente más si nadie lo pidió.
+    Un script, sin argparse. Las dos fechas van en ISO y son explícitas a
+    propósito: no hay "ventana activa" implícita. Las banderas se comparan
+    enteras y no por prefijo: `--reobservar` mal escrita tiene que enseñar el
+    uso y no puede caer en silencio en el camino que salta, que es el que gasta
+    menos y miente más si nadie lo pidió.
 
-    **`--completitud` es de sólo lectura, y eso incluye no aplicar
-    migraciones**: lo que necesita de la base lo comprueba con `exigir_tablas`.
-    Aplicarlas convertiría una pregunta en la acción más irreversible del
-    proyecto -- los checksums cubren el fichero entero, comentarios incluidos.
+    `--completitud` es de sólo lectura y no aplica migraciones: lo que necesita
+    de la base lo comprueba con `exigir_tablas`. Aplicarlas convertiría una
+    pregunta en la acción más irreversible del proyecto, porque los checksums
+    cubren el fichero entero, comentarios incluidos.
 
-    **Exporta `BOE_AGENT_DSN`**: no hay valor por defecto, y la base de
-    desarrollo escucha en el 5433.
+    Exige `BOE_AGENT_DSN`: no hay valor por defecto, y la base de desarrollo
+    escucha en el 5433.
     """
     modo_completitud = len(sys.argv) == 4 and sys.argv[1] == "--completitud"
     re_observar = len(sys.argv) == 4 and sys.argv[1] == "--re-observar"
@@ -755,8 +619,8 @@ def _main() -> None:
     conn = conectar() if modo_completitud else abrir()
     try:
         if modo_completitud:
-            # Aquí NO se llama a `aplicar`, y ese hueco es el punto: lo que
-            # hace falta para contestar se comprueba, no se fabrica.
+            # No se llama a `aplicar`: lo que hace falta para contestar se
+            # comprueba, no se fabrica.
             try:
                 exigir_tablas(conn, TABLAS_DE_COMPLETITUD)
             except EsquemaIncompleto as falta:
@@ -777,7 +641,7 @@ def _main() -> None:
             # La conexión del modo que barre vino de `abrir`, que tomó el
             # cerrojo de corrida y aplicó las migraciones pendientes: va a
             # escribir en L0 y en el libro, así que el esquema que necesita es
-            # suyo de crear. La asimetría con la rama de arriba es el punto.
+            # suyo de crear.
             with Cliente() as cliente:
                 resumen = barrer(
                     conn, cliente, desde=desde, hasta=hasta,

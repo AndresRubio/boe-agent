@@ -1,12 +1,10 @@
 """Una traza por llamada al modelo, para mirarlas en un Phoenix local
 (diseño 2026-10-28-trazas-phoenix).
 
-Capa `comandos/`: el ayudante hermano que `comandos/web.py` y
-`comandos/evaluar_preguntas.py` importan. Sin `BOE_TRAZAS_ENDPOINT` no se
-importa nada de OpenTelemetry y el traductor vuelve tal cual. La variable
-nunca se pone donde escriben visitantes: una traza lleva la pregunta, el
-prompt y el SQL íntegros, que el registro no guarda sin tapar (diseño §4;
-2026-10-20-registro-design §2).
+Sin `BOE_TRAZAS_ENDPOINT` no se importa nada de OpenTelemetry y el traductor
+vuelve tal cual. La variable nunca se pone donde escriben visitantes: una traza
+lleva la pregunta, el prompt y el SQL íntegros, que el registro no guarda sin
+tapar (diseño §4; 2026-10-20-registro-design §2).
 """
 
 import atexit

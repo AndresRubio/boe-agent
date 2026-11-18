@@ -3,39 +3,33 @@ nadie mirando.
 
     python -m boe_agent.comandos.tuberia
 
-Capa `comandos/`. Es el vigesimotercer punto de entrada, `[live, writes]`, y
-no lleva argumentos: lee `BOE_AGENT_DSN`, `BOE_TUBERIA_IMAGEN` (el commit del
-que salió la imagen), `BOE_TUBERIA_DATOS` (un directorio que existe) y
-`BOE_TUBERIA_DSN_COPIA` (el administrador de la copia local, 5434, en su base
-`postgres`), y una que falte la rechaza con 2 antes de conectar. Toma el
-cerrojo de corrida (otra corrida: salida 3), comprueba el esquema con
-`migraciones.estado` y **no aplica ninguna migración**: un esquema que no es el
-que el código espera la rechaza con 2, y si la tabla `corrida` existe deja su
-fila `rechazada` (F3). Después repara la copia local si un cambio la dejó a
-medias, hace la copia de seguridad de 5433 (si falla, la corrida acaba
-`fallida` con su fila y nada más corre), cobra los días huérfanos, planea la
-ventana de cada fuente, corre la fase semanal cuando toca, llena L0 de las dos
-fuentes bajo el tope de peticiones de cada cliente, proyecta los días que L0
-movió y los que quedaban por proyectar, recomputa las dimensiones, pasa la
-puerta que decide si la corrida puede publicar, escribe la fila de la corrida y
-una por fuente, publica `boe_demo.dump` y rehace la copia local si la puerta lo
-dejó, y escribe el informe por stdout y `aviso.txt` (DT2-11).
+Es el vigesimotercer punto de entrada, `[live, writes]`, y no lleva argumentos.
+Lee `BOE_AGENT_DSN`, `BOE_TUBERIA_IMAGEN` (el commit del que salió la imagen),
+`BOE_TUBERIA_DATOS` (un directorio que existe) y `BOE_TUBERIA_DSN_COPIA` (el
+administrador de la copia local, 5434, en su base `postgres`). Una que falte la
+rechaza con 2 antes de conectar.
+
+No aplica ninguna migración: un esquema que no es el que el código espera la
+rechaza con 2, y si la tabla `corrida` existe deja su fila `rechazada`. Si la
+copia de seguridad de 5433 falla, la corrida acaba `fallida` con su fila y nada
+más corre. El orden de las demás fases está en `correr`.
 
 Un paso que falla no tumba la corrida: el plan, los huérfanos, la reapertura,
 el re-armado profundo, cada pasada del llenado y cada recomputo atrapan su
 excepción, la deshacen y la apuntan como paso fallido de su fuente
 (`paso_fallido:<fuente>:<paso>:<Clase>`), y la corrida queda `fallida` con su
-fila. Un día de la proyección que lanza se deshace y se queda en
-`sin_proyectar` con su clase, que deja la corrida `incompleta` si nada más
-falló (diseño T2 §2.3); una `TaxonomiaInstrumentosVacia` acaba la
-proyección como paso fallido, y una `ParadaDura` acaba la fuente como
-`parada_dura`. Lo que no es un paso (una lectura entre pasos,
-`registrar`) acaba la corrida, normalmente sin fila, con la salida 1 de
-`registro.correr`, y `_main` deja en `aviso.txt` la clase para que no se
-publique el aviso de ayer. Un fallo de la reparación o de la publicación
-tampoco tumba la corrida: es un aviso nuevo (`reparacion:<Clase>`,
-`publicacion:<destino>:<Clase>`) y la salida 1 aunque la corrida quede
-`al_dia`; una publicación que falla deja el volcado y la copia de antes.
+fila. Un día de la proyección que lanza se deshace y se queda
+en `sin_proyectar` con su clase, que deja la corrida `incompleta` si nada más
+falló. Una `TaxonomiaInstrumentosVacia` acaba la proyección como paso fallido,
+y una `ParadaDura` acaba la fuente como `parada_dura`.
+
+Lo que no es un paso (una lectura entre pasos, `registrar`) acaba la corrida,
+normalmente sin fila, con la salida 1 de `registro.correr`. `_main` deja en
+`aviso.txt` la clase para que no se publique el aviso de ayer. Un fallo de la
+reparación o de la publicación tampoco tumba la corrida: es un aviso nuevo
+(`reparacion:<Clase>`, `publicacion:<destino>:<Clase>`) y la salida 1 aunque la
+corrida quede `al_dia`. Una publicación que falla deja el volcado y la copia de
+antes.
 
 Dos relojes, cada uno para lo suyo: todo instante que se escribe en la base es
 el reloj de la base (`empezada_en` es su `now()`, y `acabada_en` lo pone el
@@ -44,19 +38,24 @@ pruebas o del reloj.
 
 Invariantes:
 - No llama a `db/escritura` ni a `migraciones.aplicar`, ni importa sus
-  nombres: quien aplica `0042` y las que vengan es el dueño. Importarla sí
-  carga `escritura`, a través de `cola`, `taxonomias` y las proyecciones.
+  nombres: quien aplica `0042` y las que vengan es el dueño. Importar este
+  módulo sí carga `escritura`, a través de `cola`, `taxonomias` y las
+  proyecciones.
 - Una fuente parada no frena a la otra: un bloqueo, el tope, tres días
   fallidos seguidos o una `ParadaDura` acaban el llenado de su fuente, y la
   otra sigue.
 - Ni las líneas del informe, ni los eventos, ni las filas, ni `aviso.txt`
   llevan el mensaje de una excepción: sólo su clase, y un `psycopg.Error` su
   clase y su SQLSTATE (`cola.texto_del_fallo`). Las líneas que `cola.procesar`
-  imprime en cada pasada son las de T1: una pasada sin nada reclamable enseña
-  el `ultimo_error` de sus días sin cerrar.
+  imprime en cada pasada quedan fuera de esta regla: una pasada sin nada
+  reclamable enseña el `ultimo_error` de sus días sin cerrar.
 - Una fuente que no proyecta escribe la lista `sin_proyectar` de la fila
   anterior sin tocarla; una que proyecta la escribe entera: lo que no salió
-  limpio y lo que no alcanzó (diseño T2 §2.3).
+  limpio y lo que no alcanzó (diseño §2.3).
+- Las lecturas se deshacen, y nada queda abierto mientras la corrida sale a la
+  red: a BDNS y al BOE en el llenado, a BDNS en la pasada profunda y en las
+  taxonomías de la fase semanal, y a 5434 en la reparación y la publicación de
+  la copia local.
 
 Spec: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`
 (§1.9, §2.6, §4 DT2-2, DT2-4 a DT2-11 y DT2-16, §9 respuestas 2 a 6, §11).
@@ -74,10 +73,9 @@ from pathlib import Path
 import psycopg
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-# Un comando importa aquí a otros, como `cola` importa a los barridos:
-# `AGENTS.md` prohíbe que alguien de DEBAJO importe `comandos/`, no que un
-# conductor reutilice lo que otro ya hace. `cola` aporta el encolado, la
-# pasada y el cierre de huérfanos; `taxonomias`, la carga de las ocho;
+# `AGENTS.md` prohíbe que alguien de debajo importe `comandos/`, no que un
+# conductor reutilice lo que otro comando ya hace. `cola` aporta el encolado,
+# la pasada y el cierre de huérfanos; `taxonomias`, la carga de las ocho;
 # `avisos_de_corrida`, las claves de los avisos y `aviso.txt`;
 # `proyeccion_de_corrida`, la proyección, los recomputos y las filas vigentes
 # que cuenta la puerta; `copias_de_corrida`, la reparación de la copia local,
@@ -133,40 +131,40 @@ VARIABLE_COPIA = "BOE_TUBERIA_DSN_COPIA"
 FICHERO_AVISO = "aviso.txt"
 
 #: Los segundos que una conexión de la corrida espera a que el servidor conteste.
-#: Por qué: sin plazo, `connect` espera lo que tarde el sistema operativo en rendirse, y
-#: una corrida sin nadie delante se quedaría ahí hasta que el envoltorio la parase y sin
-#: dejar fila (diseño T2 §13.2 punto 3, DT2d-9). Diez segundos es un margen elegido, no
-#: medido: el servidor está en la misma máquina (el Mac) o en su red local.
+#: Sin plazo, `connect` espera lo que tarde el sistema operativo en rendirse, y
+#: una corrida sin nadie delante se quedaría ahí hasta que el envoltorio la
+#: parase, sin dejar fila. Diez segundos es un margen elegido, no medido: el
+#: servidor está en la misma máquina (el Mac) o en su red local.
 PLAZO_DE_CONEXION = 10
 
 #: Lo que una sesión de la corrida espera un bloqueo de otra antes de fallar con
-#: `LockNotAvailable` (SQLSTATE 55P03). Por qué: bajo el cerrojo de corrida no compite
-#: ningún escritor, así que esperar un bloqueo es que una sesión ajena al protocolo (un
-#: `psql` con una transacción abierta) lo tiene, y es mejor un paso fallido con su fila
-#: que una corrida parada por el envoltorio sin ella. Por qué no un `statement_timeout`:
-#: una sentencia legítima crece con los datos (`entidades` pasó de 74 a 99,2 s) y cualquier
-#: tope habría que reajustarlo (DT2d-9).
+#: `LockNotAvailable` (SQLSTATE 55P03). Bajo el cerrojo de corrida no compite
+#: ningún escritor: si hay un bloqueo, lo tiene una sesión ajena al protocolo (un
+#: `psql` con una transacción abierta), y vale más un paso fallido con su fila
+#: que una corrida parada por el envoltorio sin ella. No es un
+#: `statement_timeout`: una sentencia legítima crece con los datos (`entidades`
+#: pasó de 74 a 99,2 s) y cualquier tope habría que reajustarlo.
 PLAZO_DE_BLOQUEO = "5min"
 
-#: Cada cuánto mira el servidor si el cliente de una sesión sigue ahí mientras ejecuta una
-#: sentencia (`client_connection_check_interval`). Por qué: si el envoltorio mata al cliente
-#: en mitad de una sentencia, el proceso del servidor la sigue ejecutando y su sesión conserva
-#: el cerrojo de corrida (`db/cerrojo.py`) hasta que acabe, así que cada corrida siguiente
-#: saldría con 3. Con este intervalo el servidor ve que el cliente se fue, cancela la sentencia
-#: y suelta el cerrojo: diez segundos lo liberan mucho antes de la corrida del día siguiente o
-#: de que una persona repita la suya. El coste es una comprobación por intervalo mientras una
-#: sentencia corre. Existe desde Postgres 14, y 5433, 5434, la imagen de pruebas
-#: `postgres:16-alpine` y la RDS (`MOTOR_BASE = "16"`) son 16. Sólo actúa si el cliente se
-#: fue: una sesión ajena al protocolo que tiene un bloqueo sigue siendo el caso del
-#: `PLAZO_DE_BLOQUEO`.
+#: Cada cuánto mira el servidor si el cliente de una sesión sigue ahí mientras
+#: ejecuta una sentencia (`client_connection_check_interval`). Si el envoltorio
+#: mata al cliente en mitad de una sentencia, el servidor la sigue ejecutando y
+#: su sesión conserva el cerrojo de corrida (`db/cerrojo.py`) hasta que acabe, y
+#: cada corrida siguiente saldría con 3. Con este intervalo el servidor ve que
+#: el cliente se fue, cancela la sentencia y suelta el cerrojo: diez segundos lo
+#: liberan mucho antes de la corrida del día siguiente o de que una persona
+#: repita la suya. Cuesta una comprobación por intervalo mientras una sentencia
+#: corre. Existe desde Postgres 14, y 5433, 5434, la imagen de pruebas
+#: `postgres:16-alpine` y la RDS (`MOTOR_BASE = "16"`) son 16. Sólo actúa si el
+#: cliente se fue: una sesión ajena al protocolo que tiene un bloqueo sigue
+#: siendo el caso de `PLAZO_DE_BLOQUEO`.
 INTERVALO_DE_COMPROBACION = "10s"
 
-#: Los días que el re-barrido diario de BDNS vuelve a pedir, ayer incluido
-#: (diseño T1 §2.3): BDNS registra concesiones con meses de retraso.
+#: Los días que el re-barrido diario de BDNS vuelve a pedir, ayer incluido:
+#: BDNS registra concesiones con meses de retraso.
 DIAS_DEL_REBARRIDO = 120
 
-#: Los días seguidos `fallido` o `dead_letter` que paran una fuente en la
-#: corrida (diseño T2 §9, respuesta 3).
+#: Los días seguidos `fallido` o `dead_letter` que paran una fuente en la corrida.
 PARAR_TRAS_FALLIDOS = 3
 
 #: Por qué una fuente no corrió (`corrida_fuente.omitida`).
@@ -192,10 +190,8 @@ _USO = (
 
 @dataclass(frozen=True)
 class Configuracion:
-    """Lo que la corrida lee del entorno: el commit de la imagen, el directorio
-    de datos, el DSN de 5433, el de la copia local y la máquina (`mac` en T2;
-    T3 dice cómo la fija AWS). Los dos DSN no salen en su `repr`: llevan la
-    clave."""
+    """Lo que la corrida lee del entorno. Los dos DSN no salen en su `repr`:
+    llevan la clave."""
 
     imagen: str
     datos: Path
@@ -208,7 +204,7 @@ class ConfiguracionIncompleta(Exception):
     """Falta una variable, o está vacía, o `VARIABLE_DATOS` no es un directorio.
 
     No es un `ErrorIngesta`: es configuración, como `DsnAusente`, y la corrida
-    la rechaza con 2 antes de conectar (diseño T2 §11, punto 4)."""
+    la rechaza con 2 antes de conectar."""
 
 
 def _con_plazos_de_sesion(variable: str, dsn: str, entorno: Mapping[str, str]) -> str:
@@ -220,11 +216,10 @@ def _con_plazos_de_sesion(variable: str, dsn: str, entorno: Mapping[str, str]) -
     (`-c lock_timeout=... -c client_connection_check_interval=...`) detrás de las
     `options` del DSN, o de `PGOPTIONS` si el DSN no trae ninguna: `conectar` lee `PGOPTIONS`
     sólo cuando el DSN no trae `options`, y al ponérselas aquí taparía las de la variable.
-    Postgres aplica la última de un mismo ajuste, así que el nuestro gana al de las
-    anteriores. `conectar` añade después su `-c jit=off`. Las herramientas no las ven:
-    `volcados.entorno` les pasa el entorno del proceso con las cinco variables `PG*` del DSN,
-    y ni `options` ni `connect_timeout` están entre ellas (un `PGOPTIONS` del entorno sí les
-    llega, como antes).
+    Postgres aplica la última de un mismo ajuste, así que el nuestro gana. `conectar`
+    añade después su `-c jit=off`. Las herramientas no los ven: `volcados.entorno` les pasa
+    el entorno del proceso con las cinco variables `PG*` del DSN, y ni `options` ni
+    `connect_timeout` están entre ellas (un `PGOPTIONS` del entorno sí les llega).
 
     Lanza `ConfiguracionIncompleta` nombrando `variable` si `dsn` no se puede leer, sin
     repetir su texto."""
@@ -246,12 +241,12 @@ def _con_plazos_de_sesion(variable: str, dsn: str, entorno: Mapping[str, str]) -
 def configuracion(entorno: Mapping[str, str]) -> Configuracion:
     """La `Configuracion` de `entorno`. Lanza `ConfiguracionIncompleta`
     nombrando la variable que falta o viene vacía, o un `VARIABLE_DATOS` que no
-    es un directorio. No toca la base ni la red.
+    es un directorio.
 
-    Por qué `BOE_AGENT_DSN` también: sin ella `conectar` lanzaría `DsnAusente`
-    con la salida 1 de cualquier excepción, y una variable que falta es la
-    negativa de salida 2 como las otras. El valor de un DSN no se repite en el
-    texto.
+    `BOE_AGENT_DSN` también se exige aquí: sin ella `conectar` lanzaría
+    `DsnAusente` con la salida 1 de cualquier excepción, y una variable que falta
+    es la negativa de salida 2 como las otras. El valor de un DSN no se repite en
+    el texto.
 
     Los dos DSN salen con los plazos de sesión (`_con_plazos_de_sesion`): cada conexión
     de la corrida los hereda, y ninguno llega a una línea, a un evento ni a `aviso.txt`."""
@@ -270,21 +265,20 @@ def configuracion(entorno: Mapping[str, str]) -> Configuracion:
 
 
 def cliente_de_corrida(fuente: str) -> Cliente:
-    """Un `Cliente` nuevo con el tope de peticiones de `fuente`
-    (`TOPE_POR_FUENTE`). No sale a la red hasta que se le pide algo."""
+    """Un `Cliente` nuevo con el tope de peticiones de `fuente` (`TOPE_POR_FUENTE`)."""
     return Cliente(tope=cola.TOPE_POR_FUENTE[fuente])
 
 
 def domingo_de(hoy: date) -> date:
-    """El domingo más reciente, `hoy` incluido. No toca la base."""
+    """El domingo más reciente, `hoy` incluido."""
     return hoy - timedelta(days=(hoy.weekday() + 1) % 7)
 
 
 @dataclass(frozen=True)
 class Informe:
-    """Lo que deja una corrida: su `id` (`None` si no pudo escribir su fila),
-    su resultado, sus avisos ordenados por clave, si sustituyó `boe_demo.dump`
-    y si falló la reparación de la copia local o la publicación."""
+    """Lo que deja una corrida. `corrida_id` es `None` si no pudo escribir su
+    fila. `fallo_en_la_demo` dice si falló la reparación de la copia local o la
+    publicación; `publicada`, si sustituyó `boe_demo.dump`."""
 
     corrida_id: int | None
     resultado: str
@@ -294,8 +288,8 @@ class Informe:
 
     @property
     def salida(self) -> int:
-        """0 para `al_dia` sin fallo en la demo, 2 para `rechazada`, 1 para lo
-        demás: un fallo en la demo deja 1 aunque la corrida quede `al_dia`."""
+        """0 para `al_dia`, 2 para `rechazada`, 1 para lo demás: un fallo en la
+        demo deja 1 aunque la corrida quede `al_dia`."""
         if self.resultado == corridas.RECHAZADA:
             return 2
         if self.resultado == corridas.AL_DIA and not self.fallo_en_la_demo:
@@ -305,12 +299,9 @@ class Informe:
 
 @dataclass
 class _Fuente:
-    """Lo que una fuente hizo en la corrida, según pasa: el plan, las pasadas
-    sumadas, la parada que acabó su llenado, los pasos que fallaron
-    (`(paso, Clase)`), los días que sus pasadas cerraron `fallido` o
-    `dead_letter`, y su proyección: el corte, si terminó, los días que deja
-    por proyectar con su motivo y las filas vigentes que cerró a propósito. Se
-    vuelve la `CorridaFuente` al final."""
+    """Lo que una fuente hizo en la corrida, según pasa. `pasos_fallidos` son
+    pares `(paso, Clase)`; `fallidas`, los días que sus pasadas cerraron
+    `fallido` o `dead_letter`. Al final `fila` la vuelve `CorridaFuente`."""
 
     nombre: str
     omitida: str | None = None
@@ -340,17 +331,15 @@ class _Fuente:
 
     @property
     def sin_tropiezos(self) -> bool:
-        """Cierto si la fuente corrió y su llenado acabó sin parada, sin parada
-        dura y sin paso fallido."""
+        """Cierto si la fuente corrió sin parada, sin parada dura y sin paso fallido."""
         return (self.omitida is None and self.parada is None
                 and self.parada_dura is None and not self.pasos_fallidos)
 
     def fila(self) -> corridas.CorridaFuente:
-        """La `CorridaFuente` de lo que la fuente hizo hasta ahora. No toca la
-        base.
+        """La `CorridaFuente` de lo que la fuente hizo hasta ahora.
 
-        Por qué un método: la copia campo a campo está en un solo sitio, junto
-        a los campos que copia, y `_Fuente` sigue mudable durante la corrida."""
+        Es un método para que la copia campo a campo esté junto a los campos
+        que copia: `_Fuente` sigue mudable durante la corrida."""
         return corridas.CorridaFuente(
             fuente=self.nombre,
             desde=None if self.desde is None else self.desde.isoformat(),
@@ -373,7 +362,7 @@ class _Fuente:
 @dataclass(frozen=True)
 class _Profunda:
     """El rango de la pasada profunda semanal de BDNS y si tenía días abiertos
-    al planear (entonces se reanuda sin re-armarlo, DT2-16)."""
+    al planear (entonces se reanuda sin re-armarlo)."""
 
     desde: date
     hasta: date
@@ -382,10 +371,8 @@ class _Profunda:
 
 @dataclass(frozen=True)
 class _Semanal:
-    """Lo que dejó la fase semanal: si tocaba, el rango de la pasada profunda
-    (`None` si no toca o BDNS no llega tan atrás), si se reabrieron los
-    temporales de las dos fuentes, si cargaron las taxonomías y, si no, la
-    clase de su fallo."""
+    """Lo que dejó la fase semanal. `profunda` es `None` si no toca o BDNS no
+    llega tan atrás; `fallo_de_taxonomias`, la clase del fallo si no cargaron."""
 
     debida: bool
     profunda: _Profunda | None = None
@@ -396,11 +383,10 @@ class _Semanal:
 
 @dataclass
 class _Corrida:
-    """Lo que la corrida lleva de una fase a la siguiente: su principio en el
-    reloj de la base, `hoy` en Madrid, el estado de cada fuente, los segundos
-    de cada paso, las cuentas que van a `corrida.cuentas`, el fichero de la
-    copia de seguridad, la clase del fallo de la reparación, si 5434 estaba
-    parada y las líneas del informe que no son de una fuente ni un aviso."""
+    """Lo que la corrida lleva de una fase a la siguiente. `empezada_en` es su
+    principio en el reloj de la base; `cuentas` va a `corrida.cuentas`;
+    `copia_parada` dice si 5434 estaba parada; `lineas` son las del informe que
+    no son de una fuente ni un aviso."""
 
     empezada_en: datetime
     hoy: date
@@ -425,15 +411,13 @@ class _Corrida:
 
 
 def _sin_cerrar(conn: psycopg.Connection, fuente: str) -> list[db_cola.FilaAbierta]:
-    """Las filas de `fuente` que no están `hecho`. Deshace la lectura. No sale
-    a la red."""
+    """Las filas de `fuente` que no están `hecho`."""
     return leer(conn, lambda: db_cola.sin_cerrar(conn, fuente=fuente))
 
 
 def _abiertas_en(conn: psycopg.Connection, fuente: str, desde: date,
                  hasta: date) -> list[db_cola.FilaAbierta]:
-    """Las filas de `fuente` sin cerrar dentro de `[desde, hasta]`. Deshace la
-    lectura. No sale a la red."""
+    """Las filas de `fuente` sin cerrar dentro de `[desde, hasta]`."""
     return [f for f in _sin_cerrar(conn, fuente)
             if desde.isoformat() <= f.ventana <= hasta.isoformat()]
 
@@ -446,8 +430,7 @@ def _hay_abiertas(conn: psycopg.Connection, fuente: str, desde: date, hasta: dat
 def _paso(segundos: dict[str, float], paso: str, fuente: str | None, empieza: float,
           **cuentas: object) -> None:
     """Emite `tuberia.paso` con los segundos desde `empieza` y los apunta en
-    `segundos`, que va a `corrida.cuentas`. `cuentas` son números, días o
-    nombres de clase."""
+    `segundos`. `cuentas` son números, días o nombres de clase."""
     _apuntar_paso(segundos, paso, fuente, round(time.monotonic() - empieza, 3), **cuentas)
 
 
@@ -470,7 +453,7 @@ def _rechazar(conn: psycopg.Connection, configuracion: Configuracion, empezada_e
     `corrida`, escribe su fila `rechazada` sin filas de fuente. Un
     `psycopg.Error` al escribirla se deshace y se nombra por su clase.
 
-    Transacción: la de `registrar`, o ninguna. No sale a la red."""
+    Transacción: la de `registrar`, o ninguna."""
     print(
         f"la tubería no arranca: el esquema no es el que el código espera "
         f"(pendientes {list(esquema.pendientes)}, sobrantes {list(esquema.sobrantes)}, "
@@ -506,29 +489,28 @@ def _rechazar(conn: psycopg.Connection, configuracion: Configuracion, empezada_e
 
 def _fallar(conn: psycopg.Connection, fuente: _Fuente, paso: str, exc: Exception) -> None:
     """Deshace lo que `paso` dejara a medias y lo apunta como paso fallido de
-    `fuente`, por la clase de `exc`. No sale a la red."""
+    `fuente`, por la clase de `exc`."""
     conn.rollback()
     fuente.pasos_fallidos.append((paso, type(exc).__name__))
 
 
 def _planear(conn: psycopg.Connection, fuente: _Fuente, *, hoy: date, ayer: date,
              bloqueadas: frozenset[str]) -> None:
-    """Decide la ventana de `fuente` y encola lo que haga falta (diseño T2
-    §2.6, paso 5):
+    """Decide la ventana de `fuente` y encola lo que haga falta:
 
     - una fuente que una corrida de `hoy` paró por un bloqueo, o cuya cola
-      está vacía, se omite (DT2-6, DT2-7);
+      está vacía, se omite;
     - los días nuevos, del siguiente al más nuevo encolado hasta `ayer`, se
       encolan;
     - una fuente con re-barrido diario (BDNS) re-arma
-      `[max(ayer - 119, primera), ayer]` (diseño T2 §11, punto 3);
+      `[max(ayer - 119, primera), ayer]`;
     - la ventana acaba en `ayer` y empieza en lo más antiguo de: el primer día
       nuevo, el inicio del re-barrido y, para una fuente sin él (el BOE), su
       día abierto más antiguo que no está en `dead_letter`. Un BOE sin ninguno
       de los tres no tiene nada que reclamar: sin ventana y sin omitir.
 
     Transacción: las lecturas se deshacen; `encolar` y `rebarrer` confirman la
-    suya. No sale a la red."""
+    suya."""
     nombre = fuente.nombre
     if nombre in bloqueadas:
         fuente.omitida = OMITIDA_POR_BLOQUEO
@@ -559,14 +541,12 @@ def _planear(conn: psycopg.Connection, fuente: _Fuente, *, hoy: date, ayer: date
 
 def _rango_profundo(conn: psycopg.Connection, bdns: _Fuente, ayer: date) -> _Profunda | None:
     """El rango de la pasada profunda, `[primera, ayer - 120]`, o `None` si BDNS
-    no se planeó o su cola no llega tan atrás. Lee si tiene días abiertos y
-    deshace la lectura. No sale a la red.
+    no se planeó o su cola no llega tan atrás. Lee si tiene días abiertos.
 
-    Por qué se mira al planear, antes de reabrir y de llenar: tras semanas
-    apagado, los días nuevos caen dentro del rango y el llenado diario los
-    cierra; mirado después, el rango parecería limpio y se re-armaría entero
-    (diseño T2 §4, DT2-16). Una reapertura semanal dentro del rango tampoco debe
-    frenar el re-armado."""
+    Se mira al planear, antes de reabrir y de llenar: tras semanas apagado, los
+    días nuevos caen dentro del rango y el llenado diario los cierra; mirado
+    después, el rango parecería limpio y se re-armaría entero. Una reapertura
+    semanal dentro del rango tampoco debe frenar el re-armado."""
     if bdns.primera is None:
         return None
     hasta = ayer - timedelta(days=DIAS_DEL_REBARRIDO)
@@ -583,11 +563,10 @@ def _cargar_las_taxonomias(
 ) -> tuple[str | None, int]:
     """Carga las taxonomías con un cliente de BDNS propio. Devuelve la clase de
     la excepción si falló (o `None`) y las peticiones del cliente. Si el cliente
-    se paró por un bloqueo, BDNS queda bloqueada para la corrida (diseño T2
-    §11, punto 6).
+    se paró por un bloqueo, BDNS queda bloqueada para la corrida.
 
     Transacción: `cargar` confirma por tabla; ante una excepción se deshace lo
-    que quedara a medias. Sale a la red."""
+    que quedara a medias."""
     cliente = fabrica("bdns")
     try:
         with cliente:
@@ -607,7 +586,7 @@ def _una_pasada(conn: psycopg.Connection, fuente: _Fuente, fabrica: Callable[[st
     `ParadaDura` (su clase va a `parada_dura`) o cualquier otra excepción,
     que se deshace y queda como paso fallido `llenado:<Clase>`.
 
-    Transacción: las de `procesar`. Sale a la red."""
+    Transacción: las de `procesar`."""
     cliente = fabrica(fuente.nombre)
     try:
         with cliente:
@@ -643,12 +622,11 @@ def _una_pasada(conn: psycopg.Connection, fuente: _Fuente, fabrica: Callable[[st
 
 def _repetir(conn: psycopg.Connection, fuente: str, pasada: cola.Pasada, desde: date,
              hasta: date) -> bool:
-    """Si la pasada se repite (diseño T2 §9, respuesta 2): paró en su tope,
-    cerró algún día y la ventana aún tiene un día reclamable. Deshace la
-    lectura. No sale a la red.
+    """Si la pasada se repite: paró en su tope, cerró algún día y la ventana
+    aún tiene un día reclamable.
 
-    Por qué no repetir la que no cerró nada: con un tope que no basta para un
-    día, cada pasada nueva gastaría su tope en el mismo día sin acabarlo."""
+    No se repite la que no cerró nada: con un tope que no basta para un día,
+    cada pasada nueva gastaría su tope en el mismo día sin acabarlo."""
     if pasada.parada is None or pasada.parada.motivo != PARADA_POR_TOPE:
         return False
     if not pasada.cerradas:
@@ -659,7 +637,7 @@ def _repetir(conn: psycopg.Connection, fuente: str, pasada: cola.Pasada, desde: 
 def _llenar(conn: psycopg.Connection, fuente: _Fuente, fabrica: Callable[[str], Cliente],
             desde: date, hasta: date) -> None:
     """Pasadas sobre `[desde, hasta]` mientras `_repetir` lo diga. La parada de
-    la última queda en `fuente`. Sale a la red."""
+    la última queda en `fuente`."""
     while True:
         pasada = _una_pasada(conn, fuente, fabrica, desde, hasta)
         if pasada is None or not _repetir(conn, fuente.nombre, pasada, desde, hasta):
@@ -668,12 +646,12 @@ def _llenar(conn: psycopg.Connection, fuente: _Fuente, fabrica: Callable[[str], 
 
 def _paradas_antes(conn: psycopg.Connection, nombre: str, n: int) -> list[str | None]:
     """El `dia_parado` de las `n` filas anteriores de `nombre`, la más nueva
-    primero. Deshace la lectura. No sale a la red."""
+    primero."""
     return leer(conn, lambda: corridas.paradas_recientes(conn, fuente=nombre, n=n))
 
 
 def _plegar_proyeccion(fuente: _Fuente, hecha: proyeccion_de_corrida.Proyeccion) -> None:
-    """Pliega en `fuente` lo que dejó su proyección. No toca la base."""
+    """Pliega en `fuente` lo que dejó su proyección."""
     fuente.corte = hecha.corte
     fuente.proyeccion_terminada = hecha.terminada
     fuente.sin_proyectar = dict(hecha.sin_proyectar)
@@ -685,7 +663,7 @@ def _plegar_proyeccion(fuente: _Fuente, hecha: proyeccion_de_corrida.Proyeccion)
 
 
 def _plegar_recomputo(fuente: _Fuente, recomputo: proyeccion_de_corrida.Recomputo) -> None:
-    """Pliega en `fuente` lo que dejaron sus recomputos. No toca la base."""
+    """Pliega en `fuente` lo que dejaron sus recomputos."""
     fuente.incoherentes = recomputo.incoherentes
     if recomputo.parada_dura is not None:
         fuente.parada_dura = recomputo.parada_dura
@@ -695,12 +673,11 @@ def _plegar_recomputo(fuente: _Fuente, recomputo: proyeccion_de_corrida.Recomput
 
 def _resultado(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *,
                semanal_debida: bool, semanal: bool, menguadas: list[str]) -> str:
-    """La puerta y el resultado (diseño T2 §2.6, paso 10): `parada_dura` con
-    alguna parada dura; `fallida` con algún paso fallido o un libro menguado;
-    `al_dia` si las dos fuentes corrieron sin parada, sus ventanas no tienen
-    nada `pendiente`, `fallido` ni `en_curso`, la semanal acabó si tocaba y
-    no queda ningún día por proyectar; `incompleta` si no. Sólo `al_dia` e
-    `incompleta` dejan publicar. Lee la cola y deshace. No sale a la red."""
+    """La puerta y el resultado: `parada_dura` con alguna parada dura; `fallida`
+    con algún paso fallido o un libro menguado; `al_dia` si las dos fuentes
+    corrieron sin parada, sus ventanas no tienen nada `pendiente`, `fallido` ni
+    `en_curso`, la semanal acabó si tocaba y no queda ningún día por proyectar;
+    `incompleta` si no. Sólo `al_dia` e `incompleta` dejan publicar."""
     if any(f.parada_dura for f in fuentes.values()):
         return corridas.PARADA_DURA
     if any(f.pasos_fallidos for f in fuentes.values()) or menguadas:
@@ -719,16 +696,14 @@ def _resultado(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *,
 def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_en: datetime,
             fallo_de_taxonomias: str | None, fallo_de_reparacion: str | None,
             copia_parada: bool, menguadas: list[str]) -> tuple[Aviso, ...]:
-    """Los avisos de la corrida, ordenados por clave (diseño T2 §2.6, la tabla
-    de avisos, y §11, puntos 7, 31 y 40). Lee la base y deshace cada lectura;
-    las claves y cuáles son nuevas las decide `avisos_de_corrida`. Un fallo de
-    la reparación es siempre nuevo (`avisos_de_corrida.con_nuevos`); una copia
-    local parada lo es sólo si la corrida anterior no lo tenía.
+    """Los avisos de la corrida, ordenados por clave. Las claves y cuáles son
+    nuevas las decide `avisos_de_corrida`. Un fallo de la reparación es siempre
+    nuevo (`avisos_de_corrida.con_nuevos`); una copia local parada lo es sólo
+    si la corrida anterior no lo tenía.
 
     Una fuente cuyo recomputo de órganos o convocantes no corrió repite los
     incoherentes de la corrida anterior, que no son nuevos: sin eso un aviso
-    desaparecería un día y volvería al siguiente como nuevo. No sale a la
-    red."""
+    desaparecería un día y volvería al siguiente como nuevo."""
     anteriores = leer(conn, lambda: corridas.avisos_anteriores(conn))
     cuarentenas = avisos_de_corrida.cuarentenas_bdns(leer(
         conn, lambda: concesiones_versionadas.causas_abiertas(conn, desde=empezada_en)))
@@ -766,15 +741,14 @@ def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_e
 
 def _con_la_reparacion(avisos: tuple[Aviso, ...],
                        fallo_de_reparacion: str | None) -> tuple[Aviso, ...]:
-    """`avisos` con `reparacion:<Clase>` como nuevo si la reparación falló. No
-    toca la base."""
+    """`avisos` con `reparacion:<Clase>` como nuevo si la reparación falló."""
     if fallo_de_reparacion is None:
         return avisos
     return avisos_de_corrida.con_nuevos(avisos, [avisos_de_corrida.reparacion(fallo_de_reparacion)])
 
 
 def _linea_de(fuente: _Fuente) -> str:
-    """La línea del informe de una fuente. No toca la base."""
+    """La línea del informe de una fuente."""
     if fuente.omitida is not None:
         return f"{fuente.nombre}: omitida ({fuente.omitida})"
     if fuente.desde is None or fuente.hasta is None:
@@ -798,11 +772,11 @@ def _linea_de(fuente: _Fuente) -> str:
 
 def _comprobar_esquema(conn: psycopg.Connection,
                        corrida: _Corrida) -> migraciones.EstadoDelEsquema:
-    """Compara las migraciones de la base con las del código (diseño T2 §2.6,
-    paso 2) y apunta el paso `esquema` con lo que las separa. Devuelve el
-    estado; tres tuplas vacías dejan seguir.
+    """Compara las migraciones de la base con las del código y apunta el paso
+    `esquema` con lo que las separa. Devuelve el estado; tres tuplas vacías
+    dejan seguir.
 
-    Transacción: la de `migraciones.estado`, que no escribe. No sale a la red."""
+    Transacción: la de `migraciones.estado`, que no escribe."""
     empieza = time.monotonic()
     esquema = migraciones.estado(conn, migraciones.DIRECTORIO_POR_DEFECTO)
     _paso(corrida.segundos, "esquema", None, empieza, pendientes=len(esquema.pendientes),
@@ -811,11 +785,11 @@ def _comprobar_esquema(conn: psycopg.Connection,
 
 
 def _reparar_la_copia(corrida: _Corrida, dsn_copia: str, *, base: str) -> None:
-    """Repara la copia local con `copias_de_corrida.reparar_la_copia` (diseño
-    T2 §11, punto 31) y pliega en `corrida` sus líneas y la clase de su
-    fallo; emite `reparacion` si corrió. La corrida sigue aunque falle.
+    """Repara la copia local con `copias_de_corrida.reparar_la_copia` y pliega en
+    `corrida` sus líneas y la clase de su fallo; emite `reparacion` si corrió.
+    La corrida sigue aunque falle.
 
-    Transacción: ninguna en la conexión de la corrida. Sale a la red: a 5434."""
+    Transacción: ninguna en la conexión de la corrida; habla con 5434."""
     hecha = copias_de_corrida.reparar_la_copia(dsn_copia, base=base)
     corrida.lineas.extend(hecha.lineas)
     corrida.fallo_de_reparacion = hecha.fallo
@@ -827,14 +801,14 @@ def _reparar_la_copia(corrida: _Corrida, dsn_copia: str, *, base: str) -> None:
 
 def _copiar_la_base(corrida: _Corrida, configuracion: Configuracion,
                     herramientas: volcados.Herramientas) -> str | None:
-    """Hace la copia de seguridad de 5433 con `copias_de_corrida.copiar_la_base`
-    (diseño T2 §2.6, paso 3), deja su fichero en `corrida.copia_de_seguridad`,
-    emite `copia` y devuelve la clase del fallo, o `None`.
+    """Hace la copia de seguridad de 5433 con `copias_de_corrida.copiar_la_base`,
+    deja su fichero en `corrida.copia_de_seguridad`, emite `copia` y devuelve la
+    clase del fallo, o `None`.
 
-    Por qué antes de cobrar los huérfanos: una corrida cuya copia falló no
-    escribe nada salvo su fila, así que no cobra un intento a nadie.
+    Va antes de cobrar los huérfanos: una corrida cuya copia falló no escribe
+    nada salvo su fila, así que no cobra un intento a nadie.
 
-    Subprocesos: `pg_dump` y `pg_restore`. No toca la conexión de la corrida."""
+    Corre `pg_dump` y `pg_restore`, sin usar la conexión de la corrida."""
     hecha = copias_de_corrida.copiar_la_base(configuracion.dsn, configuracion.datos,
                                              empezada_en=corrida.empezada_en,
                                              herramientas=herramientas)
@@ -851,7 +825,7 @@ def _registrar_sin_copia(conn: psycopg.Connection, corrida: _Corrida,
     copia local parada si lo estaba).
 
     Transacción: la lectura de los avisos anteriores se deshace; `registrar`
-    confirma la suya. No sale a la red."""
+    confirma la suya."""
     anteriores = leer(conn, lambda: corridas.avisos_anteriores(conn))
     otras = {avisos_de_corrida.copia(clase)}
     if corrida.copia_parada:
@@ -863,11 +837,10 @@ def _registrar_sin_copia(conn: psycopg.Connection, corrida: _Corrida,
 
 def _cobrar_huerfanas(conn: psycopg.Connection, corrida: _Corrida) -> None:
     """Cobra un intento a cada día que un proceso muerto dejó `en_curso`, en
-    las dos fuentes (diseño T2 §2.6, paso 4). Un fallo es paso fallido
-    `huerfanas` de su fuente.
+    las dos fuentes. Un fallo es paso fallido `huerfanas` de su fuente.
 
     Transacción: `cerrar_huerfanas` confirma la suya por fuente; un fallo se
-    deshace. No sale a la red."""
+    deshace."""
     huerfanas: dict[str, list[str]] = {}
     for nombre in FUENTES:
         empieza = time.monotonic()
@@ -881,12 +854,11 @@ def _cobrar_huerfanas(conn: psycopg.Connection, corrida: _Corrida) -> None:
 
 
 def _planear_fuentes(conn: psycopg.Connection, corrida: _Corrida) -> None:
-    """Planea la ventana de cada fuente con `_planear` (diseño T2 §2.6, paso
-    5), sabiendo cuáles bloqueó hoy otra corrida. Un fallo es paso fallido
-    `plan` de su fuente.
+    """Planea la ventana de cada fuente con `_planear`, sabiendo cuáles bloqueó
+    hoy otra corrida. Un fallo es paso fallido `plan` de su fuente.
 
     Transacción: las lecturas se deshacen; `encolar` y `rebarrer` confirman la
-    suya, y un fallo se deshace. No sale a la red."""
+    suya, y un fallo se deshace."""
     bloqueadas = leer(conn, lambda: corridas.bloqueadas_hoy(conn, hoy=corrida.hoy))
     for nombre in FUENTES:
         empieza = time.monotonic()
@@ -905,14 +877,13 @@ def _fase_semanal(
     cargar_taxonomias: Callable[[psycopg.Connection, Cliente], object],
 ) -> _Semanal:
     """Corre la fase semanal cuando ninguna corrida la acabó desde el domingo
-    más reciente (diseño T2 §2.6, paso 6): mira antes el rango de la pasada
-    profunda, reabre los temporales de las dos fuentes y carga las
-    taxonomías, salvo con una BDNS que hoy ya bloqueó. Una reapertura que
-    falla es paso fallido `reapertura` de su fuente.
+    más reciente: mira antes el rango de la pasada profunda, reabre los
+    temporales de las dos fuentes y carga las taxonomías, salvo con una BDNS
+    que hoy ya bloqueó. Una reapertura que falla es paso fallido `reapertura`
+    de su fuente.
 
     Transacción: las lecturas se deshacen; `reabrir_temporales` y `cargar`
-    confirman la suya, y un fallo se deshace. Sale a la red: BDNS, para las
-    taxonomías."""
+    confirman la suya, y un fallo se deshace."""
     debida = not leer(
         conn, lambda: corridas.semanal_hecha_desde(conn, domingo=domingo_de(corrida.hoy))
     )
@@ -936,8 +907,8 @@ def _fase_semanal(
     peticiones = 0
     fallo_de_taxonomias: str | None = None
     taxonomias_cargadas = False
-    # Una BDNS que hoy ya bloqueó no recibe ni la petición de las
-    # taxonomías (DT2-6); la semanal queda para la corrida siguiente.
+    # Una BDNS que hoy ya bloqueó no recibe ni la petición de las taxonomías:
+    # la semanal queda para la corrida siguiente.
     if bdns.omitida != OMITIDA_POR_BLOQUEO:
         fallo_de_taxonomias, peticiones = _cargar_las_taxonomias(
             conn, bdns, fabrica, cargar_taxonomias
@@ -953,10 +924,9 @@ def _fase_semanal(
 def _llenar_fuentes(conn: psycopg.Connection, corrida: _Corrida,
                     fabrica: Callable[[str], Cliente]) -> None:
     """Llena L0 de cada fuente con algo que reclamar, sobre su ventana, BDNS y
-    luego el BOE (diseño T2 §2.6, paso 7). Una fuente parada no frena a la
-    otra.
+    luego el BOE. Una fuente parada no frena a la otra.
 
-    Transacción: las de `procesar`. Sale a la red: BDNS y BOE."""
+    Transacción: las de `procesar`."""
     for nombre in FUENTES:
         fuente = corrida.fuentes[nombre]
         if fuente.llena:
@@ -971,22 +941,20 @@ def _llenar_fuentes(conn: psycopg.Connection, corrida: _Corrida,
 
 def _pasada_profunda(conn: psycopg.Connection, corrida: _Corrida, semanal: _Semanal,
                      fabrica: Callable[[str], Cliente]) -> bool:
-    """La pasada profunda semanal de BDNS sobre su rango (diseño T2 §2.6, paso
-    7, y DT2-16): re-arma el rango si al planear no tenía días abiertos y lo
-    llena. Devuelve si llegó a llenarlo. Un re-armado que falla es paso
-    fallido `profunda` de BDNS.
+    """La pasada profunda semanal de BDNS sobre su rango: re-arma el rango si al
+    planear no tenía días abiertos y lo llena. Devuelve si llegó a llenarlo. Un
+    re-armado que falla es paso fallido `profunda` de BDNS.
 
     Transacción: `rebarrer` y `procesar` confirman la suya; un fallo se
-    deshace. Sale a la red: BDNS."""
+    deshace."""
     profunda = semanal.profunda
     if profunda is None:
         return False
     bdns = corrida.bdns
     llenada = False
-    # Sólo si BDNS llenó sus días recientes sin tropiezo (diseño T2 §11,
-    # punto 14) y las taxonomías cargaron (punto 16): con ellas falladas
-    # la semanal vuelve mañana, y un rango re-armado cada día volvería a
-    # pedir dos años cada día.
+    # Sólo si BDNS llenó sus días recientes sin tropiezo y las taxonomías
+    # cargaron: con ellas falladas la semanal vuelve mañana, y un rango
+    # re-armado cada día volvería a pedir dos años cada día.
     if semanal.taxonomias_cargadas and bdns.sin_tropiezos:
         empieza = time.monotonic()
         if not profunda.abierta:
@@ -1013,12 +981,12 @@ def _semanal_hecha(conn: psycopg.Connection, bdns: _Fuente, semanal: _Semanal,
     falló, se reabrió todo, cargaron las taxonomías y la pasada profunda, si
     tocaba, corrió y no deja días abiertos en su rango.
 
-    Por qué un plan de BDNS fallido la deja sin hacer: puede dejar `primera`
-    sin leer (si falló `extremos`) y la pasada profunda sin rango; si falló
-    después, en `encolar` o `rebarrer`, tampoco se da por hecha. La semanal se
-    repite al día siguiente, que cuesta menos que saltarse la de la semana.
+    Un plan de BDNS fallido la deja sin hacer: puede dejar `primera` sin leer
+    (si falló `extremos`) y la pasada profunda sin rango; si falló después, en
+    `encolar` o `rebarrer`, tampoco se da por hecha. La semanal se repite al
+    día siguiente, que cuesta menos que saltarse la de la semana.
 
-    Transacción: la lectura de la cola se deshace. No sale a la red."""
+    Transacción: la lectura de la cola se deshace."""
     profunda = semanal.profunda
     return (
         not any(paso == "plan" for paso, _ in bdns.pasos_fallidos)
@@ -1035,7 +1003,7 @@ def _contar_repaginados(conn: psycopg.Connection, corrida: _Corrida) -> None:
     """Apunta en BDNS, si corrió, cuántas ventanas de su L0 guardaron algo en
     esta corrida (`corrida_fuente.dias_repaginados`).
 
-    Transacción: la lectura se deshace. No sale a la red."""
+    Transacción: la lectura se deshace."""
     bdns = corrida.bdns
     if bdns.omitida is None:
         bdns.dias_repaginados = len(tocadas(conn, BDNS, corrida.empezada_en))
@@ -1043,11 +1011,10 @@ def _contar_repaginados(conn: psycopg.Connection, corrida: _Corrida) -> None:
 
 def _proyectar_fuentes(conn: psycopg.Connection, corrida: _Corrida) -> None:
     """Proyecta cada fuente que corrió sin parada dura y pliega en ella lo que
-    dejó (diseño T2 §2.6, paso 8). Una que no proyecta arrastra los días que
-    la fila anterior dejó por proyectar.
+    dejó. Una que no proyecta arrastra los días que la fila anterior dejó por
+    proyectar.
 
-    Transacción: cada día confirma la suya; las lecturas se deshacen. No sale
-    a la red."""
+    Transacción: cada día confirma la suya; las lecturas se deshacen."""
     de_la_proyeccion: dict[str, dict[str, int]] = {}
     for nombre in FUENTES:
         fuente = corrida.fuentes[nombre]
@@ -1070,10 +1037,9 @@ def _proyectar_fuentes(conn: psycopg.Connection, corrida: _Corrida) -> None:
 
 def _recomputar_fuentes(conn: psycopg.Connection, corrida: _Corrida) -> None:
     """Recomputa las dimensiones de cada fuente cuya proyección llegó a su
-    último día y pliega en ella lo que dejaron (diseño T2 §2.6, paso 9).
+    último día y pliega en ella lo que dejaron.
 
-    Transacción: cada recomputo confirma la suya; un fallo se deshace. No
-    sale a la red."""
+    Transacción: cada recomputo confirma la suya; un fallo se deshace."""
     recomputos: dict[str, dict[str, dict[str, int]]] = {}
     for nombre in FUENTES:
         if corrida.fuentes[nombre].proyeccion_terminada:
@@ -1090,10 +1056,9 @@ def _pasar_la_puerta(conn: psycopg.Connection, corrida: _Corrida,
                      semanal: bool) -> tuple[str, list[str]]:
     """Cuenta las filas vigentes de cada libro, compara con `vigentes_antes`
     menos lo que las proyecciones cerraron a propósito y decide el resultado
-    con `_resultado` (diseño T2 §2.6, paso 10). Devuelve el resultado y los
-    libros menguados.
+    con `_resultado`. Devuelve el resultado y los libros menguados.
 
-    Transacción: las lecturas se deshacen. No sale a la red."""
+    Transacción: las lecturas se deshacen."""
     vigentes_despues = proyeccion_de_corrida.vigentes(conn)
     cerradas = {n: corrida.fuentes[n].cerradas_a_proposito for n in FUENTES}
     menguadas = proyeccion_de_corrida.menguadas(cerradas, vigentes_antes, vigentes_despues)
@@ -1111,9 +1076,9 @@ def _registrar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Confi
                semanal: bool, resultado: str, avisos: tuple[Aviso, ...],
                fuentes: Iterable[_Fuente]) -> Informe:
     """Escribe la fila de la corrida y una por cada una de `fuentes` con
-    `corridas.registrar` (diseño T2 §2.6, paso 11) y devuelve el `Informe`.
+    `corridas.registrar` y devuelve el `Informe`.
 
-    Transacción: la de `registrar`, que confirma. No sale a la red."""
+    Transacción: la de `registrar`, que confirma."""
     corrida.cuentas["segundos"] = corrida.segundos
     fila = corridas.Corrida(
         maquina=configuracion.maquina,
@@ -1133,14 +1098,13 @@ def _registrar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Confi
 
 def _publicar(conn: psycopg.Connection, corrida: _Corrida, configuracion: Configuracion,
               informe: Informe, *, herramientas: volcados.Herramientas, base: str) -> Informe:
-    """Publica con `copias_de_corrida.publicar` cuando la puerta pasó (diseño
-    T2 §2.6, paso 12), pliega sus líneas en `corrida`, emite `publicacion` y
-    devuelve el `Informe` con `publicada`. Cada fallo es un aviso nuevo
-    `publicacion:<destino>:<Clase>` con la salida 1 (§11, punto 27): no va a
-    `corrida.avisos`, que ya está escrita.
+    """Publica con `copias_de_corrida.publicar` cuando la puerta pasó, pliega sus
+    líneas en `corrida`, emite `publicacion` y devuelve el `Informe` con
+    `publicada`. Cada fallo es un aviso nuevo `publicacion:<destino>:<Clase>`
+    con la salida 1: no va a `corrida.avisos`, que ya está escrita.
 
-    Subprocesos: `pg_dump` y `pg_restore`. Transacción: `registrar_publicacion`
-    confirma la suya. Sale a la red: a 5434."""
+    Corre `pg_dump` y `pg_restore`. Transacción: `registrar_publicacion`
+    confirma la suya."""
     if informe.resultado not in copias_de_corrida.PUBLICAN:
         return informe
     assert informe.corrida_id is not None  # `registrar` devuelve siempre su id
@@ -1169,11 +1133,8 @@ def correr(
     base_copia: str = volcados.BASE_SERVIDA,
 ) -> Informe:
     """Una corrida entera sobre `conn`, que quien llama abrió con el cerrojo de
-    corrida tomado y cierra él: comprueba el esquema, repara la copia local,
-    hace la copia de seguridad, cobra los huérfanos, planea, corre la fase
-    semanal si toca, llena L0, proyecta, recomputa, pasa la puerta, escribe la
-    fila, publica, y escribe el informe y `aviso.txt`. Devuelve el `Informe`.
-    Cada fase es una función con su transacción y su red.
+    corrida tomado y cierra él. Devuelve el `Informe`. Las fases van en el
+    orden del cuerpo.
 
     `ahora` sólo da `hoy` (`hoy_en_madrid`); todo instante escrito es el reloj
     de la base. `fabrica` da un cliente nuevo por pasada y por carga de
@@ -1182,7 +1143,7 @@ def correr(
     de la copia local. Las cuatro se inyectan en las pruebas.
 
     Transacción: cada paso confirma la suya y las lecturas se deshacen; nada
-    queda abierto mientras sale a la red. Sale a la red: BDNS, BOE y 5434."""
+    queda abierto mientras sale a la red."""
     corrida = _Corrida(empezada_en=reloj_de_la_base(conn), hoy=hoy_en_madrid(ahora))
     esquema = _comprobar_esquema(conn, corrida)
     if any(esquema):
@@ -1223,14 +1184,14 @@ def _cerrar(informe: Informe, configuracion: Configuracion, corrida: _Corrida, *
             con_fuentes: bool = False) -> None:
     """Imprime el informe por stdout (la cabeza, una línea por fuente, las de
     la copia local, los avisos y los días que quedan por proyectar, con su
-    motivo), reescribe `aviso.txt` y emite `tuberia.fin`. No toca la base.
+    motivo), reescribe `aviso.txt` y emite `tuberia.fin`.
 
     `con_fuentes` dice si el informe lleva las líneas de las fuentes de
     `corrida.fuentes`: una corrida que acaba antes de mirarlas (el esquema
     rechazado, la copia de seguridad fallida) no las tiene.
 
-    Por qué `aviso.txt` se reescribe siempre, vacío incluido: el envoltorio lo
-    publica tal cual, y uno viejo repetiría el aviso de otra corrida."""
+    `aviso.txt` se reescribe siempre, vacío incluido: el envoltorio lo publica
+    tal cual, y uno viejo repetiría el aviso de otra corrida."""
     numero = "sin fila" if informe.corrida_id is None else str(informe.corrida_id)
     print(f"corrida {numero}: {informe.resultado}")
     fuentes = corrida.fuentes.values() if con_fuentes else ()
@@ -1255,7 +1216,7 @@ def _cerrar(informe: Informe, configuracion: Configuracion, corrida: _Corrida, *
 
 
 def _escribir_aviso(datos: Path, texto: str) -> None:
-    """Reescribe `datos / FICHERO_AVISO` con `texto`. No toca la base."""
+    """Reescribe `datos / FICHERO_AVISO` con `texto`."""
     (datos / FICHERO_AVISO).write_text(texto, encoding="utf-8")
 
 
@@ -1273,9 +1234,9 @@ def _main() -> None:
     """Punto de entrada contra la base de `BOE_AGENT_DSN`.
 
     Un argumento cualquiera enseña el uso y sale con 2; una variable que falta,
-    también, antes de conectar. Toma el cerrojo de corrida (otra corrida:
-    `CorridaEnCurso`, salida 3 por `registro.correr`), corre y cierra siempre
-    la conexión. Sale con `Informe.salida` cuando no es 0.
+    también, antes de conectar. Si otra corrida tiene el cerrojo, lanza
+    `CorridaEnCurso` y `registro.correr` sale con 3. Sale con `Informe.salida`
+    cuando no es 0.
 
     Una excepción que acaba la corrida (la conexión, una lectura entre pasos,
     `registrar`, el informe) deja su clase en `aviso.txt` y sigue subiendo

@@ -186,3 +186,79 @@ the client had already rejected.
 ## Encoding
 
 Search responses are UTF-8. **Error and block pages are latin-1.** Decode accordingly. Raw bytes are inspected before decoding (the `<html` check precedes everything) but **not stored**: the individual filter runs before L0, so what persists is the re-serialised surviving records ([07](07-layers.md)).
+
+## The source module `fuentes/bdns.py`
+
+This section holds the cases and the reasons behind the walks in `fuentes/bdns.py`. The module's docstrings say what each function returns and raises, and point here.
+
+### Incomplete pagination
+
+`PaginacionIncompleta` means nobody can assert that the day was walked in full. Four situations share the exception, because they have the same consequence: the coverage that would be published is not the one that was measured.
+
+1. The sum of the `content` arrays received falls short of the `totalElements` that the response itself declares, or exceeds it.
+2. A page arrives empty while records remain to be received. That page cannot be the stop signal, which would declare the day complete with fewer records than the envelope states. It cannot leave the loop requesting empty pages indefinitely either.
+3. `totalElements` changes in the middle of the walk. The sum would then compare the walk of one state against the size of another, and a day can gain or lose records between two requests.
+4. A record arrives twice in the same pass. It takes two shapes, and in both the lengths add up to the total:
+   - A silently dropped `page` parameter. The server would return page 0 three times, the sum would come to exactly `totalElements`, and guard 1 would pass while two thirds of the day are missing.
+   - A day that shifts. A new record with the highest id at the front and a withdrawal further down leave the total intact and move every later page by one position, so a page starts with the last record of the page before it (ING-1, local review of 2026-11-13).
+
+   A guard that is satisfied while what it protects is broken is this project's characteristic failure mode.
+
+### Seeing a record twice
+
+`_sin_repetidos` is guard 4. It adds the keys of each page to the set of keys seen in the pass, and raises `PaginacionIncompleta` before the page reaches `al_recibir` if one was already there.
+
+It looks at every key. Checking the first record of each page alone would miss the overlap that matters, which does not start at the first record. When a day shifts, the next page starts with the last record of the previous one and no first record repeats. The lengths adding up to the total does not reveal it, and the window would count as complete with one record seen twice and another never seen (ING-1, `2026-11-13-revision-local.md`).
+
+It keeps a `set`, and does not compare borders (the first record of each page against the last of the page before), on purpose. Comparing borders is only valid if the source orders strictly by key, an order that no specification guarantees and the request does not ask for. Measured: 2,199,126 integers, the largest day of 2025 ([`hechos-medidos.md`](../hechos-medidos.md)), take about 137 MB in a `set`.
+
+The key of a record depends on the endpoint:
+
+- In `recorrer_dia` it is the record's `id` when that is an integer (`_clave_de_concesion`), because an integer takes little room: the largest day fits in those 137 MB. A record without an integer `id` gets the whole record as its key, a string that can never be confused with an `id`. Such a record is not refused. Refusing it brought the whole day down, and the queue retried the day until `dead_letter`, over one bad record. It reaches L0 with the others, and the projection quarantines it alone (`INVARIANTE_TIPO`, `parseo/concesiones.py`), which is what happened before guard 4 looked at every key.
+- In `recorrer_grandes_beneficiarios` it is the whole record in canonical form (`_clave_entera`), because the endpoint carries no `id`. A record that the shift repeats arrives identical, byte for byte, on both pages, and two records that differ in anything are two records. Nobody knows whether a part of the row already tells them apart: that `(idPersona, ejercicio)` is unique in `grandesbeneficiarios` is only measured within 2025 ([`08-measurements.md`](08-measurements.md)), and a missing `id` tells nothing apart. Taking a part without measuring it would fail every pass over two legitimate rows. Two rows equal byte for byte do fail every pass, as they failed with the pair, and whether the source publishes any is not measured.
+
+### Walking a day
+
+`recorrer_dia` walks `concesiones/busqueda` for one whole day, page by page, and hands each page to `al_recibir` already filtered.
+
+Its summary lists `paginas`, `desde_pagina`, `recibidos`, `registros`, `descartados` and `total_elements`. `paginas`, `recibidos`, `registros` and `descartados` count this pass only and are not the day's coverage: `paginas_redactadas.cobertura` answers that. Confusing the two is how a healthy-looking summary ends up describing something else. `total_elements` is the total the source declares for the whole day.
+
+A large day takes tens of minutes. Without resuming, a late failure would throw away every request and everything already written to L0. With a `Reanudacion`, computed by the module that knows what is stored and not by this one, the walk starts at the control page in place of page 0.
+
+When the resumption does not fit, `recorrer_dia` abandons it and walks the whole day from page 0. It does not raise, because raising would never converge: the sweep would re-page, `paginas_redactadas` would offer the same resumption, and the day would stay red for good. Resuming is an optimisation, and when its precondition fails the walk pays for the full pass.
+
+Resuming switches off none of the four guards of `PaginacionIncompleta`:
+
+- The final comparison is against `recibidos_antes + recibidos`, so it still measures the whole window, the pages fetched before this pass included.
+- The set of keys seen starts empty, but a silently dropped `page`, which would return page 0 over and over, does not match the control page. The walk then abandons the resumption and hits guard 4 in the full pass.
+
+Resuming does not see everything. The pages before the control page come from another pass, and the control page does not answer for them. If records enter and leave in equal number inside those pages between the two passes (a new record at the front and a withdrawal on page 1), the control page stays identical and the total intact, the sum adds up, and L0 keeps the withdrawn record and lacks the new one. No guard sees it. Only `ingesta_de_un_dia` resumes: the sweep, the queue and the scheduled run do not. It is ING-4 in [`pendientes.md`](../pendientes.md).
+
+`recorrer_dia` is not a generator, on purpose. The checks that make "the pagination is complete" falsifiable can only run at the end, and in a generator they run only if the consumer exhausts it. A `break`, a lone `next()` or an `islice` would skip them without a sound, and leave a half-walked day that looks complete. With a callback the loop belongs to `recorrer_dia`, and nobody can dodge the checks. `taxonomias.cargar_todas(al_completar=)` follows the same pattern: it reports as it goes, because what is already written is real state even when the walk ends up raising.
+
+### Resuming a walk
+
+`Reanudacion` carries what `recorrer_dia` needs to know about a started day to continue it without going back to page 0. Its five values are bare on purpose. `db.paginas_redactadas`, which knows what is stored, computes them (its conditions are in [07, Resuming an interrupted day](07-layers.md#resuming-an-interrupted-day)). `fuentes/bdns.py` only compares them, and `recorrer_dia` stays the owner of its loop and of its checks. Making a walk resumable carelessly loses those checks, because the complete-pagination guards can only be checked at the end.
+
+There is a control page, and not a plain `desde_pagina`, because resuming is exactly the operation that can fabricate a window that looks complete and is not: half the pages of one pass, half of another, and the sum adding up. Between two passes hours apart, two things change, and the check that catches one does not see the other:
+
+1. The declared total moves. If it differs from the total the stored pages declared, the stored pages and the new ones describe different states and cannot be summed.
+2. The content shifts while no figure moves. A withdrawn record and a newly registered one leave the total intact and shift every later page by one position. No sum reveals it (`cobertura()` would reconcile all the same). Only requesting the last stored page again and comparing shows it, and that page is `pagina_control`.
+
+`content_hash` is the sha256 of the canonical serialisation of the surviving records, the value `l0_paginas.content_hash` stores. `descartados` travels separately because the hash does not see natural persons: a page with the same organisations and new natural persons has the same hash and is not the same page.
+
+`recibidos_antes` is what pages 0 to `pagina_control` - 1 received. The control page is not included, because it is requested again and counted in the current pass. Without `recibidos_antes`, the final check would compare 20 pages against a total of 220.
+
+None of the five values has a default, so a resumption without a hash or without a total cannot be built. A loose `desde_pagina` would be the back door that dodges `PaginacionIncompleta`.
+
+### Walking `grandesbeneficiarios`
+
+`recorrer_grandes_beneficiarios` walks all of `grandesbeneficiarios`, or the slice its filters impose, page by page.
+
+The endpoint has no day parameter, since it is an annual aggregate by design, so the rule that fetching data is day-scoped ([04, Query scoping](04-sync.md#query-scoping)) does not apply to it. This API's governing failure mode does apply: an ignored filter returns the full table without warning.
+
+Its four checks are those of `recorrer_dia`, for the same reasons and with the same exceptions. Only the key of a record changes: here it is the whole row (`_clave_entera`), because the endpoint carries no `id`. As in `recorrer_dia`, guard 4 looks at every key received in the pass. The reason for the whole row is in [Seeing a record twice](#seeing-a-record-twice).
+
+A `totalElements` of 0 is refused, although a nonexistent `nifCif` produces it legitimately. `contar_grandes_beneficiarios` exists for that question, and there 0 is the answer. In the walk, the 0 arrives at the end of a pass that will be written or reconciled, and a summary of zeros that looks healthy is exactly what `VentanaVacia` prevents.
+
+`recorrer_grandes_beneficiarios` is not a generator, for the reason given for `recorrer_dia`: the checks can only run at the end, and a caller's `break` would skip them silently.

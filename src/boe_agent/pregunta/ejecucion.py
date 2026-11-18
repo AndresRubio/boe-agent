@@ -1,9 +1,9 @@
 """Ejecutar el SQL del modelo como `boe_demo_chat` (diseño de la demo §5.1).
 
-Capa `pregunta/`. Recibe una conexión abierta del rol del chat y nunca la
-cierra; la deja siempre sin transacción, también cuando lanza, porque la
-siguiente llamada al modelo puede tardar más que el
-`idle_in_transaction_session_timeout` del rol (30 s).
+Recibe una conexión abierta del rol del chat y nunca la cierra; la deja
+siempre sin transacción, también cuando lanza, porque la siguiente llamada al
+modelo puede tardar más que el `idle_in_transaction_session_timeout` del rol
+(30 s).
 
 Invariantes:
 - Lo que escribe el modelo corre siempre como sentencia preparada: el cursor
@@ -56,11 +56,11 @@ def _deshacer(conn: psycopg.Connection) -> None:
     """Deshace la transacción de `conn`, también cuando el `ROLLBACK` falla
     una vez.
 
-    Por qué dos: si un `FETCH` pasa del `temp_file_limit` del rol, Postgres 16
-    repite el error al cerrar el portal en el `ROLLBACK`, y la conexión sigue
-    en error; el segundo `ROLLBACK` la deja libre (medido, 16.15, 2026-10-03).
-    Sin esto, el `ErrorDeConsulta` se perdería bajo un error crudo de psycopg
-    y la transacción quedaría abierta."""
+    Si un `FETCH` pasa del `temp_file_limit` del rol, Postgres 16 repite el
+    error al cerrar el portal en el `ROLLBACK`, y la conexión sigue en error;
+    el segundo `ROLLBACK` la deja libre (medido, 16.15, 2026-10-03). Sin esto,
+    el `ErrorDeConsulta` se perdería bajo un error crudo de psycopg y la
+    transacción quedaría abierta."""
     try:
         conn.rollback()
     except psycopg.Error:
@@ -112,7 +112,7 @@ def plan(conn: psycopg.Connection, sql: str):
     """El plan `EXPLAIN (FORMAT JSON)` de `sql`, ya decodificado. Lanza
     `ErrorDeConsulta`. Deshace siempre.
 
-    Por qué `prepare=True`: `sql` es texto del modelo, ya comprobado, pero el
+    `prepare=True` porque `sql` es texto del modelo, ya comprobado, pero el
     `EXPLAIN` se construye pegándolo; preparado, dos órdenes no caben."""
     try:
         conn.execute("SET TRANSACTION READ ONLY")
@@ -133,14 +133,14 @@ def cobertura_de(conn: psycopg.Connection, libros) -> tuple[tuple, ...]:
     libro y figura, con `LIMITE_COBERTURA` en vez del límite del rol.
     Deshace siempre, y con ello el límite.
 
-    Por qué su propio límite (CH-1, 2026-10-25): los 10 s del rol son para el
-    SQL del modelo. Esta consulta es nuestra y fija, y con enero-junio la de
-    `concesiones` tarda 10,3 s, porque cada figura recorre el libro entero.
-    `SET LOCAL` muere con el `ROLLBACK` de `_deshacer`, así que no llega a la
-    consulta siguiente. Por qué `SET` y no `set_config`: el rol del chat no
-    puede ejecutar `set_config` (`roles_demo.sql`), para que el modelo no se
-    suba su propio límite; el modelo no puede mandar un `SET`, porque su SQL
-    sólo corre dentro de un cursor con nombre, que exige un `SELECT`."""
+    El límite es propio porque los 10 s del rol son para el SQL del modelo.
+    Esta consulta es nuestra y fija, y con enero-junio la de `concesiones`
+    tarda 10,3 s (medido el 2026-10-25, PROGRESS §76), porque cada figura recorre el libro
+    entero. `SET LOCAL` muere con el `ROLLBACK` de `_deshacer`, así que no
+    llega a la consulta siguiente. Es `SET` y no `set_config` porque el rol del
+    chat no puede ejecutar `set_config` (`roles_demo.sql`), para que el modelo
+    no se suba su propio límite; el modelo no puede mandar un `SET`, porque su
+    SQL sólo corre dentro de un cursor con nombre, que exige un `SELECT`."""
     try:
         conn.execute(SQL("SET LOCAL statement_timeout = {}").format(Literal(LIMITE_COBERTURA)))
         return tuple(conn.execute(CONSULTA_COBERTURA, (sorted(libros),)).fetchall())

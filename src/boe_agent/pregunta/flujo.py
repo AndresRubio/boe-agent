@@ -2,20 +2,22 @@
 mucho dos llamadas al modelo, la comprobación previa, la ejecución, los
 libros leídos y su cobertura, todo dentro de un presupuesto de tiempo.
 
-Capa `pregunta/`. Cada intento abre su propia conexión como el rol del chat
-y la cierra antes de volver al modelo: ninguna transacción queda abierta
-mientras el modelo piensa (§5.1, 5).
+Cada intento abre su propia conexión como el rol del chat y la cierra antes
+de volver al modelo: ninguna transacción queda abierta mientras el modelo
+piensa (§5.1, 5).
 
-Invariantes:
+Invariantes (los avisos de `vacia`, `advertencias` y `MENSAJE_REINTENTO_FALLIDO`:
+diseño 2026-10-25-unidad-chat-vacias-y-fallos §2):
 - Como mucho dos llamadas al modelo, y el reintento es uno para todo: tras
   una salida que no es el JSON pedido, tras un error de Postgres, tras el
-  `statement_timeout` o tras la puerta de coste (G1 §2.1: el `EXPLAIN` corre
-  antes del cursor y una consulta por encima de `coste_maximo` no corre). Una
-  consulta que la comprobación previa rechaza no se reintenta: se enseña con
-  la regla que la paró.
-- La revisión del SQL (`revision`, C12) va tras la comprobación previa y antes
-  de abrir la conexión. Su reescritura vale en los dos intentos; lo que
-  devuelve al modelo sólo se devuelve en el primero, como un reintento más
+  `statement_timeout` o tras la puerta de coste (diseño
+  2026-10-09-unidad-g1-guardrails-chat §2.1: el `EXPLAIN` corre antes del
+  cursor y una consulta por encima de `coste_maximo` no corre). Una consulta
+  que la comprobación previa rechaza no se reintenta: se enseña con la regla
+  que la paró.
+- La revisión del SQL (`revision`) va tras la comprobación previa y antes de
+  abrir la conexión. Su reescritura vale en los dos intentos; lo que devuelve
+  al modelo sólo se devuelve en el primero, como un reintento más
   (`revisada`), y en el segundo corre tal cual. `revisiones` dice qué saltó y
   en qué intento.
 - Un solo `EXPLAIN` por intento: el plan de la puerta es el que `libros` usa.
@@ -27,14 +29,14 @@ Invariantes:
 - Si el segundo intento no llega a empezar, se enseña el primero tal cual, con
   `MENSAJE_SIN_TIEMPO` como aviso. Si empieza y no da una consulta (el modelo
   no responde, declina o no devuelve el JSON pedido), también, y el aviso es
-  `MENSAJE_REINTENTO_FALLIDO` con la causa (diseño 2026-10-25, D3). Dos salidas
-  que no son el JSON pedido enseñan la segunda: no hay consulta que conservar.
+  `MENSAJE_REINTENTO_FALLIDO` con la causa. Dos salidas que no son el JSON
+  pedido enseñan la segunda: no hay consulta que conservar.
 - Lo que la revisión devolvió y en el segundo intento corrió tal cual sale en
-  `advertencias`, para la tarjeta (D2); el `UNION` de los dos libros no, que
-  ya lleva su aviso (C15). `revisar` recibe la pregunta y las listas cerradas
+  `advertencias`, para la tarjeta; el `UNION` de los dos libros no, que ya
+  lleva su aviso. `revisar` recibe la pregunta y las listas cerradas
   (`listas_cerradas`, de `esquema.listas_cerradas`; sin ellas no se comprueban).
 - Una respuesta sin filas, o cuyas celdas son todas nulas o cero, lleva
-  `vacia` (D1): la consulta corrió y no encontró nada, que no es un cero medido.
+  `vacia`: la consulta corrió y no encontró nada, que no es un cero medido.
 - Nunca se cancela una consulta en marcha desde aquí: toda cancelación se lee
   como `"tiempo"` (el `statement_timeout` del rol es el único reloj de Postgres).
 - Una cobertura que pasa de `LIMITE_COBERTURA` no tira la respuesta: las filas se quedan,
@@ -91,9 +93,9 @@ class Respuesta:
     segundos: float = 0.0
     modelo: str = ""
     revisiones: tuple[str, ...] = ()
-    #: Sin filas, o todas sus celdas nulas o cero: la consulta no encontró nada (D1).
+    #: Sin filas, o todas sus celdas nulas o cero: la consulta no encontró nada.
     vacia: bool = False
-    #: Lo que la revisión devolvió al modelo y en el segundo intento corrió igual (D2).
+    #: Lo que la revisión devolvió al modelo y en el segundo intento corrió igual.
     advertencias: tuple[str, ...] = ()
 
 
@@ -179,13 +181,13 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
                              error=pista, intento=intento)
             mensajes = mensajes + instrucciones.reintento(t.crudo, pista)
             continue
-        # En el segundo intento lo revisado corre tal cual (C12, 5), y la tarjeta lo dice.
+        # En el segundo intento lo revisado corre tal cual, y la tarjeta lo dice.
         advertencias = revision.advertencias(rev)
         conn = None
         try:
             conn = conectar_chat()
-            # La puerta de coste (G1 §2.1): el plan antes del cursor. Un error de
-            # Postgres sale ya aquí, con el mismo reintento que tenía.
+            # La puerta de coste: el plan antes del cursor. Un error de Postgres
+            # sale ya aquí, con el mismo reintento.
             plan = ejecucion.plan(conn, sql)
             try:
                 coste.revisar(plan, coste_maximo)

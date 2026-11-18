@@ -1,10 +1,10 @@
 """La comprobación previa del SQL del modelo (diseño de la demo §5.1, 4).
 
-Capa `pregunta/`, pura. Casi todo lo que mira es una cortesía que da un mensaje
-claro, no la guarda: la guarda es el rol `boe_demo_chat` (§3), y lo que el modelo
-escribe corre siempre como sentencia preparada, que no admite dos órdenes. Por eso
-aquí no se analiza SQL: un `;` dentro de un literal también se rechaza, y una CTE
-que escribe pasa (la para el rol).
+Casi todo lo que mira es una cortesía que da un mensaje claro, no la guarda: la
+guarda es el rol `boe_demo_chat` (§3), y lo que el modelo escribe corre siempre
+como sentencia preparada, que no admite dos órdenes. Por eso aquí no se analiza
+SQL: un `;` dentro de un literal también se rechaza, y una CTE que escribe pasa
+(la para el rol).
 
 La excepción son las funciones de `FUNCIONES_VETADAS` (diseño 2026-10-29-demo-aws-rds
 §6): en RDS el administrador no es superusuario y los REVOKE de `roles_demo.sql` sobre
@@ -34,8 +34,8 @@ _COMENTARIO = re.compile(r"\A\s*(?:--[^\n]*(?:\n|\Z)|/\*.*?\*/)", re.S)
 _INICIO = re.compile(r"\A(?:(?:select|with)\b|\()", re.I)
 #: Lo que PostgreSQL deja dentro de un nombre sin comillas: una vetada sólo cuenta si no
 #: es parte de otro nombre (`set_configuracion` pasa). Con comillas o con esquema delante
-#: también cuenta: ni `"` ni `.` son de esta clase. Por qué sin `$`, que PostgreSQL deja
-#: dentro de un nombre: junto a uno vetado es el de una cadena entre dólares
+#: también cuenta: ni `"` ni `.` son de esta clase. La clase no lleva `$`, aunque
+#: PostgreSQL lo deja dentro de un nombre: junto a uno vetado es el de una cadena entre dólares
 #: (`$a$set_config$a$`), y un nombre como `set_config$x` no lo necesita ninguna pregunta.
 _LETRA_DE_NOMBRE = r"[A-Za-z0-9_]"
 _VETADA = re.compile(

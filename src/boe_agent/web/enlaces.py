@@ -1,14 +1,15 @@
-"""Los NIF de una línea, convertidos en enlaces a su ficha (diseño de la demo §4.2).
+"""Los NIF de una línea, convertidos en enlaces a su ficha (diseño
+2026-10-01-demo-web §4.2).
 
-Capa `web/`. Un token se enlaza sólo si `dominio.entrada_ficha.clasificar` lo
-da por `Nif` y no tiene forma de persona física (DW-11, decisión del dueño
-2026-10-02): en la base de desarrollo hay DNI y NIE sin enmascarar, y una
-demo compartida en pantalla no hace fichas de personas. Nada se desenmascara.
+Capa `web/`; sus funciones son puras. Un token se enlaza sólo si
+`dominio.entrada_ficha.clasificar` lo da por `Nif` y no tiene forma de persona
+física: en la base de desarrollo hay DNI y NIE sin enmascarar, y una demo
+compartida en pantalla no hace fichas de personas. Nada se desenmascara.
 
-Una persona física es un NIF con forma de persona **y al menos un dígito**
-(enmienda A1, 2026-10-05): `K`, `L` y `M` más siete alfanuméricos y una letra
-casan con palabras de nueve letras (`MOVILIDAD`, `MUNICIPAL`, `LANZAROTE`), y
-una palabra no es un NIF ni se enmascara ni se enlaza.
+Una persona física es un NIF con forma de persona y al menos un dígito: `K`,
+`L` y `M` más siete alfanuméricos y una letra casan con palabras de nueve
+letras (`MOVILIDAD`, `MUNICIPAL`, `LANZAROTE`), y una palabra no es un NIF ni
+se enmascara ni se enlaza.
 
 La máscara sólo tapa lo que se pinta. Lo que un visitante busca en `/buscar` y
 `/ficha?q=` lo mira antes `es_busqueda_de_persona` (DEM-1, 2026-11-17): la búsqueda
@@ -16,7 +17,7 @@ casa el texto crudo, y una cifra adivinada no ha de confirmarse.
 
 La línea de registro del chat lleva una máscara más ancha,
 `enmascarar_para_el_registro`: también los correos, teléfonos e IBAN que el
-visitante teclee (2026-11-03). La pantalla y la base no la usan.
+visitante teclee. La pantalla y la base no la usan.
 """
 
 import re
@@ -30,21 +31,19 @@ from boe_agent.dominio.mascara import MASCARA
 from boe_agent.dominio.nif import tiene_forma_de_persona_fisica
 
 #: Nueve alfanuméricos sueltos, con o sin el prefijo `nif:` de las claves; ni
-#: pegados a otro alfanumérico ni a un `*`. Sólo para `enlazar`: lo que se
-#: enlaza no cambia con la revisión de la máscara de abajo.
+#: pegados a otro alfanumérico ni a un `*`. Sólo para `enlazar`.
 _TOKEN = re.compile(r"(?<![0-9A-Za-z*])(?:nif:)?([0-9A-Za-z]{9})(?![0-9A-Za-z*])")
 
 #: Los prefijos que se pegan a un NIF y se quedan, como se escribieron, delante
-#: de su máscara: `ES` (C7, 2026-10-17) y, desde la revisión adversaria de
-#: 2026-10-18, `NIF`, `DNI` y `NIE`; en cualquier caja (`ES12345678Z` →
+#: de su máscara: `ES`, `NIF`, `DNI` y `NIE`, en cualquier caja (`ES12345678Z` →
 #: `ES****5678*`, `dni12345678z` → `dni****5678*`).
 _PREFIJO = r"(?:[Ee][Ss]|[Nn][Ii][FfEe]|[Dd][Nn][Ii])"
 
 #: Lo que tapa `enmascarar_personas` tras los separadores: nueve alfanuméricos
 #: sueltos, con `nif:` o un `_PREFIJO` delante. Un `*` es un borde como otro
-#: cualquiera (revisión de 2026-10-18): el negrita de markdown, `**12345678Z**`,
-#: dejaba el NIF entero. Una máscara sigue sin trocearse: sus cuatro cifras van
-#: entre `*` y no forman nueve alfanuméricos con nada.
+#: cualquiera: si no, el negrita de markdown, `**12345678Z**`, dejaría el NIF entero.
+#: Una máscara sigue sin trocearse: sus cuatro cifras van entre `*` y no forman
+#: nueve alfanuméricos con nada.
 _TOKEN_A_TAPAR = re.compile(
     rf"(?<![0-9A-Za-z])(?P<prefijo>(?:nif:)?{_PREFIJO}?)([0-9A-Za-z]{{9}})(?![0-9A-Za-z])")
 
@@ -53,30 +52,28 @@ _TOKEN_A_TAPAR = re.compile(
 #: `X`, `Y` o `Z` del NIE). El espacio ante la letra sólo vale con los dígitos
 #: sin puntos y una mayúscula que puede cerrar un DNI: si no, una cifra seguida
 #: de «y», «o» o «a» (`12.345.678 y 11.000.000`) saldría tapada. Sólo sirve
-#: para enmascarar: nunca se enlaza lo que no es un NIF tal cual (DW-16).
+#: para enmascarar: nunca se enlaza lo que no es un NIF tal cual.
 #:
-#: Desde C7 (2026-10-17), dos formas más. El prefijo `ES` pegado (`ES12345678Z`,
+#: También se cubren estas formas. El prefijo `ES` pegado (`ES12345678Z`,
 #: `esx1234567l`), en cualquier caja, que queda como se escribió delante de la
-#: máscara (`ES****5678*`), igual que `nif:`. Y los ocho dígitos del DNI en
-#: grupos de 2, 3 y 3 o de 4 y 4 separados por espacios o guiones (`12 345 678`,
-#: `1234 5678`, `12-345-678`), con la letra pegada o tras un guion
-#: (`12 345 678Z`, `12-345-678-Z`).
-#:
-#: Desde la revisión adversaria (2026-10-18): un `*` es un borde
-#: (`**12345678Z**`); el NIE admite un espacio tras la `X`, `Y` o `Z` y, ante la
+#: máscara (`ES****5678*`), igual que `nif:`; los prefijos son los de `_PREFIJO`.
+#: Los ocho dígitos del DNI en grupos de 2, 3 y 3 o de 4 y 4 separados por
+#: espacios o guiones (`12 345 678`, `1234 5678`, `12-345-678`), con la letra
+#: pegada o tras un guion (`12 345 678Z`, `12-345-678-Z`). Un `*` es un borde
+#: (`**12345678Z**`). El NIE admite un espacio tras la `X`, `Y` o `Z` y, ante la
 #: letra, el espacio con una mayúscula de control también en minúscula la
-#: inicial (`X 1234567L`, `X 1234567-L`, `x 1234567 L`); un punto puede ir ante
-#: la letra (`12.345.678.Z`, `12345678.Z`); los grupos de 2, 3 y 3 admiten comas
-#: (`12,345,678Z`); y los prefijos son los de `_PREFIJO`.
+#: inicial (`X 1234567L`, `X 1234567-L`, `x 1234567 L`). Un punto puede ir ante
+#: la letra (`12.345.678.Z`, `12345678.Z`) y los grupos de 2, 3 y 3 admiten
+#: comas (`12,345,678Z`).
 #:
 #: El residuo, a propósito: un grupo, un espacio y una letra no se tapan
 #: (`12 345 678 Z`, `1234 5678 Z`, `12.345.678 Z`, ni `12345678 z` en
 #: minúscula). En un título en mayúsculas, una cifra de ocho dígitos seguida de
 #: «Y», «A» o «E» como palabra saldría tapada. Ninguna de esas formas está en los
-#: datos (diseño C1 a C8, §1); quien la teclea ve lo que tecleó.
+#: datos (diseño 2026-10-17-unidad-chat-c1-c8 §1); quien la teclea ve lo que tecleó.
 #:
-#: Tampoco se tapan, y se sabe (revisión de 2026-10-18): las cifras que no son
-#: ASCII (`１２３４５６７８Ｚ` de ancho completo, `١٢٣٤٥٦٧٨Z` arábigas), los
+#: Tampoco se tapan, y se sabe: las cifras que no son ASCII (`１２３４５６７８Ｚ`
+#: de ancho completo, `١٢٣٤٥٦٧٨Z` arábigas), los
 #: separadores que no son espacio, guion, punto o coma (el espacio duro U+00A0,
 #: el de ancho cero U+200B, el tabulador, la raya corta U+2013) y una letra
 #: pegada a otra palabra. Taparlas pide normalizar el texto igual en Python y en
@@ -99,13 +96,12 @@ _CON_SEPARADORES = re.compile(
 
 def es_nif_de_persona(valor: str) -> bool:
     """`True` si `valor` es un NIF con forma de persona física y lleva algún
-    dígito. Pura; un valor vacío es `False`.
+    dígito; un valor vacío es `False`.
 
-    Por qué el dígito: sin él, nueve letras que empiezan por `K`, `L` o `M`
-    (`MOVILIDAD`) pasarían por una persona y saldrían enmascaradas en medio de
-    un texto. La regla vive aquí y no en `dominio/nif.py` (A1): es de lo que
-    la demo pinta, no de lo que el dominio reconoce. `/ficha` (tarea 6) la
-    importa."""
+    Sin el dígito, nueve letras que empiezan por `K`, `L` o `M` (`MOVILIDAD`)
+    pasarían por una persona y saldrían enmascaradas en medio de un texto. La
+    regla vive aquí y no en `dominio/nif.py`: es de lo que la demo pinta, no
+    de lo que el dominio reconoce."""
     if not valor.strip():
         return False
     entrada = clasificar(valor)
@@ -119,9 +115,9 @@ def es_nif_de_persona(valor: str) -> bool:
 def es_enlazable(valor: str) -> bool:
     """`True` si `valor` es un NIF publicado que no es de una persona física.
 
-    Por qué no basta `not es_nif_de_persona`: `MOVILIDAD` tiene forma de
-    persona sin dígitos, no es persona y tampoco un NIF que enlazar; sólo se
-    enlaza lo que `clasificar` da por `Nif` y no tiene forma de persona."""
+    No basta `not es_nif_de_persona`: `MOVILIDAD` tiene forma de persona sin
+    dígitos, no es persona y tampoco un NIF que enlazar; sólo se enlaza lo que
+    `clasificar` da por `Nif` y no tiene forma de persona."""
     if not valor.strip():
         return False
     entrada = clasificar(valor)
@@ -131,15 +127,14 @@ def es_enlazable(valor: str) -> bool:
 def enlazar(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:
     """`texto` escapado, con cada NIF enlazable envuelto en un enlace a
     `/ficha/<NIF>`, salvo los de `sin_enlace` (en mayúsculas), que quedan como
-    texto. `None` es la cadena vacía. Pura.
+    texto. `None` es la cadena vacía.
 
-    Por qué en la web y no en los constructores de líneas: las líneas son
-    las del comando, byte a byte (§4.3); el enlace es sólo cómo se pintan.
+    Vive en la web y no en los constructores de líneas: las líneas son las del
+    comando, byte a byte (§4.3); el enlace es sólo cómo se pintan.
 
-    Por qué `sin_enlace` (DW-17, el dueño, 2026-10-05): el NIF de un órgano
-    de contratación es texto, nunca un enlace; su ficha enseñaría lo que
-    *ganó*, y 179 de 185 órganos no tienen nada ahí. Quién son lo sabe la app
-    (lee `organo`), no esta función."""
+    `sin_enlace` existe porque el NIF de un órgano de contratación es texto,
+    nunca un enlace: su ficha enseñaría lo que ganó, y 179 de 185 órganos no
+    tienen nada ahí. Quién son lo sabe la app (lee `organo`), no esta función."""
     texto = "" if texto is None else str(texto)
     partes = []
     desde = 0
@@ -156,11 +151,11 @@ def enlazar(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:
 
 def nifs_enlazables(texto, *, sin_enlace: frozenset[str] = frozenset()) -> tuple[str, ...]:
     """Los NIF de `texto` que `enlazar` convertiría en enlace, en mayúsculas,
-    en su orden y una vez cada uno. `None` es la cadena vacía. Pura.
+    en su orden y una vez cada uno. `None` es la cadena vacía.
 
-    Por qué (C13, diseño 2026-10-19 §5): la tarjeta del chat ofrece la ficha de
-    cada NIF de la pregunta, con las mismas reglas que cualquier otro enlace:
-    ninguna persona física (DW-11) ni órgano de contratación (DW-17)."""
+    La tarjeta del chat ofrece la ficha de cada NIF de la pregunta, con las
+    mismas reglas que cualquier otro enlace: ninguna persona física ni órgano
+    de contratación (diseño 2026-10-19-unidad-c13-chat-borrador, decisión 5)."""
     texto = "" if texto is None else str(texto)
     nifs = (m.group(1).upper() for m in _TOKEN.finditer(texto) if es_enlazable(m.group(1)))
     return tuple(dict.fromkeys(nif for nif in nifs if nif not in sin_enlace))
@@ -177,12 +172,11 @@ def enmascarar_personas(texto) -> str:
     otra `MASCARA` (`12345678Z` → `****5678*`). También el escrito con puntos,
     guiones o espacios (`12.345.678-Z`, `12 345 678-Z`): se tapa el texto entero
     que casó. Un prefijo `ES` pegado se queda delante (`ES****5678*`).
-    `None` es la cadena vacía. Pura.
+    `None` es la cadena vacía.
 
-    Por qué (DW-16, el dueño, 2026-10-05): en el chat el modelo puede listar o
-    sumar por NIF; una persona física no sale en pantalla con su NIF entero.
-    Se enmascara al pintar, no en la base: el evaluador compara las filas de
-    verdad. Nunca se desenmascara nada."""
+    En el chat el modelo puede listar o sumar por NIF, y una persona física no
+    sale en pantalla con su NIF entero. Se enmascara al pintar, no en la base:
+    el evaluador compara las filas de verdad. Nunca se desenmascara nada."""
     texto = "" if texto is None else str(texto)
 
     def tapar_con_separadores(m: re.Match) -> str:
@@ -301,9 +295,9 @@ def _tapar_iban(m: re.Match[str]) -> str:
     copiado se tapa igual) o, con letras ahí, si cuadra su dígito de control
     (ISO 13616: los cuatro primeros al final, cada letra su número, módulo 97).
 
-    Por qué el control (revisión de 2026-11-03): sin él, una huella o un
-    identificador en hexadecimal que empiece por dos letras y dos cifras
-    (`af06b740fe82537a`) salía como IBAN. Uno de cada 97 cuadra por azar."""
+    Sin el control, una huella o un identificador en hexadecimal que empiece
+    por dos letras y dos cifras (`af06b740fe82537a`) saldría como IBAN. Uno de
+    cada 97 cuadra por azar."""
     compacto = re.sub(r"[ -]", "", m.group(0)).upper()
     if compacto[4:].isdigit():
         return "[IBAN]"
@@ -363,20 +357,20 @@ _CONTACTOS: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], 
 def enmascarar_para_el_registro(texto) -> str:
     """`texto` con los correos, los IBAN y los teléfonos cambiados por su rótulo
     (`[correo]`, `[IBAN]`, `[teléfono]`) y después cada NIF de persona física
-    como lo tapa `enmascarar_personas`. `None` es la cadena vacía. Pura.
+    como lo tapa `enmascarar_personas`. `None` es la cadena vacía.
 
-    Por qué sólo en el registro (2026-11-03): la línea `chat.pregunta` guarda lo
-    que el visitante tecleó y desde §87 puede viajar a CloudWatch; un visitante
-    puede escribir ahí su correo o su teléfono. La pantalla no la usa: quien
-    teclea ve lo que tecleó, y una fila con un importe de nueve cifras no debe
-    salir como teléfono. La base tampoco: `demo_chat.enmascarar` es la gemela
-    de `enmascarar_personas`. Los anuncios de BOE sí traen correos y teléfonos
+    Sólo en el registro: la línea `chat.pregunta` guarda lo que el visitante
+    tecleó y puede viajar a CloudWatch; un visitante puede escribir ahí su
+    correo o su teléfono. La pantalla no la usa: quien teclea ve lo que
+    tecleó, y una fila con un importe de nueve cifras no debe salir como
+    teléfono. La base tampoco: `demo_chat.enmascarar` es la gemela de
+    `enmascarar_personas`. Los anuncios de BOE sí traen correos y teléfonos
     publicados (49 de los 51 XML de `tests/fixtures/boe` llevan `@`), y cuántos
     llegan a las vistas del chat está sin medir.
 
-    Por qué un rótulo y no `MASCARA`: quien lee el registro distingue un correo
-    tapado de un NIF tapado, y para estos datos no hay una máscara de la fuente
-    que imitar."""
+    Lleva un rótulo y no `MASCARA`: quien lee el registro distingue un correo
+    tapado de un NIF tapado, y para estos datos no hay una máscara de la
+    fuente que imitar."""
     texto = "" if texto is None else str(texto)
     for patron, reemplazo in _CONTACTOS:
         texto = patron.sub(reemplazo, texto)
@@ -385,6 +379,6 @@ def enmascarar_para_el_registro(texto) -> str:
 
 def para_el_chat(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:
     """Lo que pinta una celda o la explicación del chat: primero se
-    enmascaran las personas físicas (DW-16) y después se enlazan los NIF, menos
-    los de `sin_enlace` (DW-17)."""
+    enmascaran las personas físicas y después se enlazan los NIF, menos los de
+    `sin_enlace`."""
     return enlazar(enmascarar_personas(texto), sin_enlace=sin_enlace)

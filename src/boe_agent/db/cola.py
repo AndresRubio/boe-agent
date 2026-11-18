@@ -1,37 +1,25 @@
-"""La cola de trabajo de la decisión 21: `cola_de_trabajo (fuente, ventana)`.
-
-Capa `db/`. La costura entre un rango de días y quien los procesa: `encolar`
-pone días, `reclamar` se lleva los que tocan, y cada uno acaba en `completar`
-o en `fallar`, que reintenta con espera creciente y, al agotar
-`MAXIMO_INTENTOS`, lo deja en `dead_letter` -- **a la vista, nunca
-descartado en silencio**. `devolver` lo deja `pendiente` sin gastar un intento,
-para el día que no se terminó por algo que no es del día. `sin_cerrar` lee lo
-que no está `hecho`. `reparto` cuenta cómo está un calendario y `extremos`
-dice entre qué días vive la cola de una fuente.
-
-**Este módulo no sabe nada de páginas ni de fuentes.** Qué es "procesar un
-día" lo decide el conductor (`comandos/cola.py`, que pasa cada ventana por
-el barrido de su fuente); aquí sólo están el cerrojo y el contador.
+"""La cola de trabajo: `cola_de_trabajo (fuente, ventana)`, la costura entre un
+rango de días y quien los procesa. Aquí sólo están el cerrojo y el contador:
+qué es procesar un día lo decide `comandos/cola.py`.
 
 Invariantes:
-- Una fila no se borra nunca. `dead_letter` sólo se abandona por
-  `encolar(..., reabrir=True)`, explícito; `hecho` sólo vuelve a `pendiente`
-  por `encolar(..., rebarrer=True)`, explícito.
-- Sólo quien tiene el reclamo cambia el estado: `completar`, `fallar` y
-  `devolver` sobre una fila que no está `en_curso` lanzan `TransicionInvalida`.
-- Un arrendamiento caducado se puede volver a reclamar y **no cuenta como
-  intento**: sólo un fallo observado sube `intentos` (DO1-9).
-- Todo instante sale de un único reloj: el `ahora` que pasa quien llama o, si
-  no pasa ninguno, `now()` de Postgres -- nunca el reloj de Python, que no es
-  el mismo que escribió `disponible_en` ni `reclamada_en`.
+- Una fila no se borra nunca; `dead_letter` sólo sale por `reabrir=True` y
+  `hecho` sólo vuelve a `pendiente` por `rebarrer=True`, los dos de `encolar`.
+- Sólo quien tiene el reclamo cambia el estado (`TransicionInvalida`).
+- Un arrendamiento caducado se puede volver a reclamar y no cuenta como
+  intento: sólo un fallo observado sube `intentos`.
+- Todo instante sale de un único reloj, el `ahora` del llamante o el `now()`
+  de Postgres, nunca el de Python.
 - Transacción: `encolar`, `reparto`, `sin_cerrar` y `extremos`, del llamante;
-  `reclamar`, `completar`, `fallar` y `devolver` confirman la suya (y con ella
-  lo que el llamante tuviera pendiente en la conexión), y la deshacen si lanzan.
-  El `except BaseException` de las cuatro es deliberado: un Ctrl-C a mitad
-  del `UPDATE` también tiene que deshacer, y relanzan siempre.
+  `reclamar`, `completar`, `fallar` y `devolver` confirman la suya y la
+  deshacen ante cualquier `BaseException`, que relanzan.
 
-Spec: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.2,
-§2.3) y `docs/superpowers/specs/ingestion/09-orquestacion.md` (decisión 21).
+Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md` (decisión 21); su
+sección «`db/cola.py`, the queue's lock and counter» tiene los casos y las
+razones.
+Diseño O1: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.2, §2.3).
+Diseño T1: `docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md`.
+Diseño T2: `docs/superpowers/specs/2026-11-12-unidad-t2-tuberia-mac-design.md`.
 """
 
 from collections.abc import Sequence
@@ -48,8 +36,8 @@ from boe_agent.dominio.errores import ErrorIngesta
 TABLA = "cola_de_trabajo"
 
 #: El conjunto cerrado de `estado`, el mismo que exige el CHECK
-#: `cola_de_trabajo_estado_en_el_conjunto_cerrado` de `0021` (DO1-4), en el
-#: orden en que `reparto` los devuelve.
+#: `cola_de_trabajo_estado_en_el_conjunto_cerrado` de `0021`, en el orden en
+#: que `reparto` los devuelve.
 ESTADO_PENDIENTE = "pendiente"
 ESTADO_EN_CURSO = "en_curso"
 ESTADO_HECHO = "hecho"
@@ -65,13 +53,12 @@ ESTADOS = (
 )
 
 #: La sexta casilla de `reparto`: una ventana del calendario sin fila en la
-#: cola. No es un estado de la tabla -- ninguna fila lo lleva --, y por eso
-#: no está en `ESTADOS`.
+#: cola. Ninguna fila lleva este valor, y por eso no está en `ESTADOS`.
 SIN_ENCOLAR = "sin_encolar"
 
 #: El fallo número `MAXIMO_INTENTOS` deja la fila en `dead_letter`. Con
 #: `ESPERA_BASE` son cuatro reintentos a 5, 10, 20 y 40 minutos: 75 minutos
-#: de margen para una caída de la fuente antes de rendirse (DO1-7).
+#: de margen para una caída de la fuente antes de rendirse.
 MAXIMO_INTENTOS = 5
 
 #: La espera tras el primer fallo; el `k`-ésimo espera
@@ -86,8 +73,8 @@ ARRENDAMIENTO = timedelta(hours=3)
 
 @dataclass(frozen=True)
 class Trabajo:
-    """Un día reclamado: lo que `reclamar` entrega y `completar`/`fallar`
-    reciben. `intentos` son los fallos observados antes de este reclamo."""
+    """Un día reclamado. `intentos` son los fallos observados antes de este
+    reclamo."""
 
     fuente: str
     ventana: str
@@ -98,7 +85,6 @@ class TransicionInvalida(ErrorIngesta):
     """`completar`, `fallar` o `devolver` sobre una fila que no está `en_curso`, o
     que no existe.
 
-    Por qué: el estado de una fila sólo lo cambia quien la tiene reclamada.
     Completar un `pendiente` saltaría el día sin haberlo hecho, y fallar un
     `hecho` o un `dead_letter` reabriría por la puerta de atrás lo que sólo
     `encolar(..., rebarrer=True)` o `encolar(..., reabrir=True)` pueden
@@ -127,8 +113,8 @@ _AHORA = sql.SQL("COALESCE(%(ahora)s::timestamptz, now())")
 
 #: Cuándo una fila se puede reclamar: un `pendiente` o un `fallido` cuyo
 #: `disponible_en` ya pasó, o un `en_curso` cuyo arrendamiento caducó (su
-#: dueño desapareció). Una sola copia, que leen `reclamar`, para elegir, y
-#: `sin_cerrar`, para decir de cada fila si espera a alguien o a nadie.
+#: dueño desapareció). Una sola copia: `reclamar` y `sin_cerrar` tienen que
+#: coincidir en qué se puede reclamar.
 _RECLAMABLE = sql.SQL(
     "((estado IN ('pendiente', 'fallido') AND disponible_en <= {ahora}) "
     "OR (estado = 'en_curso' "
@@ -153,14 +139,9 @@ def encolar(
     ahora: datetime | None = None,
 ) -> dict[str, int]:
     """Pone en la cola cada una de `ventanas` que no tenga ya fila, como
-    `pendiente` y disponible desde `ahora`.
-
-    Una ventana ya encolada no se toca, esté en el estado que esté (`ON
-    CONFLICT DO NOTHING`): encolar un `hecho` lo deja `hecho`. Con
-    `reabrir=True`, además, las que estén en `dead_letter` vuelven a
-    `pendiente` con `intentos = 0`, sin `ultimo_error` y disponibles desde
-    `ahora`. Con `rebarrer=True`, lo mismo les pasa a las que estén `hecho`.
-    Las dos banderas son independientes, y ninguna toca un `pendiente`, un
+    `pendiente` y disponible desde `ahora`. Una ventana ya encolada no se
+    toca, salvo que `reabrir=True` devuelve a `pendiente` las `dead_letter`
+    y `rebarrer=True` las `hecho`; ninguna bandera toca un `pendiente`, un
     `en_curso` ni un `fallido`.
 
     Devuelve `{nuevas, ya_encoladas, reabiertas, rearmadas}` sobre las
@@ -172,20 +153,10 @@ def encolar(
     `fuente` fuera de `{'bdns', 'boe'}` o una ventana que no es ISO sube cruda
     desde su CHECK: es un fallo de quien llama, no de la fuente.
 
-    Transacción: del llamante, también cuando se lanza. No sale a la red.
+    Transacción: del llamante, también cuando se lanza.
 
-    Por qué `reabrir` es la única salida de `dead_letter`: un día que agotó
-    sus intentos tiene un problema que reintentar solo no arregla, y volver a
-    procesarlo es una decisión de una persona, que se escribe en la llamada.
-    Por qué `rebarrer` re-arma la misma fila: la clave es `(fuente,
-    ventana)` y `fuente` es un conjunto cerrado de dos, así que un día no
-    tiene otra fila donde volver a encolarse, y sin esto un `hecho` no se
-    vuelve a reclamar nunca mientras la fuente sigue moviéndose detrás de él
-    (altas tardías, retiradas). No reescribe nada de lo que el día valió: eso
-    lo dicen los libros (`conteos_dia`, `observaciones_boe`), a los que el
-    re-barrido añade y nunca quita. Por qué `intentos` vuelve a 0: un
-    re-barrido es un ciclo nuevo y el presupuesto de `MAXIMO_INTENTOS` es
-    suyo entero; lo que costó el anterior también está en los libros."""
+    Cómo queda una fila rearmada y por qué existe cada bandera: spec, «What
+    `encolar` reopens and re-arms»."""
     _exigir_transaccion_explicita(conn, "encolar")
     _exigir_zona(ahora)
     distintas = list(dict.fromkeys(ventanas))
@@ -257,24 +228,17 @@ def reclamar(
     `en_curso` con `reclamada_en = ahora`. Con `desde` y `hasta` (días ISO,
     los dos extremos incluidos) sólo se lleva días de dentro.
 
-    Reclamable es lo que dice `_RECLAMABLE`. Retomar uno caducado **no** sube
+    Reclamable es lo que dice `_RECLAMABLE`. Retomar uno caducado no sube
     `intentos`. Una lista vacía es "no hay nada que hacer ahora", no un error.
 
     `ValueError` si `conn.autocommit` es True, `n < 1`, `ahora` no lleva zona,
     sólo llega uno de `desde` y `hasta`, o la ventana va al revés.
 
     Transacción: la suya, confirmada antes de volver (y con ella lo que el
-    llamante tuviera pendiente); si lanza, deshecha. No sale a la red.
+    llamante tuviera pendiente); si lanza, deshecha.
 
-    Por qué `FOR UPDATE SKIP LOCKED`: dos procesos que reclaman a la vez se
-    llevan filas disjuntas y ninguno espera al otro -- sin `SKIP LOCKED` el
-    segundo se queda bloqueado en la primera fila del primero hasta que éste
-    confirma, y después la encuentra ya `en_curso`. Por qué confirma aquí: el
-    reclamo tiene que verse desde otro proceso antes de que empiece el
-    trabajo del día, que puede durar 40 minutos. Por qué la ventana: el
-    re-barrido del domingo devuelve días viejos a la cola, y sin ventana la
-    corrida diaria siguiente se los llevaría por delante de ayer (diseño T1
-    §2.3)."""
+    Por qué `SKIP LOCKED` y por qué confirma aquí: spec, «Claiming with
+    `reclamar`». Por qué la ventana: diseño T1 §2.3."""
     _exigir_transaccion_explicita(conn, "reclamar")
     _exigir_zona(ahora)
     if n < 1:
@@ -367,12 +331,12 @@ def completar(conn: psycopg.Connection, trabajo: Trabajo) -> None:
     `ValueError` si `conn.autocommit` es True.
 
     Transacción: la suya, confirmada antes de volver; si lanza, deshecha y la
-    fila intacta. No sale a la red.
+    fila intacta.
 
-    Por qué no mira `trabajo.intentos` ni la hora del reclamo: la fila no
-    guarda quién la reclamó, así que un proceso cuyo arrendamiento caducó y
-    fue retomado por otro todavía puede cerrarla. Es el mismo día y el
-    trabajo está hecho; el aviso está en `ARRENDAMIENTO`, que es largo."""
+    No mira `trabajo.intentos` ni la hora del reclamo: la fila no guarda quién
+    la reclamó, así que un proceso cuyo arrendamiento caducó y fue retomado
+    por otro todavía puede cerrarla. Es el mismo día y el trabajo está hecho;
+    el aviso está en `ARRENDAMIENTO`, que es largo."""
     _exigir_transaccion_explicita(conn, "completar")
     try:
         with conn.cursor() as cur:
@@ -408,12 +372,12 @@ def fallar(
     `error` vacío sube crudo desde `cola_de_trabajo_error_no_vacio`.
 
     Transacción: la suya, confirmada antes de volver; si lanza, deshecha y la
-    fila intacta. No sale a la red.
+    fila intacta.
 
-    Por qué `dead_letter` y no borrar: un día que no se consigue es un hecho
-    sobre la cobertura, y `v_cobertura` lo cuenta desde esta fila (`dias en
-    dead_letter`). Borrarlo haría que el rango pareciera más corto, no más
-    sano. Por qué la espera crece: una fuente caída o un corte de transporte
+    `dead_letter` y no borrar: un día que no se consigue es un hecho sobre la
+    cobertura, y `v_cobertura` lo cuenta desde esta fila (`dias en
+    dead_letter`). Borrarlo haría que el rango pareciera más corto sin estar
+    más sano. La espera crece porque una fuente caída o un corte de transporte
     no se arreglan reintentando al segundo, y cada reintento es una petición a
     un servicio público."""
     _exigir_transaccion_explicita(conn, "fallar")
@@ -468,13 +432,13 @@ def devolver(conn: psycopg.Connection, trabajo: Trabajo) -> None:
     `ValueError` si `conn.autocommit` es True.
 
     Transacción: la suya, confirmada antes de volver; si lanza, deshecha y la
-    fila intacta. No sale a la red.
+    fila intacta.
 
-    Por qué existe: un cliente que se paró (un bloqueo, un tope) o una parada
-    dura no dicen nada del día, y `fallar` les gastaría un intento; a la
-    quinta corrida el día quedaría en `dead_letter` por algo que no es suyo
-    (diseño T1 §2.2, DT1-2 y DT1-3). `pendiente` con `intentos > 0` ya era un
-    estado legal: no hace falta columna ni estado nuevo."""
+    Un cliente que se paró (un bloqueo, un tope) o una parada dura no dicen
+    nada del día, y `fallar` les gastaría un intento: a la quinta corrida el
+    día quedaría en `dead_letter` por algo que no es suyo. `pendiente` con
+    `intentos > 0` es un estado legal, y no hace falta columna ni estado
+    nuevo (diseño T1 §2.2)."""
     _exigir_transaccion_explicita(conn, "devolver")
     try:
         with conn.cursor() as cur:
@@ -514,12 +478,13 @@ def sin_cerrar(
 
     `ValueError` si `conn.autocommit` es True o `ahora` no lleva zona.
 
-    Transacción: del llamante; sólo lee. No sale a la red.
+    Transacción: del llamante; sólo lee.
 
-    Por qué: "no había nada que reclamar" no es "no queda nada": un `fallido`
-    en espera, un `en_curso` cuyo dueño murió o un `dead_letter` siguen sin
-    cerrar, y quien informa de la cola tiene que poder nombrarlos (diseño T1
-    §2.2 y §2.3). `reclamable` sale del mismo predicado que usa `reclamar`."""
+    "No había nada que reclamar" no es "no queda nada": un `fallido` en
+    espera, un `en_curso` cuyo dueño murió o un `dead_letter` siguen sin
+    cerrar, y quien informa de la cola tiene que poder nombrarlos (diseño
+    T1 §2.2 y §2.3). `reclamable` sale del
+    mismo predicado que usa `reclamar`."""
     _exigir_transaccion_explicita(conn, "sin_cerrar")
     _exigir_zona(ahora)
     with conn.cursor() as cur:
@@ -551,12 +516,12 @@ def reparto(
 
     `ValueError` si `ventanas` viene vacío o `conn.autocommit` es True.
 
-    Transacción: del llamante; sólo lee. No sale a la red.
+    Transacción: del llamante; sólo lee.
 
-    Por qué el `LEFT JOIN` con el calendario a la izquierda: manda el
-    calendario, no las filas -- como en `conteos.reparto_del_rango` --, así
-    que un día que nadie encoló sale en `sin_encolar` en vez de no salir, y
-    un rango sin cola no se lee como un rango limpio."""
+    El `LEFT JOIN` lleva el calendario a la izquierda, como en
+    `conteos.reparto_del_rango`: así un día que nadie encoló sale en
+    `sin_encolar` en vez de no salir, y un rango sin cola no se lee como un
+    rango limpio."""
     _exigir_transaccion_explicita(conn, "reparto")
     if not ventanas:
         raise ValueError(
@@ -592,12 +557,12 @@ def extremos(conn: psycopg.Connection, *, fuente: str) -> tuple[str, str] | None
 
     `ValueError` si `conn.autocommit` es True.
 
-    Transacción: del llamante; sólo lee. No sale a la red.
+    Transacción: del llamante; sólo lee.
 
-    Por qué sin mirar el estado: el primer día nuevo de la pasada diaria es el
-    siguiente al más nuevo que la cola conoce. Un día que `encolar(...,
-    rebarrer=True)` re-armó ya no es `hecho`, y el más nuevo `hecho` retrocedería
-    tras cada re-barrido (diseño T2 §2.4)."""
+    No mira el estado: el primer día nuevo de la pasada diaria es el siguiente
+    al más nuevo que la cola conoce. Un día que `encolar(..., rebarrer=True)`
+    re-armó ya no es `hecho`, y el más nuevo `hecho` retrocedería tras cada
+    re-barrido (diseño T2 §2.4)."""
     _exigir_transaccion_explicita(conn, "extremos")
     with conn.cursor() as cur:
         cur.execute(

@@ -1,28 +1,26 @@
-"""Las etiquetas a mano de la ruta de concesión: el cargador de P4.
+"""Las etiquetas a mano de la ruta de concesión: carga el CSV y comprueba que
+el conjunto basta para medir.
 
-Capa `dominio/`: sólo librería estándar (`csv`, `datetime`, `functools`,
-`importlib.resources`) y `boe_agent.dominio.errores` (dominio -> dominio).
-No abre conexiones, no sale a la red y no importa `db/`.
+Sólo librería estándar y `boe_agent.dominio.errores` (dominio -> dominio): no
+abre conexiones, no sale a la red y no importa `db/`.
 
 Invariantes:
-- `CLASES` y `NIVELES` se escriben una sola vez; P5 los importa.
+- `CLASES` y `NIVELES` se escriben una sola vez; el clasificador los importa.
 - Una fila etiquetada lleva siempre `etiquetador` y `fecha_etiqueta` ISO;
   una fila sin etiqueta no lleva ninguno de los dos.
 - `balance` sirve pares (`Par`), nunca una tasa suelta.
 - `conjunto_evaluable` nunca devuelve una fila sin etiqueta, y lanza
   `ConjuntoSinEtiquetar` antes de que nadie publique una precisión sobre
   menos de `MINIMO_POR_ESTRATO` etiquetas en un estrato.
+- Un estrato con menos de `MINIMO_POR_ESTRATO` filas en total (OTROS tiene 20
+  en el fichero publicado) está exento del mínimo: no bloquea
+  `conjunto_evaluable`, y la exención se imprime, en la población de su par
+  en `balance` (` (exento: n < 30 filas)`) y en el mensaje de
+  `ConjuntoSinEtiquetar` cuando otros estratos fallan. Exigir 30 etiquetas a
+  un estrato de 20 filas haría el conjunto inevaluable para siempre; ocultar
+  la exención haría pasar 20 por 30.
 
-Decisiones:
-- **DP4-4** Un estrato con menos de `MINIMO_POR_ESTRATO` *filas* en total
-  (OTROS tiene 20 en el fichero publicado) está exento del mínimo: no
-  bloquea `conjunto_evaluable`, y la exención se imprime -- en la población
-  de su par en `balance` (` (exento: n < 30 filas)`) y en el mensaje de
-  `ConjuntoSinEtiquetar` cuando otros estratos fallan. Por qué: exigir 30
-  etiquetas a un estrato de 20 filas haría el conjunto inevaluable para
-  siempre; ocultar la exención haría pasar 20 por 30.
-
-Spec: `docs/superpowers/specs/2026-09-23-unidad-p4-etiquetas-design.md` (P4-C3..C5).
+Spec: `docs/superpowers/specs/2026-09-23-unidad-p4-etiquetas-design.md` (criterios de aceptación).
 """
 
 from __future__ import annotations
@@ -44,7 +42,7 @@ CLASES = frozenset(
 NIVELES = frozenset({"ESTADO", "AUTONOMICA", "LOCAL", "OTROS"})
 #: El orden en que se imprimen los estratos.
 _ORDEN_NIVELES = ("ESTADO", "AUTONOMICA", "LOCAL", "OTROS")
-#: DP4-2.
+#: Las etiquetas que hacen falta en un estrato no exento para publicar una precisión.
 MINIMO_POR_ESTRATO = 30
 
 _PAQUETE_DATOS = "boe_agent.datos"
@@ -57,8 +55,8 @@ _FECHA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 class ConjuntoSinEtiquetar(ErrorIngesta):
     """Un estrato no exento tiene menos de `MINIMO_POR_ESTRATO` etiquetas.
 
-    Por qué: es la guarda que P5 debe tocar antes de imprimir una precisión;
-    una cifra sobre cinco etiquetas no es una medida."""
+    Es la guarda que hay que pasar antes de imprimir una precisión: una cifra
+    sobre cinco etiquetas no es una medida."""
 
 
 class Etiqueta(NamedTuple):
@@ -77,7 +75,7 @@ class Etiqueta(NamedTuple):
 class Par(NamedTuple):
     """Una cifra con su denominador y el nombre de su población pegados.
 
-    Copia local de `db.entidades.Cuota` (`dominio/` no importa `db/`)."""
+    Copia de `db.entidades.Cuota`, porque `dominio/` no importa `db/`."""
 
     numerador: int
     denominador: int
@@ -85,9 +83,8 @@ class Par(NamedTuple):
 
     @property
     def porcentaje(self) -> float | None:
-        """`None` cuando el denominador es cero, **no** `0.0`.
-
-        Por qué: una cuota sobre una población vacía no es "0 %"."""
+        """`None` cuando el denominador es cero, no `0.0`: una cuota sobre una
+        población vacía no es "0 %"."""
         if not self.denominador:
             return None
         return self.numerador * 100 / self.denominador
@@ -161,38 +158,35 @@ def cargar_etiquetas(*, ruta: Path | None = None) -> tuple[Etiqueta, ...]:
     un `nivel1` no está en `NIVELES`, si `convocatoria` está vacía, si una
     `ruta_concesion` no vacía no está en `CLASES`, si una etiqueta no trae
     `etiquetador` o `fecha_etiqueta`, si alguno de esos dos viene sin
-    etiqueta, o si la fecha no es ISO `YYYY-MM-DD`. No sale a la red.
+    etiqueta, o si la fecha no es ISO `YYYY-MM-DD`. Una etiqueta sin autor ni
+    fecha no se puede auditar: el error temprano es lo que hace fiable el
+    fichero como dato.
 
-    Devuelve una tupla, no una lista: está cacheada con `functools.cache`
-    por `ruta` (como `tipo_entidad`), y un resultado mutable compartido por
-    la caché se podría editar desde fuera.
-
-    Por qué: una etiqueta sin autor ni fecha es una etiqueta que nadie puede
-    auditar; el error temprano es lo que hace el fichero fiable como dato."""
+    Devuelve una tupla: la caché de `functools.cache` (por `ruta`) compartiría
+    una lista mutable, y se podría editar desde fuera."""
     return _cargar(_NOMBRE_CSV, ruta)
 
 
 @functools.cache
 def cargar_prueba(*, ruta: Path | None = None) -> tuple[Etiqueta, ...]:
-    """Las filas del conjunto de prueba de P5 (`ruta_concesion_prueba.csv`),
-    con la misma validación que `cargar_etiquetas`.
+    """Las filas del conjunto de prueba (`ruta_concesion_prueba.csv`), con la
+    misma validación que `cargar_etiquetas`.
 
-    Por qué: P5 mide la regex una sola vez sobre convocatorias que nadie vio al
-    escribirla (DP5-1, DP5-5); el fichero es otro, la regla de validez es la misma."""
+    La regex se mide una sola vez sobre convocatorias que nadie vio al
+    escribirla, y por eso el fichero es otro."""
     return _cargar(_NOMBRE_PRUEBA, ruta)
 
 
 @functools.cache
 def cargar_prueba_febrero(*, ruta: Path | None = None) -> tuple[Etiqueta, ...]:
-    """Las filas del conjunto de prueba de febrero de 2025 de P5c
+    """Las filas del conjunto de prueba de febrero de 2025
     (`ruta_concesion_prueba_febrero.csv`), con la misma validación que
-    `cargar_etiquetas` y `cargar_prueba`.
+    `cargar_etiquetas`.
 
-    Por qué: la población de febrero son las convocatorias con una concesión
-    vigente fechada en febrero, sin las de los dos ficheros de enero (DP5c-1);
-    la primera medida de `regex-v1` (enero) se hizo con la regex a la vista de
-    quien la escribía, y otro mes es la única forma de ver si aguanta. El
-    fichero es otro, la regla de validez es la misma."""
+    La población son las convocatorias con una concesión vigente fechada en
+    febrero, sin las de los dos ficheros de enero. La primera medida de
+    `regex-v1` (enero) se hizo con la regex a la vista de quien la escribía, y
+    otro mes es la única forma de ver si aguanta."""
     return _cargar(_NOMBRE_PRUEBA_FEBRERO, ruta)
 
 
@@ -203,10 +197,8 @@ def _exento(filas: int) -> bool:
 def balance(etiquetas) -> dict[str, Par]:
     """Por estrato, en orden ESTADO, AUTONOMICA, LOCAL, OTROS: el par
     `etiquetadas / filas`, con población `convocatorias muestreadas de <nivel1>`
-    y ` (exento: n < 30 filas)` si el estrato está exento (DP4-4). Un estrato
-    sin filas sale como `0/0`.
-
-    Por qué: pares, nunca una tasa -- la regla del reportero de P7."""
+    y ` (exento: n < 30 filas)` si el estrato está exento. Un estrato sin
+    filas sale como `0/0`: pares, nunca una tasa."""
     salida: dict[str, Par] = {}
     for nivel in _ORDEN_NIVELES:
         del_nivel = [e for e in etiquetas if e.nivel1 == nivel]
@@ -223,10 +215,8 @@ def conjunto_evaluable(etiquetas) -> tuple[Etiqueta, ...]:
     `MINIMO_POR_ESTRATO` etiquetas.
 
     Lanza `ConjuntoSinEtiquetar` nombrando cada estrato corto con su par, y
-    los exentos como exentos (DP4-4).
-
-    Por qué: P5 no puede publicar una precisión sobre un conjunto que no
-    alcanza el mínimo, y el error dice exactamente cuánto falta."""
+    los exentos como exentos. No se puede publicar una precisión sobre un
+    conjunto que no alcanza el mínimo, y el error dice cuánto falta."""
     pares = balance(etiquetas)
     cortos = [
         f"{nivel} {p.numerador}/{p.denominador}"

@@ -1,18 +1,18 @@
 """Las corridas de la tubería programada: `corrida`, `corrida_fuente` y
 `publicacion` de `0042`.
 
-Capa `db/`. `registrar` escribe una corrida con una fila por fuente que tocó,
+`registrar` escribe una corrida con una fila por fuente que tocó,
 `registrar_publicacion` una fila por destino al que se publicó el volcado de la
-demo, y los lectores devuelven lo que la corrida siguiente necesita: el bloqueo de hoy,
-el corte de la última proyección terminada, los días por proyectar, los avisos
-de la vez anterior, los días en que paró cada fuente y si la fase semanal ya
-corrió. `sello` y `ultima_corrida` los lee también la web de la demo
-(DT2c-1, DT2c-6), con el rol de las páginas.
+demo, y los lectores devuelven lo que la corrida siguiente necesita: el bloqueo
+de hoy, el corte de la última proyección terminada, los días por proyectar, los
+avisos de la vez anterior, los días en que paró cada fuente y si la fase
+semanal ya corrió. `sello` y `ultima_corrida` los lee también la web de la
+demo, con el rol de las páginas.
 
-Por qué: las tres tablas son de sólo inserciones. Cada corrida lleva hacia
-delante lo que no cerró (`sin_proyectar`), así que la fila más nueva de una
-fuente ya es la lista entera y ningún lector necesita sumar filas ni corregir
-una vieja. Lo que hay aquí sólo inserta y lee; una guarda
+Las tres tablas son de sólo inserciones. Cada corrida lleva hacia delante lo
+que no cerró (`sin_proyectar`), así que la fila más nueva de una fuente ya es
+la lista entera y ningún lector necesita sumar filas ni corregir una vieja. Lo
+que hay aquí sólo inserta y lee; una guarda
 (`tests/guardas/test_corridas_solo_insertan.py`) lo vigila. "Más nueva" quiere
 decir el `corrida_id` mayor: el reloj de la corrida no ordena, porque el de las
 pruebas no se mueve.
@@ -37,7 +37,8 @@ from datetime import date, datetime, timedelta
 import psycopg
 from psycopg.types.json import Jsonb
 
-#: La máquina que corre la tubería en T2; T3 dice cómo la fija una corrida en AWS.
+#: La máquina que corre la tubería en el Mac. Cómo la fija una corrida en AWS
+#: está por decidir: hoy nada la cambia.
 MAQUINA_MAC = "mac"
 
 #: El conjunto cerrado de `corrida.resultado`, en el orden de `0042`.
@@ -55,14 +56,14 @@ PARADA_TOPE = "tope"
 PARADA_FALLOS_SEGUIDOS = "fallos_seguidos"
 
 #: El conjunto cerrado de `publicacion.destino`: `boe_demo.dump` y la copia local
-#: de 5434 (diseño de T2 §2.6, paso 12).
+#: de 5434.
 DESTINO_VOLCADO = "volcado"
 DESTINO_COPIA_LOCAL = "copia_local"
 
 DESTINOS = (DESTINO_VOLCADO, DESTINO_COPIA_LOCAL)
 
 #: Las columnas de `corrida` que lee la web, y las únicas que `roles_demo.sql` concede
-#: al rol de las páginas (diseño T2 §12.2).
+#: al rol de las páginas.
 COLUMNAS_DE_LA_WEB = ("id", "hoy", "acabada_en", "resultado")
 
 #: Por qué un lector no devuelve la corrida (`SinCorridas.motivo`).
@@ -143,16 +144,16 @@ class CorridaFuente:
 def registrar(
     conn: psycopg.Connection, corrida: Corrida, fuentes: Sequence[CorridaFuente]
 ) -> int:
-    """Escribe una corrida y una fila por fuente en una transacción, la
-    confirma y devuelve el `id` nuevo.
+    """Escribe una corrida y una fila por fuente y devuelve el `id` nuevo.
+    Lanza `ValueError` si `conn.autocommit` es True.
 
-    `ValueError` si `conn.autocommit` es True. Cualquier excepción deshace la
-    transacción entera y se relanza: o entra la corrida con todas sus fuentes o
-    no entra nada. El `except BaseException` es deliberado, como el de
-    `db/cola.py`: un Ctrl-C a mitad también tiene que deshacer.
+    Transacción: la confirma. Cualquier excepción la deshace entera y se
+    relanza: o entra la corrida con todas sus fuentes o no entra nada. El
+    `except BaseException` es deliberado, como el de `db/cola.py`: un Ctrl-C a
+    mitad también tiene que deshacer.
 
-    Por qué: la corrida siguiente lee la fila más nueva de cada fuente, y una
-    corrida a medias le haría creer que una fuente no corrió."""
+    La corrida siguiente lee la fila más nueva de cada fuente, y una corrida a
+    medias le haría creer que una fuente no corrió."""
     if conn.autocommit:
         raise ValueError(
             "registrar necesita una conexión con autocommit=False: la corrida y "
@@ -215,11 +216,13 @@ def registrar_publicacion(
     conn: psycopg.Connection, *, corrida_id: int, destino: str, sha256: str, octetos: int
 ) -> None:
     """Escribe la fila de `publicacion` de `destino` para la corrida `corrida_id`
-    con la suma y los octetos del volcado publicado, y la confirma.
+    con la suma y los octetos del volcado publicado.
 
-    Cualquier excepción la deshace y se relanza, como en `registrar`. Por qué
-    una fila aparte y después de la corrida: el volcado lleva la fila de la
-    corrida que lo produjo, así que ésta se escribe antes de publicar (DT2-2).
+    Transacción: la confirma; cualquier excepción la deshace y se relanza,
+    como en `registrar`.
+
+    Es una fila aparte y después de la corrida porque el volcado lleva la fila
+    de la corrida que lo produjo, así que ésta se escribe antes de publicar.
     `octetos` va a la columna `bytes`, nombre que en Python taparía al tipo."""
     try:
         conn.execute(
@@ -259,10 +262,10 @@ def primera_empezada_en(conn: psycopg.Connection) -> datetime | None:
     """`empezada_en` de la corrida más vieja, sea cual sea su resultado, o
     `None` si no hay ninguna.
 
-    Por qué: mientras ninguna proyección de una fuente terminó, lo que las
-    primeras corridas trajeron a L0 sólo se encuentra leyendo desde la primera
-    de ellas; leer desde la corrida de hoy perdería los días que una corrida
-    anterior trajo y no llegó a proyectar."""
+    Mientras ninguna proyección de una fuente terminó, lo que las primeras
+    corridas trajeron a L0 sólo se encuentra leyendo desde la primera de ellas;
+    leer desde la corrida de hoy perdería los días que una corrida anterior
+    trajo y no llegó a proyectar."""
     fila = conn.execute("SELECT min(empezada_en) FROM corrida").fetchone()
     assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
     return fila[0]
@@ -284,10 +287,10 @@ def avisos_anteriores(conn: psycopg.Connection) -> frozenset[str]:
     """Los `avisos` de la corrida más nueva que miró las fuentes: no fue
     rechazada y tiene alguna fila en `corrida_fuente`. Vacío si no hay ninguna.
 
-    Por qué: una corrida rechazada, o una cuya copia de seguridad falló, acabó
-    antes de mirar nada, así que sus avisos (ninguno, o sólo el de la copia) no
-    deben borrar los de la anterior; si los borraran, la siguiente daría por
-    nuevo cada aviso que seguía abierto."""
+    Una corrida rechazada, o una cuya copia de seguridad falló, acabó antes de
+    mirar nada, así que sus avisos (ninguno, o sólo el de la copia) no deben
+    borrar los de la anterior; si los borraran, la siguiente daría por nuevo
+    cada aviso que seguía abierto."""
     fila = conn.execute(
         "SELECT c.avisos FROM corrida c WHERE c.resultado <> %s"
         " AND EXISTS (SELECT 1 FROM corrida_fuente f WHERE f.corrida_id = c.id)"
@@ -311,9 +314,9 @@ def paradas_recientes(conn: psycopg.Connection, *, fuente: str, n: int) -> list[
 def semanal_hecha_desde(conn: psycopg.Connection, *, domingo: date) -> bool:
     """Si alguna corrida con `semanal` verdadero tiene `hoy >= domingo`.
 
-    Por qué compara con `hoy` y no con `acabada_en`: `hoy` sale del `ahora` que
+    Compara con `hoy` y no con `acabada_en` porque `hoy` sale del `ahora` que
     inyectan las pruebas, y `acabada_en` es el reloj de la base, que no se
-    puede mover (diseño de T2 §11, punto 2)."""
+    puede mover."""
     fila = conn.execute(
         "SELECT EXISTS (SELECT 1 FROM corrida WHERE semanal AND hoy >= %s)",
         (domingo,),
@@ -326,9 +329,10 @@ def _motivo_de_no_leer(conn: psycopg.Connection) -> str | None:
     """`SIN_TABLA` o `SIN_PERMISO` si la web no puede leer `COLUMNAS_DE_LA_WEB`
     de `corrida`, `None` si puede.
 
-    Por qué antes de seleccionar: un `SELECT` sin permiso lanza
-    `InsufficientPrivilege` y haría de `/` un 500; una copia restaurada por una
-    imagen anterior a T2c tiene la tabla y no la concesión."""
+    Se comprueba antes de seleccionar: un `SELECT` sin permiso lanza
+    `InsufficientPrivilege` y haría de `/` un 500, y una copia restaurada por
+    una imagen cuyo `roles_demo.sql` no concede `corrida` al rol de las
+    páginas tiene la tabla y no la concesión."""
     fila = conn.execute(
         "SELECT bool_and(has_column_privilege(to_regclass('public.corrida'), c, 'SELECT'))"
         " FROM unnest(%s::text[]) AS c",
@@ -344,9 +348,8 @@ def sello(conn: psycopg.Connection) -> Sello:
     """El `Sello` de la copia a la que apunta `conn`: arranque del clúster, oid de
     la base y `id` de la corrida más nueva (`None` si no se puede leer o no hay).
 
-    Por qué: la web compara dos sellos para saber si la copia cambió (una
-    restauración cambia el oid, una corrida nueva el `id`). La transacción es del
-    llamante."""
+    La web compara dos sellos para saber si la copia cambió (una restauración
+    cambia el oid, una corrida nueva el `id`). La transacción es del llamante."""
     fila = conn.execute(
         "SELECT pg_postmaster_start_time(),"
         " (SELECT oid::bigint FROM pg_database WHERE datname = current_database())"
@@ -366,7 +369,7 @@ def ultima_corrida(conn: psycopg.Connection) -> UltimaCorrida | SinCorridas:
     `SinCorridas` con su motivo. Nunca lanza por falta de tabla o de permiso. La
     transacción es del llamante.
 
-    Por qué `hoy - 1`: las ventanas de una corrida terminan en su `ayer`
+    Es `hoy - 1` porque las ventanas de una corrida terminan en su `ayer`
     (`comandos/tuberia.py`, `_planear`), así que una corrida al día de `hoy`
     cubre hasta el día anterior."""
     motivo = _motivo_de_no_leer(conn)

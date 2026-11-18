@@ -1,12 +1,12 @@
 """Qué libros leyó la consulta de una respuesta (diseño de la demo §5.1, 7).
 
-Capa `pregunta/`, pura. Tres capas: una columna `libro` en el resultado, las
-relaciones nombradas en el texto y, si el texto no nombra ninguna, las tablas
-base del plan. El resultado es la unión de la columna con lo que diga el texto
-o, en su defecto, el plan: la columna nunca estrecha lo que la consulta leyó
-(DEM-2). El plan solo se equivoca en los dos sentidos: `v_cobertura`
-lee tablas de los dos libros aunque se filtre por uno, y una función en la
-lista del SELECT no aparece en él (medido en 5433, 2026-10-02).
+Tres capas: una columna `libro` en el resultado, las relaciones nombradas en
+el texto y, si el texto no nombra ninguna, las tablas base del plan. El
+resultado es la unión de la columna con lo que diga el texto o, en su defecto,
+el plan: la columna nunca estrecha lo que la consulta leyó. El plan solo se
+equivoca en los dos sentidos: `v_cobertura` lee tablas de los dos libros
+aunque se filtre por uno, y una función en la lista del SELECT no aparece en
+él (medido en 5433, 2026-10-02).
 
 `LIBRO_DE` se escribe aquí y no se importa de `comandos.metricas` porque
 `pregunta/` no importa `comandos/`; un test exige que coincidan, con una sola
@@ -29,7 +29,7 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     "v_metrica_composicion": _C | _K,
     "v_metrica_fin_de_mes": _C,
     "v_metrica_concentracion_organo": _K,
-    # A5 (`0035`): las lee sólo la página `/metricas`, no el chat; van aquí
+    # De `0035`: las lee sólo la página `/metricas`, no el chat; van aquí
     # porque el test pide `LIBRO_DE` igual a `comandos.metricas.LIBROS`.
     "v_metrica_concentracion_organo_top3": _K,
     "v_metrica_dependencia_adjudicatario": _K,
@@ -38,14 +38,14 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     # las filas (97 en 5433): `libros_leidos` la trata aparte, sin mirar la columna.
     "v_metrica_solapamiento": _C | _K,
     "v_metrica_procedimiento": _K,
-    # A2b+A3b (`0039`): como las de A5, sólo de `/metricas`.
+    # De `0039`: como las de `0035`, sólo de `/metricas`.
     "v_metrica_cpv": _K,
     "v_metrica_pyme": _K,
     "v_metrica_ruta": _C,
     # Las demás vistas.
     "v_adjudicacion": _K,
-    # B10: el chat lee aquí el día de un anuncio; `l0_documentos`, debajo, sigue más
-    # abajo porque el plan de esta vista la nombra.
+    # El chat lee aquí el día de un anuncio; `l0_documentos` sigue más abajo
+    # porque el plan de esta vista la nombra.
     "v_anuncio_publicado": _K,
     "v_concesion_rollup": _C,
     "v_retraso_publicacion": _C,
@@ -147,7 +147,7 @@ def libros_leidos(columnas, filas, sql: str,
     nombra ninguna relación. Si el texto nombra `v_metrica_solapamiento`, los
     dos libros sin más.
 
-    Por qué la unión: la columna la escribe la consulta, y una consulta puede
+    La unión, porque la columna la escribe la consulta: una consulta puede
     decir `'concesiones' AS libro` sobre una cifra que suma los dos libros, o
     traer una vista de contratos con un total de concesiones al lado. La
     columna nunca estrecha lo que el texto o el plan leen; el error va hacia
@@ -160,7 +160,7 @@ def libros_leidos(columnas, filas, sql: str,
     pueda estrechar los libros otra vez con un filtro falseable
     (`WHERE (libro = 'concesiones') <= true` pasa `_NEGACION`).
 
-    Por qué el solapamiento aparte: esa vista lee los dos libros pero su
+    El solapamiento va aparte porque esa vista lee los dos libros pero su
     columna `libro` dice `contratos` en todas las filas."""
     if "v_metrica_solapamiento" in _nombres(sql.lower()):
         return _C | _K

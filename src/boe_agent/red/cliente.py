@@ -25,9 +25,8 @@ from urllib.parse import urlsplit
 import httpx
 
 # Definidas en `dominio/errores.py` para que importarlas no cargue `httpx`;
-# se reexportan aquí, donde se lanzan, y aquí las sigue importando quien ya lo
-# hacía. `ErrorFuente` no se usa en este módulo: el alias redundante es la
-# forma de declarar la reexportación.
+# se reexportan aquí, donde se lanzan. `ErrorFuente` no se usa en este módulo:
+# el alias redundante es la forma de declarar la reexportación.
 from boe_agent.dominio.errores import (
     AusenciaEsperada,
     BloqueoWAF,
@@ -43,14 +42,13 @@ from boe_agent.dominio.errores import (
 USER_AGENT = "boe-agent/0.1 (+https://github.com/boe-agent; auditoria de gasto publico)"
 
 #: Ambos contratos de fuente piden JSON explícitamente
-#: (docs/superpowers/specs/ingestion/02-api-bdns.md y 03-api-boe.md). No es
-#: decorativo: el 404 de BOE en domingo está caracterizado específicamente
-#: bajo esta cabecera, y el valor por defecto de httpx (`*/*`) no es ese
-#: contrato.
+#: (docs/superpowers/specs/ingestion/02-api-bdns.md y 03-api-boe.md). El 404 de
+#: BOE en domingo está caracterizado bajo esta cabecera, y el valor por
+#: defecto de httpx (`*/*`) no es ese contrato.
 ACCEPT = "application/json"
 
-#: Intervalo mínimo entre los **comienzos** de dos peticiones, en segundos.
-#: La restricción 13 pide respetar el ritmo de un servicio público; vive
+#: Intervalo mínimo entre los comienzos de dos peticiones, en segundos.
+#: Respetar el ritmo de un servicio público es una restricción del dueño; vive
 #: aquí y no en cada recorrido porque es el único punto por el que pasan
 #: las tres poblaciones de peticiones del proyecto. 149 peticiones seguidas
 #: sin pausa no produjeron ningún 429; de ahí 1,0 s.
@@ -58,9 +56,9 @@ PAUSA_POR_DEFECTO = 1.0
 
 
 #: Se reintentan los fallos transitorios o de forma. Nunca la ausencia
-#: legítima del recurso (AusenciaEsperada no está en esta tupla), ni un
+#: legítima del recurso (`AusenciaEsperada` no está en esta tupla), ni un
 #: bloqueo del WAF: la primera página de bloqueo para el cliente, y repetir la
-#: petición sólo insiste contra el bloqueo (diseño T1 §2.1). Tampoco
+#: petición sólo insiste contra el bloqueo (diseño 2026-11-11-unidad-t1-endurecimiento §2.1). Tampoco
 #: `ClienteParado`, que es la negativa de un cliente ya parado.
 _REINTENTABLES = (RespuestaInvalida, httpx.TransportError)
 
@@ -79,9 +77,9 @@ class Parada:
     peticiones: int
 
 
-#: Los eventos `http.*` del registro (diseño 2026-10-20-registro): la salud de la
-#: fuente, que hasta aquí no dejaba rastro. Un reintento que acaba bien era
-#: invisible, y el WAF o el mantenimiento de BDNS sólo se veían si agotaban.
+#: Emite los eventos `http.*` del registro (diseño 2026-10-20-registro): la
+#: salud de la fuente. Sin ellos, un reintento que acaba bien no deja rastro,
+#: y el WAF o el mantenimiento de BDNS sólo se ven si agotan los reintentos.
 log = logging.getLogger(__name__)
 
 
@@ -98,10 +96,10 @@ def _ritmo(pausa: float | None, *, va_a_la_fuente: bool) -> float:
     Lanza `ValueError` si `pausa` es negativa, o si es menor que
     `PAUSA_POR_DEFECTO` en un cliente que va a la fuente real.
 
-    Por qué: el ritmo sólo se apaga inyectando un `transport` (ningún
-    llamante de producción lo hace). Bajarlo con `pausa=` en un cliente real
-    se rechaza a propósito, para que no se copie y pegue como si fuera una
-    opción cualquiera; subirlo sí se admite.
+    El ritmo sólo se apaga inyectando un `transport` (ningún llamante de
+    producción lo hace). Bajarlo con `pausa=` en un cliente real se rechaza a
+    propósito, para que no se copie y pegue como si fuera una opción
+    cualquiera; subirlo sí se admite.
     """
     if pausa is None:
         return PAUSA_POR_DEFECTO if va_a_la_fuente else 0.0
@@ -125,9 +123,9 @@ def _espera_pendiente(pausa: float, ultima: float | None, ahora: float) -> float
     `ultima` es el comienzo de la petición anterior (reloj monótono), o
     `None` si no ha salido ninguna: la primera nunca espera.
 
-    Por qué: el intervalo se mide **entre comienzos**, no entre respuesta y
-    petición. Así compone con cualquier espera de arriba (el backoff de
-    `_con_reintentos`, la pausa de un recorrido) en vez de sumarse a ella.
+    El intervalo se mide entre comienzos, no entre respuesta y petición: así
+    compone con cualquier espera de arriba (el backoff de `_con_reintentos`,
+    la pausa de un recorrido) en vez de sumarse a ella.
     """
     if not pausa or ultima is None:
         return 0.0
@@ -137,10 +135,10 @@ def _espera_pendiente(pausa: float, ultima: float | None, ahora: float) -> float
 class Cliente:
     """Cliente HTTP de solo lectura que valida forma antes que estado.
 
-    También el sitio donde vive el ritmo con el que se le pide a la fuente
-    (ver `PAUSA_POR_DEFECTO` y `_ritmo`), y el estado de parada: tras una
-    página de bloqueo, o al llegar a `tope` peticiones, el cliente no vuelve a
-    salir a la red (`parada`)."""
+    También guarda el ritmo con el que se le pide a la fuente
+    (`PAUSA_POR_DEFECTO`, `_ritmo`) y el estado de parada: tras una página de
+    bloqueo, o al llegar a `tope` peticiones, no vuelve a salir a la red
+    (`parada`)."""
 
     def __init__(
         self,
@@ -191,8 +189,7 @@ class Cliente:
     def parada(self) -> Parada | None:
         """`None` mientras el cliente pueda pedir; la `Parada` desde el
         bloqueo o el tope que lo paró. Se lee, no se cambia: un cliente parado
-        no se rearma. La leen los dos `barrer` después de cada día y
-        `comandos/cola.py` después de cada día reclamado."""
+        no se rearma."""
         return self._parada
 
     @property
@@ -225,9 +222,9 @@ class Cliente:
         solicitada: la que compuso httpx con `params` incluidos, leída de la
         petición que de verdad salió, no reensamblada a mano aquí.
 
-        Por qué: para registrar procedencia. Guardar `source_url` sin sus
-        parámetros describe una petición distinta de la que se hizo --
-        replayed, devuelve otro recorte o la tabla entera.
+        Sirve para registrar procedencia: guardar `source_url` sin sus
+        parámetros describe una petición distinta de la que se hizo, y al
+        repetirla devuelve otro recorte o la tabla entera.
         """
         return self._con_reintentos(
             lambda: self._get_json_una_vez(
@@ -295,8 +292,8 @@ class Cliente:
     def _traer_cuerpo(self, url: str, params: dict | None) -> tuple[bytes, httpx.Response]:
         """Los peldaños 0-5 de la escalera: los que no miran el formato.
 
-        Por qué: los comparten la puerta de JSON y la de texto. Una copia en
-        cada una deriva -- así ya pasó con el peldaño 5 (cuerpo vacío).
+        Los comparten la puerta de JSON y la de texto: una copia en cada una
+        deriva, como ya pasó con el peldaño 5 (cuerpo vacío).
         """
         # Antes del peldaño 0, la parada: un cliente parado no vuelve a salir
         # a la red, venga la petición del bucle que venga. Es lo que hace que
@@ -315,18 +312,18 @@ class Cliente:
                 f"no se pide {url}"
             )
 
-        # 0. El ritmo: va aquí, en la única función que de verdad sale a la
-        #    red, para que lo tengan las tres poblaciones de peticiones del
-        #    proyecto y también los reintentos.
+        # 0. El ritmo va aquí, en la única función que de verdad sale a la red,
+        #    para que lo tengan las tres poblaciones de peticiones del proyecto
+        #    y también los reintentos.
         self._esperar_turno()
         self._peticiones += 1
 
         sale = time.monotonic()
         response = self._http.get(url, params=params)
         contenido = response.content
-        # Antes de la escalera: el hecho crudo (estado, bytes, tiempo) se anota
-        # también cuando el peldaño de abajo lo rechaza. El tiempo es el de
-        # pedir y leer el cuerpo entero, sin la espera del ritmo, que va aparte.
+        # Antes de la escalera, para anotar el hecho crudo también cuando un
+        # peldaño lo rechaza. El tiempo es el de pedir y leer el cuerpo entero,
+        # sin la espera del ritmo, que va aparte.
         log.info("http.respuesta", extra={"campos": {
             **_donde(str(response.request.url)), "estado": response.status_code,
             "bytes": len(contenido), "ms": round((time.monotonic() - sale) * 1000),
@@ -350,11 +347,11 @@ class Cliente:
         if response.status_code >= 400:
             raise RespuestaInvalida(f"{url} devolvió el status {response.status_code}")
 
-        # 5. Cuerpo vacío con status que no es de error: real, no hipotético
-        #    (`?vpd=ZZZ` en /finalidades devuelve 204, JSON, cero bytes). Más
-        #    traicionero que 3 y 4 porque 204 es éxito y el cuerpo no está mal
-        #    formado, sencillamente no está; sin esto el paso 6 acusaría "no
-        #    es JSON UTF-8 válido", el diagnóstico equivocado. Sigue en
+        # 5. Cuerpo vacío con status que no es de error (`?vpd=ZZZ` en
+        #    /finalidades devuelve 204, JSON, cero bytes). Más traicionero que
+        #    3 y 4 porque 204 es éxito y el cuerpo no está mal formado,
+        #    sencillamente no está; sin esto el paso 6 acusaría "no es JSON
+        #    UTF-8 válido", el diagnóstico equivocado. Sigue en
         #    `_REINTENTABLES` a propósito: es el caso límite de un sobre
         #    truncado, que el módulo ya trata como transitorio.
         if not contenido.strip():
@@ -409,7 +406,7 @@ class Cliente:
         if isinstance(datos, dict) and exige_advertencia and "advertencia" not in datos:
             raise RespuestaInvalida(f"falta 'advertencia' en la respuesta de {url}")
 
-        # La URL se toma de la petición que realmente salió (httpx ya
-        # compuso ahí `params`), no se reensambla a mano: lo que se
-        # registra como procedencia debe ser lo que se pidió.
+        # La URL se toma de la petición que realmente salió (httpx ya compuso
+        # ahí `params`): lo que se registra como procedencia debe ser lo que
+        # se pidió.
         return datos, str(response.request.url)

@@ -1,5 +1,6 @@
-"""El cupo del chat (unidad G1 §2.3): cuántas preguntas por dirección en un
-minuto, cuántas en total por día UTC, y una sola plaza ante el modelo.
+"""El cupo del chat (diseño 2026-10-09-unidad-g1-guardrails-chat §2, punto 3):
+cuántas preguntas por dirección en un minuto, cuántas en total por día UTC, y
+una sola plaza ante el modelo.
 
 Capa `web/`, pura y de biblioteca estándar: no sabe de HTTP ni de FastAPI;
 `app.py` le pasa la dirección y traduce el rechazo a un 429 o un 503. El

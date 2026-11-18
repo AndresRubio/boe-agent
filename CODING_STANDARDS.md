@@ -8,6 +8,34 @@ Every factual claim a diff adds to a doc, docstring, comment or test name (about
 
 Example, 2026-11-03: a docstring and a PROGRESS section said the database holds no contact details to mask, while 49 of 51 BOE XML fixtures contain `@`. A recommendation against a library rested on behaviour nobody had run, and the docs page that was read did not cover it. Example, 2026-11-04: `test_un_trozo_dice_cuantos_tests_deja_fuera` only looked for the word `deselected`, and a mutation that reported the wrong count survived.
 
+## Comments and docstrings
+
+A comment or docstring holds what the code cannot say: the reason for a choice, a rule that comes from outside the code (a BDNS behaviour, a Postgres rule, a statute), what breaks when the line changes, or a gap left open on purpose. Leave out what a reader gets from the name, the signature, the types or the next few lines. For each comment line a diff adds or rewrites, ask what a maintainer would lose with the line deleted, and report the line when the answer is nothing.
+
+- A module docstring says what the module is for in a sentence or two, lists its invariants and gives the path of its spec. A fact about the layer (`db/` opens no connection) is said once, in the module docstring or the package's `__init__.py`, and never per function.
+- A function docstring opens with one sentence on what the function returns or does. After that come only the errors a caller must handle, what a caller must do, the transaction line and one reason, when the code needs one. The transaction line stays in every `db/` function, whether the function owns the transaction or leaves it to the caller (`db/__init__.py` promises it). A parameter gets a line only when its name and type leave a question open.
+- History belongs to `git log`, `PROGRESS.md` and the spec. A comment has no unit or review code (`P3`, `C7`, `DW-11`) and no account of what the code did before or of how the file came to be written. A code that was the only way to find a design gives way to the design's file. The module docstring names every spec its comments lean on. A bare "diseño §N" means the design on the module docstring's `Diseño:` line, or the file on its `Spec:` line when it has no `Diseño:` line. A pointer to any other spec gives its file name, or the short name the docstring puts next to that spec's path when the module cites it often. A design's unit code may be that short name (`Diseño B6: …`), since the docstring pairs it with the path. A comment that states its reason in full needs no pointer. A migration number and a measured value are facts and stay. A date stays only as the provenance of a measurement the comment cites ("medido en 5433 el 2026-10-18").
+- A comment does not list callers. `grep` finds them, and the list is wrong after the next one arrives.
+- A test's name says what it checks. Its docstring holds what the name cannot: the population it runs on and why that population can make it fail.
+- "Factual claims" above applies here too, and the proof is a few words: a test's name, a `hechos-medidos.md` entry, a spec section. A claim that needs more proof than that goes to the spec, and the comment keeps one sentence and the path. A rewrite that keeps a claim's meaning adds no claim and needs no new proof.
+- The prose rules of `AGENTS.md` apply, and a comment also keeps to these: one idea per sentence, about 20 words at most, the same word for the same thing through a file, no ` -- ` joining clauses, no bold. A sentence that stays keeps its `no`, `nunca` and `sólo`, its numbers and its units. Comments stay in Spanish.
+
+Size tells the reviewer where to look. A comment over 3 lines, a function docstring over 6 or a module docstring over 12 gets one question: which of these lines belong in the spec? Reasoning that needs a paragraph, a table or a heading moves there.
+
+Some comment text is fixed. `# noqa: CODE -- why` and `# type: ignore[code]  # why` keep the format `tests/guardas/test_supresiones.py` checks, the `#:` prefix above a constant stays, and so does the comment at an import of a sibling command's helper. A docstring that code reads through `__doc__` is data (`tests/db/test_migraciones_congeladas.py` checks its own, `tests/fixtures/capturar_grandes_beneficiarios.py` prints its own as usage). A comment or docstring that `AGENTS.md` or a spec page without a date in its name points at keeps what the page says it holds, or the page changes in the same diff. A migration listed in `CONGELADAS` is never edited, comments included. This rule covers the lines a diff touches. A change that only shortens existing comments shows the code is the same with `uv run python -m tests.apoyo.mismo_codigo BASE`, which exits 0 when every changed `.py` file has the code lines it has in `BASE`, character for character, and on each line the same marks that silence ruff or mypy (`noqa`, `type: ignore`, `mypy:`) and the same coding declaration.
+
+Example, 2026-11-17, at `86b72df`: the docstring of `leer` in `db/lectura.py` ran 14 lines. It said the function closes nothing and reaches no network, and explained whose job the exit code is. What a caller needs fits in 5, and the reason for the rollback stays once, in the module's invariants:
+
+```python
+"""Devuelve las filas de `consulta`; `parametros` van a `execute`, nunca
+interpolados en el texto. Si falta alguna de `tablas`, lanza
+`EsquemaIncompleto` antes de ejecutar nada.
+
+Transacción: la deshace al salir, también tras una excepción."""
+```
+
+The comment at lines 46 to 83 of `web/enlaces.py` ran 38 lines and told two reviews by date. The module docstring of `tests/db/test_entidades.py` ran 54 lines, with two headings and a table.
+
 ## Completeness words
 
 "Every", "all", "cannot", "never" and "no false positives" in a report or a PROGRESS section match the evidence listed next to them. Count what the evidence covers and compare it with the word.

@@ -1,39 +1,32 @@
-"""Conciliación de los totales por entidad contra `grandesbeneficiarios`.
+"""Concilia los totales por entidad contra `grandesbeneficiarios`, sumando
+`ayudaEquivalente`, y publica su cobertura con denominador.
 
-Criterio 1 de la unidad 6: *los totales por entidad concilian contra
-`grandesbeneficiarios` sumando `ayudaEquivalente`, y la conciliación
-publica su cobertura con denominador.*
+La columna está nombrada a propósito. `ayudaETotal` casa al céntimo con la
+suma de `ayudaEquivalente` en 19 de 19 celdas (entidad, año) medidas, y con la
+de `importe` sólo en 17 de 19, sin patrón visible en las dos que discrepan: así
+sobrevive una conciliación equivocada, leída como «redondeos de la fuente».
+Aquí se suma `ayuda_equivalente` y no hay una rama que sume `importe`.
 
-**La columna está nombrada en el criterio a propósito.** `ayudaETotal` casa
-**al céntimo** con la suma de `ayudaEquivalente` en 19 de 19 celdas
-(entidad, año) medidas, y con la de `importe` sólo en 17 de 19 -- sin
-patrón visible en las dos que discrepan, que es exactamente la forma en
-que una conciliación equivocada sobrevive leyéndose como «redondeos de la
-fuente». Aquí se suma `ayuda_equivalente` y no hay una rama que sume
-`importe`.
+Una fila de `grandesbeneficiarios` es un agregado por (entidad, ejercicio) con
+cuatro campos (`ayudaETotal`, `beneficiario`, `ejercicio`, `idPersona`) y sin
+campo de NIF: el NIF es el primer token de `beneficiario`, igual que en
+`concesiones/busqueda`. Para el ejercicio 2025 son 32.934 filas y 32.934
+`idPersona` distintos, así que una fila es una entidad.
 
-**Qué es una fila de `grandesbeneficiarios`.** Un agregado por (entidad,
-ejercicio) con cuatro campos -- `ayudaETotal`, `beneficiario`,
-`ejercicio`, `idPersona` -- y **sin campo de NIF**: el NIF es el primer
-token de `beneficiario`, igual que en `concesiones/busqueda`. Para el
-ejercicio 2025 son 32.934 filas y 32.934 `idPersona` distintos, así que
-una fila es una entidad.
-
-**Las cuatro cosas que este módulo se niega a hacer.**
-
-1. **Publicar un recuento sin su denominador.** `ResultadoConciliacion`
-   no almacena ningún recuento: guarda una celda por fila de la población
-   y deriva todas sus cifras de ahí, contra `len(celdas)`.
-2. **Confundir «no se pudo comparar» con «comparado y da cero».** Una
-   entidad que L1 no tiene queda *sin contrapartida*, con `l1 is None`, y
-   no cuenta como discrepancia de su importe completo ni como casación.
-   Con L1 sin cargar están ahí **todas**, y eso es lo que separa el
-   cero-por-vacío del cero-por-roto.
-3. **Emparejar por nombre.** Nunca, ni siquiera para las filas que no
-   cruzan por ninguna clave (restricción 2, decisión O2 del propietario).
-   Las claves son el NIF extraído y el `idPersona`, y no hay una tercera.
-4. **Publicar una discrepancia sin decir qué parte de ella es cuarentena
-   nuestra.** Ver `RetencionCuarentena`.
+Lo que este módulo se niega a hacer:
+1. Publicar un recuento sin su denominador. `ResultadoConciliacion` no
+   almacena ningún recuento: guarda una celda por fila de la población y
+   deriva sus cifras de ahí, contra `len(celdas)`.
+2. Confundir «no se pudo comparar» con «comparado y da cero». Una entidad que
+   L1 no tiene queda sin contrapartida (`l1 is None`) y no cuenta como
+   discrepancia de su importe completo ni como casación. Con L1 sin cargar
+   están ahí todas, y eso separa el cero-por-vacío del cero-por-roto.
+3. Emparejar por nombre, ni siquiera para las filas que no cruzan por ninguna
+   clave (restricción 2, decisión O2 del propietario; ver
+   `docs/superpowers/notas-citadas/unidad-6-backfill/_constraints.md`). Las
+   claves son el NIF extraído y el `idPersona`.
+4. Publicar una discrepancia sin decir qué parte es cuarentena nuestra
+   (`RetencionCuarentena`).
 
 Spec: `docs/superpowers/specs/storage/02-importes.md`.
 """
@@ -46,8 +39,8 @@ from typing import NamedTuple
 import psycopg
 
 from boe_agent.db import concesiones_versionadas
-# CeldaRetenida, TotalL1 y nombre_de_la_poblacion_retenida se reexportan: los tests
-# de la conciliación las importan de aquí.
+# `CeldaRetenida`, `TotalL1` y `nombre_de_la_poblacion_retenida` se reexportan:
+# los tests de la conciliación los importan de aquí.
 from boe_agent.db.concesiones_versionadas import (  # noqa: F401 -- tres se reexportan, como dice el comentario de arriba
     CeldaRetenida,
     RetencionCuarentena,
@@ -65,15 +58,15 @@ from boe_agent.fuentes import bdns
 from boe_agent.dominio.nif import extraer_nif
 
 #: Los cuatro estados en que puede quedar una fila del agregado. Son una
-#: partición: toda fila cae en exactamente uno, y el estado se **deriva**
-#: del contenido de la celda en vez de almacenarse junto a él.
+#: partición: toda fila cae en exactamente uno, y el estado se deriva del
+#: contenido de la celda en vez de almacenarse junto a él.
 CASA = "casa"
 DISCREPA = "discrepa"
 SIN_CONTRAPARTIDA = "sin contrapartida en L1"
 SIN_CLAVE = "sin clave cruzable"
 
-#: Las dos claves de cruce que la restricción 2 admite, y no hay una
-#: tercera. El nombre de la entidad **no** es una clave.
+#: Las dos claves de cruce que la restricción 2 admite, y no hay una tercera.
+#: El nombre de la entidad no es una clave.
 CLAVE_NIF = "nif"
 CLAVE_ID_PERSONA = "id_persona"
 
@@ -81,11 +74,10 @@ CLAVE_ID_PERSONA = "id_persona"
 class PoblacionVacia(ErrorIngesta):
     """El agregado no trajo ni una fila del ejercicio pedido.
 
-    **No es una conciliación con cobertura cero, es una conciliación que
-    no se ha hecho.** Con denominador cero todas las cuotas dicen `None`,
-    indistinguible de una fuente caída. Gemelo de `bdns.VentanaVacia` y
-    `taxonomias.LoteVacio`: el agregado cubre 2022-2026, así que un
-    ejercicio de ese rango sin ni una fila es fallo de la fuente, no dato."""
+    Sin población no hay conciliación hecha: con denominador cero todas las
+    cuotas dicen `None`, indistinguible de una fuente caída. El agregado cubre
+    2022-2026, así que un ejercicio de ese rango sin ni una fila es fallo de la
+    fuente, no dato."""
 
 
 class CeldaIncoherente(ErrorIngesta):
@@ -94,10 +86,10 @@ class CeldaIncoherente(ErrorIngesta):
 
 
 class _CeldaBase(NamedTuple):
-    """Los campos de `Celda`. Existe aparte sólo porque
-    `typing.NamedTuple` prohíbe redefinir `__new__` en el cuerpo de la
-    clase, y la comprobación de `Celda` tiene que estar en `__new__` para
-    que no haya forma de construir una celda incoherente."""
+    """Los campos de `Celda`, aparte porque `typing.NamedTuple` prohíbe
+    redefinir `__new__` en el cuerpo de la clase, y la comprobación de `Celda`
+    tiene que estar en `__new__` para que no se pueda construir una celda
+    incoherente."""
 
     nif: str | None
     id_persona: int | None
@@ -112,18 +104,16 @@ class _CeldaBase(NamedTuple):
 class Celda(_CeldaBase):
     """Una fila del agregado ya resuelta contra L1.
 
-    `l1 is None` significa **no había contrapartida**, y es distinto de
-    `Decimal(0)`, que significa que L1 sostiene cero euros para esa
-    entidad. Esa distinción es la que separa el cero-por-vacío del
-    cero-por-roto, así que la lleva el tipo encima en vez de dejarla a una
-    convención que el siguiente lector puede no conocer.
+    `l1 is None` significa que no había contrapartida, y es distinto de
+    `Decimal(0)`, que significa que L1 sostiene cero euros para esa entidad.
+    Esa distinción separa el cero-por-vacío del cero-por-roto, así que la lleva
+    el tipo en vez de una convención que el siguiente lector puede no conocer.
 
-    `retenido` lleva la misma distinción: `None` significa **no hay clave
-    con la que atribuir nada** -- y entonces tampoco hay `l1` --, mientras
-    que `Decimal(0)` significa que se miró el censo de cuarentena del
-    ejercicio y esa entidad no tiene nada retenido. Que sea obligatorio,
-    sin valor por defecto, es lo que hace imposible publicar una
-    discrepancia sin haber mirado."""
+    `retenido` lleva la misma distinción: `None` significa que no hay clave con
+    la que atribuir nada (y entonces tampoco hay `l1`), y `Decimal(0)`, que se
+    miró el censo de cuarentena del ejercicio y esa entidad no tiene nada
+    retenido. Es obligatorio, sin valor por defecto, para que sea imposible
+    publicar una discrepancia sin haber mirado."""
 
     __slots__ = ()
 
@@ -161,8 +151,8 @@ class Celda(_CeldaBase):
     @classmethod
     def _make(cls, iterable):
         # `_make` y `_replace` de NamedTuple pasan por `tuple.__new__` y se
-        # saltarían la comprobación de arriba. Enrutarlos por `__new__` es
-        # lo que la hace inevitable en vez de sólo habitual.
+        # saltarían la comprobación de arriba: enrutarlos por `__new__` la
+        # hace inevitable.
         return cls(*iterable)
 
     @property
@@ -177,23 +167,21 @@ class Celda(_CeldaBase):
 
     @property
     def diferencia(self) -> Decimal | None:
-        """`fuente - l1`, o `None` si no hubo contrapartida. **No cero, y
-        no la cifra de la fuente**: restar contra una ausencia daría el
-        importe completo disfrazado de diferencia, y una lista de
-        discrepancias ordenada por tamaño pondría arriba justo las
-        entidades sobre las que no se ha comparado nada."""
+        """`fuente - l1`, o `None` si no hubo contrapartida (ni cero, ni la
+        cifra de la fuente): restar contra una ausencia daría el importe
+        completo disfrazado de diferencia, y una lista de discrepancias
+        ordenada por tamaño pondría arriba justo las entidades sobre las que no
+        se ha comparado nada."""
         return None if self.l1 is None else self.fuente - self.l1
 
     @property
     def diferencia_no_retenida(self) -> Decimal | None:
-        """La parte de la diferencia que **no** explica nuestra propia
-        cuarentena. `None` cuando no hubo contrapartida, por el mismo
-        motivo que `diferencia`.
+        """La parte de la diferencia que no explica nuestra propia cuarentena.
+        `None` cuando no hubo contrapartida, como `diferencia`.
 
-        Puede salir negativa, y se publica tal cual: significa que
-        retenemos más euros de esa entidad que los que faltan, lo que a su
-        vez significa que L1 sostiene concesiones suyas que el agregado no
-        cuenta. Redondearla a cero taparía justo esa señal."""
+        Puede salir negativa y se publica tal cual: retenemos más euros de esa
+        entidad que los que faltan, es decir, L1 sostiene concesiones suyas que
+        el agregado no cuenta. Redondearla a cero taparía esa señal."""
         diferencia = self.diferencia
         if diferencia is None:
             return None
@@ -204,9 +192,8 @@ class Celda(_CeldaBase):
     def linea(self) -> str:
         """La línea con la que esta celda se publica en el parte.
 
-        Existe para que **no haya un sitio donde una discrepancia se pueda
-        imprimir sin su retención al lado**: el tipo es el dueño de la
-        línea y la retención no es opcional en ella."""
+        Una discrepancia no se puede imprimir sin su retención al lado: el tipo
+        es el dueño de la línea y la retención no es opcional en ella."""
         cabeza = f"    {self.nif or self.id_persona}: fuente {self.fuente}"
         if self.l1 is None:
             return (
@@ -221,36 +208,30 @@ class Celda(_CeldaBase):
 
 
 def _tamano_de_la_diferencia(celda: Celda) -> Decimal:
-    """`abs(diferencia)` de una celda que discrepa: la clave con la que el
-    parte ordena sus discrepancias."""
+    """`abs(diferencia)` de una celda que discrepa: la clave de orden del parte."""
     diferencia = celda.diferencia
     assert diferencia is not None  # una celda que discrepa tiene contrapartida
     return abs(diferencia)
 
 
 class ResultadoConciliacion(NamedTuple):
-    """El resultado de una conciliación, **con su cobertura pegada**.
+    """El resultado de una conciliación, con su cobertura pegada.
 
-    Guarda **una celda por fila de la población** y deriva de ahí todas
-    las cifras que publica. No hay ningún recuento almacenado, así que no
-    hay forma de entregar un numerador sin su denominador: el denominador
-    de cada `Cuota` es `len(self.celdas)`, la población entera, y no el
-    subconjunto que se consiguió cruzar.
+    Guarda una celda por fila de la población y deriva de ahí todas las cifras
+    que publica. No hay recuento almacenado, así que no hay forma de entregar un
+    numerador sin su denominador: el de cada `Cuota` es `len(self.celdas)`, la
+    población entera, no el subconjunto que se consiguió cruzar. Así no se puede
+    formular «casan todas sobre las entidades que consiguió cruzar».
 
-    **Eso es lo que esta clase existe para hacer imposible.** El defecto de la
-    casa en esta unidad era *«una conciliación que informa casan todas sobre las
-    entidades que consiguió cruzar»*; escrita así, la frase no se puede formular.
+    Tampoco hay campo booleano de «concilia». Con L1 sin cargar hay cero
+    discrepancias (el aspecto exacto de «todo cuadra») y a la vez cobertura 0 de
+    32.934. Por eso `informe()` imprime siempre los cuatro estados, el de sin
+    contrapartida antes que el de discrepancias.
 
-    Tampoco hay campo booleano de «concilia». Con L1 sin cargar el resultado
-    tiene **cero discrepancias** --el aspecto exacto de «todo cuadra»-- y a la
-    vez cobertura 0 de 32.934. Por eso `informe()` imprime los cuatro estados
-    siempre, y el de sin contrapartida antes que el de discrepancias.
-
-    **Y guarda la retención de nuestra cuarentena, obligatoria.** `retencion` no
-    tiene valor por defecto: no hay forma de construir un resultado --ni de
-    llamar a `conciliar`-- sin haber mirado qué parte del hueco es nuestra. Es
-    el mismo mecanismo que el denominador: no una comprobación que alguien pueda
-    olvidar, sino un dato sin el cual el objeto no existe."""
+    `retencion` es obligatoria, sin valor por defecto: no se puede construir un
+    resultado, ni llamar a `conciliar`, sin haber mirado qué parte del hueco es
+    nuestra. Es el mismo mecanismo que el denominador: un dato sin el cual el
+    objeto no existe, no una comprobación que alguien pueda olvidar."""
 
     poblacion: str
     ejercicio: int
@@ -277,9 +258,9 @@ class ResultadoConciliacion(NamedTuple):
 
     @property
     def sin_contrapartida(self) -> tuple[Celda, ...]:
-        """Las filas cuya entidad no tiene ni una concesión vigente en L1
-        para ese ejercicio. **Con L1 sin cargar son todas**, y ésa es la
-        cifra que distingue el cero-por-vacío del cero-por-roto."""
+        """Las filas cuya entidad no tiene ni una concesión vigente en L1 para
+        ese ejercicio. Con L1 sin cargar son todas: la cifra que distingue el
+        cero-por-vacío del cero-por-roto."""
         return self._con_estado(SIN_CONTRAPARTIDA)
 
     @property
@@ -290,24 +271,23 @@ class ResultadoConciliacion(NamedTuple):
 
     @property
     def dinero_de_la_fuente(self) -> Decimal:
-        """El `ayudaETotal` de la población entera: el denominador de
-        todas las cuotas de dinero."""
+        """El `ayudaETotal` de la población entera: el denominador de las
+        cuotas de dinero."""
         return sum((c.fuente for c in self.celdas), Decimal(0))
 
     @property
     def cuota_con_nif_extraible(self) -> Cuota:
-        """Filas cuyo `beneficiario` da NIF español extraíble. Medido
-        sobre el ejercicio 2025 entero: **32.665 de 32.934 = 99,183 %**."""
+        """Filas cuyo `beneficiario` da NIF español extraíble. Medido sobre el
+        ejercicio 2025 entero: 32.665 de 32.934 = 99,183 %."""
         return Cuota(
             sum(1 for c in self.celdas if c.nif is not None), self.filas, self.poblacion
         )
 
     @property
     def cuota_dinero_con_nif_extraible(self) -> Cuota:
-        """La misma cuota en euros, que es la que decide si la
-        conciliación significa algo: las 269 filas de 2025 sin NIF
-        extraíble se llevan **387.541.216,28 €**, y esa cifra se publica
-        en vez de redondearse a «casan todas»."""
+        """La misma cuota en euros, la que decide si la conciliación significa
+        algo: las 269 filas de 2025 sin NIF extraíble se llevan 387.541.216,28 €,
+        y esa cifra se publica en vez de redondearse a «casan todas»."""
         return Cuota(
             sum((c.fuente for c in self.celdas if c.nif is not None), Decimal(0)),
             self.dinero_de_la_fuente,
@@ -316,10 +296,10 @@ class ResultadoConciliacion(NamedTuple):
 
     @property
     def cuota_cruzada_por_id_persona(self) -> Cuota:
-        """Las filas rescatadas por `idPersona` porque no daban NIF. Va
-        aparte de las cruzadas por NIF y no se suma a ellas en ninguna
-        cifra: son dos claves distintas, el NIF es la buena, y la cuota de
-        arriba dejaría de ser comparable con lo medido si se mezclaran."""
+        """Las filas rescatadas por `idPersona` porque no daban NIF. Va aparte
+        de las cruzadas por NIF y no se suma a ellas en ninguna cifra: son dos
+        claves distintas, el NIF es la buena, y la cuota de arriba dejaría de
+        ser comparable con lo medido si se mezclaran."""
         return Cuota(
             sum(1 for c in self.celdas if c.clave == CLAVE_ID_PERSONA),
             self.filas,
@@ -328,8 +308,8 @@ class ResultadoConciliacion(NamedTuple):
 
     @property
     def cuota_cubierta(self) -> Cuota:
-        """**La cobertura.** Filas que se pudieron comparar contra algo de
-        L1, sobre la población entera."""
+        """La cobertura: filas que se pudieron comparar contra algo de L1,
+        sobre la población entera."""
         return Cuota(
             sum(1 for c in self.celdas if c.l1 is not None), self.filas, self.poblacion
         )
@@ -344,8 +324,8 @@ class ResultadoConciliacion(NamedTuple):
 
     @property
     def cuota_conciliada(self) -> Cuota:
-        """Filas que casan al céntimo, **sobre la población entera** --
-        nunca sobre las que se consiguió cruzar."""
+        """Filas que casan al céntimo, sobre la población entera y nunca sobre
+        las que se consiguió cruzar."""
         return Cuota(len(self.casan), self.filas, self.poblacion)
 
     @property
@@ -358,18 +338,17 @@ class ResultadoConciliacion(NamedTuple):
 
     @property
     def cuota_coherencia_id_persona(self) -> Cuota:
-        """De las filas cruzadas **por NIF** y con contrapartida, cuántas
-        traen un `idPersona` que L1 también asocia a ese NIF.
+        """De las filas cruzadas por NIF y con contrapartida, cuántas traen un
+        `idPersona` que L1 también asocia a ese NIF.
 
-        Existe porque rescatar por `idPersona` supone que el `idPersona`
-        de `grandesbeneficiarios` y el de `concesiones/busqueda` son el
-        mismo identificador, y **eso no está medido**: la restricción 2
-        autoriza la clave, ninguna medición la ha comprobado entre estos
-        dos endpoints. Esta cuota mide la premisa en cada corrida, sobre
-        las filas donde las dos claves están disponibles a la vez. Alta,
-        el rescate está justificado; baja, está cruzando espacios de
-        nombres distintos y fabricando casaciones. Con denominador cero no
-        dice nada, que es lo correcto."""
+        Rescatar por `idPersona` supone que el de `grandesbeneficiarios` y el de
+        `concesiones/busqueda` son el mismo identificador, y eso no está
+        medido: la restricción 2 autoriza la clave, ninguna medición la ha
+        comprobado entre estos dos endpoints. Esta cuota mide la premisa en cada
+        corrida, sobre las filas donde las dos claves están disponibles a la
+        vez. Alta, el rescate está justificado; baja, está cruzando espacios de
+        nombres distintos y fabricando casaciones. Con denominador cero no dice
+        nada, que es lo correcto."""
         candidatas = [c for c in self.celdas if c.id_persona_en_l1 is not None]
         return Cuota(
             sum(1 for c in candidatas if c.id_persona_en_l1),
@@ -381,23 +360,21 @@ class ResultadoConciliacion(NamedTuple):
 
     @property
     def con_retencion(self) -> tuple[Celda, ...]:
-        """Las celdas a las que nuestra propia cuarentena les está
-        quitando euros. Incluye las *sin contrapartida*: si todas las filas
-        de una entidad se cuarentenaron, L1 no tiene nada suyo y el parte
-        la enseñaba como «el backfill nunca la trajo»."""
+        """Las celdas a las que nuestra propia cuarentena les quita euros.
+        Incluye las sin contrapartida: si todas las filas de una entidad se
+        cuarentenaron, L1 no tiene nada suyo y el parte la enseñaría como «el
+        backfill nunca la trajo»."""
         return tuple(c for c in self.celdas if c.retenido)
 
     @property
     def cuota_discrepancias_con_retencion(self) -> Cuota:
-        """De la población entera, cuántas filas discrepan **y** tienen
-        cuarentena nuestra detrás.
+        """De la población entera, cuántas filas discrepan y tienen cuarentena
+        nuestra detrás.
 
-        **El denominador es `self.filas`, no `len(self.discrepancias)`**, y
-        no por simetría estética. Las discrepancias son justamente el
-        subconjunto que se consiguió cruzar: normalizar ahí publicaría
-        «la cuarentena explica el 100 % de las discrepancias» sobre la
-        única que cruzó, que es el error que esta clase existe para hacer
-        inexpresable."""
+        El denominador es `self.filas`, no `len(self.discrepancias)`: las
+        discrepancias son justamente el subconjunto que se consiguió cruzar, y
+        normalizar ahí publicaría «la cuarentena explica el 100 % de las
+        discrepancias» sobre la única que cruzó."""
         return Cuota(
             sum(1 for c in self.discrepancias if c.retenido),
             self.filas,
@@ -406,9 +383,9 @@ class ResultadoConciliacion(NamedTuple):
 
     @property
     def cuota_dinero_retenido(self) -> Cuota:
-        """Euros del ejercicio que están en **nuestra** cuarentena y no en
-        L1, sobre el dinero que declara la fuente. Sin esta cifra, «dejarlo
-        como está» es indistinguible de no haber decidido."""
+        """Euros del ejercicio que están en nuestra cuarentena y no en L1,
+        sobre el dinero que declara la fuente. Sin esta cifra, «dejarlo como
+        está» es indistinguible de no haber decidido."""
         return Cuota(
             sum((c.retenido for c in self.celdas if c.retenido), Decimal(0)),
             self.dinero_de_la_fuente,
@@ -416,19 +393,17 @@ class ResultadoConciliacion(NamedTuple):
         )
 
     def informe(self) -> str:
-        """El parte, con los cuatro estados **siempre** y la cobertura
-        antes que las discrepancias.
+        """El parte, con los cuatro estados siempre y la cobertura antes que
+        las discrepancias: una lista de discrepancias vacía sobre cobertura
+        cero es el aspecto exacto de «todo cuadra».
 
-        El orden no es estético: una lista de discrepancias vacía sobre
-        cobertura cero es el aspecto exacto de «todo cuadra».
+        El detalle de las celdas lo publica este método, no el llamante: las 20
+        mayores por diferencia absoluta y, antes, las que nuestra cuarentena
+        explica aunque no discrepen (las sin contrapartida con retención, el
+        caso que el parte oculta peor).
 
-        **El detalle de las celdas lo publica este método, no el llamante.**
-        Se imprimen las 20 mayores por diferencia absoluta y, **antes**, las
-        que nuestra cuarentena explica aunque no discrepen -- las *sin
-        contrapartida* con retención, el caso que el parte oculta peor.
-
-        La última línea es `ETIQUETA_COMPROMISOS` (A9): lo conciliado son
-        concesiones otorgadas, no pagos."""
+        La última línea es `ETIQUETA_COMPROMISOS`: lo conciliado son concesiones
+        otorgadas, no pagos."""
         retenidas_sin_comparar = tuple(
             c for c in self.con_retencion if c.l1 is None
         )
@@ -469,10 +444,9 @@ class ResultadoConciliacion(NamedTuple):
                 f"{_cuota(self.retencion.cuota_atribuible)}",
                 f"  del dinero, retenido:     "
                 f"{_cuota(self.cuota_dinero_retenido)}",
-                # "discrepa" y no "discrepan": el parte tiene ya una línea
-                # que empieza por "discrepan:" y un lector -- humano o
-                # test -- que busque esa palabra tiene que encontrar una
-                # sola línea, la del recuento.
+                # "discrepa" y no "discrepan": el parte ya tiene una línea que
+                # empieza por "discrepan:", y quien busque esa palabra (una
+                # persona o un test) tiene que encontrar una sola, la del recuento.
                 f"  discrepa Y retenemos:     "
                 f"{_cuota(self.cuota_discrepancias_con_retencion)}",
                 f"  retenidas sin comparar:   {len(retenidas_sin_comparar)} "
@@ -485,9 +459,9 @@ class ResultadoConciliacion(NamedTuple):
 
 
 def _cuota(cuota: Cuota) -> str:
-    """Una cuota en una línea, **siempre con su denominador**. Con
-    denominador cero dice «sin denominador», no «0 %»: una cuota sobre una
-    población vacía no es cero por ciento."""
+    """Una cuota en una línea, siempre con su denominador. Con denominador cero
+    dice «sin denominador», no «0 %»: una cuota sobre una población vacía no es
+    cero por ciento."""
     porcentaje = cuota.porcentaje
     visto = "sin denominador" if porcentaje is None else f"{porcentaje:.3f} %"
     return f"{cuota.numerador} de {cuota.denominador} ({visto})"
@@ -504,21 +478,20 @@ def conciliar(
     totales: TotalesL1,
     retencion: RetencionCuarentena,
 ) -> ResultadoConciliacion:
-    """Cruza `filas` del agregado contra `totales` de L1, **descontando lo
-    que retiene nuestra propia cuarentena**.
+    """Cruza `filas` del agregado contra `totales` de L1, descontando lo que
+    retiene nuestra propia cuarentena. Función pura: ni red, ni base de datos,
+    ni reloj.
 
-    Función pura: ni red, ni base de datos, ni reloj. `filas` es el
-    agregado tal cual lo devuelve la fuente, **de todos los ejercicios**:
-    el parámetro `ejercicio` de la API se descarta en silencio y devuelve
-    la tabla entera, así que la separación por ejercicio se hace aquí y no
-    allí. Si alguna vez empieza a filtrar, la prueba diferencial que lo
-    comprueba se pone roja y esto se puede simplificar; hasta entonces, no.
+    `filas` es el agregado tal cual lo devuelve la fuente, de todos los
+    ejercicios: el parámetro `ejercicio` de la API se descarta en silencio y
+    devuelve la tabla entera, así que la separación por ejercicio se hace aquí.
+    Si alguna vez empieza a filtrar, la prueba diferencial que lo comprueba se
+    pone roja y esto se puede simplificar; hasta entonces, no.
 
-    `retencion` no lleva valor por defecto **a propósito**: es lo que hace
-    imposible producir un resultado sin haber mirado la cuarentena. Una
-    retención vacía es una respuesta legítima -- «de este ejercicio no
-    retenemos nada» -- y se publica con su denominador; omitirla, no lo
-    es."""
+    `retencion` no lleva valor por defecto a propósito: hace imposible producir
+    un resultado sin haber mirado la cuarentena. Una retención vacía es una
+    respuesta legítima («de este ejercicio no retenemos nada») y se publica con
+    su denominador; omitirla, no."""
     if totales.ejercicio != ejercicio:
         raise ValueError(
             f"los totales de L1 son del ejercicio {totales.ejercicio} y se "
@@ -550,16 +523,12 @@ def _resolver(
 ) -> Celda:
     """Una fila del agregado contra los totales de L1.
 
-    **El NIF manda y el `idPersona` sólo rescata.** Una fila con NIF
-    extraíble se cruza por NIF aunque L1 no tenga nada para ese NIF: queda
-    *sin contrapartida*, que es una afirmación sobre L1, y **no** se
-    reintenta por `idPersona`. Reintentar convertiría «L1 no tiene a esta
-    entidad» en «L1 la tiene bajo otra clave» sin haberlo comprobado, y
-    las dos claves no están medidas como el mismo identificador entre
-    estos dos endpoints.
-
-    **Nunca se empareja por nombre**, ni siquiera para las filas que no
-    cruzan por ninguna de las dos claves."""
+    El NIF manda y el `idPersona` sólo rescata. Una fila con NIF extraíble se
+    cruza por NIF aunque L1 no tenga nada para ese NIF: queda sin
+    contrapartida, una afirmación sobre L1, y no se reintenta por `idPersona`.
+    Reintentar convertiría «L1 no tiene a esta entidad» en «L1 la tiene bajo
+    otra clave» sin haberlo comprobado, y las dos claves no están medidas como
+    el mismo identificador entre estos dos endpoints."""
     beneficiario = fila.get("beneficiario")
     nif = extraer_nif(beneficiario) if isinstance(beneficiario, str) else None
     id_persona = fila.get("idPersona")
@@ -608,13 +577,12 @@ def _resolver(
 
 
 def _euros(valor: object) -> Decimal:
-    """`ayudaETotal` a `Decimal` **por su representación decimal**, nunca
+    """`ayudaETotal` a `Decimal` por su representación decimal, nunca
     `Decimal(float)`.
 
-    `Decimal(761946962.65)` arrastra el error binario del float y deja de
-    casar al céntimo con un `numeric` de PostgreSQL; `Decimal("761946962.65")`
-    es exacto. La conciliación entera se juega en el céntimo, así que la
-    conversión no puede ser aproximada en ningún punto."""
+    `Decimal(761946962.65)` arrastra el error binario del float y deja de casar
+    al céntimo con un `numeric` de PostgreSQL; `Decimal("761946962.65")` es
+    exacto. La conciliación entera se juega en el céntimo."""
     if valor is None:
         raise ValueError(
             "una fila de grandesbeneficiarios sin 'ayudaETotal': sin importe "
@@ -626,27 +594,26 @@ def _euros(valor: object) -> Decimal:
 
 # ------------------------------------------------------------ lado de L1
 
-#: Las tres tablas que la conciliación lee, **derivadas de quien es su
-#: dueño** y no escritas a mano: `concesion` y `cuarentena` son de
-#: `concesiones_versionadas`, `l0_paginas` de `paginas_redactadas`. Aquí sólo
-#: se re-exportan para el modo de sólo lectura; las consultas que las tocan
-#: viven con sus tablas.
+#: Las tres tablas que la conciliación lee, derivadas de quien es su dueño y no
+#: escritas a mano: `concesion` y `cuarentena` son de `concesiones_versionadas`,
+#: `l0_paginas` de `paginas_redactadas`. Aquí sólo se reexportan para el modo de
+#: sólo lectura; las consultas que las tocan viven con sus tablas.
 TABLA = concesiones_versionadas.TABLA
 CUARENTENA = concesiones_versionadas.CUARENTENA
 
-#: Lo que el modo de sólo lectura **comprueba** antes de leer -- no lo que
-#: fabrica: este modo no aplica migraciones. Sin `cuarentena` la
-#: conciliación publicaría discrepancias sin poder mirar su causa.
+#: Lo que el modo de sólo lectura comprueba antes de leer, sin fabricarlo: este
+#: modo no aplica migraciones. Sin `cuarentena` la conciliación publicaría
+#: discrepancias sin poder mirar su causa.
 TABLAS_EXIGIDAS = (TABLA, CUARENTENA, TABLA_L0)
 
 
-#: Lo que el paginado del agregado usa contra la fuente real. 10.000 es lo
-#: medido: 15 páginas a ~1 s cada una para las 148.916 filas.
+#: El tamaño de página contra la fuente real. 10.000 es lo medido: 15 páginas
+#: a ~1 s cada una para las 148.916 filas.
 PAGE_SIZE = 10000
 
-#: El ritmo contra la fuente **no está aquí**: lo impone `cliente.Cliente`
-#: para todas las peticiones del proyecto (`cliente.PAUSA_POR_DEFECTO`), y
-#: aquí no queda ninguna copia que pueda desincronizarse de aquélla.
+#: El ritmo contra la fuente no está aquí: lo impone `cliente.Cliente`
+#: (`cliente.PAUSA_POR_DEFECTO`), para que no haya una copia que se
+#: desincronice de aquél.
 
 
 def conciliar_ejercicio(
@@ -656,16 +623,14 @@ def conciliar_ejercicio(
     ejercicio: int,
     page_size: int = PAGE_SIZE,
 ) -> ResultadoConciliacion:
-    """Trae el agregado entero y lo cruza contra L1.
+    """Trae el agregado entero, sin filtrar por ejercicio, y lo cruza contra L1.
 
-    **El agregado se pagina entero, no filtrado por ejercicio**, porque
-    `?ejercicio=` se descarta en silencio: pedir `ejercicio=2025` devuelve
-    las 148.916 filas de los cinco ejercicios, no las 32.934 de 2025. Un
-    llamante que creyera lo contrario conciliaría 2025 contra la población
-    equivocada y obtendría un desajuste enorme sin saber de dónde sale.
-    La separación la hace `conciliar`.
+    `?ejercicio=` se descarta en silencio: pedir `ejercicio=2025` devuelve las
+    148.916 filas de los cinco ejercicios, no las 32.934 de 2025. Quien creyera
+    lo contrario conciliaría 2025 contra la población equivocada y obtendría un
+    desajuste enorme sin saber de dónde sale. La separación la hace `conciliar`.
 
-    La transacción es del llamante, como en todo lo que lee o escribe."""
+    Transacción: del llamante."""
     filas: list[dict] = []
     bdns.recorrer_grandes_beneficiarios(
         cliente, page_size=page_size, al_recibir=filas.extend
@@ -679,28 +644,21 @@ def conciliar_ejercicio(
 
 
 def _main() -> None:
-    """Punto de entrada: concilia un ejercicio contra la base configurada
-    en `BOE_AGENT_DSN` e imprime el parte.
+    """Concilia un ejercicio (`uv run python -m boe_agent.comandos.conciliacion
+    2025`) contra la base de `BOE_AGENT_DSN` e imprime el parte.
 
-    ```
-    uv run python -m boe_agent.comandos.conciliacion 2025
-    ```
+    No escribe nada en la base ni aplica migraciones: lo que necesita lo
+    comprueba con `exigir_tablas` en vez de fabricarlo. Aplicar migraciones
+    congela sus checksums (fichero entero, comentarios incluidos) para siempre,
+    y ese gesto es del propietario. Con la base a medias, dice qué falta y sale
+    con 2.
 
-    **No escribe nada en la base, y eso incluye no aplicar migraciones.** Es el
-    segundo modo de sólo lectura del proyecto, igual que `barrido --completitud`:
-    lo que necesita de la base lo **comprueba** con `exigir_tablas` en vez de
-    fabricarlo. Aplicar migraciones congela sus checksums --fichero entero,
-    comentarios incluidos-- para siempre; ese gesto se reserva al propietario.
-    Si se encuentra la base a medias, dice qué le falta y sale distinto de cero.
+    Toca la red: 15 peticiones al agregado, con el ritmo que `cliente.Cliente`
+    impone a todo el proyecto. No es gratis para la fuente.
 
-    **Sí toca la red**: 15 peticiones al agregado, con el ritmo que
-    `cliente.Cliente` impone a todo el proyecto. No es gratis para la fuente, a
-    diferencia de `--completitud`.
-
-    **Sale distinto de cero si la cobertura no es completa.** Un resultado con
-    cobertura cero es legítimo y se imprime entero --es el estado del proyecto
-    hasta que el propietario lance la corrida del año-- pero no es un éxito, y
-    salir con 0 lo convertiría en uno a ojos de cualquier automatismo."""
+    Sale distinto de cero si la cobertura no es completa. Un resultado con
+    cobertura cero es legítimo y se imprime entero, pero no es un éxito, y salir
+    con 0 lo convertiría en uno a ojos de cualquier automatismo."""
     import sys
 
     from boe_agent.db.conexion import conectar
@@ -721,8 +679,8 @@ def _main() -> None:
             resultado = conciliar_ejercicio(conn, cliente, ejercicio=ejercicio)
         conn.rollback()
 
-    # El detalle por celda lo publica `informe()`, no este bucle: es el
-    # único sitio con la retención al lado de cada discrepancia.
+    # El detalle por celda lo publica `informe()`: es el único sitio con la
+    # retención al lado de cada discrepancia.
     print(resultado.informe())
     if resultado.cuota_cubierta.numerador != resultado.filas:
         raise SystemExit(1)

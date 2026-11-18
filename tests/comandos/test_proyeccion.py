@@ -1624,9 +1624,10 @@ class TestCuarentenaYReproceso:
         """Revisión, C-1: `reprocesar_cuarentena` no puede decidir "resuelto"
         mirando si el `id` está vigente -- un `id` puede seguir vigente con
         su versión ANTERIOR precisamente porque `guardar_concesiones` deja
-        fuera del paso de lápidas a todo lo que rechaza (`db/concesiones_versionadas.py`,
-        docstring de `guardar_concesiones`, "Un id rechazado queda fuera
-        del paso de lápidas"). El caso: un registro ya vigente recibe una
+        fuera del paso de lápidas a todo lo que rechaza
+        (`docs/superpowers/specs/storage/05-versionado.md`, «The arguments of
+        `guardar_concesiones`»: un id rechazado queda fuera del paso de
+        lápidas). El caso: un registro ya vigente recibe una
         observación nueva con un NUL en `convocatoria` (que el parser no
         comprueba) y el importe corregido. El parser lo deja pasar; el
         almacén lo aparta como `Rechazo`; la versión vigente ANTERIOR

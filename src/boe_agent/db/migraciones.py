@@ -14,9 +14,7 @@ import psycopg
 
 from boe_agent.dominio.errores import ErrorIngesta
 
-#: El directorio `migraciones/`, calculado una sola vez y en un solo sitio:
-#: antes se recomponía en `taxonomias.py` y en dos ficheros de test, tres
-#: definiciones de la misma ruta libres de divergir.
+#: El directorio `migraciones/`, definido una sola vez.
 #:
 #: `db/migraciones.py` -> db -> boe_agent -> src -> raíz, así que depende del
 #: layout del repositorio y no existiría con el paquete instalado. No rompe a
@@ -30,11 +28,11 @@ class MigracionAlterada(ErrorIngesta):
 
 
 class EsquemaIncompleto(ErrorIngesta):
-    """Falta en la base alguna tabla que quien pregunta necesita LEER.
+    """Falta en la base alguna tabla que quien pregunta necesita leer.
 
     Es la contrapartida de `aplicar` para los caminos de sólo lectura: en
     vez de fabricar lo que falta, se dice qué falta y quien pregunta se
-    para. Ver `exigir_tablas`."""
+    para (`exigir_tablas`)."""
 
 
 class EstadoDelEsquema(NamedTuple):
@@ -56,15 +54,7 @@ class EstadoDelEsquema(NamedTuple):
 #: De qué migración sale cada relación que un camino de lectura exige y que
 #: una base por lo demás al día puede no tener todavía, para que
 #: `exigir_tablas` la nombre con ella, como `lectura.MIGRACION_DE_FUNCION`
-#: con las funciones (`0029`). Hoy las tres de A5 (`0035`): `metricas` y
-#: `/metricas` las exigen, y 5433 no las tiene hasta que el dueño aplique
-#: `0035` (O-7); "aplica las migraciones" a secas no diría cuál falta. Hasta
-#: A5 estaba aquí `v_periodo` (`0033`), que `metricas` exigía con un periodo;
-#: desde que exige las de `0035`, que la leen, ya no la pide aparte. Y la de
-#: A6 (`0038`): `retrasos` y `/retrasos` la exigen, y 5433 no la tiene hasta
-#: que el dueño aplique `0038` (O-8). Y las de A2b+A3b (`0039`): `metricas`,
-#: `ficha` y sus páginas las exigen, y 5433 no las tiene hasta que el dueño
-#: aplique `0039` (O-9).
+#: con las funciones. "Aplica las migraciones" a secas no diría cuál falta.
 MIGRACION_DE_RELACION = {
     "v_metrica_concentracion_organo_top3": "0035",
     "v_metrica_dependencia_adjudicatario": "0035",
@@ -85,21 +75,21 @@ def _nombrar(tabla: str) -> str:
 
 
 def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
-    """Comprueba que `tablas` existen. **No las crea, ni las repara, ni
-    escribe nada.** Lanza `EsquemaIncompleto` si falta alguna.
+    """Lanza `EsquemaIncompleto` si falta alguna de `tablas`. No las crea, ni
+    las repara, ni escribe nada.
 
     `to_regclass` devuelve NULL en vez de lanzar cuando el nombre no existe,
-    así que preguntar por una tabla ausente es un dato, no un error de SQL.
+    así que preguntar por una tabla ausente es un dato y no un error de SQL.
+
     Transacción: del llamante.
 
-    Por qué: un modo de sólo lectura que encuentra la base a medias sólo
-    tiene dos salidas honestas -- contestar sobre lo que hay, o decir qué
-    falta y parar -- nunca fabricar el esquema para poder contestar. Se
-    comprueban todas las tablas que el camino PUEDE necesitar, no sólo las
-    que usa con la base actual: una rama sin población las pasaría sin
-    existir. El grano es la tabla, no la columna: un esquema a medio migrar
-    falla más tarde en el `SELECT` con `UndefinedColumn`.
-    """
+    Un modo de sólo lectura que encuentra la base a medias sólo tiene dos
+    salidas honestas, contestar sobre lo que hay o decir qué falta y parar, y
+    nunca fabricar el esquema para poder contestar. Quien llama pasa todas las
+    tablas que el camino puede necesitar, no sólo las que usa con la base
+    actual: una rama sin población las pasaría sin existir. El grano es la
+    tabla y no la columna: un esquema a medio migrar falla más tarde en el
+    `SELECT` con `UndefinedColumn`."""
     if not tablas:
         raise ValueError(
             "exigir_tablas necesita al menos una tabla: una lista vacía "
@@ -137,9 +127,8 @@ def _tabla_migracion_existe(conn: psycopg.Connection) -> bool:
 def _aplicadas(conn: psycopg.Connection) -> dict[str, str]:
     """version -> checksum de lo ya aplicado, según la tabla migracion.
 
-    0001_migracion.sql es la migración que crea esa misma tabla, así que en
-    una base virgen la tabla no existe todavía: no hay nada aplicado.
-    """
+    `0001_migracion.sql` crea esa misma tabla, así que en una base virgen no
+    existe todavía: no hay nada aplicado."""
     if not _tabla_migracion_existe(conn):
         return {}
     cur = conn.execute("SELECT version, checksum FROM migracion")
@@ -158,17 +147,17 @@ def _ficheros(directorio: Path | str) -> dict[str, Path]:
 
 def estado(conn: psycopg.Connection, directorio: Path | str) -> EstadoDelEsquema:
     """Compara `directorio` con la tabla `migracion` de `conn` y devuelve lo
-    que los separa (ver `EstadoDelEsquema`). **No aplica nada ni escribe
-    nada.** Lanza `FileNotFoundError` si el directorio no existe.
+    que los separa (`EstadoDelEsquema`). No aplica nada ni escribe nada. Lanza
+    `FileNotFoundError` si el directorio no existe.
 
     Transacción: si la conexión estaba ociosa, deshace la lectura que abre y
     la deja ociosa; si el llamante ya tenía una transacción abierta, no la
     toca.
 
-    Por qué existe: hasta T1b sólo `aplicar` sabía si el esquema coincidía con
-    el código, y lo sabía aplicando. Quien corre sin nadie mirando necesita
-    preguntarlo sin cambiar la base (diseño T1 §2.7). La comparación vive
-    aquí una sola vez, y `aplicar` la usa."""
+    Quien corre sin nadie mirando necesita saber si el esquema coincide con el
+    código sin cambiar la base (diseño
+    2026-11-11-unidad-t1-endurecimiento §2.7). La comparación vive aquí una
+    sola vez, y `aplicar` la usa."""
     ficheros = _ficheros(directorio)
     ociosa = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
     try:
@@ -194,17 +183,18 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
     Devuelve las versiones aplicadas por esta llamada, en el orden en que se
     aplicaron (lista vacía si no había nada nuevo).
 
-    Precondición: `conn.autocommit` debe ser False. La garantía de todo-o-
-    nada de cada migración depende de que su DDL y su fila en `migracion`
-    compartan una transacción que `aplicar` confirma o deshace explícitamente;
-    en autocommit cada `execute` se confirma por su cuenta y esa garantía
-    desaparece sin avisar.
+    Quien llama debe pasar `conn.autocommit` en False, o lanza `ValueError`.
+    La garantía de todo-o-nada de cada migración depende de que su DDL y su
+    fila en `migracion` compartan una transacción que `aplicar` confirma o
+    deshace explícitamente; en autocommit cada `execute` se confirma por su
+    cuenta y esa garantía desaparece sin avisar.
 
-    Compara con `estado` antes de aplicar nada. Si no hay nada pendiente deja
-    la transacción como la encontró (`estado` sólo deshace la lectura que abrió
-    en una conexión ociosa). Si lo hay, confirma cada fichero pendiente, y con
-    él lo que el llamante tuviera abierto.
-    """
+    Lanza `MigracionAlterada` si una migración aplicada ya no coincide con su
+    fichero o el fichero falta.
+
+    Transacción: si no hay nada pendiente deja la transacción como la
+    encontró. Si lo hay, confirma cada fichero pendiente, y con él lo que el
+    llamante tuviera abierto."""
     if conn.autocommit:
         raise ValueError(
             "aplicar necesita una conexión con autocommit=False: "
@@ -214,9 +204,8 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
     directorio = Path(directorio)
     esquema = estado(conn, directorio)
 
-    # Antes de aplicar nada, lo ya aplicado debe seguir coincidiendo con su
-    # fichero: desaparecido o editado es corrupción, y se aborta sin tocar la
-    # base. `estado` ya dejó la conexión como estaba.
+    # Lo ya aplicado debe seguir coincidiendo con su fichero: desaparecido o
+    # editado es corrupción, y se aborta sin tocar la base.
     if esquema.sobrantes:
         raise MigracionAlterada(
             f"la migración {esquema.sobrantes[0]} está aplicada pero su fichero ha desaparecido"
@@ -230,8 +219,8 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
     for version in esquema.pendientes:
         fichero = directorio / f"{version}.sql"
         checksum = _checksum(fichero)
-        # El DDL de la migración y su fila en `migracion` viven en la misma
-        # transacción: o se confirman juntos, o un rollback deshace ambos.
+        # El DDL y su fila en `migracion` van en la misma transacción: se
+        # confirman juntos o un rollback deshace ambos.
         try:
             with conn.cursor() as cur:
                 cur.execute(fichero.read_text(encoding="utf-8"))

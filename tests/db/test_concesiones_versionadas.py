@@ -2468,7 +2468,8 @@ class TestIdRepetidoEnElLote:
 
 @pytest.mark.db
 class TestElOrdenDeLasGuardasDeLote:
-    """El docstring de `guardar_concesiones` dice que `VentanaAjena`,
+    """`storage/05-versionado.md`, «The guards of `guardar_concesiones`»,
+    dice que `VentanaAjena`,
     `IdRepetido` y el espejo de `_revisar_escribible` se comprueban **en ese
     orden**, y hasta aquí ningún test lo sostenía: cada guarda se probaba
     sola, con un lote que sólo disparaba a ella. Un lote que dispare dos a
@@ -2503,7 +2504,8 @@ class TestElOrdenDeLasGuardasDeLote:
         aparta sino que **lanza**, y por eso la única que puede decir qué
         guarda corrió primero (un asterisco no inicial da un `Rechazo` que
         no aborta, y `IdRepetido` saltaría igual después). Gana la guarda
-        de lote, como el docstring documenta; ninguna de las dos persiste
+        de lote, como documenta `storage/05-versionado.md`, «The guards of
+        `guardar_concesiones`»; ninguna de las dos persiste
         nada, así que la Global Constraint 1 queda igual de sostenida."""
         (concesion,) = _parsear(_organizaciones(1))
         enmascarada = concesion._replace(beneficiario_raw=PERSONA_ENMASCARADA)
@@ -2826,7 +2828,8 @@ class TestUnaFilaResueltaQueSeVuelveARomper:
         assert str(resuelta_en.year) in reabierta.detalle
         assert str(resuelta_en.day) in reabierta.detalle
         # Y `detectada_en` NO se mueve: una fila es una fila, y eso es lo
-        # que el docstring promete en vez de fingir que sí.
+        # que promete `storage/05-versionado.md`, «What `poner_en_cuarentena`
+        # records», en vez de fingir que sí.
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT detectada_en FROM cuarentena WHERE id = %s", (fila.id,)
