@@ -34,6 +34,10 @@ del dueño, con `migraciones.aplicar` (PROGRESS §83); su huella, igual a la de 
 2026-11-14, a la palabra del dueño, con `migraciones.aplicar` desde `main` en `7474829`; sus tres
 huellas, iguales a las de la tabla en el 5433.
 La copia de la demo (5434) aún no las tiene: las recibe con el volcado de la tubería.
+46 filas, `0001`--`0046`, desde que Claude aplicó `0045` y `0046` (ALM-1 a ALM-3, O-20) el
+2026-11-18, a la palabra del dueño, con `migraciones.aplicar` desde `main` en `b542d46`, tras
+una copia completa; sus dos huellas, iguales a las de la tabla en el 5433. La copia de la demo
+(5434) tampoco las tiene aún.
 
 **La política** (`AGENTS.md`, "Migrations are checksummed"):
 
@@ -103,6 +107,8 @@ CONGELADAS = {
     "0042_corridas.sql": "6f58268350e98ed179354956e11933e6a538ecca95c3e2f23fd98ed30ba39ad0",
     "0043_recorte_de_l0.sql": "bd7f163e3d29bf2e4b47053d715df65702bc99eb9f865b6648f69559fa721d7e",
     "0044_merma_anclada.sql": "8e9c87877df50da7fe7b82b4ef6468b6ac1f707e653aa71cc73cec294efecf4c",
+    "0045_ventanas_que_cuadran.sql": "70db965beadc8c63218fb1507da72fd6f5b916a63d5a6b351329590382c95d19",
+    "0046_metricas_por_receptor.sql": "91cd332d9b86e3f3813fb39083ad06325fa061c69eb906ed5bfbc271cfaa994c",
 }
 
 
@@ -158,5 +164,5 @@ def test_la_cronica_del_modulo_nombra_la_ultima_congelada_y_su_cuenta():
     cronica = __doc__ or ""
     ultima = sorted(CONGELADAS)[-1][:4]
     assert f"{len(CONGELADAS)} filas, `0001`--`{ultima}`" in cronica
-    for numero in ("0038", "0039", "0040", "0041"):
+    for numero in ("0038", "0039", "0040", "0041", "0044"):
         assert f"`0001`--`{numero}`" in cronica, f"la línea histórica de {numero} ya no está"

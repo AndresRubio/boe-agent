@@ -71,14 +71,21 @@ updates this section together with its `PROGRESS.md` section.
   `migraciones.aplicar`. Claude applied `0041` (the seven grants metric views with the two-arm
   period predicate, and `v_metrica_ruta` reading the rollup once, unit metricas-paralelas, §83)
   on 5433 and 5434 on 2026-10-28 at the owner's word, the same way (O-10): `/metricas` on the
-  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0044` are frozen. Claude applied `0042` (the runs table, unit T2a), `0043` (unit B6:
+  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0046` are frozen. Claude applied `0042` (the runs table, unit T2a), `0043` (unit B6:
   `v_cobertura` reads the same L0 cut as the code) and `0044` (unit B6: the last projected cut of each window and a
   person's acceptances) on 5433 on 2026-11-14 at the owner's word, with `migraciones.aplicar` from `main` at
   `7474829` after a full backup (O-18), and the three are pinned in `tests/db/test_migraciones_congeladas.py`. The
   full projection that anchors every window (`carga-de-meses.md`) has not run yet. The demo copy on 5434 does not have them yet: it picks them up from the
-  pipeline's next dump. `0045` (a BDNS day counts as swept only when its L0 cut adds up, ALM-1) and `0046`
+  pipeline's next dump. Claude applied `0045` (a BDNS day counts as swept only when its L0 cut adds up, ALM-1) and `0046`
   (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
-  are written and applied nowhere (§108); applying them on 5433 is O-20. The next migration is `0047`. Since §79 `db/conexion.conectar` starts every
+  on 5433 on 2026-11-18 at the owner's word (O-20, §114), with `migraciones.aplicar` from `main` at `b542d46` after a
+  full backup (`despliegue/datos/boe-5433-antes-de-0045-0046.dump`), and the two are pinned in
+  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` is `b542d46`. The same day Claude
+  re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
+  `adjudicatario_raw`, and `v_cobertura` `contratos / registros retirados` reads 52/22198 (0.234%), the 52 name-only
+  awardees whose key changed. The demo copy on 5434 and `boe_demo.dump` have neither the two migrations nor the
+  unescaped names yet: they get them at the next rebuild. The launchd job `es.boe-agent.tuberia` is not installed on
+  this Mac. The next migration is `0047`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
