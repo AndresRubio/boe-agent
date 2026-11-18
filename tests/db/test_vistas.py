@@ -1560,8 +1560,9 @@ class TestCadaPaginaCuentaUnaVez:
         assert filas["2025-02-04"] == (Decimal("2"), Decimal("42"))
         assert filas[None] == (Decimal("13"), Decimal("148"))
         assert len(filas) == 3
-        # La otra copia de la regla, el paso 2 de `_recorte_vigente`, sobre
-        # la misma recogida doble: la vieja también cuadra (90 + 10 = 100).
+        # La otra copia de la regla, el paso 2 de `_recorte_vigente` (spec,
+        # «The current cut»), sobre la misma recogida doble: la vieja también
+        # cuadra (90 + 10 = 100).
         python = cobertura(conn, ventana="2025-02-03")
         assert (python["descartados"], python["recibidos"]) == (11, 106)
 
@@ -1578,8 +1579,9 @@ class TestCadaPaginaCuentaUnaVez:
         filas = _descartes_de_l0(conn)
         assert filas["2025-02-03"] == (Decimal("11"), Decimal("106"))
         assert filas[None] == (Decimal("11"), Decimal("106"))
-        # En Python: con el paso 2 de `_recorte_vigente` ordenado por `id` solo,
-        # sólo esta aserción se pone roja (medido el 2026-10-14).
+        # En Python: con el paso 2 de `_recorte_vigente` (spec, «The current
+        # cut») ordenado por `id` solo, sólo esta aserción se pone roja (medido
+        # el 2026-10-14).
         python = cobertura(conn, ventana="2025-02-03")
         assert (python["descartados"], python["recibidos"]) == (11, 106)
 

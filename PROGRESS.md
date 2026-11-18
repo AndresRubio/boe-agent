@@ -2148,6 +2148,57 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 113. Comments and docstrings: a rule for what one may hold, `src/` cleaned, and the longest docstrings moved to the specs. Built 2026-11-17 and 2026-11-18, branch `worktree-regla-comentarios` (cut from `main` `86b72df`, with `main` `a341f37` merged in)
+
+The owner said the comments in the code were too many, too long and read like a machine. The humanizer hook
+checks Markdown files, commit messages and pull request bodies, and never read a `.py` file. This unit changes
+no behaviour. No line of code differs from `main`: `uv run python -m tests.apoyo.mismo_codigo origin/main` finds
+98 of 101 changed files equal, and the three that differ are new: the tool, its tests and a guard.
+
+- The rule is the section "Comments and docstrings" of `CODING_STANDARDS.md`. A comment holds what the code
+  cannot say. History goes to `git log`, this file and the spec. Reasoning that needs a paragraph, a table or a
+  heading moves to the spec, and the docstring keeps what the function returns, what it raises, the transaction
+  line and a pointer. `AGENTS.md` names comments in its prose rule and lists the new command.
+- `tests/apoyo/mismo_codigo.py` proves that a change touched only comments and docstrings. It compares each code
+  line with the one in a base revision, character for character, and on each line the marks that silence ruff or
+  mypy and the coding declaration. Its first version compared the `ast`, and a review found a space removed
+  inside a code line that it let through. Later reviews found three more holes, all closed: a `# ruff: noqa` for
+  a whole file, a mark moved to another line, and a coding declaration. Its git calls drop the `GIT_*`
+  variables, so a run under a git hook stays in its own repository. `tests/apoyo/test_mismo_codigo.py` has 38
+  tests, and `mutar` caught the 19 mutations tried on the code as it stands (9 on the line comparison, 7 on the
+  marks and the command line, 3 on the coding declaration).
+- `tests/guardas/test_punteros_a_la_spec.py` is a new guard: every pointer from a docstring to a section of the
+  docs (`spec, «Heading»`) names a heading that exists. On its first run it found two pointers in
+  `parseo/anuncios.py` that quoted half a heading. Renaming a heading of `07-layers.md` turns it red (`mutar`).
+- First pass, 94 files of `src/`: unit and review codes, review dates, caller lists and restatements of the
+  signature left the comments. Ten Sonnet agents wrote, one per batch, and ten Opus agents reviewed each batch
+  against the old text. Every review found losses, which the writers fixed: reasons deleted with their history,
+  pointers to a design broken when its unit code went, an obligation of the caller turned into a description.
+- Second pass, twelve modules: the long docstrings of `db/paginas_redactadas.py`,
+  `db/concesiones_versionadas.py`, `db/contratos.py`, `db/cola.py`, `db/observaciones_boe.py`,
+  `fuentes/bdns.py` and the commands `proyeccion`, `proyeccion_boe`, `barrido`, `barrido_boe`, `cola` and
+  `metricas` keep their contract, and their cases and reasons are new sections of `ingestion/02-api-bdns.md`,
+  `ingestion/07-layers.md`, `ingestion/09-orquestacion.md`, `storage/01-model.md`, `storage/05-versionado.md`
+  and `postproceso/04-metricas.md`. What a design already told in full was not translated: the docstring points
+  at that section. Eight Opus agents wrote, each on its own modules, and others compared each move with the old
+  text sentence by sentence. Three sections first went to dated designs, which are records, and were relocated.
+- Measured with `tokenize` and `ast` over `src/**/*.py`: `main` at `a341f37` has 12,243 comment and docstring
+  lines for 16,062 of code, and this branch has 10,514 for the same 16,062. The lines that sit in docstrings of
+  20 lines or more are 1,649, in 47 modules.
+- Facts the reviews corrected. "215 pages on the worst day" was the second largest day of 2025, and the largest
+  has 220 (`hechos-medidos.md`). The summary of `recorrer_dia` said "the four in the middle" describe one pass,
+  and the code says `paginas`, `recibidos`, `registros` and `descartados` do. A comment in `barrido_boe.py` named
+  three imports the file does not have. The invariant of `db/__init__.py` said `db/` imports `red/`, and no
+  module there does. `_revisar_escribible` listed its checks in an order the code does not follow.
+- The merge of `main` brought §106's changes to three docstrings this branch had shortened. Their new facts
+  (the modality that says an announcement awards nothing) are in the short docstrings and in the spec sections.
+- `pendientes.md` §3 gains "Left by §113": what was not done and the disagreements between docs and code that
+  the reviews found and this unit left alone.
+- This section skips 108 to 112, which pull request 15 uses.
+- Suite: `uv run pytest -n auto`: 5914 passed, 133 warnings in 315.82s (0:05:15).
+
+---
+
 ## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
 
 The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,

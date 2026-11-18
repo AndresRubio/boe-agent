@@ -23,7 +23,7 @@ import re
 #: Las tres formas que `beneficiario` puede traer como prefijo, espejo en
 #: Python de la CHECK. No se valida el dígito de control. Ancla `\Z` y nunca
 #: `$`: en Python `$` empareja también antes de un salto de línea final y el
-#: `$` POSIX de PostgreSQL no -- con `$`, `'Q2866001G\n'` pasaría aquí y la
+#: `$` POSIX de PostgreSQL no. Con `$`, `'Q2866001G\n'` pasaría aquí y la
 #: CHECK lo rechazaría.
 DNI = re.compile(r"^[0-9]{8}[A-Z]\Z")
 NIE = re.compile(r"^[XYZ][0-9]{7}[A-Z]\Z")

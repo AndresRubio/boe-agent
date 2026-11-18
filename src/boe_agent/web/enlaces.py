@@ -1,4 +1,5 @@
-"""Los NIF de una línea, convertidos en enlaces a su ficha (diseño de la demo §4.2).
+"""Los NIF de una línea, convertidos en enlaces a su ficha (diseño
+2026-10-01-demo-web §4.2).
 
 Capa `web/`; sus funciones son puras. Un token se enlaza sólo si
 `dominio.entrada_ficha.clasificar` lo da por `Nif` y no tiene forma de persona

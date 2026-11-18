@@ -63,9 +63,9 @@ def test_una_cadena_de_varias_lineas_que_se_usa_es_codigo() -> None:
 
 
 def test_un_separador_que_no_es_salto_de_linea_no_descuadra_las_lineas() -> None:
-    con_separadores = 'A = "x y"  # nota\n\x0c\nB = 2  # otra\n'
-    assert codigo(con_separadores) == codigo('A = "x y"\n\x0c\nB = 2\n')
-    assert codigo(con_separadores) != codigo('A = "x y"\n\x0c\nB = 3\n')
+    con_separadores = 'A = "x\u2028y"  # nota\n\x0c\nB = 2  # otra\n'
+    assert codigo(con_separadores) == codigo('A = "x\u2028y"\n\x0c\nB = 2\n')
+    assert codigo(con_separadores) != codigo('A = "x\u2028y"\n\x0c\nB = 3\n')
 
 
 def test_una_clase_con_solo_docstring_no_cambia_al_reescribirlo() -> None:
@@ -105,12 +105,37 @@ def test_dos_marcas_en_una_linea_cuentan_las_dos() -> None:
     assert codigo("import x  # noqa: F401\n") != codigo(dos)
 
 
+@pytest.mark.parametrize(
+    "marca",
+    ["# ruff: noqa", "# flake8: noqa", "# ruff: noqa: F401", "# NOQA", "# mypy: ignore-errors", "# type: ignore"],
+)
+def test_una_marca_para_el_fichero_entero_si_es_codigo(marca: str) -> None:
+    assert codigo(f"{marca}\nimport os\n") != codigo("import os\n")
+
+
+def test_una_declaracion_de_codificacion_es_codigo() -> None:
+    assert codigo("# -*- coding: latin-1 -*-\nx = 1\n") != codigo("x = 1\n")
+    assert codigo("# -*- coding: latin-1 -*-\nx = 1\n") != codigo("# -*- coding: utf-8 -*-\nx = 1\n")
+    assert codigo("#!/usr/bin/env python\n# vim: set fileencoding=latin-1 :\nx = 1\n") != codigo(
+        "#!/usr/bin/env python\nx = 1\n"
+    )
+    # En la tercera línea ya no es una declaración: es un comentario más.
+    assert codigo("x = 1\ny = 2\n# coding: latin-1\n") == codigo("x = 1\ny = 2\n")
+
+
+def test_una_marca_que_cambia_de_linea_si_es_codigo() -> None:
+    en_la_primera = "a = f()  # type: ignore[arg-type]  # f\nb = f()\n"
+    en_la_segunda = "a = f()\nb = f()  # type: ignore[arg-type]  # f\n"
+    assert codigo(en_la_primera) != codigo(en_la_segunda)
+
+
 def _git(raiz: Path, *args: str) -> None:
     subprocess.run(
         ["git", "-C", str(raiz), "-c", "user.name=prueba", "-c", "user.email=prueba@example.invalid",
          "-c", "commit.gpgsign=false", *args],
         check=True,
         capture_output=True,
+        env=mismo_codigo.entorno_sin_git(),
     )
 
 
@@ -152,6 +177,20 @@ def test_una_revision_que_no_existe_sale_con_2(repo: Path, capsys: pytest.Captur
     (repo / "b.py").write_text("X = 2\n", encoding="utf-8")
     assert mismo_codigo.main(["no-existe", "--raiz", str(repo)]) == 2
     assert capsys.readouterr().out.splitlines() == ["no existe la revisión no-existe"]
+
+
+def test_una_ruta_que_no_es_py_sale_con_2(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (repo / "nota.md").write_text("# nota\n", encoding="utf-8")
+    assert _orden(repo, "a.py", "nota.md") == 2
+    assert capsys.readouterr().out.splitlines() == ["no es un .py: nota.md"]
+
+
+def test_un_git_dir_heredado_no_cambia_de_repositorio(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_DIR", str(tmp_path_factory.mktemp("otro") / "no-es-un-repo"))
+    (repo / "a.py").write_text('def f(x):\n    return x + 1  # otra nota\n', encoding="utf-8")
+    assert _orden(repo) == 0
 
 
 def test_un_fichero_nuevo_es_codigo(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
