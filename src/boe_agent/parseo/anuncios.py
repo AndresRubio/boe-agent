@@ -26,8 +26,8 @@ Invariantes:
 - El procedimiento de adjudicación y el tipo de contrato salen del bloque
   `<analisis>`, hermano de `<metadatos>` bajo `<documento>`, código y texto
   tal y como se publican, sin mapear. Un `codigo=""` es `None`. No son datos
-  de la puja: describen cómo contrató el comprador (decisión 16, sección
-  «widened 2026-09-25» de `storage/00-decisions.md`).
+  de la puja: describen cómo contrató el comprador (`storage/00-decisions.md`,
+  «Decision 16, widened 2026-09-25»).
 - El CPV sale de `<analisis>/<materias_cpv>`: el texto tal cual y el código
   de cada línea (`NNNNNNNN etiqueta`), en su orden y con repetidos. Si una
   línea no vacía no empieza por ocho cifras y un espacio, los códigos son
@@ -37,8 +37,8 @@ Invariantes:
   `Adjudicatarios`, trae el par sin etiqueta «El adjudicatario es una
   PYME.»; `None` en otro caso, que quiere decir «el anuncio no lo dice».
   Nunca `False`: la fuente no publica un no, y leer la ausencia como no
-  afirmaría lo que no se publicó (decisión 16, sección «widened 2026-10-16»
-  de `storage/00-decisions.md`).
+  afirmaría lo que no se publicó (`storage/00-decisions.md`, «Decision 16,
+  widened 2026-10-16»).
 
 Spec: `docs/superpowers/specs/storage/00-decisions.md`.
 """
@@ -60,6 +60,22 @@ PARSER_VERSION = "anuncios_l1/7"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
+
+#: Las modalidades que dicen que el anuncio no adjudica nada. Una lista
+#: blanca: una etiqueta que falta, vacía o con otro texto tampoco es una
+#: formalización, pero no lo dice, y sobre ella el conductor no cierra
+#: contratos ni cuarentenas (R-9 y RV-2 de `pendientes.md`). Medido el
+#: 2026-11-16 sobre la última
+#: observación de los 25.894 anuncios de L0 en 5433: 17.968 `Formalización
+#: contrato`, 7.308 `Licitación`, 609 `Otros`, 5 `Adjudicación` y 4 vacías.
+#: Ninguna `Licitación` trae bloque `Adjudicatarios`, y las 35 que nombran la
+#: formalización en el título hablan de cuándo empezará el contrato. `Otros` es
+#: el cajón de sastre y se queda fuera: entre sus anuncios hay una formalización
+#: y una corrección de un adjudicatario, las dos con bloque `Adjudicatarios`, y
+#: seis correcciones de una formalización anterior (las consultas, en
+#: `docs/superpowers/specs/hechos-medidos.md`, *BOE announcement modalities on
+#: 5433*).
+MODALIDADES_SIN_ADJUDICACION = frozenset({"Licitación"})
 
 #: El texto del primer `<modalidad …>` hasta el `<` siguiente, que `parsear`
 #: compara con `MODALIDAD_ADJUDICA` tras quitarle los blancos. `v_cobertura`
@@ -105,13 +121,29 @@ FRASE_PYME = "El adjudicatario es una PYME"
 
 
 class NoEsUnaFormalizacion(ErrorIngesta):
-    """El documento no adjudica nada, y eso es legítimo (una licitación
-    convoca, no adjudica).
+    """El documento no se lee como una formalización. Para una licitación eso
+    es legítimo: convoca, no adjudica.
 
     Es una señal propia, ni cuarentena ni lista vacía: un documento que
     legítimamente no trae lo que buscamos no puede entrar por la misma puerta
     que uno que no entendemos.
+
+    `modalidad` es el texto leído sin blancos, o `None` si el documento no
+    trae la etiqueta. `dice_que_no_adjudica` sólo es cierto para una de
+    `MODALIDADES_SIN_ADJUDICACION`: sobre una etiqueta que falta, vacía,
+    `Otros` o que no conocemos, la señal dice que el anuncio no se lee como
+    formalización, no que no adjudique, y quien cierra contratos o cuarentenas
+    por ella (el conductor, R-9 y RV-2 de `pendientes.md`) necesita
+    distinguirlo.
     """
+
+    def __init__(self, mensaje: str, *, modalidad: str | None) -> None:
+        super().__init__(mensaje)
+        self.modalidad = modalidad
+
+    @property
+    def dice_que_no_adjudica(self) -> bool:
+        return self.modalidad in MODALIDADES_SIN_ADJUDICACION
 
 
 class ContratoEnCuarentena(NamedTuple):
@@ -382,7 +414,8 @@ def _fila_hash(campos: tuple) -> str:
 def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarentena:
     """Los contratos de un anuncio, uno por adjudicatario y lote.
 
-    Lanza `NoEsUnaFormalizacion` si el documento no adjudica. Devuelve
+    Lanza `NoEsUnaFormalizacion` si el documento no se lee como una
+    formalización. Devuelve
     `ContratoEnCuarentena` si adjudica y no se entiende. La lista que devuelve
     nunca está vacía: un resultado vacío es un estado de error y no un dato.
     """
@@ -391,12 +424,14 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     except ET.ParseError as exc:
         return ContratoEnCuarentena(documento_id, "xml_ilegible", str(exc), None)
 
-    modalidad = re.search(PATRON_MODALIDAD, texto)
-    if modalidad is None or modalidad.group(1).strip() != MODALIDAD_ADJUDICA:
+    encontrada = re.search(PATRON_MODALIDAD, texto)
+    modalidad = encontrada.group(1).strip() if encontrada else None
+    if modalidad != MODALIDAD_ADJUDICA:
         raise NoEsUnaFormalizacion(
             f"{documento_id}: modalidad "
-            f"{modalidad.group(1).strip() if modalidad else 'ausente'!r}, "
-            f"no {MODALIDAD_ADJUDICA!r}"
+            f"{modalidad if modalidad is not None else 'ausente'!r}, "
+            f"no {MODALIDAD_ADJUDICA!r}",
+            modalidad=modalidad,
         )
 
     adjudicatarios = _bloque(texto, ETIQUETA_ADJUDICATARIOS)

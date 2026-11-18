@@ -163,6 +163,8 @@ each of its claims against the code before writing it down here.
   `parser_version`. `marcar_cuarentena_resuelta` closes by `(ventana, documento_id)` only
   when a later pass parses the document. If `/4` also fails on an announcement that `/3`
   quarantined, both pending rows may stay open. The proposal adds a test for this.
+  *(Added 2026-11-16, `PROGRESS.md` §106, RV-2: it also closes them when a later pass reads a
+  modality that says the announcement awards nothing, `Licitación`.)*
 - Grain and names.
   - The procedure belongs to an announcement, but `contrato` has one row per lot and
     awardee. The €2,157,000 is lot 2 of BOE-B-2025-949.

@@ -180,6 +180,36 @@ class TestUnaLicitacionNoEsUnDefecto:
         with pytest.raises(NoEsUnaFormalizacion):
             parsear(_anuncio(licitacion), licitacion)
 
+    @pytest.mark.parametrize(
+        ("etiqueta", "modalidad", "no_adjudica"),
+        [
+            pytest.param('<modalidad codigo="L">Licitación</modalidad>', "Licitación", True,
+                         id="licitacion"),
+            pytest.param('<modalidad codigo="O">Otros</modalidad>', "Otros", False, id="otros"),
+            pytest.param('<modalidad codigo="A">Adjudicación</modalidad>', "Adjudicación", False,
+                         id="adjudicacion"),
+            pytest.param('<modalidad codigo="F"></modalidad>', "", False, id="vacia"),
+            pytest.param("", None, False, id="sin-etiqueta"),
+        ],
+    )
+    def test_la_senal_dice_que_modalidad_leyo_y_si_dice_que_no_adjudica(
+        self, etiqueta, modalidad, no_adjudica
+    ):
+        # R-9 y RV-2 cierran contratos y cuarentenas sólo si la lectura dice que
+        # el anuncio no adjudica. Una etiqueta que falta, vacía o desconocida no
+        # lo dice: sólo dice que no se lee como formalización. `Otros` tampoco:
+        # en 5433, entre sus 609 anuncios hay una formalización y correcciones
+        # de formalizaciones (`hechos-medidos.md`, modalidades del BOE).
+        formalizacion = "BOE-B-2025-8960"
+        original = _anuncio(formalizacion)
+        texto = original.replace(
+            '<modalidad codigo="F">Formalización contrato</modalidad>', etiqueta
+        )
+        assert texto != original
+        with pytest.raises(NoEsUnaFormalizacion) as senal:
+            parsear(texto, formalizacion)
+        assert (senal.value.modalidad, senal.value.dice_que_no_adjudica) == (modalidad, no_adjudica)
+
 
 class TestLoQueNoSeEntiendeSeCuarentena:
     def test_una_formalizacion_sin_bloque_de_adjudicatarios_se_cuarentena(self):

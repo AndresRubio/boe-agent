@@ -393,9 +393,12 @@ def marcar_cuarentena_resuelta(conn, *, ventana: str, documento_id: str) -> int:
     """Cierra las cuarentenas pendientes de un anuncio y confirma. Devuelve
     cuántas cerró.
 
-    Se llama sólo cuando esta pasada ha escrito de verdad los contratos de ese
-    anuncio, nunca porque su `id` esté vigente. Cierra por
-    `(ventana, documento_id)`, sin `fetched_at` ni `parser_version`.
+    Se llama cuando esta pasada ha escrito de verdad los contratos de ese
+    anuncio, nunca porque su `id` esté vigente, y cuando lo ha leído como uno
+    que no adjudica (una modalidad de
+    `parseo/anuncios.py::MODALIDADES_SIN_ADJUDICACION`), después de cerrar sus
+    contratos vigentes. Cierra por `(ventana, documento_id)`, sin `fetched_at`
+    ni `parser_version`.
 
     Transacción: confirma por dentro; una excepción deja la transacción al
     llamante.
@@ -475,7 +478,9 @@ def cerrar_ausentes(
     `claves_leidas` son las de `claves()` sobre lo que el parser devolvió.
     Una fila vigente se cierra si su `(lote, clave)` no está en ellas, salvo
     que su lote esté en `lotes_rechazados`; un lote que ya no aparece cierra
-    así todas sus filas. Cerrar es poner `valid_to`; nada se borra.
+    así todas sus filas, y sin ninguna clave leída se cierra todo lo vigente
+    del anuncio, que es lo que pide el conductor cuando el anuncio se lee como
+    uno que no adjudica. Cerrar es poner `valid_to`; nada se borra.
 
     Transacción: confirma por dentro; sin nada que cerrar no escribe y hace
     `rollback`, y también ante cualquier excepción al escribir; un fallo de

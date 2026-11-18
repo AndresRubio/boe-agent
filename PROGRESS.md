@@ -2148,6 +2148,133 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
+
+The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,
+so the owner chose a local review instead, run on 2026-11-13 at `main` `490b4f9`: four Opus agents mapped the
+workflows and looked for defects in ingestion, storage and analytics, and the demo. Seven findings survived, each
+reproduced by a scratch test and re-run by the lead at `490b4f9` and at `86b72df`. At the owner's word this branch
+records them. It changes no code, migration or test.
+
+- `docs/superpowers/specs/2026-11-13-revision-local.md` holds each finding with its code path at `86b72df`, the rule
+  it breaks, what the reproduction seeded and got back, the fix and the test that fails today. It also lists fourteen
+  leads nobody confirmed and says why UnvibeCode was not run. The scratch tests stay outside the repository.
+- `pendientes.md` §3 gains "The local review of 2026-11-13", seven rows: ALM-1, ING-1, DEM-1, DEM-2 (medium) and
+  ALM-2, ALM-3, ING-2 (low). DEM-1 reopens OD-1 and is the owner's call. ALM-1 to ALM-3 each need a migration above
+  the last frozen one.
+- This section skips 106, which branch `worktree-ingesta-tres-defectos` already uses.
+- Tests: a docs-only change, so the doc guards of `pruebas.md` and `scripts/check.sh`; no full suite.
+
+---
+
+## 106. RV-2 and R-9: a BOE announcement that no longer awards anything closes its quarantine rows and retires its contracts. Built 2026-11-16, branch `worktree-ingesta-tres-defectos` (cut from `main` `86b72df`)
+
+The brief named three ingestion defects from the review of 2026-10-25. Two were already fixed on `main` when the
+unit started: RV-1 by T1a (§96) and RV-3 by B6 (§103). This unit fixes RV-2, checks that the other two still
+hold, and fixes R-9, a related gap it found and the owner asked to fix the same day. No migration.
+
+Both fixes live in the `NoEsUnaFormalizacion` branch of `proyeccion_boe.proyectar_ventana`, which runs when an
+announcement's latest L0 observation does not read as a formalisation (a new observation with different bytes, or
+a parser that reads it differently). Before the unit that branch only counted the announcement in
+`sin_adjudicacion` and moved on. Both act only when the reading says the announcement awards nothing: its modality
+is `Licitación`, the one value in `anuncios.MODALIDADES_SIN_ADJUDICACION`. The parser raises the same exception
+for a missing tag, an empty one or an unknown value, and nothing at the BOE edge prevents that
+(`fuentes/boe.py::exigir_documento` only checks the root), so the exception now carries the modality it read
+(`modalidad`, `None` without the tag) and says whether it is in that list (`dice_que_no_adjudica`). `Otros` is
+not: the BOE files a formalisation and corrections of formalisations under it (the measurements below). On any
+other reading the branch still only counts the announcement. The message the exception carries is unchanged, and
+`PARSER_VERSION` stays `anuncios_l1/7`, since no contract changes.
+
+- R-9. On a no-award reading the branch calls `db_contratos.cerrar_ausentes(conn, documento_id, [])`: a reading
+  with no lots closes every current contract of the announcement, the S9c rule for a lot the reading no longer
+  brings, and the closed rows count in `retirados`. `cerrar_ausentes` reads before it writes, so a tender with no
+  contracts issues no write, only a `SELECT` and a `ROLLBACK` per pass (the written path already calls it once
+  per formalisation). Closing sets `valid_to`; the rows stay, and a later reading that awards again writes the same
+  contracts back as new versions. Before the fix those contracts stayed current for good. The S9c design's closing
+  rules gain this case. Nothing bounds these closures: the scheduled pipeline's shrink gate
+  (`proyeccion_de_corrida.menguadas`) subtracts `retirados` as closures made on purpose
+  (`fuentes_de_corrida.BOE.cerradas_del_resumen`), so it lets them through too. A parser change that misread many
+  modalities would retire those contracts, show only in `retirados`, and still publish the demo copy. Whether to
+  bound them is R-10 in `pendientes.md`.
+- RV-2. After closing the contracts, the branch closes the announcement's `contrato_cuarentena` rows that were
+  pending when the pass started, the set the written path already uses, and counts them in `resueltas`; a tender
+  that never had a row costs no statement. The row said "this formalisation is not understood", and once the
+  reading says the announcement awards nothing that stops being true. Before the fix the row stayed pending for
+  good, the report named it on every run, and `v_cobertura` counted it in `contratos / cuarentena`.
+- Docstrings: `NoEsUnaFormalizacion`, `MODALIDADES_SIN_ADJUDICACION`, `Resultado.retirados` and
+  `Resultado.resueltas`, `proyectar_ventana`, `db/contratos.py::cerrar_ausentes` and
+  `db/contratos.py::marcar_cuarentena_resuelta` name the new cases.
+- Tests. In `tests/comandos/test_proyeccion_boe.py` each stores a new observation of BOE-B-2025-8960 with another
+  modality and projects again. `TestUnaCuarentenaCuyoAnuncioYaNoAdjudicaSeCierra` (RV-2) has four. Two start from
+  the announcement in quarantine and were red before the fix: `resueltas` was 0 and `v_cobertura` read 1/29; now
+  they read 1 and 0/28. The third, that one more pass issues no write, passed before and after; it guards against
+  a fix that writes for every tender. The fourth starts from the announcement written and then quarantined by a
+  broken reading, and checks that its contracts are retired and its row closed; it was red before R-9's fix.
+  `TestUnAnuncioQueYaNoAdjudicaRetiraSusContratos` (R-9) has two: the contracts close, count in `retirados`, keep
+  their rows, and no other announcement is touched (red before the fix); and a reading that awards again brings
+  the same contracts back (it passed before the fix only because nothing had been closed).
+  `TestUnaLecturaQueNoDiceQueNoAdjudicaNoCierraNada` has eight, four readings (tag removed, empty, `Adjudicación`,
+  `Otros`) times two starts (written, quarantined): contracts stay current and the row stays pending. The six
+  without `Otros` were red before the modality check, and the two `Otros` ones were red until `Otros` left the
+  list. In `tests/parseo/test_anuncios.py`, one test over five modalities checks what the exception carries; all
+  five were red before, and its `Otros` case was red again when it changed to expect no. `mutar --lote` ran
+  fourteen mutations while the list still held `Otros` (the modality check removed, against two tests; `Otros`,
+  then `Licitación`, dropped from the list; `dice_que_no_adjudica` as "anything but a
+  formalisation", against two tests; a missing tag read as empty; the close removed, against two tests; its count
+  dropped; the pending check set to `False`, against two tests, and to `True`; the resolved count dropped): 14
+  caught. After `Otros` left it, two more: `Otros` put back, caught by the `otros` cases, and the list emptied,
+  caught by the `licitacion` ones.
+- Two fresh reviews (Opus, before each commit). The first found that the first version closed the row of an
+  announcement that still had current contracts, which hid them, and that R-9 stated as fact that the BOE
+  publishes corrections as new documents, which is `recogida_boe`'s stated premise and has not been measured. The
+  second, after R-9's fix, found that a missing modality tag would retire contracts (now the allowlist), that the
+  docs wrongly said no guard reads `retirados` (now the gate sentence above), and that the S9c design lacked the
+  new case. It also noted, as a nit, that a tender now costs one `SELECT` per pass where `AGENTS.md` says an
+  unchanged record issues zero SQL; the module already reads before it writes, and no write is issued.
+- A later fresh review (Opus) read this unit's code diff from `main` to test two new `CODING_STANDARDS.md` rules,
+  *Rows closed on a parser's signal* and *Specs that describe the old behaviour*. It found that `Otros`, the BOE's
+  catch-all, did not state that an announcement awards nothing; the measurement below confirmed it, and `Otros`
+  left the list. It also found the S6b proposal still saying `marcar_cuarentena_resuelta` closes rows only after a
+  parse (now a dated note there), that function's docstring saying "sólo" above its second case, and a test
+  comment calling all 17 non-awarding announcements of the fixture day tenders (15 are; 2 are `Otros`). A fresh
+  review of that fix re-ran the measurements and found that six of the seven `Otros` titles first counted as
+  formalisations are corrections of one; the docs now say so. On a clone of 5433, `proyeccion_boe 2025-03-10
+  2025-03-14` printed the same output with the code before and after the fix (161 `sin_cambios`, 0 `retirados`,
+  0 `resueltas`), as the measurements predict.
+- RV-1 still holds. A summary that is not JSON raises `RespuestaInvalida`, `barrido_boe` records it as the day's
+  failure, and `cola procesar` fails the day and claims the next
+  (`test_un_sumario_que_no_es_json_falla_el_dia_con_respuesta_invalida_y_sigue`); the fifth failure is
+  `dead_letter` (`test_el_quinto_fallo_es_dead_letter_y_sale_1`). Two mutations: `RespuestaInvalida` swapped for
+  `ValueError` in `recogida_boe`, caught by the non-JSON test; `_procesar_uno`'s catch-all re-raising instead of
+  failing the day, caught by `tests/comandos/test_cola.py` but not by the non-JSON test, because `barrido_boe`
+  handles that summary before it reaches the catch-all. The brief asked the catch-all to re-raise after `fallar`.
+  T1a chose to fail the day and claim the next (design T1 §2.3), and this unit leaves that as it is.
+- RV-3 still holds, by B6's rule. For a grant seen under two days, the L0 observation with the newer `fetched_at`
+  speaks and a tie keeps L1 as it is (DB6-5); the older copy counts as `desplazada` and writes nothing (DB6-6). The
+  brief proposed quarantining the older copy as a conflict, which DB6-6 rejected because nothing is wrong with the
+  record. The fetch order is also the only order that converges whatever order the windows are projected in. One
+  mutation, `_separar_desplazadas`' comparison replaced by `False`, is caught by
+  `TestDesplazadasEnElConductor::test_una_segunda_proyeccion_a_mano_del_rango_no_escribe_nada`.
+- Measured on 5433 on 2026-11-16, read-only, over each announcement's latest L0 observation (the queries are in
+  `hechos-medidos.md`, *BOE announcement modalities on 5433*). The 25,894
+  announcements carry 17,968 `Formalización contrato`, 7,308 `Licitación`, 609 `Otros`, 5 `Adjudicación` and 4
+  empty modalities, and none lacks the tag (`PATRON_MODALIDAD`). The 7,926 that `anuncios.parsear` reads as
+  non-formalisations have no current contract, and none of the 31 announcements with pending BOE quarantine rows
+  reads as one. So neither fix changes a figure there today. A full projection pays 7,308 extra `SELECT`s for R-9,
+  one per `Licitación`. No `Licitación` body carries an `Adjudicatarios` block, and the 39 titles that name a
+  formalisation or an awardee describe a tender's term or its future awardee. Of the 609 `Otros`, 2 bodies carry
+  that block, a formalisation (BOE-B-2026-32655) and an awardee correction (BOE-B-2025-20663), and 6 more correct
+  an earlier formalisation announcement, so `Otros` stays out of the list. Those six are corrections the BOE
+  published as new documents with their own ids, measured evidence for the premise the first review called
+  unmeasured.
+  Whether the 5 `Adjudicación` announcements award a contract was not read; they, and the `Otros` ones, count in
+  `sin_adjudicacion` as before (R-11 in `pendientes.md`).
+- Suite: `uv run pytest -n auto`: 5871 passed, 133 warnings in 200.91s (0:03:20). `ruff check` and `mypy` pass. An
+  earlier run of this branch took 424.85s with the machine at a load average of 63 from other processes. After
+  `Otros` left the list: 5873 passed, 133 warnings in 248.42s (0:04:08).
+
+---
+
 ## 105. `0042` a `0044` congeladas. Built 2026-11-15, branch `claude/congeladas-0044` (cut from `main` `7bad927`)
 
 Claude applied `0042` (the runs table, T2a), `0043` (`v_cobertura` over the L0 cut of the code, B6) and

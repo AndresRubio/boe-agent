@@ -346,7 +346,11 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     la base rechaza no termina la ventana: se escriben los demás lotes y el
     anuncio va una vez a cuarentena (S9b §2.2). Un anuncio con una clave
     repetida en un lote va entero a cuarentena sin escribir nada, y tras
-    escribir se cierra lote a lote lo que la lectura ya no trae (S9c §2.1).
+    escribir se cierra lote a lote lo que la lectura ya no trae (S9c §2.1). Un
+    anuncio cuya modalidad dice que no adjudica
+    (`anuncios.MODALIDADES_SIN_ADJUDICACION`) cierra todo lo vigente suyo y sus
+    cuarentenas pendientes; una modalidad que falta, vacía, desconocida u
+    `Otros` no cierra nada.
 
     El resto de los casos y sus razones: spec, «Projecting one window»."""
     filas = docs.anuncios_de(conn, ventana)
@@ -366,8 +370,29 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     for documento_id, contenido, source_url, fetched_at in filas:
         try:
             salida = anuncios.parsear(contenido, documento_id)
-        except anuncios.NoEsUnaFormalizacion:
+        except anuncios.NoEsUnaFormalizacion as senal:
             sin_adjudicacion += 1
+            if not senal.dice_que_no_adjudica:
+                # Sin etiqueta de modalidad, vacía, `Otros` (el cajón de sastre)
+                # o una que no conocemos: la lectura no se entiende como
+                # formalización, pero no dice que el anuncio no adjudique.
+                # Cerrar por ella sería tomar un documento que no dice nada
+                # por uno que dice "nada".
+                continue
+            # R-9: la lectura de hoy dice que el anuncio no adjudica (una
+            # observación nueva con otros bytes, o un parser que lo lee
+            # mejor), así que no trae ningún lote y lo vigente se cierra, como
+            # un lote que la lectura ya no trae (S9c). Lee antes de escribir:
+            # una licitación sin contratos no manda ninguna escritura.
+            retirados += len(db_contratos.cerrar_ausentes(conn, documento_id, []))
+            # RV-2: una fila pendiente decía "esta formalización no se
+            # entiende", y ya no hay formalización. Sólo lo pendiente al
+            # empezar, como en el camino escrito: una licitación sin fila no
+            # cuesta ni una sentencia.
+            if documento_id in pendientes_al_empezar:
+                resueltas += db_contratos.marcar_cuarentena_resuelta(
+                    conn, ventana=ventana, documento_id=documento_id
+                )
             continue
 
         formalizaciones += 1

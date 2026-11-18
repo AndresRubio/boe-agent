@@ -112,12 +112,48 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 | id | Finding | Where |
 |---|---|---|
 | RV-1 | *(Done 2026-11-12, unit T1a, §96: `recoger_dia` raises `RespuestaInvalida` for a summary that is not JSON, and `cola procesar` fails a day whose sweep raised unexpectedly and claims the next, so that day no longer stays `en_curso`.)* A BOE summary that is not JSON crashes `recogida_boe` (`json.loads` unguarded, ~line 110) and `cola._procesar_uno` catches only `BUGS_QUE_NO_SE_ANOTAN`, so the day's queue row stays `en_curso` with 0 attempts until a person reopens it. Reproduced with a scratch test on testcontainers. | `comandos/recogida_boe.py`, `comandos/cola.py` |
-| RV-2 | `proyeccion_boe` never resolves a quarantine row once the announcement stops parsing as a formalisation: the `NoEsUnaFormalizacion` branch (~lines 367–371) `continue`s without touching `contrato_cuarentena`. Reproduced. | `comandos/proyeccion_boe.py` |
+| RV-2 | *(Done 2026-11-16, §106: when an announcement's latest L0 observation has a modality that says it awards nothing (`Licitación`), `proyectar_ventana` retires its current contracts (R-9), then closes its quarantine rows that were pending when the pass started and counts them in `resueltas`; a tender with no pending row costs no statement. A missing, empty or unknown modality closes nothing, and so does `Otros`, which on 5433 holds a formalisation and corrections of formalisations.)* `proyeccion_boe` never resolves a quarantine row once the announcement stops parsing as a formalisation: the `NoEsUnaFormalizacion` branch (~lines 436–444) `continue`s without touching `contrato_cuarentena`. Reproduced. | `comandos/proyeccion_boe.py` |
 | RV-3 | *(Built 2026-11-14, unit B6, §103, merged as pull request 10: the newer L0 observation speaks for an `id` seen under two days, and the older copy counts as `desplazada` and writes nothing. On a clone of 5433's data a hand `proyeccion` of every loaded day wrote nothing and counted 31.)* *(2026-11-12, unit T1b, §98: still open. T2 will project only the days whose L0 moved, which avoids the repeat; a hand `proyeccion` over a range still writes the false versions. The fix decides which L0 observation speaks for an `id` seen under two days, and goes with B6 after T3, design T1 §2.10.)* A grant whose `fechaConcesion` moved between two L0 days gets a new `corregida` version on every projection, from unchanged L0: `_planificar` and `_vigentes_por_id` disagree on which row is current. Reproduced. | `db/concesiones_versionadas.py` |
 | RV-4 | *(2026-11-12, unit T1b, §98: still open for the hand commands. T2's pipeline never projects a day L0 does not hold, design T1 §2.10.)* Reasoning only, not reproduced: `proyeccion` of a range with never-ingested days exits 0; one `DocumentoInesperado` aborts the rest of a BOE day; a probe-0 day is accepted as `vacia` with no human confirmation. | `comandos/proyeccion.py`, `comandos/recogida_boe.py`, `comandos/barrido.py` |
 | RV-5 | *(Done 2026-10-28, unit remates-demo, §84: with a period, `cobertura` and `/cobertura` end with one line per stretch of requested months without data, per book, the same `no hay ceros, hay datos sin mirar` wording as `metricas`' period block, computed from the windowed rows already read.)* `/cobertura?desde=` for an unloaded month prints its `0/0 = sin denominador` rows and never says the month is unloaded; `/metricas` for the same month says it. | `comandos/cobertura.py`, `web/app.py` |
 | RV-6 | *(Done 2026-10-28, unit remates-demo, §84: the ficha line-builders take `en_la_web` and the page's next step names the page (the search box, the linked claves) instead of a shell command; a `StarletteHTTPException` handler answers the HTML error page, 404 included, without echoing the typed path; `retrasos.ETIQUETA_RECORTE` is written once and `forma.ETIQUETAS_NEUTRAS` imports it, with a binding test.)* Web pages print a shell command as the next step (`python -m boe_agent.comandos.ficha <NIF>`, `comandos/ficha.py` ~lines 59 and 239); an unknown URL answers JSON `{"detail":"Not Found"}` instead of the HTML error page; `web/forma.py` ~line 99 hard-codes "concesiones en las 20 filas" while `retrasos.MAXIMO_FILAS` builds it, with no binding test. | `web/` |
 | RV-7 | *(Done 2026-10-28, unit remates-demo, §84: `leer_busqueda` reads the five corpora in one `leer_varias` snapshot; `/ficha` answers 404 when nothing matches and 200 otherwise, from the code `lineas_salida` already returned; `_main` calls `medidas()` once and `_medir` is gone, so the month-file pairs are written once.)* Small: `buscar.leer_busqueda` reads in five transactions where `ficha` and `metricas` use one snapshot; `metricas._main` calls `medidas()` twice; `ficha`'s status code is dropped by the page. | `comandos/`, `web/app.py` |
+
+### Found by §106 while fixing RV-2
+
+- R-9 *(Done 2026-11-16, §106, at the owner's word: when the modality says the announcement
+  awards nothing (`anuncios.MODALIDADES_SIN_ADJUDICACION`), the `NoEsUnaFormalizacion` branch
+  calls `cerrar_ausentes` with no keys, so every current contract of the announcement closes and
+  counts in `retirados`, and a later reading that awards again writes them back as new versions. A
+  missing, empty or unknown modality closes nothing. Nothing bounds these closures: R-10. On 5433,
+  0 of the 7,926 announcements that read as non-formalisations had a current contract.)*
+  (§106, reproduced with a scratch test on testcontainers) A BOE announcement whose
+  contracts were written, and whose latest L0 observation later reads as `NoEsUnaFormalizacion`,
+  keeps those contracts current: the `NoEsUnaFormalizacion` branch of
+  `proyeccion_boe.proyectar_ventana` never calls `cerrar_ausentes`, so they stay in `contrato`
+  with `valid_to` null. Only a parser change or a `--re-observar` that brings different bytes
+  leads here: `recogida_boe` skips stored announcements on the premise, stated in its module
+  docstring and not measured, that the BOE publishes corrections as new documents. Closing the
+  contracts would count them in `retirados`; whether a reading change may retire a contract was
+  the owner's call.
+- R-10 (§106's second review, read in the code) Whether R-9's closures need a bound. The
+  scheduled pipeline's shrink gate (`proyeccion_de_corrida.menguadas`) subtracts `retirados` as
+  closures made on purpose (`fuentes_de_corrida.BOE.cerradas_del_resumen`), and no guard of
+  `proyeccion_boe` reads it. So a parser change that misread many modalities as `Licitación`
+  would retire those contracts, show only in the report's `retirados`, and still publish
+  the demo copy. Options: leave it, since a parser change is a reviewed code change and the closures
+  are undone by re-projecting with a fixed parser; count R-9's closures apart from `retirados`, so
+  the gate sees them as an unexplained shrink and holds the publication for a person; or stop a
+  window whose R-9 closures pass a threshold, a number nobody has measured. (Claude's pick: leave
+  it; 0 contracts would be retired on 5433 today.)
+- R-11 (§106, measured on 5433) 5 BOE announcements carry the modality `Adjudicación` and 4 an
+  empty one. `anuncios.parsear` reads all 9 as non-formalisations, so they count in
+  `sin_adjudicacion` and are never written; whether an `Adjudicación` announcement awards a
+  contract that belongs in `contrato` was not read. The same holds for `Otros` (609), and there
+  it was read in part: one is a formalisation (BOE-B-2026-32655), one corrects an awardee
+  (BOE-B-2025-20663), both with an `Adjudicatarios` block, and six correct an earlier
+  formalisation (`hechos-medidos.md`, *BOE announcement modalities on 5433*). Their contracts
+  never reach `contrato`, as before §106.
 
 ### Unit B6's questions, answered by default (2026-11-14, `PROGRESS.md` §103)
 
@@ -156,6 +192,65 @@ overturned before anything runs on 5433; the design's §9 gives the alternatives
 - B6-Q10. The bound counts natural persons with organisations, as the totals do, so a drop in
   persons opens room an organisation burial could use, and a mixed day waits for a person.
   Alternative: bound by the ids the anchor's cut held that the current cut lacks, rebuilt from L0.
+
+### The local review of 2026-11-13 (at `main` `490b4f9`, re-checked at `86b72df`; `PROGRESS.md` §107)
+
+Seven findings, each reproduced by a scratch test and not fixed. The trigger, the reproduction, the fix and the
+test that fails today are in the [review](2026-11-13-revision-local.md), with the leads nobody confirmed.
+
+| id | Finding | Where |
+|---|---|---|
+| ALM-1 | Medium. A BDNS day whose sweep stopped part-way counts as swept: `v_ventanas_barridas` counts any day with a page and never checks the cut adds up, so `periodo barrido [concesiones]` prints 28/28 for a month with a half-stored day while `leer_ventana` refuses that day and, since `0043`, `ventanas de L0 sin reflejo en L1` counts it. The opposite error of CO-1. The fix is a migration. | `0017_retraso_publicacion.sql`, `0043_recorte_de_l0.sql` |
+| ING-1 | Medium. A day whose pages overlap passes as complete: `recorrer_dia` checks only each page's first id, so a grant added and another withdrawn during one pass leave one id twice in L0 and the new one missing. The sweep then records `sin_cambios` while the count holds, and the window fails projection with `IdRepetido` every time. `recorrer_grandes_beneficiarios` has the same check. | `fuentes/bdns.py`, `comandos/barrido.py` |
+| DEM-1 | Medium, low while the demo is private. `/buscar` and `/ficha?q=` search raw text, so a guess at the hidden digits of a person NIF shown masked inside a name returns a hit (or 200) only when right: the oracle the chat closed in Task 18. OD-1 (b) masks at render; (c), masked views for the pages role, closes it. Owner's call. | `web/app.py`, `comandos/buscar.py`, `despliegue/roles_demo.sql` |
+| DEM-2 | Medium. A `libro` column in a chat result decides which ledgers the answer read before the SQL's own relations do, so a grants+contracts sum labelled `concesiones`, or a `v_metrica_*` row cross-joined to grants, shows no two-ledger warning and one ledger's coverage. | `pregunta/libros.py` |
+| ALM-2 | Low. With no period, `v_metrica_solapamiento` lists NIFs whose grants were all withdrawn, since `entidad` keeps them at zero counts; with a period they disappear. How many on 5433 is unmeasured. The fix is a migration. | `0041_metricas_paralelas.sql` |
+| ALM-3 | Low. The grant metrics key each row on its own (`nif:` or `idp:`), while `entidad` and the ficha file a NIF-less grant under the NIF seen with its `idPersona`, so one organisation counts twice. F1 found 0 such rows of 2,943 on what 5433 held on 2026-09-23. The fix is a migration, or an amended DP7-3. | `0041_metricas_paralelas.sql`, `db/entidades.py` |
+| ING-2 | Low. BOE awardee and buyer names keep the XML escape (`&amp;`) because `_PAR` reads raw XML and nothing unescapes it; the demo's saved search shows one. Name-only awardees are keyed by that text, so the fix changes their keys and needs a plan under S9c §2.1. | `parseo/anuncios.py` |
+
+### Left by §113 (the comment rule, `CODING_STANDARDS.md` "Comments and docstrings")
+
+Not done, for the owner to rank:
+
+- COM-1. `tests/` and `despliegue/` are not under the rule yet. `tests/` holds 19,302 comment and docstring lines
+  for 54,171 of code (`tokenize` and `ast`, this branch). The first pass over `src/` cut about 5%, so the gain
+  there is cleaner text more than fewer lines.
+- COM-2. 1,649 lines still sit in docstrings of 20 lines or more, in 47 modules of `src/`. The next tier by
+  size: `parseo/anuncios.py`, `comandos/tuberia.py`, `db/taxonomias.py`, `comandos/recogida_boe.py` and
+  `db/volcados.py`. Each move costs a writer and a reviewer, and the reviews of §113 found an error in every one.
+  The 36-line comment on the mask's forms in `web/enlaces.py`, the rule's own example of a long comment, is
+  still there: its content belongs in the demo's spec.
+- COM-3. The humanizer hook does not read comments in `.py` files, so only review enforces the rule. Its check
+  for "not X but Y" also rejects the faithful translation of a real contrast, and twice a writer weakened a
+  negation to pass it. The hook lives in the plugin repository `AndresRubio/andres-skills`.
+- COM-4. §106's comments in `comandos/proyeccion_boe.py` name findings by their code (`# R-9:`, `# RV-2:`), and
+  two comments of `parseo/anuncios.py` cite "R-9 y RV-2 de `pendientes.md`". The rule bars unit and review codes
+  from comments. The owner decides whether a `pendientes.md` id counts as one.
+
+Docs and code that already disagreed, found by §113's reviews and left as they were:
+
+- COM-5. `arquitectura.md` (~line 99) says `comandos/__init__.py` quotes the grep command in its docstring, and
+  (~line 112) points at a story in the docstring of `dominio/mascara.py`. Neither text is there: commit `98556e5`
+  removed the second.
+- COM-6. `AGENTS.md` lets a command import a sibling command's pure helper. `comandos/barrido_boe.py` imports
+  `recogida_boe.recoger_dia`, which does I/O.
+- COM-7. `DimensionMenguada` in `db/entidades.py` says it counts "grafías con recuento". The code counts the
+  surviving `recuentos` of each entity.
+- COM-8. "421 pagadores" in `db/convocantes.py` is a measured value with no date and no source.
+- COM-9. The docstring of `_main` in `comandos/conciliacion.py` says the exit is non-zero when coverage is
+  incomplete. The code also exits 1 on discrepancies.
+- COM-10. `db/__init__.py` promises a transaction line in every function. `vigentes` and `cuarentena_pendiente`
+  in `db/contratos.py` have none.
+- COM-11. `ingestion/04-sync.md` (~line 37) describes "the active window" and a "stored count". `comandos/barrido.py`
+  takes an explicit range and compares against `cobertura()`.
+- COM-12. The A8b design, DA8b-6, says the `con_periodo` argument of `lineas_companeras` goes. The code keeps it
+  (commit `2324c82`), and no note amends the design.
+- COM-13. The B6 design §2.2 says a `fallo` row of the ledger "neither confirms nor blocks" a shrink. In
+  `merma_confirmada` (`comandos/proyeccion.py`) the newest row with a total has to declare the cut's total
+  whatever its `accion`, so a `fallo` row that carries another total does hold the shrink back.
+  `ingestion/07-layers.md`, "When a shrink counts as confirmed", says what the code does; the design has no note.
+- COM-14. `tests/comandos/test_barrido.py` (~line 1048) quotes a phrase of the docstring of `guardar_pagina`
+  that commit `9a6718a` removed.
 
 ## 4. Older open decisions
 
