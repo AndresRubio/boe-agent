@@ -1846,7 +1846,7 @@ class TestCuarentenaYReproceso:
 
         - "No había id": el crudo no trae `id` en absoluto. El parser lo
           detecta primero (`INVARIANTE_CAMPO_AUSENTE`, detalle="id") y
-          `_id_origen_seguro` ve `None`: `poner_en_cuarentena` no toca el
+          `id_de_concesion` ve `None`: `poner_en_cuarentena` no toca el
           `detalle`, así que llega tal cual.
         - "El id no cabía": un `id` que SÍ es un entero de verdad, pero
           por encima de `2**63-1` -- el parser sólo comprueba el tipo

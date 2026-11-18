@@ -35,7 +35,7 @@ from boe_agent.db.mermas import RecorteProyectado
 from boe_agent.db.paginas_redactadas import Declaracion, RegistroL0
 from boe_agent.dominio.calendario import dias_del_rango, describir
 from boe_agent.dominio.errores import ErrorIngesta
-from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES, VentanaVacia
+from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES, VentanaVacia, id_de_concesion
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
     Concesion,
@@ -328,19 +328,6 @@ def _verificar_cuota_de_cuarentena_del_rango(
         sin_intentar=sin_intentar,
         con_fallo=con_fallo,
     )
-
-
-def _id_origen_seguro(registro: dict) -> int | None:
-    """El `id` de `registro` si es un entero de verdad; `None` si falta, es de
-    otro tipo o es un `bool` (en Python, subclase de `int`).
-
-    `poner_en_cuarentena` sabe qué hacer con un entero que no cabe en su columna,
-    pero no acepta un valor que no sea `int`, y un `RegistroEnCuarentena` puede
-    producirse justamente porque `id` no lo es (`INVARIANTE_TIPO`)."""
-    valor = registro.get("id")
-    if isinstance(valor, int) and not isinstance(valor, bool):
-        return valor
-    return None
 
 
 def _contar_reabierta(desenlace: str) -> int:
@@ -684,7 +671,7 @@ def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasad
     reabiertas = 0
     #: Los `id` que la fuente publicó en esta ventana y que el parser apartó, para
     #: que `guardar_concesiones` no los dé por ausentes en el paso de lápidas. Un
-    #: registro cuyo `id` no se pudo leer (`_id_origen_seguro` da `None`) no puede
+    #: registro cuyo `id` no se pudo leer (`id_de_concesion` da `None`) no puede
     #: entrar, y entonces su versión vigente sí recibe lápida: hueco declarado.
     ids_cuarentenados: set[int] = set()
 
@@ -713,7 +700,9 @@ def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasad
             )
             continue
         rechazo_del_parser: RegistroEnCuarentena = resultado
-        id_origen = _id_origen_seguro(registro_l0.registro)
+        # `poner_en_cuarentena` no acepta un `id` que no sea `int`, y el registro puede
+        # estar aquí justo porque el suyo no lo es (`INVARIANTE_TIPO`).
+        id_origen = id_de_concesion(registro_l0.registro)
         if id_origen is not None:
             ids_cuarentenados.add(id_origen)
         desenlace = concesiones_versionadas.poner_en_cuarentena(

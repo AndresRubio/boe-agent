@@ -558,10 +558,21 @@ def _clave_de_concesion(registro: dict) -> int | str:
     proyección lo pone en cuarentena él solo (`INVARIANTE_TIPO`,
     `parseo/concesiones.py`). Por qué, y por qué el `id` entero es la clave
     del caso normal: spec, «Seeing a record twice»."""
+    id_ = id_de_concesion(registro)
+    return _clave_entera(registro) if id_ is None else id_
+
+
+def id_de_concesion(registro: dict) -> int | None:
+    """El `id` del registro si es un entero; `None` si falta o es otra cosa.
+
+    `True` y `2.0` no valen aunque Python los iguale a 1 y a 2: el parser los
+    aparta con su propia comprobación (`INVARIANTE_TIPO`, `_revisar_enteros`),
+    así que no son el `id` de ninguna concesión de L1. Una prueba de
+    `tests/parseo/test_concesiones.py` sujeta las dos reglas a la misma respuesta."""
     id_ = registro.get("id")
     if isinstance(id_, int) and not isinstance(id_, bool):
         return id_
-    return _clave_entera(registro)
+    return None
 
 
 def recorrer_dia(
