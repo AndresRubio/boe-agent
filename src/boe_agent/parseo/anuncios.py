@@ -48,6 +48,7 @@ from __future__ import annotations
 import hashlib
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from typing import NamedTuple
 
@@ -65,8 +66,10 @@ from boe_agent.dominio.errores import ErrorIngesta
 #: sus entradas (un id vacío no agrupa); los mismos bytes de
 #: `BOE-B-2025-385` dan otro lote al segundo. `/7` (A2+A3, 2026-10-16): el
 #: CPV de `<materias_cpv>` (códigos y texto) y `es_pyme` entran en la tupla;
-#: los mismos bytes dan otro `fila_hash` a cada fila.
-PARSER_VERSION = "anuncios_l1/7"
+#: los mismos bytes dan otro `fila_hash` a cada fila. `/8` (ING-2,
+#: 2026-11-17): los nombres que se leen del XML en crudo salen desescapados,
+#: así que los mismos bytes con un `&amp;` dan otro nombre y otro `fila_hash`.
+PARSER_VERSION = "anuncios_l1/8"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
@@ -196,6 +199,12 @@ class Contrato(NamedTuple):
 
 
 _PAR = re.compile(r"<dt>\s*([\d.]+)\)?\s*([^<]*?):?\s*</dt>\s*<dd>([^<]*)</dd>")
+#: Una referencia de las que un parser de XML resuelve: las cinco entidades
+#: predefinidas y las numéricas. No es `html.unescape`, que además convierte
+#: entidades de HTML y alguna sin el punto y coma. `[0-9]` y no `\d`, por lo
+#: mismo que en `_LINEA_CPV`.
+_REFERENCIA = re.compile(r"&(?:(amp|lt|gt|quot|apos)|#([0-9]+)|#x([0-9a-fA-F]+));")
+_ENTIDADES = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
 _IMPORTE = re.compile(r"([\d.]*\d,\d{2})\s*euros")
 #: Una línea de `<materias_cpv>` legible: ocho cifras ASCII y un espacio al
 #: principio. `[0-9]` y no `\d`, que en Python admite cifras de otras
@@ -207,6 +216,31 @@ _DEPARTAMENTO = re.compile(r'<departamento\s+codigo="([^"]*)"\s*>([^<]*)</depart
 #: encabezado y no un par: su `<dd>` lleva un `<dl>` dentro, así que `_PAR`
 #: no la ve.
 _CABECERA = re.compile(r"<dt>\s*(\d+)\.(\d+)\)\s*(Contrato|Lote)\b([^<]*)</dt>")
+
+
+def _desescapar(texto: str) -> str:
+    """El texto como lo daría un parser de XML, una sola vez: `&amp;amp;` es
+    `&amp;`. El documento ya pasó por `ET.fromstring`, así que toda referencia
+    numérica es de un carácter legal.
+
+    Por qué: lo que se lee del XML en crudo con una regex (`_pares`,
+    `_DEPARTAMENTO`) llega con el transporte puesto, y `*_raw` es lo que se
+    publicó (ING-2). Los campos que salen del árbol ya vienen resueltos."""
+
+    def resolver(m: re.Match[str]) -> str:
+        if m.group(1):
+            return _ENTIDADES[m.group(1)]
+        return chr(int(m.group(2)) if m.group(2) else int(m.group(3), 16))
+
+    return _REFERENCIA.sub(resolver, texto)
+
+
+def _pares(texto: str) -> Iterator[tuple[str, str, str]]:
+    """`(clave, etiqueta, valor)` de cada `<dt>`/`<dd>` de `texto`, en orden y
+    ya desescapados. Los tres lectores de pares pasan por aquí, así que
+    ninguno ve el transporte del XML."""
+    for par in _PAR.finditer(texto):
+        yield _desescapar(par.group(1)), _desescapar(par.group(2)), _desescapar(par.group(3))
 
 
 def _bloque(texto: str, etiqueta: str) -> tuple[str, str] | None:
@@ -246,8 +280,8 @@ def _poder_adjudicador(
     nif = nombre = nuts = None
     bloque = _bloque(texto, ETIQUETA_PODER_ADJUDICADOR)
     if bloque is not None:
-        for par in _PAR.finditer(bloque[1]):
-            etiqueta, valor = par.group(2).strip(), par.group(3)
+        for _, etiqueta, valor in _pares(bloque[1]):
+            etiqueta = etiqueta.strip()
             if etiqueta == CAMPO_NOMBRE:
                 nombre = valor.rstrip(".") or None
             elif CAMPO_NUTS in etiqueta:
@@ -257,7 +291,7 @@ def _poder_adjudicador(
     m = _DEPARTAMENTO.search(texto)
     if m is None:
         return nif, nombre, nuts, None, None
-    return nif, nombre, nuts, m.group(1).strip() or None, m.group(2) or None
+    return nif, nombre, nuts, _desescapar(m.group(1)).strip() or None, _desescapar(m.group(2)) or None
 
 
 def _codigo_y_texto(raiz: ET.Element, ruta: str) -> tuple[str | None, str | None]:
@@ -462,8 +496,8 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     # su adjudicatario y en ninguna otra (A3). El prefijo es también lo que
     # casa al adjudicatario con el valor de su contrato (`_segmentos`).
     nombres: dict[str, tuple[str | None, str, str | None, bool | None]] = {}
-    for par in _PAR.finditer(bloque_adj):
-        clave, etiqueta, valor = par.group(1), par.group(2).strip(), par.group(3).strip()
+    for clave, etiqueta, valor in _pares(bloque_adj):
+        etiqueta, valor = etiqueta.strip(), valor.strip()
         grupo = _grupo(clave)
         lote = _lote_de(clave)
         if lote is not None:
@@ -496,12 +530,12 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     # Por grupo y no por lote (S9c): un lote de acuerdo marco trae un valor
     # por contrato, y por lote sólo quedaría el último.
     importes: dict[str, Decimal] = {}
-    for par in _PAR.finditer(valores[1]):
-        if CAMPO_IMPORTE not in par.group(2).lower():
+    for clave, etiqueta, valor in _pares(valores[1]):
+        if CAMPO_IMPORTE not in etiqueta.lower():
             continue
-        cantidad = _importe(par.group(3))
+        cantidad = _importe(valor)
         if cantidad is not None:
-            importes[_segmentos(_grupo(par.group(1)))] = cantidad
+            importes[_segmentos(_grupo(clave))] = cantidad
 
     comprador = _poder_adjudicador(texto)
     analisis = (

@@ -27,6 +27,7 @@ salida impresa -- y nunca contra lo que el conductor cree haber hecho.
 
 from __future__ import annotations
 
+import functools
 import re
 import shutil
 import sys
@@ -45,6 +46,7 @@ from tests.comandos.test_barrido import (
     FEBRERO_1,
     FEBRERO_2,
     FuenteFalsa,
+    desplazar_la_pagina_1,
     fuente_con,
     observaciones,
     registros,
@@ -395,6 +397,29 @@ class TestReabrirTemporales:
 
 
 class TestProcesarBdns:
+    def test_un_dia_que_se_desplaza_a_mitad_de_pasada_queda_fallido_y_no_hecho(
+        self, correr, conexion_bd, monkeypatch
+    ):
+        """ING-1 de la revisión local del 2026-11-13: antes de la guarda, ese
+        día cerraba el barrido como `ingerida` y la cola lo daba por `hecho`.
+        Ahora lleva su motivo en `ultimo_error` y se reintenta."""
+        monkeypatch.setattr(
+            barrido, "barrer", functools.partial(barrido.barrer, page_size=2)
+        )
+        fuente = fuente_con((ENERO_31,))
+        fuente.alterar = desplazar_la_pagina_1(ENERO_31.isoformat())
+        correr(None, "encolar", "bdns", "2026-01-31", "2026-01-31")
+
+        codigo, out, _, _ = correr(fuente, "procesar", "bdns")
+
+        assert out.splitlines()[0].startswith("bdns 2026-01-31: fallido")
+        assert codigo == 1
+        fila = _fila(conexion_bd, "bdns", "2026-01-31")
+        assert fila["estado"] == "fallido"
+        assert "mismo registro" in fila["ultimo_error"]
+        libro = [o for o in observaciones(conexion_bd) if o["ventana"] == "2026-01-31"]
+        assert [o["accion"] for o in libro] == ["fallo"]
+
     def test_un_dia_limpio_hecho_y_uno_cortado_fallido_con_su_motivo(
         self, correr, conexion_bd
     ):

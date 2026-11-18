@@ -449,6 +449,29 @@ types in the chat relations are `text` and `character`. The design:
 (typed, or resolved from text by `resolver`) has the form of a natural person, the page says
 *la demo no muestra fichas de personas físicas* and reads nothing more.
 
+*(2026-11-17, DEM-1, the owner's stop-gap; the C1-C8 design's OD-1 has the decision.)* The pages
+search raw text (`public.buscar_*`), and the mask of OD-1 (b) covers only what they print, so a
+guess at the hidden digits of a NIF shown masked found a row when right and none when wrong. Before
+they connect, `/buscar` and `/ficha?q=` (and `/ficha/{texto}`) now ask
+`enlaces.es_busqueda_de_persona`. It flags an input when some piece between spaces, with every
+character that is not an ASCII letter or digit removed, holds seven digits in a row, unless the piece
+as typed is exactly an organisation NIF (`B84840685` searches, `B-84840685` does not). A lexeme never
+crosses a space, so a lexeme that carries seven or more of a NIF's digits comes from one such piece,
+whatever the parser makes of it (`1234567l.domicilio`, `d.n.i.23456789`, `1.234.567`). Two older
+checks stay for NIFs without seven digits in a row: the whole input a natural person's NIF as
+`clasificar` reads it (`12 345 678 Z`), and a token the page mask would hide, which covers a `K`, `L`
+or `M` with letters in its body; for those two a non-ASCII letter counts as the ASCII one the search
+folds it to (`á`, `ı`, `ſ`, the kelvin sign), a test checks that fold against the database for every
+character of the basic plane, and `Ã‰`, the one sequence `normalizar_busqueda` replaces by an ASCII
+letter, is replaced first. `/buscar` then prints *la demo no busca NIF de personas físicas, ni nada con
+siete cifras seguidas, que pueden ser parte de uno*, and `/ficha` its natural-person message, both
+with status 200 and the same lines for a right and a wrong guess. The commands are unchanged. The rule
+also refuses phone numbers, school years and dates (`2024-2025`, `01/01/2025`), millions, IBANs and long
+reference numbers. Left open, because refusing them would refuse years and short numbers: a NIF stored
+so that no lexeme holds seven of its digits (digit groups such as `1234 5678Z`, which gives `1234`)
+and a check letter written apart. The owner accepted both on 2026-11-17; `pendientes.md` DEM-3 has
+the measurement.
+
 ### 4.3 Readers and line-builders out of `_main` and `print`
 
 Each command keeps its output byte-identical; its existing tests pass unchanged, which is
@@ -512,15 +535,25 @@ Each question runs under one budget of 120 s (`flujo.py`): each model call gets
    *or* after the 10 s statement timeout (*la consulta tardó más de 10 s; escribe una más
    barata*), with the failed SQL and the error. A second failure is shown as such, SQL and
    error included.
-7. Which ledgers it read (`libros.py`), in three layers:
-   1. the result has a column `libro`: its values are the ledgers;
-   2. otherwise the relations named in the SQL text, by a small tokenizer, mapped with
+7. Which ledgers it read (`libros.py`), in three layers, joined by union (DEM-2: a column
+   the query writes itself never narrows what the SQL names):
+   1. the result has a column `libro`: its values are ledgers;
+   2. the relations named in the SQL text, by a small tokenizer, mapped with
       `comandos.metricas.LIBROS` plus a hand-written entry for every other allowlisted
       relation (`v_ventanas_barridas` → concesiones, `v_cobertura` → by `libro` filter or
       both, `v_adjudicacion`/`organo*`/`l0_documentos` → contratos, `concesion`/`entidad*`/
       `convocante*`/`ruta_convocatoria`/`v_concesion_rollup` → concesiones, `buscar_*`
       by function);
-   3. otherwise the base relations of `EXPLAIN (FORMAT JSON)`.
+   3. when layer 2 finds no relation, the base relations of `EXPLAIN (FORMAT JSON)`.
+
+   The ledgers are layer 1's values joined with layer 2's, or layer 3's when layer 2 is
+   empty. `v_metrica_solapamiento` is both ledgers whatever its column says.
+   Known cost: `v_metrica_composicion` is both ledgers and only `v_cobertura` has the
+   `libro = '…'` filter rule, so a composicion query filtered to one ledger shows the
+   two-ledger warning and both coverage blocks (before DEM-2 its column gave one ledger,
+   and with no `libro` column it already gave both). Extending the `v_cobertura` filter
+   rule to it is the owner's option if the false warning bothers them, at the cost of a
+   forgeable narrowing (`WHERE (libro = 'concesiones') <= true` passes the negation check).
 
    The answer ends with that ledger's coverage rows from `v_cobertura` (the same rows
    `metricas` prints as companions), read filtered by `libro`. If both ledgers were read, a

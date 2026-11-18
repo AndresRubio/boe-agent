@@ -2148,6 +2148,398 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 112. DEM-1: `/buscar` and `/ficha?q=` no longer confirm a guessed natural-person NIF. Built 2026-11-17, branch `claude/revision-busqueda` (cut from `main` `3d8afc2`)
+
+The pages printed a natural person's NIF masked (`****5678*`) but searched raw text, so a visitor could try the
+10,000 guesses that share the visible digits: the right one found a row, and on `/ficha?q=` answered 200 where a
+wrong one answered 404. On 2026-11-17 the owner chose the review's stop-gap over masked views for the pages role
+(OD-1 (c)), and OD-1 (b) stays. The commands print what they printed.
+
+- `web/enlaces.es_busqueda_de_persona` decides, with no database, whether an input could match the NIF of a person
+  the page shows masked. `pagina_buscar` asks it before connecting and answers `MENSAJE_BUSQUEDA_DE_PERSONA`;
+  `lineas_de_ficha` (both `/ficha?q=` and `/ficha/{texto}`) asks it after the masked-input check and answers
+  `MENSAJE_PERSONA`. Both are status 200 with the same lines for a right and a wrong guess. The guard replaces
+  `/ficha`'s own check for a typed person NIF, which it contains.
+- The rule: `buscar_*` (0018, 0024) match whole `to_tsvector('spanish', normalizar_busqueda(…))` lexemes, with no
+  prefix or substring, so a guess confirms only when it spells one of the NIF's lexemes, and a lexeme never crosses
+  a space. `_lleva_siete_cifras` splits the input on whitespace and, in each piece, removes every character that is
+  not an ASCII letter or digit; it refuses when what is left holds seven digits in a row, unless the piece as typed is
+  exactly an organisation NIF (`es_enlazable`). Removing characters only joins digits, so every lexeme that carries
+  seven or more of a NIF's digits is refused, whatever the parser makes of it. Two existing checks stay for NIFs
+  without seven digits in a row: the whole input a person NIF as `clasificar` reads it (`12 345 678 Z`), and any
+  token `enmascarar_personas` would hide, which covers a `K`, `L` or `M` with letters in its body (`M12345A6Z`).
+- How it got there. The first version refused seven or eight loose digits. The review of `7201286` found NIEs it
+  let through (`X-1234567L` and `Y 7654321H` keep `1234567l`; `X-1.234.567-L` keeps `1.234.567`), and a second rule
+  that followed the parser's splits at hyphens and dots fell to the re-probe of `fa27155`: the parser keeps hosts,
+  emails and dotted numbers whole (`X 1234567L.DOMICILIO` keeps `1234567l.domicilio`, `D.N.I.23456789 Z` keeps
+  `d.n.i.23456789`, `1.12345678Z` keeps `1.12345678`). The lead then chose the rule above, which does not depend on
+  how the parser splits.
+- What it refuses that is no person NIF: any piece with seven digits in a row, so phone numbers (`612345678`),
+  school years and dates (`2024-2025`, `01-01-2025`, `01/01/2025`, `01.01.2025`), millions (`1.500.000`), IBANs,
+  long reference numbers, a glued word (`MARCA12345678Z`), and an organisation NIF with a prefix or a hyphen
+  (`nif:Q2866001G`, `B-84840685`). Names, years, postcodes, six-digit call numbers and `B84840685` search as before.
+- The reviewers' probes, run against this tree on 2026-11-17: `test_sonda2.py` (18,024 masked made-up forms, each
+  lexeme with five or more digits tried as a guess) finds one lexeme left, `234.567`, from the 21 forms around
+  `a-X1.234.567L`, six digits of which two are hidden; `test_sonda.py` finds the 40 digit-group forms of DEM-3 and two
+  forms the page prints in clear (`K1234E67-L`, DEM-4); `test_paginas2.py` gets the refusal for both guesses on both
+  pages.
+- For the two older checks `_pliegue` folds each character first, because `normalizar_busqueda` and the parser turn sixteen non-ASCII
+  characters into ASCII letters (the accented and diaeresis vowels, `ı`, `İ`, `ſ` and the kelvin sign: the same
+  sixteen on `postgres:16` and `postgres:16-alpine`), so `12345678á` matched `12345678A`. Only the canonical
+  decomposition counts: Alpine splits words at some modern letters (U+0870 to U+0876 and U+A7F2 among them) that compatibility
+  decomposition would have turned into ASCII, which would have hidden a border. The database test that caught it
+  stays: every character of the basic plane, between digits and between letters, through `normalizar_busqueda`, and
+  the fold must give the ASCII letter Postgres gives and never join what Postgres splits. It passes on the test
+  image and, run by hand with `BOE_AGENT_TEST_IMAGE=postgres:16`, on Debian, as the demo copy is. Run by hand on
+  `postgres:16-alpine` on 2026-11-17, no character above the basic plane vanishes or folds to ASCII either, and no
+  character of the basic plane folds to two ASCII letters; the sweep now fails on the latter too.
+- `normalizar_busqueda` also replaces whole sequences before it folds, and one of them ends in ASCII: `Ã‰` becomes
+  `É` and then `E`, so `marca K1234Ã‰67L` matched a `K` NIF with an `E` inside while the guard, folding character by
+  character, read `K1234A 67L` and let it through. The guard now makes that one replacement first
+  (`_REEMPLAZO_A_ASCII`). The others (`&XD1`, `Ã‘`, `Ã¿`, `Ã?`, `Ð` and `¿` between letters) give an `Ñ`, which
+  glues what it touches into a lexeme no NIF has. A database test runs each replacement through 0018's function and
+  fails if a new one ends in ASCII.
+- Left open, and accepted by the owner on 2026-11-17 (`pendientes.md` DEM-3): a NIF stored so that no lexeme holds
+  seven of its digits (digit groups: `1234 5678Z` keeps `1234` and `5678z`; and `a-X1.234.567L`, which keeps
+  `234.567`), and a check letter written apart after a space, hyphen or dot (a one-letter lexeme, which tells the
+  letter). Refusing those would refuse years and short numbers.
+- Measured on 5433 on 2026-11-17, read-only, counts only, over the text the five searches read, for a DNI or NIE
+  standing as its own word whose check letter is right: glued to its letter, 17 in `entidad_nombre` and 14 in
+  `entidad` (closed); with the letter apart, 1 in `contrato`, whose body is closed and whose letter is one of the
+  stop words `plainto_tsquery('spanish', …)` drops; with dots, with a separator after the `X`, or in groups, none.
+  Each of those 32 texts has a lexeme with seven digits in a row once everything but letters and digits is removed,
+  so the rule closes every one. By
+  shape alone, without the check letter, the same query counts 4,029 digit-group matches (4,017 of them in
+  `concesion` titles), 59 dotted ones in `concesion`, 6 with the letter apart and 39 glued; those are mostly not
+  NIFs, which is why the check letter decides.
+- Tests: `tests/web/test_app_busqueda.py` seeds `MARCA 12345678Z`, `TALLERES 12345678Z`, `OBRAS 12345678-Z`,
+  `REFORMAS 12.345.678-Z`, `ACADEMIA X1234567L`, `SERVICIOS X 1234567 L`, `ESTUDIO K1234E67L`, the first review's
+  `AUTOESCUELA X-1234567L`, `CARPINTERIA Y 7654321H`, `GESTORIA X-1.234.567-L` and `ASESORIA X-12.34567L`, the
+  re-probe's `TINTORERIA NIE X 1234567L.DOMICILIO`, `TALLER D.N.I.23456789 Z`, `PELUQUERIA DNI.34567890-Z` and
+  `FONTANERIA N.I.F.45678901Z`, and `FORMACION CURSO 2024-2025 CP 28001`. It checks twenty-one right-and-wrong pairs
+  on both pages, that each pair does confirm through the command's raw search, that a glued NIF finds nothing, and
+  that an organisation NIF in a name, plain names, a year and a postcode still search. Before the fix 19 of its first 29 tests failed, among
+  them the review's: `/buscar?q=12345678Z` gave `1 entidades · … · 1 adjudicatarios` and the wrong guess 0;
+  `/ficha?q=marca 12345678Z` gave 200 and the wrong guess 404. `tests/web/test_enlaces_busqueda.py` holds the forms
+  one by one (both reviews' lexemes among them), the ordinary searches that must pass, the ordinary ones it refuses,
+  the lexemes of DEM-3 it lets through, the fold per character and the sweep.
+- Mutations (`tests.apoyo.mutar`): 11 of 11 on `es_busqueda_de_persona`, `_CUERPO_SIN_LETRA` and `_pliegue` against
+  the offline tests, 2 of 2 on `_pliegue` against the sweep alone (NFKD, no fold), 3 of 3 on the two pages. Two
+  first mutations survived as equivalent (an `isalnum` after the fold and an empty-input shortcut), and both
+  conditions are gone. Dropping `_REEMPLAZO_A_ASCII` turns 4 tests red, among them both pages' `estudio K1234Ã‰67L`
+  pair. On `_lleva_siete_cifras`: eight digits for seven, 41 red; no organisation-NIF exception, 7; dots and
+  hyphens kept, 22; split at dots as well as spaces, 19; the rule gone, 73. Folding inside the rule survived, and
+  the fold is gone from it: the base folds only letters to ASCII, and a letter only parts digits.
+- Suite: 6,046 passed (`uv run pytest -n 4`, 2026-11-17), with the seven-digit rule.
+
+---
+
+## 111. ING-2: BOE names no longer keep the XML escape. Built 2026-11-17, branch `claude/revision-escapes` (cut from `main` `3d8afc2`)
+
+Finding ING-2 of the local review (`2026-11-13-revision-local.md`): `parsear` built an ElementTree but read the
+buyer, the awardees and the department from the raw XML with `_PAR` and `_DEPARTAMENTO`, so a published `A & B`
+was stored as `A &amp; B` while the procedure, contract type and CPV, read from the tree, came out unescaped. On
+2026-11-17 the owner chose to fix the parser and accept the key change that S9c §2.1 warns about.
+
+- `parseo/anuncios.py` gains `_desescapar` and `_pares`. `_desescapar` resolves what an XML parser resolves: the
+  five predefined entities and decimal and hexadecimal character references, in one pass, so `&amp;amp;` gives
+  `&amp;`. `html.unescape` was not used: it also converts HTML entities, some without the semicolon. `_pares`
+  wraps `_PAR` and returns `(clave, etiqueta, valor)` already unescaped; the three readers (the buyer block, the
+  awardees, the values) go through it, so none can read the raw text. `_DEPARTAMENTO` is unescaped at its one
+  reader. `_CABECERA` and `_bloque` read structure and `_IMPORTE` reads a number: none reaches a stored text
+  column. `PARSER_VERSION` is `anuncios_l1/8`.
+- Tests (`tests/parseo/test_anuncios.py`, class `TestLosNombresSalenSinLosEscapesDelXml`): the awardee for `&amp;`,
+  `&#38;`, `&#x26;`, `&amp;amp;` and the other four entities; the buyer and the department for the same forms; a
+  name with no entity unchanged; two transports of one name give one row. Before the fix 9 of the 10 cases failed
+  (`'A &amp; B, S.L' != 'A &#38; B, S.L'` and its siblings), the control passed. The test that pins every
+  fixture's keys stayed green, so the change reaches only escaped names. `tests/db/test_contratos.py` named
+  `anuncios_l1/7` as the current version in one expectation and now reads `anuncios.PARSER_VERSION`.
+- Mutation checks (`tests.apoyo.mutar --lote`, six mutations, all caught): `lt` mapped to `&`; the pass run twice;
+  the value read without `_desescapar`; the department read without it; the hexadecimal branch read as decimal; the
+  decimal branch of the pattern broken.
+- S9c §2.1 records the exception. `pendientes.md`: ING-2 struck, O-19 added.
+
+### What 5433 holds (read-only, 2026-11-17)
+
+22,146 current contracts. 272 have an entity in `adjudicatario_raw`, every one `&amp;` (no other entity, no
+`&amp;amp;`, no numeric reference). 0 have one in `organo_raw` or `departamento_raw`, and `organo_grafia` holds none,
+so the 465 buyers carry no entity in their name. No other row holds a `&` at all. Of the 272:
+
+| Group | Rows | Announcements | What the next projection does |
+|---|---|---|---|
+| keyed by NIF | 220 | 190 | same key, new `fila_hash`: `reparseado` (all 220 have their L0 observation at or before the row's `valid_from`, so none counts as `modificado`) |
+| keyed by name (no NIF or masked) | 52 | 48 | the plain name is another key: a `nuevo` row, and `cerrar_ausentes` closes the old one: 52 `retirados`, all 52 `sustituidos` |
+
+Replacing `&amp;` by `&` in a name-only key collides with no other current key of the same lot (0 repeated keys).
+The 272 rows sit in 238 announcements on 183 days, 2025-01-08 to 2026-11-06.
+
+What the re-projection does elsewhere:
+
+- `organos` has nothing to change: the buyer quadruple holds no entity, so the groups, counts and amounts are the
+  same before and after, and no `organo_grafia` row moves.
+- `v_cobertura`, contracts: `registros retirados` groups by announcement, lot and awardee key (`0040`), so the 52
+  old name-keyed keys read as closed. Today it is 0 over 22,146; after the run it reads 52, over a denominator 52
+  larger. They count because S9c counts any key change as a closed key, though no award was withdrawn: each one only changed its key.
+  `dinero retirado` stays at 0 with its denominator unchanged: it takes `bool_or(vigente)` per announcement and lot,
+  and the new `&` key keeps the lot current. A scratch test on testcontainers (two announcements, one name-only
+  `A &amp; B, S.L.`, parser 7 then 8) read `('dinero retirado', 0, 942354.04)` both times and
+  `('registros retirados', 0, 2)` then `(1, 3)`. The decision did not mention this figure; the owner may want it
+  known before running.
+- `buscar` and `ficha` find `Security & Sistems` after the run; the GIN index on the name follows the rows.
+- Until the owner runs it, old rows keep `&amp;`. Announcements projected by code at `anuncios_l1/8` get `&`, but
+  launchd runs the pinned image `boe-tuberia:fijada`, built from a chosen commit (`despliegue/LEEME.md`, *Construir
+  la imagen*): until it is rebuilt and retagged from the merge commit, every scheduled projection still parses with
+  `anuncios_l1/7`. After a hand re-projection with `/8`, any day the pipeline re-projects with the old image would
+  flip its name-only keys back to `&amp;`.
+
+### Open for the owner
+
+- The re-projection (`pendientes.md` O-19). In order: (1) rebuild the pinned image from the merge commit and retag
+  it, `git archive <commit> | docker build --target tuberia --build-arg COMMIT=<commit> -t boe-tuberia:<commit> -f despliegue/Dockerfile -`
+  then `docker tag boe-tuberia:<commit> boe-tuberia:fijada`; (2) a backup of 5433; (3) the launchd job not running
+  (the run lock makes a hand writer exit 3); (4) the same command on a clone first; (5) on 5433
+  `uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-08 2026-11-06` (`[writes]`, no network); the demo
+  copy follows at the pipeline's next dump. `organos` needs no run. The projection prints `N contratos (S sin
+  cambios, R reparseados), K retirados (J sustituidos por otro adjudicatario)`: read 220 reparseados and 52
+  retirados (52 sustituidos), with contratos minus sin cambios minus reparseados equal to 52. `registros retirados`
+  in `cobertura` then reads 52.
+- Whether `registros retirados` showing the 52 re-keyed rows as withdrawn in `v_cobertura` is acceptable, or the
+  figure needs a note or a change (a migration above the last frozen one, which this unit does not write).
+
+Suite: `uv run pytest -n 3`: 5864 passed, 126 warnings in 1847.52s (0:30:47), 10 more than before: the ten new parser cases.
+
+---
+
+## 110. DEM-2: a `libro` column no longer hides the two-ledger warning. Built 2026-11-17, branch `claude/revision-libros` (cut from `main` `3d8afc2`)
+
+`libros_leidos` (`pregunta/libros.py`) took the `libro` column of the result first and read the SQL's relations only
+when there was no usable column. The query writes that column itself, so `SELECT 'concesiones' AS libro,
+(SELECT sum(ayuda_equivalente) FROM concesion) + (SELECT sum(importe_propio) FROM v_adjudicacion) AS total` came back
+as one ledger, and so did a `v_metrica_procedimiento` row cross-joined to a grants subquery. The page then showed no
+two-ledger warning and only one ledger's coverage, and `chat.pregunta` logged one ledger. Reproduced before the fix on
+a throwaway demo database: the first showed the grants coverage alone, the second the contracts coverage alone.
+
+- `libros_leidos` now returns the column's ledgers joined with `por_nombres(sql)`, or `por_plan(plan())` when the
+  text names no relation. The column never narrows what the SQL names, which is the rule `por_nombres` already follows
+  (an error leans towards more ledgers). `v_metrica_solapamiento` still counts as both. The review's fix, unchanged.
+  `plan()` is now also called when the result has a `libro` column and the text names nothing; `flujo.py` hands over
+  the plan it already read, so no query is added.
+- Tests: `tests/pregunta/test_libros.py` gains four (the union, the forged column, the cross join, the
+  composicion query) and its layer-order test, renamed `test_sin_columna_libro_manda_el_texto_y_si_no_el_plan`,
+  loses its old first line, which asserted the narrowing itself (column `concesiones` over `v_adjudicacion` gave
+  one ledger). `tests/web/test_preguntar.py` gains a
+  parametrised page test: both queries show `AVISO_DOS_LIBROS`, both coverage blocks, and `libros` of
+  `["concesiones", "contratos"]` in `chat.pregunta`. `test_flujo.py:79` (`SELECT 'contratos' AS libro, 1 AS n`) keeps
+  passing. Mutation check with `tests.apoyo.mutar`: restoring the old `return` turns 3 tests of `test_libros.py` and
+  both page tests red; dropping the plan fallback turns 2 more red.
+- Known cost: `v_metrica_composicion` is both ledgers in `LIBRO_DE` and only `v_cobertura` has the `libro = '…'`
+  filter rule, so `SELECT libro, eje, euros FROM v_metrica_composicion WHERE libro = 'concesiones' AND eje =
+  'tipo_entidad'` (the shape `esquema.py` suggests) counted as concesiones through the column and now shows the
+  two-ledger warning and the contracts coverage too. A test pins it. Extending the `v_cobertura` filter rule to
+  composicion is the owner's option if the false warning bothers them: it would let the SQL text narrow the ledgers
+  again, and the filter is forgeable (`WHERE (libro = 'concesiones') <= true` passes `_NEGACION`). Main already
+  warned on composicion whenever the result had no `libro` column (demo question p15). `evaluar_preguntas` and
+  `pregunta/evaluacion.py` never read `Respuesta.libros` (they score rows, `sql_prohibida` and the `UNION` mark), so
+  no evaluation reference changes.
+- Docs: demo-web design §5.1 step 7 said the column came first and the other layers only "otherwise"; it now says
+  the layers are joined. `pendientes.md` strikes DEM-2.
+- Suite: `uv run pytest -n 4` (other agents were using the machine): 5858 passed, 1 failed, 127 warnings in 830.12s
+  (0:13:50). The failure, `tests/pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco_es_un_error_de_postgres`,
+  hit the statement timeout (`tiempo` instead of `postgres`) under that load and passes alone (15 passed in 27.62s,
+  the file's other tests included). `scripts/check.sh` (ruff, mypy and the smoke layer): 2675 passed. The clean run
+  came on `claude/revision-arreglos` at `17fa5ec`, with the five fixes joined, on a quiet machine: `uv run pytest -n
+  auto`, 6120 passed.
+
+---
+
+## 109. ING-1: un día cuyas páginas se solapan ya no se da por completo. Built 2026-11-17, branch `claude/revision-paginacion` (cut from `main` `3d8afc2`)
+
+The local review of 2026-11-13 (§107) found that `recorrer_dia` compared only the first id of each page with the first
+ids of earlier pages. A grant added at the front of the id-descending order and another withdrawn further down, both
+during one pass, leave `totalElements` as it was and shift every later page by one record. The next page then
+starts with the last record of the page before, no first id repeats, the lengths still add up, and the day passed as
+complete with one id twice and the new grant missing. `recorrer_grandes_beneficiarios` fingerprinted pages the same
+way. Both walks now keep every key received in the pass and raise `PaginacionIncompleta` on any repeat, before
+`al_recibir` writes the page. No migration.
+
+- `fuentes/bdns.py`: `_sin_repetidos` (guard 4 of `PaginacionIncompleta`) takes the keys of a page, adds them to a set
+  for the pass and raises on the first one already there. `_ids_de_la_pagina` replaces `_primer_id` and requires an
+  integer `id` on every record, where `_primer_id` read only the first. `_claves_de_grandes_beneficiarios` does the same with
+  `(idPersona, ejercicio)`. The message names no id: the page is unfiltered and the text ends in
+  `conteos_dia.error_accion`. The `paginas` of both summaries is a counter, no longer `len(primeros)`. A resumed pass
+  starts with an empty set, so it does not see the pages stored before its control page; the control page's hash is
+  what answers for them (`recorrer_dia`'s docstring says so).
+- A set, not the cheaper check. The review offered requiring each page's first id to be below the previous page's
+  last id. That equals the set only if every page is strictly id-descending, and no spec states the order or the
+  request asks for it. Measured on 5433: 1,484,801 stored records over 672 windows, none out of strict descent, but
+  those are the survivors of the filter and the order stays an observation. A source that changed its order would turn
+  the cheap check into false failures on healthy days. The set costs 137 MB (tracemalloc, 2,199,126 integers) at the
+  largest day, 2025-11-03 (`hechos-medidos.md`, `04-sync.md`). The aggregate endpoint has 148,916 rows in all
+  (`06-validation.md`).
+- `db/concesiones_versionadas.py`: `_ids_del_lote`'s docstring no longer calls the case "reachable by inference". It
+  names the mechanism, the guard now in place, and says the check stays for whatever L0 already held.
+- Tests, each seen to fail first with `DID NOT RAISE`: in `tests/fuentes/test_bdns.py`
+  `TestUnaPaginaQueSeSolapaConLasAnteriores` (the review's day of 6 records at page size 3, adding id 2000 and dropping
+  996 between page 0 and page 1, with only page 0 delivered; a repeat inside one page; a record without `id` that
+  is not first; and the neighbouring-ids case that must pass), and the same shift for the aggregate plus a same-entity,
+  different-year case that must pass in `test_bdns_grandes_beneficiarios.py`. At the sweep,
+  `TestUnDiaQueSeDesplazaAMitadDePasada` in `test_barrido.py` (the day is `fallo` with the message in
+  `error_accion`, only page 0 reaches L0, a second sweep fails again and never records `sin_cambios`) and one in
+  `test_cola.py` (the day ends `fallido` with its motive, not `hecho`). `barrido.py` and `cola.py` needed no change:
+  the exception was already an `ErrorIngesta` that `_barrer_dia` turns into `fallo`.
+- Mutation checks, all caught: reading only the first id of each page (4 reds in `test_bdns.py`; 1 in the
+  aggregate file; 3 at the sweep and queue), and dropping `vistos.add` (6 reds).
+- `06-validation.md` gains the invariant. `pendientes.md` strikes the ING-1 row and adds ING-3 for what the guard
+  cannot see: the mirror case. A grant withdrawn from a page already fetched, plus one with an older id entering
+  below the boundary (for example a grant whose `fechaConcesion` was corrected into the day), shifts the pages
+  between them left, so the first record of the next page is never seen. Nothing repeats and the total holds, so no
+  id check sees it, and the stored count then equals the probe (`sin_cambios`). The aggregate, ordered by
+  `beneficiario`, is exposed the same way. It needs a second look at the source and stays open.
+- Suite: `uv run pytest -n 4` under the load of five parallel agents: 5863 passed, 1 failed, 127 warnings in 998.78s
+  (0:16:38). The failure is the statement-timeout test
+  `tests/pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco_es_un_error_de_postgres`, in a package this unit
+  does not touch; alone it passes (15 of 15 in that file). The clean run came on the branch that joins the five fixes,
+  `claude/revision-arreglos` at `17fa5ec`, on a quiet machine: `uv run pytest -n auto`, 6120 passed, 133 warnings in
+  219.97s (0:03:39).
+
+### After the review of PR 15
+
+A review of the pull request that joins the seven fixes (2026-11-17) found two regressions in this section's keys,
+and a claim in `recorrer_dia`'s docstring that does not hold. The owner chose to fix the two and register the third.
+
+- A record without an integer `id` failed its whole day. `_ids_de_la_pagina` raised `RespuestaInvalida` on it, the
+  sweep recorded `fallo`, and the queue retried the day into `dead_letter`, with none of its grants ingested. Before
+  §109 such a record (unless it came first on its page) reached L0 and the projection put it alone in quarantine
+  (`INVARIANTE_TIPO`). `_clave_de_concesion` now keys a record by its `id` when that is an integer and by the whole
+  record otherwise (`_clave_entera`, the canonical serialization), so the record is not refused and a shift that
+  repeats it is still caught. A first record without `id` is no longer refused either: `_primer_id` checked it only
+  to fingerprint the page. The fresh review of this fix found one more reader that assumed every stored record has
+  an `id`: `paginas_redactadas.observaciones_de` read `registro["id"]`, so a record without that key in another
+  day's cut would have stopped a projection with `KeyError`. It reads `registro.get("id")` now, and a record without
+  an integer `id` is none of the L1 ids it looks for.
+- The aggregate assumed `(idPersona, ejercicio)` unique across the five exercises it pages. That is measured within
+  2025 only (`08-measurements.md`), and two rows sharing the pair would have failed every `conciliacion` run. Its rows
+  are now keyed whole, and a row without an integer `idPersona` or `ejercicio` is no longer refused. A shifted row
+  repeats byte for byte, so the guard still sees it; what it gives up is a row whose amount changes between two
+  page requests of the same pass while it shifts.
+- `recorrer_dia`'s docstring said that an identical control page vouches for the pages stored before it. It does not:
+  grants entering and leaving those pages in equal number between the two passes keep the control page identical and
+  the total intact. The docstring now says so, and `pendientes.md` holds it as ING-4. Only `ingesta_de_un_dia`
+  resumes.
+- Tests, each seen red first: in `test_bdns.py` the old test that wanted `RespuestaInvalida` for a record without
+  `id` becomes `test_un_registro_sin_id_entero_llega_a_l0_y_no_tumba_el_dia`, plus a repeated record without `id`
+  that must raise and two different ones that must pass; in `test_bdns_grandes_beneficiarios.py`, two rows sharing
+  `(idPersona, ejercicio)` with different spellings and a row with a null `idPersona`, both of which must pass; in
+  `tests/db/test_paginas_redactadas.py`, `observaciones_de` over a page holding a record without `id` and one with a
+  null `id`. Mutations (`tests.apoyo.mutar`), 5, all caught: the fallback key replaced by the bare `id` (2 reds), the
+  fallback replaced by a refusal, the whole-row key cut to `(idPersona, ejercicio)`, cut to the `id`, and
+  `observaciones_de` back to `registro["id"]`.
+- Suite on `claude/revision-arreglos` with these changes, the machine loaded by other sessions: `uv run pytest -n
+  auto`, 6125 passed, 133 warnings in 537.40s (0:08:57). One run of `scripts/check.sh` before it had 1 failure in the
+  smoke layer, whose name the output did not keep; the rerun passed 2841 of 2841.
+
+### Open for the owner
+
+- **No stored BDNS window holds a repeated id.** Read-only on 5433, over the current cut of every window (latest
+  `page_size`, latest observation per page, as `_recorte_vigente` reads it): 672 windows, 1,484,801 records, 0 not
+  strictly descending, so 0 repeats. It sees survivors only, which is what L0 stores. No re-sweep is needed for this
+  finding.
+- A pass that fails now does so loudly on a day that used to pass. Under the daily re-sweep of recent days an alta and
+  a baja in the same window can make a day `fallido` once and heal on the retry; a second occurrence on the same day
+  is the case worth looking at.
+- The skip is not covered and is ING-3 in `pendientes.md` (see above).
+
+---
+
+## 108. ALM-1, ALM-2 and ALM-3: the swept days and the grant metrics. Built 2026-11-17, branch `claude/revision-almacen` (cut from `main` `3d8afc2`)
+
+This unit fixes the three storage findings of the local review of 2026-11-13 (§107,
+[`2026-11-13-revision-local.md`](docs/superpowers/specs/2026-11-13-revision-local.md)). Two new migrations hold the
+fixes, `0045` and `0046`. Neither is applied anywhere; applying them on 5433 and repinning the pipeline image is O-20
+in `pendientes.md`.
+
+- ALM-1 (`533f241`, `0045_ventanas_que_cuadran.sql`). `0043`'s L0 cut moves to its own view, `v_recorte_l0`, one
+  row per window with `cuadra`. `v_cobertura` reads it in its `recorte_l0`, and `v_ventanas_barridas` counts only the
+  windows whose cut adds up. `tests/db/test_ventanas_barridas.py` seeds February 2025 through `guardar_pagina` with
+  2025-02-14 cut after page 0 of 2: `ventanas del mes barridas` gave 28/28 before and gives 27/28 now, and 28/28 once
+  page 1 is stored. `TestCadaFormaDeNoCuadrar` checks each form of not adding up against
+  `paginas_redactadas.cobertura`, and `v_cobertura` gives `0043`'s rows over every form. The review's other option,
+  counting days from the `conteos_dia` ledger, was not taken, so CO-1 stays open.
+- ALM-2 (`1bdc1f4`, `0046_metricas_por_receptor.sql`). `v_metrica_solapamiento` joins current grants with a
+  `JOIN` and no longer joins `entidad`. After B84840685's only grant is tombstoned, the view without a period gave
+  `('B84840685', 1, 1000.00, 0, 0)` and now gives no row, with or without a period
+  (`TestSolapamientoExigeUnaConcesionVigente` in `tests/db/test_metricas.py`). Two older tests that seeded a NIF in
+  `entidad` with no grant gained one grant per NIF.
+- ALM-3 (`567c69f`, `0046`). The view `v_concesion_clave` gives each current grant F1's key: its NIF; without one,
+  the lowest NIF (by code point) seen with its `idPersona` in a current grant; failing that, the NIF `entidad` keeps for
+  that `idPersona`; failing that, `idp:N`. Concentration, dependency and pairs read its `clave`, and the overlap its
+  `nif_entidad`. With G28197564 at 100 with its NIF and 50 without, both under `idPersona` 4242,
+  `v_metrica_dependencia_beneficiario` gave `idp:4242` at 50 and `nif:G28197564` at 100; it now gives one row,
+  `nif:G28197564` at 150, as the ficha does (`TestElReceptorEsElDeEntidad`). Run against `0046` as `1bdc1f4` left it,
+  four of that class's five tests failed; the fifth pins the ficha's side, which was already right.
+- Where the rule lives. `db/entidades.py::_resolver` holds it in Python, `v_concesion_clave` in SQL, and the ficha
+  keeps its own SQL copy (`db/ficha.py`, `_PROPIAS`). The ficha runs as `boe_demo_paginas`, which reads `concesion`
+  and has no grant on the new view. That role's grants are generated from `RELACIONES_PAGINAS` in
+  `pregunta/esquema.py` into a block of `despliegue/roles_demo.sql`, so moving the ficha means a new entry there and a
+  new measurement of `/ficha`; it is part of ALM-3b in `pendientes.md`. Two tests bind the three: `TestLaClaveEsLaDeLaDimension` (one seeded row per
+  branch of the rule; each `entidad` key has as many grants in the view as its `veces` add up to) and
+  `test_cada_ficha_es_la_de_v_concesion_clave` in `tests/db/test_ficha.py` (every key's grants and money, view
+  against ficha). `TestLasConcesionesSonLasDeLaDimension` already bound the ficha to `entidad`.
+- Left from ALM-3: ALM-3b. The `tipo_entidad` axis of `v_metrica_composicion` still joins `entidad` on the row's
+  own NIF. Its two companions in `v_cobertura` count the same population, so moving the axis moves them, and the chat
+  reads `v_cobertura` with every answer. It is a new row in `pendientes.md` §3, with the ficha's own copy of the
+  key, and today it moves nothing on 5433.
+- Measured on 5433, read-only, 2026-11-17. 1,484,062 current grants; 11,916 without a NIF, over 1,998
+  `idPersona`; 0 of them share an `idPersona` with a current grant that has a NIF, and 0 with an `entidad` row that
+  has one. So `0046` changes no figure on today's data (F1 found 0 of 2,943 on 2026-09-23). For ALM-2, the `0041`
+  overlap view without a period gave 2,280 rows and none with 0 grants.
+- Cost, measured on a clone of 5433 (`verify-clone-alm`, `postgres:16` defaults, `jit = off` as
+  `db/conexion.py` sets it, the machine loaded by other sessions, so each figure is a range over two or three runs).
+  The four re-created views give the same rows as before (`EXCEPT ALL` empty both ways). Dependency: 1.8 s with
+  `0046`, 1.8-2.4 s with `0041`. Overlap: 2.7-3.7 s with `0046`, 1.0-1.9 s with `1bdc1f4`'s form; its grants side
+  now groups by a derived key whose group count the planner cannot estimate, so it sorts 1.47 million rows instead of
+  hashing them. A form that filters grants to the contract NIFs before grouping ran in 1.5-2.8 s and was not kept.
+  The lookup `jsonb` takes 42 ms and holds 1,998 keys, all with a null NIF; the two new partial indexes take 136 kB
+  and 17 MB. The planner's root cost estimate goes from 227 thousand to 1.09 million for dependency and from 212
+  thousand to 2.07 million for the overlap, because it prices the lookup at 17 NIF rows per `idPersona`; the chat's
+  cost gate is 10 million (`pregunta/coste.py`). `/metricas` as a whole was not timed.
+- Second clone, after review (`verify-clone-alm2`, a fresh dump of 5433 at `0044` restored the way
+  `.claude/skills/verify/SKILL.md` says, `VACUUM ANALYZE`, `postgres:16` defaults, `jit = off` in every run, two or
+  three runs each). Each later figure is after applying `0045`, then `0046`, to that clone.
+  - Coverage with the pages role's 30 s limit: `v_cobertura` whole took 9.6-11.5 s at `0044` and 7.8-9.3 s at
+    `0045`. The chat's coverage read (`CONSULTA_COBERTURA` for `concesiones`, under `cobertura_de`'s 30 s and the chat
+    role's `work_mem = 16MB`, `temp_file_limit = 256MB`, `max_parallel_workers_per_gather = 0`) took 5.9-7.5 s at
+    `0044` and 5.6 s at `0045`. `0045` does read the L0 cut twice: once in `v_cobertura`'s materialized `recorte_l0`
+    and again through `v_ventanas_barridas`. In the chat's read the `ventana IS NULL` filter reaches that second
+    scan of `l0_paginas` (3,229 rows, 0 kept; `EXPLAIN ANALYZE`), and the view as a whole got no slower, so the
+    branch stays as written.
+  - Metrics under the chat role's settings (statement timeout 10 s, `work_mem = 16MB`, `temp_file_limit = 256MB`,
+    `max_parallel_workers_per_gather = 0`): `v_metrica_solapamiento` without a period 1.0-1.2 s at `0044`, 2.8-3.6 s
+    at `0046`; with 2025 as the period (`boe.periodo_desde` 2025-01-01, `boe.periodo_hasta` 2026-01-01) 0.8-1.1 s,
+    then 2.0-2.6 s; `v_metrica_dependencia_beneficiario` without a period 1.7-2.7 s, then 1.8-2.0 s. None errored.
+    The overlap's sort spills 38.5 MB to disk under `work_mem = 16MB` (`EXPLAIN (ANALYZE, BUFFERS)`), against the
+    256 MB limit, so the view keeps `0046`'s plan.
+  - The two `CREATE INDEX` of `0046` took 0.8 s (without NIF) and 1.1 s (with NIF). Each takes a SHARE lock on
+    `concesion`, which blocks writes to it while it builds; with the scheduled job stopped (O-20) nothing writes.
+- Test added after review: `TestLaBusquedaLeePorSusIndices` in `tests/db/test_metricas.py` seeds 3,030 grants,
+  runs `ANALYZE` and checks that `EXPLAIN` of `v_concesion_clave` names both partial indexes. Dropping either
+  `CREATE INDEX` from `0046` turns it red (`tests.apoyo.mutar --lote`, 2 caught).
+- Mutations (`tests.apoyo.mutar --lote`), 15, all caught. ALM-1: dropping `AND cuadra` from
+  `v_ventanas_barridas` (`TestUnDiaCortado`), and each of the four parts of `cuadra` in `v_recorte_l0`
+  (`TestCadaFormaDeNoCuadrar`); dropping `NOT en_l0.cuadra` from `v_cobertura` survived the three files of this unit
+  and is caught by `tests/db/test_cobertura_recorte.py`, the clause being `0043`'s. ALM-2: `LEFT JOIN` for the
+  grants side. ALM-3: the lookup keyed by a constant (two targets: the metric class and the ficha binding), `max` for
+  `min`, no `entidad` fallback, each of concentration, dependency and pairs reverted to `0041`'s row key, and the
+  overlap filtered on `nif_beneficiario`.
+- Other changes the migrations required. The two new indexes enter `INDICES_QUE_NO_RESTRINGEN`
+  (`db/concesiones_versionadas.py`), which the completeness test of `concesion`'s constraints reads. The two plan
+  tests of the concentration view (`test_periodo_rapido.py`, `test_metricas_paralelas.py`) now walk the plan outside
+  its `InitPlan` and `SubPlan` nodes, since the lookup reads the few NIF-less grants on purpose.
+  `v_recorte_l0` and `v_concesion_clave` enter `test_vistas.py`'s set of service views without a `libro`.
+- Tests: the full offline suite, `uv run pytest -n 4`: 5,882 passed in 220.59 s at `567c69f`.
+
+---
+
 ## 107. The local review of 2026-11-13 enters the register. Built 2026-11-16, branch `claude/registro-revision-local` (cut from `main` `86b72df`)
 
 The owner asked to try UnvibeCode on this repository. Its 0.4.0 client uploads the source to a third-party server,
