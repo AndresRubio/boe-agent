@@ -9,10 +9,12 @@ comparar o una RUTA no es un `.py`.
 
 Código es el texto de cada línea hasta su último token, sin las cadenas sueltas
 (que es lo que son los docstrings) ni los comentarios, más las marcas que
-callan a ruff o a mypy y la declaración de codificación, cada una en su línea.
+callan a ruff o a mypy, los comentarios de tipo y la declaración de
+codificación, cada una en su línea.
 Un espacio cambiado en una línea de código difiere, y añadir, quitar o mover
 una marca también. Un programa que lea `__doc__` queda fuera de lo que esto
-prueba. Sólo biblioteca estándar.
+prueba, y un `# pragma: no cover` también: el repo no mide cobertura. Sólo
+biblioteca estándar.
 """
 
 from pathlib import Path
@@ -37,6 +39,11 @@ _MARCA = re.compile(
     r"|mypy:\s*[a-z_-]+)"
 )
 
+#: Un comentario de tipo, que mypy lee como una anotación: `Any` calla lo que
+#: venga de la variable. Sólo lo es el que abre el comentario, y cuenta hasta
+#: el final de la línea, porque el tipo puede llevar un `#` dentro.
+_DE_TIPO = re.compile(r"#\s*type:\s*(?!ignore\b)(\S.*)")
+
 #: La declaración de codificación de PEP 263. Sólo vale en las dos primeras
 #: líneas, y cambia cómo se leen los bytes del fichero.
 _CODIFICACION = re.compile(r"#.*?coding[:=][ \t]*([-\w.]+)")
@@ -56,13 +63,16 @@ def _tokens(texto: str) -> list[tokenize.TokenInfo]:
 
 
 def _marcas_por_fila(tokens: list[tokenize.TokenInfo]) -> dict[int, list[str]]:
-    """Las marcas de cada línea que lleva alguna en su comentario. Una
-    declaración de codificación cuenta como marca de su línea."""
+    """Las marcas de cada línea que lleva alguna en su comentario. Un
+    comentario de tipo y una declaración de codificación cuentan como marcas
+    de su línea."""
     por_fila: dict[int, list[str]] = {}
     for token in tokens:
         if token.type != tokenize.COMMENT:
             continue
         marcas = _MARCA.findall(token.string)
+        if de_tipo := _DE_TIPO.match(token.string):
+            marcas.append(f"type: {de_tipo.group(1).rstrip()}")
         if token.start[0] <= 2 and (declarada := _CODIFICACION.match(token.string)):
             marcas.append(f"coding={declarada.group(1)}")
         if marcas:

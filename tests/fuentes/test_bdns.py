@@ -25,6 +25,7 @@ from boe_agent.fuentes.bdns import (
     contar_dia,
     es_persona_fisica,
     filtrar_personas_fisicas,
+    id_de_concesion,
     recorrer_dia,
     traer_taxonomia,
     url_concesiones,
@@ -936,3 +937,16 @@ class TestElCuerpoDeMantenimiento:
         assert paginas == []
         # Tres intentos sobre la página 0, y ni una página más.
         assert [p["page"] for p in peticiones] == ["0", "0", "0"]
+
+
+@pytest.mark.parametrize("valor", [True, False, 2.0, "2", [2], {"a": 2}, None])
+def test_un_id_que_no_es_un_entero_no_es_el_de_una_concesion(valor):
+    """`True == 1` y `2.0 == 2` para Python, pero la proyección pone esos
+    registros en cuarentena: ninguno es el `id` de una concesión de L1."""
+    assert id_de_concesion({"id": valor}) is None
+
+
+def test_el_id_entero_de_un_registro_es_el_de_su_concesion():
+    assert id_de_concesion({"id": 2}) == 2
+    assert id_de_concesion({"id": 0}) == 0
+    assert id_de_concesion({}) is None

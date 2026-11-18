@@ -134,6 +134,21 @@ def test_una_mutacion_que_rompe_la_importacion_no_prueba_nada(tmp_path):
     assert "recogida" in resultado.motivo
 
 
+def test_un_pytest_que_no_llega_a_correr_no_prueba_nada(tmp_path, monkeypatch):
+    # Un entorno sin pytest: `python -m pytest` sale con 1, el mismo código que
+    # una prueba en rojo, y no deja informe. Nada corrió, así que nada pasó.
+    modulo = proyecto(tmp_path)
+    sin_pytest = [sys.executable, "-c", "import sys; sys.exit('No module named pytest')"]
+    monkeypatch.setattr(modulo_mutar, "orden_de_pytest", lambda carpeta, raiz: sin_pytest)
+    resultado = mutar(
+        modulo, "return a + b\n", "return a - b\n",
+        argumentos_pytest=pytest_de(tmp_path), raiz=tmp_path,
+    )
+    assert resultado.veredicto == "no_prueba_nada"
+    assert "ningún caso" in resultado.motivo
+    assert "No module named pytest" in resultado.salida
+
+
 def instantanea(modulo: Path) -> tuple[bytes, int]:
     return modulo.read_bytes(), modulo.stat().st_mtime_ns
 
