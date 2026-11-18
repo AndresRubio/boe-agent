@@ -2183,7 +2183,7 @@ no behaviour. No line of code differs from `main`: `uv run python -m tests.apoyo
   at that section. Eight Opus agents wrote, each on its own modules, and others compared each move with the old
   text sentence by sentence. Three sections first went to dated designs, which are records, and were relocated.
 - Measured with `tokenize` and `ast` over `src/**/*.py`: `main` at `a341f37` has 12,243 comment and docstring
-  lines for 16,062 of code, and this branch has 10,514 for the same 16,062. The lines that sit in docstrings of
+  lines for 16,062 of code, and this branch has 10,516 for the same 16,062. The lines that sit in docstrings of
   20 lines or more are 1,649, in 47 modules.
 - Facts the reviews corrected. "215 pages on the worst day" was the second largest day of 2025, and the largest
   has 220 (`hechos-medidos.md`). The summary of `recorrer_dia` said "the four in the middle" describe one pass,
