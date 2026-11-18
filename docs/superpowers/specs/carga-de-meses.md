@@ -288,7 +288,8 @@ stored, `barrido_boe --re-observar $DESDE $HASTA` (outside the queue). Then step
 
 On 2026-11-14 Claude applied these three on 5433 at the owner's word, with `migraciones.aplicar` after a full
 backup (`despliegue/datos/boe-5433-antes-de-0042-0044.dump`), and their lines are in `CONGELADAS`. The full
-projection below that anchors every window has not run yet; it waits for the owner's word. The three migrations:
+projection below that anchors every window ran on 5433 on 2026-11-18 at the owner's word (O-18, `PROGRESS.md` §115),
+with the figures of the clone run. The three migrations:
 
 - `0042`, the runs table (T2);
 - `0043`, `v_cobertura` over the same L0 cut as the code (unit B6);
