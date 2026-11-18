@@ -100,6 +100,40 @@ def test_la_palabra_noqa_en_medio_de_un_comentario_no_es_una_marca() -> None:
     assert codigo("x = 1  # sin noqa aquí\n") == codigo("x = 1\n")
 
 
+@pytest.mark.parametrize(
+    ("antes", "despues"),
+    [
+        ("x = f()\n", "x = f()  # type: Any\n"),
+        ("x = f()  # type: list[int]\n", "x = f()  # type: list[str]\n"),
+        ("def g(a):\n    return a\n", "def g(a):\n    # type: (int) -> int\n    return a\n"),
+    ],
+    ids=["puesto", "cambiado", "el de una firma, en su línea"],
+)
+def test_un_comentario_de_tipo_si_es_codigo(antes: str, despues: str) -> None:
+    # mypy lo lee: `# type: Any` calla lo que venga de `x` como lo haría un `type: ignore`.
+    assert codigo(antes) != codigo(despues)
+
+
+def test_un_comentario_de_tipo_cuenta_entero() -> None:
+    # Hasta el final, por si el tipo lleva un `#` dentro.
+    assert codigo('x = f()  # type: Literal["#", "a"]\n') != codigo('x = f()  # type: Literal["#", "b"]\n')
+
+
+@pytest.mark.parametrize(
+    "comentario",
+    [
+        "# el type: int de antes",
+        "# un comentario de tipo (`# type: Any`), que mypy lee",
+        "# un motivo  # type: int",
+    ],
+    ids=["la palabra en medio", "citado entre comillas", "tras otro comentario"],
+)
+def test_solo_es_comentario_de_tipo_el_que_empieza_el_comentario(comentario: str) -> None:
+    # mypy sólo lee el que abre el comentario; reescribir estos otros es prosa.
+    assert codigo(f"x = 1  {comentario}\n") == codigo("x = 1\n")
+    assert codigo(f"x = 1  {comentario} y más\n") == codigo("x = 1\n")
+
+
 def test_dos_marcas_en_una_linea_cuentan_las_dos() -> None:
     dos = "import x  # noqa: F401  # type: ignore[import-untyped]\n"
     assert codigo("import x  # noqa: F401\n") != codigo(dos)

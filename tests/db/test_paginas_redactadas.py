@@ -1502,6 +1502,18 @@ class TestObservacionesDe:
 
         assert vistos is not None and set(vistos) == {1}
 
+    def test_un_id_que_no_es_un_entero_no_pasa_por_el_de_una_concesion(self, conn):
+        """Para Python `True == 1` y `2.0 == 2`, y una lista no entra en un
+        conjunto. Esos registros van a la cuarentena y L1 no los tiene: si
+        aquí pasaran por la concesión 1 o la 2, su día desplazaría a la copia
+        buena de otro día, y la lista tumbaría la lectura con `TypeError`."""
+        con_true = {**UNA_ORGANIZACION, "id": True}
+        con_real = {**OTRA_ORGANIZACION, "id": 2.0}
+        con_lista = {**OTRA_ORGANIZACION, "id": [2], "importe": 30.0}
+        _guardar(conn, [con_true, con_real, con_lista])
+
+        assert observaciones_de(conn, ventana=VENTANA, ids={1, 2}) == {}
+
     def test_una_pagina_vieja_mas_alla_del_final_no_se_lee(self, conn):
         with cliente_con(servidor_concesiones.servidor()) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)

@@ -684,7 +684,7 @@ baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). 
   forbidden sum, p13 and p28, passed the chat role's 10 s limit while another session's tests and a
   restore loaded the Mac (load average 25). On the idle Mac, p28's reference took 8.6 s, then 6.1 s warm.
 
-## The full projection and the demo rebuild, measured 2026-11-18 (PROGRESS §115)
+## The full projection and the demo rebuild, measured 2026-11-18 (PROGRESS §116)
 
 - Backup first: `pg_dump -Fc` of 5433 to `despliegue/datos/boe-5433-antes-de-o18.dump`, 350,685,792 bytes, 34 s,
   read whole with `pg_restore -f /dev/null`.

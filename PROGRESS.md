@@ -2148,7 +2148,7 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 115. O-18 run on 5433 and the demo copy rebuilt. Built 2026-11-18, branch `claude/o18-demo` (cut from `main` `717092e`)
+## 116. O-18 run on 5433 and the demo copy rebuilt. Built 2026-11-18, branch `claude/o18-demo` (cut from `main` `717092e`)
 
 On 2026-11-18 the owner said "do it" and Claude ran the full projection that anchors every window on 5433 (O-18), then
 rebuilt the demo copy on 5434 and `boe_demo.dump` (`carga-de-meses.md`, steps 9 and 10). This unit records both. It
@@ -2202,6 +2202,72 @@ Deleting the old ones is the owner's word.
   it runs the doc guards, `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py`, and `scripts/check.sh`.
 
 ---
+
+## 115. Four errors left behind by §113 and the review of pull request 15: an L0 read that took `true` for the grant 1, two checks that passed what they should refuse, and a mutation verdict that was false. Built 2026-11-18, branch `worktree-errores-reales` (cut from `main` `717092e`)
+
+The owner asked for the real errors only, the ones that change meaning, logic or behaviour, out of what the
+confession and the retrospective of §113 had listed. This unit fixes four and proves one written claim. It adds no
+migration and changes no stored row.
+
+**The L0 read (`db/paginas_redactadas.py`, `fuentes/bdns.py`, `comandos/proyeccion.py`).** `observaciones_de` tells
+the projection which day holds the newer copy of a grant. It looked each stored record up with
+`registro.get("id") in buscados`, and Python equates `True` with 1 and `2.0` with 2. A stored record whose `id` was a
+JSON `true` would have answered for the grant 1. The projection of another day would then have set its own copy of
+that grant aside as the older one, while the record that answered sat in quarantine. A record whose `id` was a list
+raised `TypeError` and stopped the projection of another day. The docstring said such a record never appears. The
+review of the second merge of §113 raised it and Claude left it out of its report.
+
+- `bdns.id_de_concesion(registro)` returns the `id` when it is an `int` that is not a `bool`, else `None`.
+  `_clave_de_concesion` and `observaciones_de` use it, and it replaces `_id_origen_seguro` of
+  `comandos/proyeccion.py`, which was the same function under another name.
+- The parser keeps its own check (`_revisar_enteros`, over `id`, `idConvocatoria` and `idPersona`). Two tests in
+  `tests/parseo/test_concesiones.py` hold the two rules to the same answer.
+- Measured on 5433 on 2026-11-18, read-only: `cuarentena` holds 708 rows, all `valor_fuera_de_rango` on
+  `beneficiario`, and none about `id`. No projected day stores a record of this kind, so no stored result moves.
+- The pipeline image runs this code. `boe-tuberia:fijada` takes the fix when it is next rebuilt from `main`, and
+  nothing makes that urgent.
+
+**`mismo_codigo` and type comments (`tests/apoyo/mismo_codigo.py`).** The check counted `noqa`, `type: ignore` and
+`mypy:` as code and let `# type: Any` through as a comment. mypy reads that comment as an annotation, and `Any`
+silences whatever follows from the variable, as a `type: ignore` would. A type comment is now a mark of its line:
+adding, removing or changing one differs. It counts only when it opens the comment, which is the only place mypy
+reads it, and it counts to the end of the line, because the type may hold a `#`. The repository has no type comment
+today. A `# pragma: no cover` still passes, and the module's docstring says so: the repository measures no coverage.
+
+**The pointer guard (`tests/guardas/test_punteros_a_la_spec.py`).** A pointer that names its page
+(`` `storage/00-decisions.md`, «Decision 16, widened 2026-09-25» ``) passed if any page under `docs/superpowers/`
+had the heading. That heading also sits in a plan, so renaming it on its own page left the guard green. The guard now
+looks on the page the pointer names, and on every page only when the pointer names none. A name that two pages share
+(`_medido.md`, `README.md`) stands for both. Seven of the 74 pointers name their page today.
+
+**`mutar` (`tests/apoyo/mutar.py`).** In a worktree whose environment had no pytest, every mutation came back as
+`sobrevive: todas las pruebas pasan`. `python -m pytest` exits 1 when the module is missing, the same code as a red
+test, and `mutar` read a 1 with no report as a green run. It now answers `no_prueba_nada` when the run leaves no
+test case, and names the exit code.
+
+**The 19 mutations of §113.** §113 says `mutar` caught 19 mutations "on the code as it stands". Nine of them had last
+run before the line comparison was rewritten. Claude ran all 19 against `main` `717092e`, the two that named a line
+since rewritten adapted to it, and `mutar` caught the 19. The claim holds.
+
+**Review.** A fresh Opus agent read the diff against `CODING_STANDARDS.md`. It found the first type-comment pattern
+too wide: it searched the whole comment, so a prose comment that quoted `` `# type: Any` `` counted as code, and so did
+a type comment after another comment, which mypy does not read. It also found that the docs called
+`id_de_concesion` the one definition of an integer `id` while the parser has its own. Both are fixed above, each with
+tests.
+
+**Proof.** Each fix began with a test that failed for its reason: `TypeError: unhashable type: 'list'` in
+`observaciones_de`, three type-comment cases equal where they should differ, a pointer the guard could not tie to
+its page, and `sobrevive` where `no_prueba_nada` was due. `mutar` then caught 29 mutations on the final code: the 19
+above, 4 on the type-comment pattern, and 6 on the rest (the `bool` check, the raw `id` put back, the guard looking
+on any page, the heading renamed on its page only, a page matched by the end of its name, and the new branch of
+`mutar` removed).
+
+**On a clone.** `proyeccion 2025-01-15 2025-01-17` and `proyeccion 2025-11-03 2025-11-04`, run on a clone of 5433
+(port 55433) with the code of `main` `717092e` and then with this branch, printed the same lines and both exited 0.
+The first range has one `desplazadas`, the path through `observaciones_de`, and the second 150 `cuarentenados`.
+
+**Suite.** `uv run pytest -n auto`: `6191 passed, 133 warnings in 265.77s (0:04:25)`, on the final tree. This
+paragraph and the one above are the only edits made after that run.
 
 ## 114. `0045` and `0046` frozen, O-19 and O-20 run on 5433. Built 2026-11-18, branch `claude/congeladas-0045-0046` (cut from `main` `b542d46`)
 

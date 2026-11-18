@@ -24,7 +24,7 @@ import pytest
 from tests.apoyo.migracion_texto import sin_comentarios
 
 from boe_agent.dominio.errores import ErrorIngesta
-from boe_agent.fuentes.bdns import es_persona_fisica
+from boe_agent.fuentes.bdns import es_persona_fisica, id_de_concesion
 from boe_agent.parseo.concesiones import (
     INVARIANTE_CAMPO_AUSENTE,
     INVARIANTE_FECHA,
@@ -2192,3 +2192,28 @@ class TestElRecorteDeColumnasNoSeDejaEnganarPorUnComentario:
             "  tercera   boolean NOT NULL,",
         )
         assert _columnas_de_tabla(sql, "ejemplo") == {"primera", "segunda", "tercera"}
+
+
+@pytest.mark.parametrize("valor", [True, False, 2.0, "2", [2]])
+def test_un_id_que_el_parser_aparta_por_su_tipo_tampoco_lo_es_para_quien_lee_l0(valor):
+    """El parser y `fuentes.bdns.id_de_concesion` tienen cada uno su regla de
+    qué es un `id` entero. Tienen que decir lo mismo: si quien lee L0 diera
+    por bueno un `id` que el parser aparta, un registro en cuarentena pasaría
+    por una concesión de L1."""
+    registro = _plantilla()
+    registro["id"] = valor
+
+    resultado = parsear(registro, instrumentos=_instrumentos())
+
+    assert isinstance(resultado, RegistroEnCuarentena)
+    assert (resultado.invariante, resultado.detalle) == (INVARIANTE_TIPO, "id")
+    assert id_de_concesion(registro) is None
+
+
+def test_el_id_que_el_parser_acepta_es_el_que_ve_quien_lee_l0():
+    registro = _plantilla()
+
+    resultado = parsear(registro, instrumentos=_instrumentos())
+
+    assert isinstance(resultado, Concesion)
+    assert id_de_concesion(registro) == resultado.id

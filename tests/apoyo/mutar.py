@@ -152,6 +152,14 @@ def mutar(
             f"pytest terminó con el código {codigo}: error de recogida, de importación o de uso",
             salida=salida,
         )
+    if not casos:
+        # Un 1 sin informe no es una prueba en rojo: pytest no arrancó (el
+        # entorno no lo tiene instalado, por ejemplo).
+        return Resultado(
+            NO_PRUEBA_NADA,
+            f"la orden terminó con el código {codigo} y no dejó ningún caso: pytest no llegó a correr",
+            salida=salida,
+        )
     fallidas = tuple(_id(c) for c in casos if _falla(c))
     if objetivo is not None:
         if not any(objetivo in _id(c) for c in casos):
