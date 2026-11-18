@@ -10,6 +10,11 @@
 #
 # A pass is recorded against the hash of the working tree, in the git directory, so a second
 # run on an unchanged tree ends at once. --force runs the checks anyway.
+#
+# Each run that checks writes its whole output, stderr included, to boe-agent-check.log in this
+# checkout's own git directory (outside a checkout, to a file from mktemp), and a failed run prints
+# that path last, so a failing test's name is still there when the terminal output was cut. The
+# output goes through tee, so ruff and pytest print no colours.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 
@@ -58,17 +63,32 @@ step() {
     $line"
 }
 
-step uv run --locked --extra dev ruff check
-step uv run --locked --extra dev mypy
-step uv run --locked --extra dev pytest -n auto -m "not db and not red and not modelo and not imagen"
+checks() {
+  step uv run --locked --extra dev ruff check
+  step uv run --locked --extra dev mypy
+  step uv run --locked --extra dev pytest -n auto -m "not db and not red and not modelo and not imagen"
+  if [ -n "$failed" ]; then
+    echo "==> failed:$failed"
+    return 1
+  fi
+  echo "==> all checks passed"
+}
 
-if [ -n "$failed" ]; then
-  echo "==> failed:$failed"
+own_git_dir="$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" || own_git_dir=
+if [ -n "$own_git_dir" ]; then
+  log="$own_git_dir/boe-agent-check.log"
+else
+  log="$(mktemp "${TMPDIR:-/tmp}/boe-agent-check.XXXXXX")" || log=/dev/null
+fi
+echo "==> tree ${tree:-unknown}, $(date '+%Y-%m-%d %H:%M:%S')" >"$log" || log=/dev/null
+
+checks 2>&1 | tee -a "$log"
+if [ "${PIPESTATUS[0]}" -ne 0 ]; then
   # A forced run that fails takes back an earlier pass on this tree.
   [ -n "$tree" ] && rm -f "$stamps/$tree"
+  echo "==> full output: $log"
   exit 1
 fi
-echo "==> all checks passed"
 
 # The hash is taken again because a file edited during the run may not be what the checks saw.
 if [ -z "$tree" ]; then

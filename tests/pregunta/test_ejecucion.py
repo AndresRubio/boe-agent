@@ -86,6 +86,9 @@ def test_el_tiempo(chat):
 
 
 def test_un_lote_que_pasa_del_disco_es_un_error_de_postgres(chat):
+    # El rol corta a los 10 s y esta consulta tardó de 1,8 a 4,8 s sin carga (`--durations`,
+    # 2026-11-18): con carga saltaba antes el tiempo. Con cinco minutos sólo salta el disco.
+    _limite_de_sesion(chat, "5min")
     # El FETCH pasa del temp_file_limit (256 MB) y Postgres repite el error en el
     # primer ROLLBACK: `ejecutar` tiene que seguir lanzando ErrorDeConsulta y dejar libre.
     with pytest.raises(ErrorDeConsulta) as exc:
