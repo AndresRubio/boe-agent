@@ -687,7 +687,7 @@ baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). 
 ## Re-projecting the escaped BOE names, measured 2026-11-18 (PROGRESS §114)
 
 - `proyeccion_boe 2025-01-08 2026-11-06` on 5433 (and on a clone restored from the backup, 55.5 s):
-  496 ventanas, 25,748 documentos, 17,864 formalizaciones, 22003 contratos (21731 sin cambios, 220
+  496 ventanas, 25,748 documentos, 17,864 formalizaciones, 22,003 contratos (21,731 sin cambios, 220
   reparseados), 52 retirados (52 sustituidos), 0 fallos and 31 cuarentenados. It exits 1 because 31
   announcements stay in quarantine, all `sin_adjudicatarios`.
 - Afterwards 0 current contracts hold `&amp;` in `adjudicatario_raw`, 272 hold `&`, and 22,146 are current.

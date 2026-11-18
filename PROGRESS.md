@@ -2169,7 +2169,7 @@ two migrations. It changes no migration and no code under `src/`.
 
 **O-19, the re-projection.** The owner chose to run it and record the 52. Claude rehearsed it on a clone restored from
 the dump (port 55433), then ran `proyeccion_boe 2025-01-08 2026-11-06` on 5433. The clone run took 55.5 s. Both runs
-gave 496 ventanas, 25,748 documentos, 17,864 formalizaciones, 22003 contratos (21731 sin cambios, 220 reparseados),
+gave 496 ventanas, 25,748 documentos, 17,864 formalizaciones, 22,003 contratos (21,731 sin cambios, 220 reparseados),
 52 retirados (52 sustituidos), 0 fallos and 31 cuarentenados. Both exited 1, the status of a range with quarantined
 announcements: the 31 are all `sin_adjudicatarios`.
 

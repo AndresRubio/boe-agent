@@ -82,8 +82,7 @@ updates this section together with its `PROGRESS.md` section.
   full backup (`despliegue/datos/boe-5433-antes-de-0045-0046.dump`), and the two are pinned in
   `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` is `b542d46`. The same day Claude
   re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
-  `adjudicatario_raw`, and `v_cobertura` `contratos / registros retirados` reads 52/22198 (0.234%), the 52 name-only
-  awardees whose key changed. The demo copy on 5434 and `boe_demo.dump` have neither the two migrations nor the
+  `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and `boe_demo.dump` have neither the two migrations nor the
   unescaped names yet: they get them at the next rebuild. The launchd job `es.boe-agent.tuberia` is not installed on
   this Mac. The next migration is `0047`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
