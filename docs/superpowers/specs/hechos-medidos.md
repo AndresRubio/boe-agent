@@ -683,3 +683,16 @@ baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). 
 - The first two runs stopped before the model: the reference reads of p28, and then of p10's
   forbidden sum, p13 and p28, passed the chat role's 10 s limit while another session's tests and a
   restore loaded the Mac (load average 25). On the idle Mac, p28's reference took 8.6 s, then 6.1 s warm.
+
+## Re-projecting the escaped BOE names, measured 2026-11-18 (PROGRESS §114)
+
+- `proyeccion_boe 2025-01-08 2026-11-06` on 5433 (and on a clone restored from the backup, 55.5 s):
+  496 ventanas, 25,748 documentos, 17,864 formalizaciones, 22,003 contratos (21,731 sin cambios, 220
+  reparseados), 52 retirados (52 sustituidos), 0 fallos and 31 cuarentenados. It exits 1 because 31
+  announcements stay in quarantine, all `sin_adjudicatarios`.
+- Afterwards 0 current contracts hold `&amp;` in `adjudicatario_raw`, 272 hold `&`, and 22,146 are current.
+- `v_cobertura` `contratos / registros retirados` went from 0/22146 = 0.000% to 52/22198 = 0.234%. The 52
+  are name-only awardees whose key changed with the unescaping; no award was withdrawn, and `dinero retirado`
+  stays 0.
+- Open quarantine holds 31 rows at `anuncios_l1/7` and the same 31 announcements at `anuncios_l1/8`, because
+  the quarantine key includes the parser version. Coverage counts each announcement once.

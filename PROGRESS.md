@@ -2148,6 +2148,65 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 114. `0045` and `0046` frozen, O-19 and O-20 run on 5433. Built 2026-11-18, branch `claude/congeladas-0045-0046` (cut from `main` `b542d46`)
+
+On 2026-11-18 the owner said "do it" and Claude applied `0045` (`v_ventanas_barridas` counts a day only when its L0
+cut adds up, ALM-1) and `0046` (the grant metrics key a recipient as `entidad` does, ALM-2 and ALM-3) on 5433 (O-20).
+It then re-projected the BOE days that hold an escaped name (O-19, ING-2). This unit records both and freezes the
+two migrations. It changes no migration and no code under `src/`.
+
+**O-20, the migrations.**
+
+- Backup first: `pg_dump -Fc` inside `boe-agent-db-1`, 32 s, to `despliegue/datos/boe-5433-antes-de-0045-0046.dump`,
+  350,659,977 bytes, read whole with `pg_restore -f /dev/null`.
+- Claude applied both at 15:57 UTC with `cerrojo.tomar` and `migraciones.aplicar` from `main` `b542d46`, in 1.70 s.
+  `estado` was empty afterwards and `migracion` held 46 rows. `cobertura` printed the same before and after, and
+  `metricas 2025-03` exited 0.
+- The pipeline image `boe-tuberia:b542d46bb08d7a5be46aa8ddee87cdc307e1365d` was built with the two commands of
+  `despliegue/LEEME.md` (23 s, arm64, 506 MB, id `748bd81b173e`) and tagged `boe-tuberia:fijada`. The launchd job
+  `es.boe-agent.tuberia` is not installed on this Mac (`launchctl print` finds no such service), and no
+  `boe-tuberia` image existed before this one, so no scheduled run could have flipped keys back.
+
+**O-19, the re-projection.** The owner chose to run it and record the 52. Claude rehearsed it on a clone restored from
+the dump (port 55433), then ran `proyeccion_boe 2025-01-08 2026-11-06` on 5433. The clone run took 55.5 s. Both runs
+gave 496 ventanas, 25,748 documentos, 17,864 formalizaciones, 22,003 contratos (21,731 sin cambios, 220 reparseados),
+52 retirados (52 sustituidos), 0 fallos and 31 cuarentenados. Both exited 1, the status of a range with quarantined
+announcements: the 31 are all `sin_adjudicatarios`.
+
+- Afterwards 0 current contracts hold `&amp;` in `adjudicatario_raw`, 272 hold `&`, and 22,146 are current.
+- `cobertura` changed one line, `contratos / registros retirados`, from 0/22146 = 0.000% to 52/22198 = 0.234%.
+  `dinero retirado` stays 0. The 52 are name-only awardees whose key changed with the unescaping; no award was
+  withdrawn. The figure is in `hechos-medidos.md`.
+- Open quarantine is now 31 rows at `anuncios_l1/7` plus the same 31 announcements at `anuncios_l1/8`, because the
+  quarantine key includes the parser version. Coverage counts quarantine once per announcement, so no figure changed.
+- An md5 over the business columns of the current contract rows matched on the clone and on 5433 (22,146 rows).
+- `organos` was not run: no buyer name held an entity.
+
+**This unit's change.**
+
+- `CONGELADAS` in `tests/db/test_migraciones_congeladas.py` gained two lines, 46 in all. Their sha256, computed over
+  the files on this branch (`sha256` of the bytes, which is `migraciones._checksum`), equal the two that 5433's
+  `migracion` table stores (`70db965beadc…`, `91cd332d9b86…`). The module's chronicle names the new count, and its
+  historical-line check now also keeps the `0044` line.
+- No text check on the SQL of `0045` or `0046` existed, so none was deleted. The tests that name them
+  (`test_ventanas_barridas.py`, `test_metricas.py`, `test_vistas.py`, `test_ficha.py`, `test_periodo_rapido.py`,
+  `tests/comandos/test_metricas.py`) run against a migrated database, and the mentions in docstrings and comments
+  are not checks on the file.
+- State pages: `estado-actual.md` says `0001`-`0046` are frozen and the next is `0047`. `pendientes.md` strikes
+  through O-19 and O-20 and the "not applied" notes of ALM-1 to ALM-3 and ING-2. `hechos-medidos.md` gains the
+  figures of the re-projection. `carga-de-meses.md` does not mention these two migrations and is unchanged.
+
+**Still the owner's.** The demo copy on 5434 and `boe_demo.dump` have neither `0045` and `0046` nor the unescaped
+names: they get them at the next rebuild, the runbook's last steps. O-18, the full hand projection, is open.
+Installing the launchd job is open.
+
+**Housekeeping.** The five agent worktrees of the local-review fixes and their ten branches were removed after
+checking that each tip is on `origin/main`.
+
+- Suite: `uv run pytest -n auto`: 6166 passed, 133 warnings in 245.94s (0:04:05).
+
+---
+
 ## 113. Comments and docstrings: a rule for what one may hold, `src/` cleaned, and the longest docstrings moved to the specs. Built 2026-11-17 and 2026-11-18, branch `worktree-regla-comentarios` (cut from `main` `86b72df`, with `main` `a341f37` and then `ecb3b61` merged in)
 
 The owner said the comments in the code were too many, too long and read like a machine. The humanizer hook
