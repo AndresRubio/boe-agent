@@ -2148,6 +2148,24 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 118. The items §117 left open enter the register. Built 2026-11-19, branch `claude/pendientes-117` (cut from `main` `a7b3e6e`)
+
+After pull request 20 merged, a check of what landed on `main` found that §117 recorded the seven items it left
+open only in its own text, while `pendientes.md` is the one register of what waits. At the owner's word this branch
+adds them. It changes no code or test.
+
+- `pendientes.md` §3 gains "Left by §117", PRU-1 to PRU-7: three about the `PROGRESS.md` guard, three about
+  `scripts/check.sh` and how check-gate reads it, and one about the pacing tests.
+- Each entry was checked against the code on 2026-11-19 before it went in. On a made-up text, a section placed above
+  §1 passes the order check (PRU-2) and a heading inside a code block counts as a repeated number (PRU-3). For PRU-6,
+  `zsh -ic` was measured replacing itself with the command it runs, so check-gate's SIGTERM reaches the script.
+- Tests: a docs-only change, so the doc guards of `pruebas.md` (`uv run pytest tests/guardas
+  tests/apoyo/test_puntos_de_entrada.py`, 253 passed) and `scripts/check.sh` (passed); no full suite.
+- A fresh agent checked every entry against the code and §117, and the prose against `AGENTS.md`. It found two
+  wording points, both fixed here: the `/tmp` fallback in PRU-4, and this line, which now gives the results.
+
+---
+
 ## 117. Retro of 2026-11-18: two tests that failed under load, a log for `scripts/check.sh`, and a guard on these section numbers. Built 2026-11-18, branch `claude/retro-pruebas` (cut from `main` `02cec50`)
 
 The retro of the session that fixed the local review's findings (pull requests 13, 15, 17 and 19) ranked three changes

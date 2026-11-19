@@ -264,6 +264,36 @@ Docs and code that already disagreed, found by §113's reviews and left as they 
 - COM-14. `tests/comandos/test_barrido.py` (~line 1048) quotes a phrase of the docstring of `guardar_pagina`
   that commit `9a6718a` removed.
 
+### Left by §117 (the retro of 2026-11-18: the log of `scripts/check.sh`, the `PROGRESS.md` guard, the pacing tests)
+
+The `/code-review` of pull request 20 and the fresh review of its fixes found these, and `PROGRESS.md` §117 left
+them open. None lets a failing tree through check-gate, which passes or fails a run on the exit status of
+`scripts/check.sh` alone (`register.tsx` of the plugin). The owner chose on 2026-11-19 to register them. Not done,
+for the owner to rank:
+
+- PRU-1. A doc that cites a `PROGRESS.md` section by number still points at the old section after a renumber.
+  `tests/guardas/test_progress.py` reads only the headings, and nothing reads the citations.
+- PRU-2. The order check in `test_progress.py` compares the sections from §20 up only with each other, so it never
+  looks at where that block starts. A new section put at the very top, above §1, passes, though the newest section
+  belongs right after §13b. Checked 2026-11-19 on a made-up text: `fuera_de_orden` returns nothing.
+- PRU-3. A line that starts `## N.` inside a fenced code block counts as a heading in `test_progress.py`, so quoting
+  a heading in a code block turns the guard red, as a repeated number or a section out of order. The error is a
+  false red, never a false pass.
+- PRU-4. Outside a git checkout, or when its log folder cannot be written, `scripts/check.sh` writes the run's log
+  with `mktemp` into `$TMPDIR` (`/tmp` when that is unset) and never prunes it, so each such run leaves one file
+  there. Inside a checkout only the newest 20 logs stay.
+- PRU-5. The pacing tests (`tests/red/test_cliente.py`, fixture `reloj`) replace the `time` module that
+  `red/cliente.py` imports with `_RelojFalso`. If `Cliente` took a clock, the tests could pass theirs in without
+  patching the module.
+- PRU-6. When check-gate replaces a run it sends SIGTERM, and `scripts/check.sh` stops before its next step. Nothing
+  passes the signal on to the step already running (ruff, mypy or the pytest smoke layer), so that step finishes or
+  dies on its own. The script did the same before §117. With zsh, check-gate's `-ic` shell replaces itself with the
+  script's bash (measured 2026-11-19), so the signal does reach the script.
+- PRU-7. check-gate shows as a step every line that starts with `==> ` (`logic.ts` of the plugin), so the "already
+  checked" line, and the line that may follow a pass ("could not hash the working tree", "the working tree changed
+  during the run" or "could not record this pass"), show up as steps. Only the labels are wrong: the verdict comes
+  from the exit status.
+
 ## 4. Older open decisions
 
 | id | Question | Detail |
