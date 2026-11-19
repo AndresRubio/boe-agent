@@ -56,7 +56,7 @@ updates this section together with its `PROGRESS.md` section.
   owner's word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
   [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.554% after the curated
   `Q` list grew to 251 rows (§95). The database is 2,306 MB. The demo copy on 5434 and `boe_demo.dump`
-  were rebuilt with the same days on 2026-11-11 and match 5433 (§95).
+  were rebuilt with the same days on 2026-11-11 and matched 5433 (§95), and again on 2026-11-18 (§116).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -75,15 +75,15 @@ updates this section together with its `PROGRESS.md` section.
   `v_cobertura` reads the same L0 cut as the code) and `0044` (unit B6: the last projected cut of each window and a
   person's acceptances) on 5433 on 2026-11-14 at the owner's word, with `migraciones.aplicar` from `main` at
   `7474829` after a full backup (O-18), and the three are pinned in `tests/db/test_migraciones_congeladas.py`. The
-  full projection that anchors every window (`carga-de-meses.md`) has not run yet. The demo copy on 5434 does not have them yet: it picks them up from the
-  pipeline's next dump. Claude applied `0045` (a BDNS day counts as swept only when its L0 cut adds up, ALM-1) and `0046`
+  full projection that anchors every window (`carga-de-meses.md`) ran on 5433 on 2026-11-18 at the owner's word (O-18,
+  §116), and every loaded window has its anchor in `recorte_proyectado`. Claude applied `0045` (a BDNS day counts as swept only when its L0 cut adds up, ALM-1) and `0046`
   (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
   on 5433 on 2026-11-18 at the owner's word (O-20, §114), with `migraciones.aplicar` from `main` at `b542d46` after a
   full backup (`despliegue/datos/boe-5433-antes-de-0045-0046.dump`), and the two are pinned in
   `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` is `b542d46`. The same day Claude
   re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
-  `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and `boe_demo.dump` have neither the two migrations nor the
-  unescaped names yet: they get them at the next rebuild. The launchd job `es.boe-agent.tuberia` is not installed on
+  `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and
+  `boe_demo.dump` were rebuilt the same day (§116) and hold `0001`–`0046` and the unescaped names. The launchd job `es.boe-agent.tuberia` is not installed on
   this Mac. The next migration is `0047`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
@@ -94,8 +94,10 @@ updates this section together with its `PROGRESS.md` section.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
   `boe-demo-gemma4:27f0f04ff1fd` (§63).
-- The demo's copy on 5434 was rebuilt on 2026-11-11 from a 351 MB dump of 5433 holding 2025 and
-  2026-01-01..2026-11-09 (§95); it matches 5433. The pages take 9.0–19.3 s, `/metricas` 33.1 s, and a
+- The demo's copy on 5434 was rebuilt on 2026-11-18 from a fresh dump of 5433 (§116); it matches 5433, and it is
+  the first copy with `0042`–`0046`. Right after a rebuild, with the machine loaded, `/` and `/cobertura` can
+  answer 503 until the cache warms (CH-3). Before that it was rebuilt on 2026-11-11 from a 351 MB dump of 5433
+  holding 2025 and 2026-01-01..2026-11-09 (§95). The pages take 9.0–19.3 s, `/metricas` 33.1 s, and a
   grants answer about 9.4 s, its coverage read about 10 s. Before that it was rebuilt on 2026-10-27 from a
   348 MB dump holding 2025 and January–October 2026 (§81): pages 9.6–28.3 s, `/metricas` 49.0 s, a grants
   answer about 13 s, its coverage read 6–7 s once the copy had its statistics. Before that it was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump

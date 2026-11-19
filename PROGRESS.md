@@ -2152,7 +2152,7 @@ mode this repository's phase-1 post-mortem identified:
 
 The retro of the session that fixed the local review's findings (pull requests 13, 15, 17 and 19) ranked three changes
 that would stop later sessions being misled, and the owner said to build them. This unit changes tests, one script
-and no code under `src/`. This section is §117 because pull request 19, still open, holds §116.
+and no code under `src/`. This section is §117 because pull request 19, open when this one was, holds §116.
 
 **The pacing tests (`tests/red/test_cliente.py`, `TestElRitmoContraLaFuente`).** Four tests faked `time.sleep` and
 read the real `time.monotonic()`. When more than 50 ms passed between two requests, as happens on a loaded machine,
@@ -2237,6 +2237,61 @@ shell bash then went on to the next step. The script now has `trap 'exit 130' IN
 time, which can sort out of order when the clocks go back, a fake `uv` that stopped waiting after 10 s, which could
 end the overlap in the test with two runs at once on a loaded machine, and a broken line in this section. Those are
 fixed too: UTC names, a 60 s wait, and the line rejoined.
+
+---
+
+## 116. O-18 run on 5433 and the demo copy rebuilt. Built 2026-11-18, branch `claude/o18-demo` (cut from `main` `717092e`)
+
+On 2026-11-18 the owner said "do it" and Claude ran the full projection that anchors every window on 5433 (O-18), then
+rebuilt the demo copy on 5434 and `boe_demo.dump` (`carga-de-meses.md`, steps 9 and 10). This unit records both. It
+changes no migration, no code under `src/` and no test.
+
+**O-18, the projection.**
+
+- Backup first: `pg_dump -Fc` inside `boe-agent-db-1` to `despliegue/datos/boe-5433-antes-de-o18.dump`, 350,685,792
+  bytes, 34 s, read whole with `pg_restore -f /dev/null`.
+- `barrido --completitud 2025-01-01 2026-11-17`: 673 covered, 5 confirmed empty, 0 failed, 8 never attempted
+  (2026-11-10..2026-11-17, not loaded).
+- `proyeccion 2025-01-01 2026-11-09`, every loaded day (the anchor is built from an L0 observation, so the 8
+  unloaded days add nothing): 139 s, exit 0. 678 ventanas, 1,484,801 leidos, 0 nuevas, 1,484,062 sin_cambios,
+  0 corregidas, 0 reparseadas, 31 desplazadas, 0 lapidas, 708 cuarentenados, 0 fallos. These match the clone run in
+  `carga-de-meses.md` figure for figure.
+- Afterwards `concesion` still holds 1,484,128 rows (1,484,062 current), `recorte_proyectado` 673 rows (0 before),
+  open `cuarentena` 708 (all `concesiones_l1/1`, `valor_fuera_de_rango`), `cobertura` is identical before and after
+  (`ventanas de L0 sin reflejo en L1` still 27/673), and `metricas 2026-10` exits 0.
+
+**The demo copy (step 9).** The old dump was kept as `despliegue/datos/boe_demo-2026-11-11.dump` (350,618,337 bytes).
+The new `boe_demo.dump` (`-Fc --exclude-table=chunk --no-privileges`) is 350,670,992 bytes, 62 s, read whole. Then
+`down -v` and `up -d db`; the copy was healthy in about 236 s. Read-only, 5434 and 5433 are equal on every check:
+`migracion` 46, `recorte_proyectado` 673, `concesion` 1,484,128 rows and 1,484,062 current, current `contrato`
+22,146, current contracts with `&amp;` 0, open `cuarentena` 708, and current grants per award month and current
+contracts per publication month over 23 months each. Before this rebuild 5434 was at `0041`, so this is the first
+copy with `0042`–`0046`.
+
+**The web (step 10), and the cold start.** Right after the copy came up, for about five minutes `/` answered 503
+`QueryCanceled` after 30 to 35 s on every request: the pages role's 30 s `statement_timeout`, hit by `leer_cobertura`
+reading `v_cobertura` whole, with two clients asking and a load average of 10.71, 16.33, 14.88. By hand with
+`jit = off`, `SELECT * FROM v_cobertura` took 64.9 s the first time on 5434 and 11.0 s the second, against 20.6 s on
+5433. §108 timed it on a quiet clone at `0045` at 7.8–9.3 s, so the view is not slower: a freshly restored copy on a
+loaded machine is cold. Once warm the pages answered (`/` 14.2 s, `/cobertura` 13.8 s, `/metricas` 39.5 s,
+`/retrasos` 12.1 s, `/buscar` and `/ficha` with rows), and the chat answered a grants question with rows in 63.5 s
+but without the data-quality figures (`MENSAJE_COBERTURA_LENTA`), a contracts question in 12.6 s with its companions,
+and a second grants question in 33.6 s with them. Figures in `hechos-medidos.md`. The open decision is CH-3 in
+`pendientes.md`: a warm-up read of `v_cobertura` after `ANALYZE` in `despliegue/initdb/10-restaurar.sh`, or accept
+it. Claude would add the warm-up read. Nothing is built.
+
+**This unit's change.** `pendientes.md` strikes through O-18 and gains CH-3. `estado-actual.md` (*Now*) no longer
+says the full projection has not run or that 5434 and `boe_demo.dump` lack `0042`–`0046` and the unescaped names.
+`carga-de-meses.md` says the projection ran. `hechos-medidos.md` gains the figures above.
+
+**Still the owner's.** Installing the launchd job `es.boe-agent.tuberia`: the role `boe_tuberia` does not exist on
+5433 and `~/.config/boe-agent/tuberia.env` does not exist, and both need a password the owner sets. `despliegue/datos/`
+holds six dumps: `boe-5433-antes-de-0042-0044.dump`, `boe-5433-antes-de-0045-0046.dump`,
+`boe-5433-antes-de-2026-10-27.dump`, `boe-5433-antes-de-o18.dump`, `boe_demo-2026-11-11.dump` and `boe_demo.dump`.
+Deleting the old ones is the owner's word.
+
+- Suite: not run. The change touches only docs, so by `pruebas.md` (*a change confined to docs and other prose*)
+  it runs the doc guards, `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py`, and `scripts/check.sh`.
 
 ---
 

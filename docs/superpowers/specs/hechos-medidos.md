@@ -684,6 +684,35 @@ baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). 
   forbidden sum, p13 and p28, passed the chat role's 10 s limit while another session's tests and a
   restore loaded the Mac (load average 25). On the idle Mac, p28's reference took 8.6 s, then 6.1 s warm.
 
+## The full projection and the demo rebuild, measured 2026-11-18 (PROGRESS §116)
+
+- Backup first: `pg_dump -Fc` of 5433 to `despliegue/datos/boe-5433-antes-de-o18.dump`, 350,685,792 bytes, 34 s,
+  read whole with `pg_restore -f /dev/null`.
+- `barrido --completitud 2025-01-01 2026-11-17`: 673 covered, 5 confirmed empty, 0 failed, and 8 never attempted
+  (2026-11-10..2026-11-17, not loaded).
+- `proyeccion 2025-01-01 2026-11-09` on 5433: 139 s, exit 0. 678 ventanas, 1,484,801 leidos, 0 nuevas, 1,484,062
+  sin_cambios, 0 corregidas, 0 reparseadas, 31 desplazadas, 0 lapidas, 708 cuarentenados, 0 fallos. These
+  equal the clone run in `carga-de-meses.md` figure for figure.
+- Afterwards `concesion` holds 1,484,128 rows (1,484,062 current), `recorte_proyectado` 673 rows (0 before), open
+  `cuarentena` 708 (all `concesiones_l1/1`, `valor_fuera_de_rango`), and `cobertura` is identical before and after
+  (`ventanas de L0 sin reflejo en L1` still 27/673). `metricas 2026-10` exits 0.
+- The demo copy: the old dump kept as `despliegue/datos/boe_demo-2026-11-11.dump` (350,618,337 bytes); the new
+  `boe_demo.dump` (`-Fc --exclude-table=chunk --no-privileges`) is 350,670,992 bytes, 62 s, read whole. After
+  `down -v` and `up -d db` the copy was healthy in about 236 s. 5434 and 5433, read-only, equal on `migracion` 46,
+  `recorte_proyectado` 673, `concesion` 1,484,128 rows and 1,484,062 current, current `contrato` 22,146, current
+  contracts with `&amp;` 0, open `cuarentena` 708, and current grants per award month and current contracts per
+  publication month over 23 months each. Before this rebuild 5434 was at `0041`.
+- The web (`demo-web`, model `boe-demo-gemma4:27f0f04ff1fd`) right after the copy came up, load average 10.71,
+  16.33, 14.88: for about five minutes `/` answered 503 `QueryCanceled` after 30 to 35 s on every request (the
+  pages role's 30 s `statement_timeout`, hit by `leer_cobertura` reading `v_cobertura` whole), with two clients
+  asking. `SELECT * FROM v_cobertura` with `jit = off`: 64.9 s the first time on 5434, 11.0 s the second, 20.6 s on
+  5433. For comparison §108 timed it on a quiet clone at `0045`: 7.8–9.3 s, and the chat's grants coverage read 5.6 s.
+- Warm: `/` 200 in 14.2 s, `/cobertura` 13.8 s, `/metricas` 39.5 s, `/retrasos` 12.1 s; `/buscar?q=cruz roja` and
+  `/ficha?q=cruz roja` 200 with rows. Chat: a grants question answered with rows in 63.5 s but without the
+  data-quality figures (`MENSAJE_COBERTURA_LENTA`); a contracts question 12.6 s with its companions; a second grants
+  question at load average 7.66 took 33.6 s and showed the companions. The view is not slower; a freshly
+  restored copy on a loaded machine is cold (CH-3).
+
 ## Re-projecting the escaped BOE names, measured 2026-11-18 (PROGRESS §114)
 
 - `proyeccion_boe 2025-01-08 2026-11-06` on 5433 (and on a clone restored from the backup, 55.5 s):
