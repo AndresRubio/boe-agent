@@ -10,6 +10,12 @@
 #
 # A pass is recorded against the hash of the working tree, in the git directory, so a second
 # run on an unchanged tree ends at once. --force runs the checks anyway.
+#
+# Each run that checks writes its whole output, stderr included, to a file of its own in
+# boe-agent-check-logs/, in this checkout's own git directory, and the newest 20 stay. A failed run
+# prints that file's path last, so a failing test's name is still there when the terminal output
+# was cut. Outside a checkout the file comes from mktemp. The output goes through tee, so ruff and
+# pytest print no colours.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 
@@ -49,26 +55,57 @@ if [ -z "$force" ] && [ -n "$tree" ] && [ -e "$stamps/$tree" ]; then
   exit 0
 fi
 
+keep=20
+# Leaves the newest $keep logs. Their names start with the time, so the oldest sort first.
+prune_logs() {
+  set -- "$logs"/*
+  while [ "$#" -gt "$keep" ]; do
+    rm -f "$1"
+    shift
+  done
+}
+
+log=
+own_git_dir="$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" || own_git_dir=
+if [ -n "$own_git_dir" ]; then
+  logs="$own_git_dir/boe-agent-check-logs"
+  # In UTC, so the names keep their order across a change of clocks.
+  mkdir -p "$logs" && log="$(mktemp "$logs/$(date -u '+%Y%m%d-%H%M%S')-XXXXXX")" && prune_logs
+fi
+[ -n "$log" ] || log="$(mktemp "${TMPDIR:-/tmp}/boe-agent-check.XXXXXX")" || log=/dev/null
+echo "==> tree ${tree:-unknown}, $(date '+%Y-%m-%d %H:%M:%S')" >"$log" || log=/dev/null
+
+say() {
+  printf '%s\n' "$1"
+  printf '%s\n' "$1" >>"$log"
+}
+
 failed=
+# The pipeline runs in this shell, so a run stopped with SIGTERM starts no further step.
 step() {
   local line
   line="$(printf '%q ' "$@")"
-  echo "==> $line"
-  "$@" || failed="$failed
+  say "==> $line"
+  "$@" 2>&1 | tee -a "$log"
+  [ "${PIPESTATUS[0]}" -eq 0 ] || failed="$failed
     $line"
 }
 
+# Ctrl-C reaches uv too, which exits 130 instead of dying of the signal (measured 2026-11-19), and
+# bash would then go on to the next step.
+trap 'exit 130' INT
 step uv run --locked --extra dev ruff check
 step uv run --locked --extra dev mypy
 step uv run --locked --extra dev pytest -n auto -m "not db and not red and not modelo and not imagen"
-
 if [ -n "$failed" ]; then
-  echo "==> failed:$failed"
+  say "==> failed:$failed"
   # A forced run that fails takes back an earlier pass on this tree.
   [ -n "$tree" ] && rm -f "$stamps/$tree"
+  # No "==> " here: the commit gate reads every such line as a step.
+  echo "full output: $log"
   exit 1
 fi
-echo "==> all checks passed"
+say "==> all checks passed"
 
 # The hash is taken again because a file edited during the run may not be what the checks saw.
 if [ -z "$tree" ]; then

@@ -2148,6 +2148,98 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 117. Retro of 2026-11-18: two tests that failed under load, a log for `scripts/check.sh`, and a guard on these section numbers. Built 2026-11-18, branch `claude/retro-pruebas` (cut from `main` `02cec50`)
+
+The retro of the session that fixed the local review's findings (pull requests 13, 15, 17 and 19) ranked three changes
+that would stop later sessions being misled, and the owner said to build them. This unit changes tests, one script
+and no code under `src/`. This section is §117 because pull request 19, open when this one was, holds §116.
+
+**The pacing tests (`tests/red/test_cliente.py`, `TestElRitmoContraLaFuente`).** Four tests faked `time.sleep` and
+read the real `time.monotonic()`. When more than 50 ms passed between two requests, as happens on a loaded machine,
+the client owed no wait and the test failed. On 2026-11-17
+`test_la_segunda_peticion_espera_lo_que_le_falte_al_intervalo` failed that way in the check gate's run on the ING-1
+branch (§109's branch) and passed alone. That run is in no tracked file; the session that saw it kept a note.
+
+- The four tests now swap the `time` that `red/cliente.py` sees for `_RelojFalso` (fixture `reloj`), whose clock moves
+  only when the test moves it or the client sleeps.
+- The assertions are exact: the second request waits 0.03 s when 0.02 s passed, and 0.05 s when none did. The old
+  ones accepted any wait up to 0.05 s, or only counted the waits.
+- Mutation: `return max(0.0, pausa - (ahora - ultima))` to `return pausa if ahora - ultima < pausa else 0.0`, a client
+  that waits the whole pause, is caught by the new test. Against `main`'s copy of the file it survived.
+
+**The temp-file test (`tests/pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco_es_un_error_de_postgres`).**
+The query must hit the chat role's 256 MB `temp_file_limit`, and it raced the role's 10 s `statement_timeout`. Alone it
+took 4.78 s and then 1.77 s (`--durations`, 2026-11-18). Under load the timeout won twice: §110 records `tiempo`
+instead of `postgres`, and §109 calls it the statement-timeout test. The test now sets a 5-minute limit on its
+session first, as `test_el_tiempo` sets its own. Mutating `"5min"` to `"300ms"` turns it red; at `"2s"` it stayed green on a quiet machine.
+
+**`scripts/check.sh` keeps its output.** Each run that checks writes everything it prints, stderr included, to a file
+of its own in `boe-agent-check-logs/`, in the checkout's own git directory (`git rev-parse --git-dir`, so each
+worktree has its own). The file is named by the time the run started, in UTC so the names keep their order when the
+clocks change. Its first line holds the tree hash and the local time, and the newest 20 files stay. A failed run prints `full output: <path>` as its last line, so a `tail` still shows
+where the failing test's name is. On 2026-11-17 a smoke-layer failure on pull request 15's fix tree was read through
+`tail -3`, the forced rerun passed, and which test failed is unknown (the session's own log has the run; no tracked
+file does). `tests/guardas/test_check_sh.py` runs the script from a copy in a scratch repository, against a fake
+`uv` that fails the step it is told to and can hold one step until the test lets it go. Besides the log, it holds what
+the change rewrote around it: every step runs after one fails, a pass leaves its stamp, a second run on that tree
+stops at "already checked", a forced run that fails takes the stamp back, and a run stopped with SIGTERM or Ctrl-C
+starts no further step.
+
+The first version of this change, the one pull request 20 opened with, wrote a single `boe-agent-check.log` per
+checkout and sent the whole run through one `tee`. A `/code-review` of that pull request found four faults, and all
+four are fixed here:
+
+- check-gate, the Claude Code plugin that holds commits until this script passes, sends SIGTERM to a run when it
+  starts another in its place. The pipe had put the steps in a subshell that the signal never reached, so they all
+  went on running. Each step now has its own `tee` and runs in the script's own shell. Against the first version, the
+  stop test sees `mypy` and `pytest` start after the signal.
+- A passing rerun overwrote the log of the failure before it. Each run now has its own file.
+- check-gate's background run and a run by hand truncated each other's log. With a file per run they no longer share
+  one.
+- check-gate reads every line that starts `==> ` as a step, so `==> full output:` showed up as one more. The line no
+  longer starts that way.
+
+**`tests/guardas/test_progress.py`.** No `## N.` number repeats, every heading that starts `## <digit>` is read, and
+from §20 up the newest section comes first. Below §20 the order is the one this file's header describes (§1–§13b,
+then §14b, §14 and §19 at the end). A gap is allowed, so a branch can take a number above one that is still open. A
+duplicate `## 115.` or a §116 placed under §115 passed every check before this.
+
+- Mutations against `scripts/check.sh` (`tests.apoyo.mutar --lote`), 13 caught: the first two steps in a piped
+  subshell, no trap for Ctrl-C, one shared log file (once against the test that keeps a failure's log, once against the one with two runs
+  at once), no pruning, 21 logs kept, the path line with `==> `, script lines left out of the log, the exit status
+  read from `tee`, stderr left out, no stamp removal, no "already checked" exit, and a run that stops after a failed
+  mypy step. In the first round a version of that last one (`step … mypy || return 1`) survived because `step`
+  returned 0 after recording a failure; the one that counts returns once `failed` is set.
+- Mutations against `PROGRESS.md`, all caught in the first round: a repeated number, a newer section below an older
+  one and a heading without its period. `tests/guardas/test_progress.py` has not changed since.
+- Not covered: a spec or doc that cites a section by number still points at the old one after a renumber, and nothing
+  checks that. The same `/code-review` found four more things that stay open: the order check does not tie the newest
+  block to the end of §13b, a `## N.` line inside a fenced code block counts as a heading, a run outside a checkout
+  leaves its mktemp file behind, and the pacing tests swap the module's `time` where `Cliente` could take a clock.
+  The review of the fixes added two more: a run stopped with SIGTERM leaves the step it was in running, as it did
+  before this unit, and check-gate still reads "already checked" and the three lines after a pass as steps, since
+  they start with `==> `.
+
+Suite: `uv run pytest -n auto`, 6211 passed, 133 warnings in 255.46 s, after the second review's fixes. Before
+pull request 20's fixes it was 6206 passed, 133 warnings in 292.64 s. The first full run, before `pruebas.md`'s table
+listed the two new guards, had failed only `tests/guardas/test_pruebas_md.py::test_cada_guarda_sale_en_su_fila`.
+
+A fresh agent reviewed the diff against `CODING_STANDARDS.md` and this unit's three aims. It found two claims here
+that cited sections which do not hold them, a test comment without its proof, and three behaviours of
+`scripts/check.sh` the new tests left out (the stamp removal, the "already checked" exit, and a failure before the
+last step). All are fixed in this diff.
+
+A second fresh agent reviewed the fixes for pull request 20's four faults. It found that Ctrl-C no longer stopped a
+run. Ctrl-C reaches every process in the terminal's group, `uv` exits with status 130 instead of dying of the signal
+(measured 2026-11-19 on `uv run python -c 'import time; time.sleep(5)'`), and with each step in the script's own
+shell bash then went on to the next step. The script now has `trap 'exit 130' INT`, and
+`test_ctrl_c_para_la_corrida` sends SIGINT to the run's process group. The same review found the log names in local
+time, which can sort out of order when the clocks go back, a fake `uv` that stopped waiting after 10 s, which could
+end the overlap in the test with two runs at once on a loaded machine, and a broken line in this section. Those are
+fixed too: UTC names, a 60 s wait, and the line rejoined.
+
+---
+
 ## 116. O-18 run on 5433 and the demo copy rebuilt. Built 2026-11-18, branch `claude/o18-demo` (cut from `main` `717092e`)
 
 On 2026-11-18 the owner said "do it" and Claude ran the full projection that anchors every window on 5433 (O-18), then

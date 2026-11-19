@@ -5,7 +5,6 @@ Ver docs/superpowers/specs/ingestion/06-validation.md
 
 from contextlib import contextmanager
 import json
-import time
 
 import httpx
 import pytest
@@ -391,6 +390,30 @@ class TestReintentos:
         assert llamadas == [0.5, 1.0, 2.0]
 
 
+class _RelojFalso:
+    """El `time` que ve el cliente en los tests del ritmo: el reloj sólo avanza
+    cuando el test lo mueve o el cliente duerme, así que la carga de la máquina
+    no cambia lo que pasa entre dos peticiones."""
+
+    def __init__(self) -> None:
+        self.ahora = 1000.0
+        self.dormido: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.ahora
+
+    def sleep(self, segundos: float) -> None:
+        self.dormido.append(segundos)
+        self.ahora += segundos
+
+
+@pytest.fixture
+def reloj(monkeypatch):
+    falso = _RelojFalso()
+    monkeypatch.setattr("boe_agent.red.cliente.time", falso)
+    return falso
+
+
 class TestElRitmoContraLaFuente:
     """Restricción 13: la fuente es un servicio público de una
     administración, y el barrido del año son 2.024-2.297 páginas más 365
@@ -438,71 +461,51 @@ class TestElRitmoContraLaFuente:
         finally:
             c.cerrar()
 
-    def test_la_segunda_peticion_espera_lo_que_le_falte_al_intervalo(
-        self, monkeypatch
-    ):
+    def test_la_segunda_peticion_espera_lo_que_le_falte_al_intervalo(self, reloj):
         """El ritmo es un **intervalo mínimo entre peticiones**, no una
         espera ciega: la primera no espera y la segunda espera lo que le
         falte."""
-        dormido = []
-        monkeypatch.setattr(
-            "boe_agent.red.cliente.time.sleep", lambda segundos: dormido.append(segundos)
-        )
         with cliente_con(
             lambda r: httpx.Response(200, content=b"[]"), pausa=0.05
         ) as c:
             c.get_json("https://example.test/api")
-            assert dormido == []
+            assert reloj.dormido == []
+            reloj.ahora += 0.02
             c.get_json("https://example.test/api")
-        assert len(dormido) == 1
-        assert 0 < dormido[0] <= 0.05
+        assert reloj.dormido == [pytest.approx(0.03)]
 
-    def test_una_peticion_lenta_no_paga_ninguna_espera_de_mas(self, monkeypatch):
+    def test_una_peticion_lenta_no_paga_ninguna_espera_de_mas(self, reloj):
         """Intervalo entre **comienzos**, no hueco entre respuesta y
         petición. Las peticiones del mega-día cuestan 11-14 s cada una
         pasados ~400.000 de offset: un hueco ciego les añadiría ~40 min al
         año entero sin proteger nada más. Y es lo que hace que el ritmo
         **componga** con cualquier pausa que ya hubiera arriba en vez de
         duplicarla."""
-        dormido = []
-        monkeypatch.setattr(
-            "boe_agent.red.cliente.time.sleep", lambda segundos: dormido.append(segundos)
-        )
 
         def handler(request):
-            fin = time.monotonic() + 0.06
-            while time.monotonic() < fin:
-                pass
+            reloj.ahora += 0.06
             return httpx.Response(200, content=b"[]")
 
         with cliente_con(handler, pausa=0.05) as c:
             c.get_json("https://example.test/api")
             c.get_json("https://example.test/api")
-        assert dormido == []
+        assert reloj.dormido == []
 
-    def test_el_ritmo_alcanza_tambien_a_total_elements(self, monkeypatch):
+    def test_el_ritmo_alcanza_tambien_a_total_elements(self, reloj):
         """Las 365 sondas de `contar_dia` del barrido del año entran por
         `total_elements`, no por `get_json`. Si el ritmo viviera en el
         recorrido de páginas, quedarían fuera."""
-        dormido = []
-        monkeypatch.setattr(
-            "boe_agent.red.cliente.time.sleep", lambda segundos: dormido.append(segundos)
-        )
         sobre = b'{"advertencia":"x","totalElements":7,"content":[]}'
         with cliente_con(lambda r: httpx.Response(200, content=sobre), pausa=0.05) as c:
             c.total_elements("https://example.test/api")
             c.total_elements("https://example.test/api")
-        assert len(dormido) == 1
+        assert reloj.dormido == [0.05]
 
-    def test_el_reintento_tambien_pasa_por_el_ritmo(self, monkeypatch):
+    def test_el_reintento_tambien_pasa_por_el_ritmo(self, reloj):
         """Un reintento es otra petición a la misma administración. El
         backoff de `_con_reintentos` es otra cosa -- corre **tras** un
         fallo -- y los dos se suman sobre el mismo reloj sin duplicarse,
         porque el ritmo mide desde el comienzo de la petición anterior."""
-        dormido = []
-        monkeypatch.setattr(
-            "boe_agent.red.cliente.time.sleep", lambda segundos: dormido.append(segundos)
-        )
         intentos = {"n": 0}
 
         def handler(request):
@@ -513,7 +516,7 @@ class TestElRitmoContraLaFuente:
 
         with cliente_con(handler, reintentos=2, espera_base=0, pausa=0.05) as c:
             assert c.get_json("https://example.test/api") == []
-        assert len(dormido) == 1 and 0 < dormido[0] <= 0.05
+        assert reloj.dormido == [0.05]
 
 
 class TestElRitmoLlegaAlCaminoDelAnio:
