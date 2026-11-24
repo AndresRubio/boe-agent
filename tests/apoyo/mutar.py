@@ -240,7 +240,7 @@ def correr_lote(
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    propios, de_pytest = _partir(argv)
+    propios, de_pytest = partir(argv)
     analizador = argparse.ArgumentParser(
         prog="python -m tests.apoyo.mutar",
         description="Cambia VIEJO por NUEVO en FICHERO, corre pytest (los argumentos tras --) y dice si alguna prueba lo notó.",
@@ -279,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     return resultado.codigo_de_salida
 
 
-def _partir(argv: list[str]) -> tuple[list[str], list[str]]:
+def partir(argv: list[str]) -> tuple[list[str], list[str]]:
     """Separa lo propio de lo de pytest en el primer `--`."""
     if "--" not in argv:
         return argv, []

@@ -2148,6 +2148,57 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 119. `seleccion`: the test files a change can reach. Built 2026-11-24, branch `worktree-seleccion-de-tests` (cut from `main` `3443e6e`)
+
+The owner read a post on the `e2e` framework's Filters API, which asks a small model whether a diff can affect each
+test, and asked for the same here without sending code anywhere. `uv run python -m tests.apoyo.seleccion [BASE] --
+-n auto` reads the import graph instead and runs the test files the change since the merge-base with `BASE` can
+reach. Design: `docs/superpowers/specs/2026-11-24-seleccion-de-tests-design.md`. There is no plan file; the unit
+was small enough to build test-first from the design.
+
+- `tests/apoyo/dependencias.py` gives each `.py` of `src/` and `tests/` its edges: imports (through
+  `importaciones.py`), module names written in strings, and paths written in strings and anchored at the repository
+  root. `alcance` follows them from a test file and from each `conftest.py` above it.
+- `tests/apoyo/seleccion.py` takes the change from git and decides. `pyproject.toml`, `uv.lock`, `tests/fixtures/`,
+  files outside the areas it knows and a `.py` it cannot parse run everything. Otherwise it runs the doc guards, the
+  changed test files and every test file whose reach holds a changed file, a changed test file included, since test
+  files import each other. The other five entries of `pruebas.md`'s full-suite list go
+  through the graph; `test_seleccion.py` holds the two lists to that sentence of `pruebas.md`.
+- `mutar.py`'s `_partir` became `partir`, so `seleccion` imports it instead of copying it.
+- `pruebas.md` gains a ladder row and a rule for the tool, and its paragraph on the convention now names it.
+  `AGENTS.md` gains the command.
+
+Measured on 2026-11-24, with the scripts in `docs/superpowers/specs/2026-11-24-seleccion-de-tests/`, each with its
+command line:
+
+- Cross-check against Python (`cruzar.py`, `volcar.py`): for each of the 184 test files, collecting it alone
+  (`pytest --collect-only` with a plugin that lists the loaded modules of `src/` and `tests/`) loaded nothing the
+  tool's reach left out. It checks imports only, not the files a test reads by path.
+- Replay of the last 60 first-parent commits on `main` (`repetir.py`), each against its own tree, weighted by the
+  6,265 tests collected during this unit: 7 would have run everything (`pyproject.toml` four times, `scripts/check.sh` twice,
+  `docker-compose.yml` once), and the median commit 5% of the tests (mean 33%).
+- A change to one module of `src/boe_agent/` alone, for each of its 97 modules (`por_modulo.py`): a median of 2,039 of 6,265 tests
+  (33%). `db/conexion.py`, `db/migraciones.py`, `dominio/errores.py` and three `__init__.py` reach every test,
+  because the root `conftest.py` imports them.
+- `pregunta/guarda.py` alone picks 61 of 184 files; they ran in 81 s (2,337 tests, one failure from the
+  `pruebas.md` row this unit had not yet added), against 164 s for the full suite below, both at a 1-minute load
+  near 2.4. The tool itself takes 2.3 s.
+
+A fresh agent (Opus, medium effort) reviewed the diff against `CODING_STANDARDS.md` and the design. It found one
+blocker: a changed test file selected only itself, while `tests/web/conftest.py` and several web and `pregunta` tests
+import from other test files, so a change to `tests/db/test_vistas.py` picked none of the 18 files under `tests/web/`.
+Fixed with a test; that change now picks all 18. Also fixed from its list: a file that does not parse now runs
+everything instead of a traceback, the claims about who reads `despliegue/` and `datos/` say they rest on a read of
+the tests, the design names the `Path("a", "b")` form and `.python-version` as blind spots, and the measurement
+scripts are tracked. The replay, the per-module count and the cross-check were rerun after the fix, with the same
+results.
+
+Tests: `tests/apoyo/test_dependencias.py` and `test_seleccion.py`, 55 tests. `mutar --lote mutaciones.py`, one
+mutation per rule: 29 caught, 0 survived. Full offline suite (`uv run pytest -n auto`), after the fixes: 6,266 passed
+in 175 s.
+
+---
+
 ## 118. The items §117 left open enter the register. Built 2026-11-19, branch `claude/pendientes-117` (cut from `main` `a7b3e6e`)
 
 After pull request 20 merged, a check of what landed on `main` found that §117 recorded the seven items it left
