@@ -1,7 +1,7 @@
 """Qué ficheros del repositorio alcanza cada fichero de Python de `src/` y `tests/`.
 
-Lo usa `seleccion` para saber qué pruebas puede tocar un cambio. Una arista sale de un
-import, de un nombre de módulo escrito en una cadena o de una ruta escrita en una cadena.
+Una arista sale de un import, de un nombre de módulo escrito en una cadena o de una ruta
+escrita en una cadena.
 Las aristas de imports y nombres son rutas de fichero; las de rutas son prefijos, porque una
 ruta puede nombrar una carpeta. Sólo la librería estándar, como el resto de `apoyo/`.
 

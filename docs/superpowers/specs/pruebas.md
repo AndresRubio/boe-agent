@@ -206,10 +206,10 @@ A `-m` on the command line replaces the one in `addopts`, so the smoke layer rep
   `tests/guardas/test_pruebas_md.py`, which pins the table of guards above.
 - A module with no mirror file (`comandos/entidades.py`, `comandos/taxonomias.py`) goes
   straight to its package rung.
-- A change that touches `tests/conftest.py`, `tests/apoyo/`, `tests/fixtures/`,
-  `pyproject.toml`, `uv.lock`, `migraciones/`, `src/boe_agent/datos/` or `despliegue/`
-  skips the ladder and runs the full suite: data and roles that many tests read, or a
-  blast radius the mirror layout cannot name. `despliegue/aws/` is also its own uv
+- Working the ladder by hand, a change that touches `tests/conftest.py`, `tests/apoyo/`,
+  `tests/fixtures/`, `pyproject.toml`, `uv.lock`, `migraciones/`, `src/boe_agent/datos/` or
+  `despliegue/` skips the ladder and runs the full suite: data and roles that many tests
+  read, or a blast radius the mirror layout cannot name. `despliegue/aws/` is also its own uv
   project with its own suite, which the root suite does not collect: run
   `uv --directory despliegue/aws run pytest` too (194 tests, 65 s on 2026-11-02, with the
   CloudWatch unit; 127 tests, 40–80 s on 2026-10-30). CI runs it in its own job, with
@@ -221,7 +221,8 @@ A `-m` on the command line replaces the one in `addopts`, so the smoke layer rep
   a second): guards read `AGENTS.md`, this file and the `despliegue/` LEEMEs, and
   `test_comprobaciones.py` pins `.github/`, `.githooks/` and `.python-version`, so the
   same command covers a change there.
-- `uv run python -m tests.apoyo.seleccion` applies these rules itself. It follows the
+- `uv run python -m tests.apoyo.seleccion` replaces the by-hand rules above with its own.
+  It follows the
   imports of `src/` and `tests/`, the module names and paths written in strings, and each
   `conftest.py` above a test, and runs every test file the change can reach, plus the doc
   guards. Of the full-suite list above it runs everything only for `pyproject.toml`,

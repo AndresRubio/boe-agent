@@ -99,7 +99,8 @@ request and every push to `main`. A branch without a pull request runs it by han
 
 While developing, run the tests the change implies: the changed module's mirror file
 (`tests/<paquete>/test_<modulo>*.py`), its package before moving on, the smoke layer
-above after a batch of edits, and the full offline suite (`uv run pytest -n auto`, about
+above after a batch of edits, the test files the change can reach
+(`uv run python -m tests.apoyo.seleccion -- -n auto`) before a commit, and the full offline suite (`uv run pytest -n auto`, about
 2 minutes) once at the finish line, before merging to `main` or reporting a unit done.
 Only that full run backs a claim that the suite passes. The rules, including which
 changes skip the ladder and run the full suite directly, are in

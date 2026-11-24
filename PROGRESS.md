@@ -2193,6 +2193,13 @@ the tests, the design names the `Path("a", "b")` form and `.python-version` as b
 scripts are tracked. The replay, the per-module count and the cross-check were rerun after the fix, with the same
 results.
 
+A second review on 2026-11-24, along two axes (standards and the design, one Opus agent each, medium effort), found
+no logic error. Three findings were fixed: `pruebas.md` still told a change to eight paths to run the full suite
+while saying the tool applied that rule, so the old rule now says it is for working by hand and the tool's bullet
+says it replaces it; the "While developing" paragraph of `AGENTS.md` names the tool; and the `dependencias.py`
+docstring no longer names its caller. Its judgement calls stay open: the `_test.py` and `NOTICE` cases no test
+covers, three test helpers that write a tree the same way, and `cruzar.py` importing the private `_es_prueba`.
+
 Tests: `tests/apoyo/test_dependencias.py` and `test_seleccion.py`, 55 tests. `mutar --lote mutaciones.py`, one
 mutation per rule: 29 caught, 0 survived. Full offline suite (`uv run pytest -n auto`), after the fixes: 6,266 passed
 in 175 s.
