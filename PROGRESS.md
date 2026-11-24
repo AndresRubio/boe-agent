@@ -2148,6 +2148,24 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 119. 5433 answers only on 127.0.0.1. Built 2026-11-24, branch `worktree-puerto-5433-local` (cut from `main` `3443e6e`)
+
+A safety audit on 2026-11-24 found `docker-compose.yml` publishing 5433 as `"5433:5432"`, which Docker binds on every
+interface. The superuser `boe` has the password `boe`, written in that file, and the Mac's firewall was off, so anyone
+on the same network could log in and drop the database. The demo copy already bound `127.0.0.1:5434`. At the owner's
+word this branch binds 5433 the same way.
+
+- `docker-compose.yml` publishes `"127.0.0.1:5433:5432"`. The pipeline still reaches 5433 through
+  `host.docker.internal`, as it already reaches the demo copy on 5434.
+- The running container keeps the old binding until the owner recreates it (`docker compose up -d db`). The data
+  stays in the `boe-agent_boe_pgdata` volume.
+- `tests/guardas/test_puertos_locales.py` checks that every port in the two compose files of the Mac starts with
+  `127.0.0.1:`. A mutation back to `"5433:5432"` turned it red (`tests.apoyo.mutar`). `pruebas.md` names it in its
+  table of guards.
+- Tests: the full offline suite, 6214 passed.
+
+---
+
 ## 118. The items §117 left open enter the register. Built 2026-11-19, branch `claude/pendientes-117` (cut from `main` `a7b3e6e`)
 
 After pull request 20 merged, a check of what landed on `main` found that §117 recorded the seven items it left

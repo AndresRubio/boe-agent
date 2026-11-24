@@ -10,8 +10,10 @@ services:
       # 5433, no 5432: los comandos no tienen dirección por defecto y la base
       # de desarrollo se publica en 5433. Quien use este compose debe exportar
       # BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe, o el comando
-      # se detiene con DsnAusente.
-      - "5433:5432"
+      # se detiene con DsnAusente. Sólo en 127.0.0.1, como 5434: el superusuario
+      # `boe` con clave `boe` no debe contestar a la red local. La tubería llega
+      # igual por host.docker.internal.
+      - "127.0.0.1:5433:5432"
     environment:
       POSTGRES_DB: boe
       POSTGRES_USER: boe
