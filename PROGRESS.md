@@ -2148,21 +2148,30 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 119. 5433 answers only on 127.0.0.1. Built 2026-11-24, branch `worktree-puerto-5433-local` (cut from `main` `3443e6e`)
+## 119. 5433 answers only on 127.0.0.1. Built 2026-11-24 and 2026-11-25, branch `worktree-puerto-5433-local` (cut from `main` `3443e6e`)
 
-A safety audit on 2026-11-24 found `docker-compose.yml` publishing 5433 as `"5433:5432"`, which Docker binds on every
-interface. The superuser `boe` has the password `boe`, written in that file, and the Mac's firewall was off, so anyone
-on the same network could log in and drop the database. The demo copy already bound `127.0.0.1:5434`. At the owner's
-word this branch binds 5433 the same way.
+A safety audit on 2026-11-24 found `docker-compose.yml` publishing 5433 as `"5433:5432"`, and `docker ps` showed it
+bound on every interface (`0.0.0.0:5433->5432/tcp`). The superuser `boe` has the password `boe`, written in that file,
+and the Mac's firewall was off (`socketfilterfw --getglobalstate`), so anyone on the same network could log in and drop
+the database. The demo copy already bound `127.0.0.1:5434`. At the owner's word this branch binds 5433 the same way.
 
-- `docker-compose.yml` publishes `"127.0.0.1:5433:5432"`. The pipeline still reaches 5433 through
-  `host.docker.internal`, as it already reaches the demo copy on 5434.
-- The running container keeps the old binding until the owner recreates it (`docker compose up -d db`). The data
-  stays in the `boe-agent_boe_pgdata` volume.
+- `docker-compose.yml` publishes `"127.0.0.1:5433:5432"`. That a container still reaches 5433 through
+  `host.docker.internal` afterwards is unmeasured: the T2 design §1.7 measured it for 5434, which is bound the same
+  way. The design gets a dated note where it said 5433 is published on `0.0.0.0`.
+- The running container keeps the old binding until the owner recreates it: `pendientes.md` O-21 gives the command,
+  run from the main checkout with `-p boe-agent`, since a run from a worktree would create a new project with an empty
+  volume.
 - `tests/guardas/test_puertos_locales.py` checks that every port in the two compose files of the Mac starts with
-  `127.0.0.1:`. A mutation back to `"5433:5432"` turned it red (`tests.apoyo.mutar`). `pruebas.md` names it in its
-  table of guards.
-- Tests: the full offline suite, 6214 passed.
+  `127.0.0.1:`. Its reader takes a block list, with the dash deeper than `ports:` or level with it, and raises on a
+  `ports:` with text after it on the line (a list on one line, a comment) or with no entry under it, so a port written
+  another way fails the test. `pruebas.md` names it in its table of guards.
+- Mutations (`tests.apoyo.mutar`), each turning a test red: both compose files back to binding every interface, and
+  each branch of the reader (the level dash, the refusal of text after `ports:`, the refusal of an empty list in the
+  middle of a file and at its end).
+- A first review by a fresh agent found the reader skipped three valid compose styles, the restart command was unsafe
+  from a worktree, and the pending step was missing from `pendientes.md`. A two-axis review (standards and spec) found
+  the same and the T2 design line and the unproved claim above. All are fixed here.
+- Tests: the full offline suite, 6219 passed, and `scripts/check.sh` passed.
 
 ---
 

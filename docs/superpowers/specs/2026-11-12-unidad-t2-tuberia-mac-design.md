@@ -123,7 +123,10 @@ carry, and `roles_demo.sql` sets every grant on the copies (DT2-15).
   one. A `LaunchAgent` with `RunAtLoad` starts when it is loaded, which is at login.
 - From a container, `host.docker.internal:5434` accepts connections (`pg_isready`, no credentials,
   2026-11-13), although 5434 is published on the Mac's `127.0.0.1` only. 5433 is published on
-  `0.0.0.0`. No container was pointed at 5433.
+  `0.0.0.0`. No container was pointed at 5433. *(Added 2026-11-25, PROGRESS.md §119: `docker-compose.yml`
+  now publishes 5433 on `127.0.0.1` too, once the owner recreates the container (`pendientes.md` O-21).
+  That a container still reaches 5433 through `host.docker.internal` afterwards is unmeasured; the 5434
+  line above is the analogy.)*
 - Free space: 187 GiB on the Mac's data volume, 396 GB on the Docker VM disk that holds 5434's
   data (2026-11-13). `despliegue/datos/` holds `boe_demo.dump` (350,618,337 bytes) and
   `boe-5433-antes-de-2026-10-27.dump` (348,185,434 bytes).
