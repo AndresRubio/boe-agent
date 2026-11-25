@@ -2200,6 +2200,13 @@ says it replaces it; the "While developing" paragraph of `AGENTS.md` names the t
 docstring no longer names its caller. Its judgement calls stay open: the `_test.py` and `NOTICE` cases no test
 covers, three test helpers that write a tree the same way, and `cruzar.py` importing the private `_es_prueba`.
 
+A third review on 2026-11-24, the same two axes and models, found no logic error either. The design reviewer ran
+`decidir` on the real graph for each rule of the design, and every result matched it. Two comments in
+`seleccion.py` were fixed: the one on `SOLO_POR_RUTA` said only a path written in a test reaches those zones, while
+the `migraciones/` path is written in `src/boe_agent/db/migraciones.py`, and the one on a changed test file now says
+it also selects the files that import it. `mismo_codigo` showed the code did not change. Also open from it: no one
+has timed the "under a second" claim for the doc guards.
+
 Tests: `tests/apoyo/test_dependencias.py` and `test_seleccion.py`, 55 tests. `mutar --lote mutaciones.py`, one
 mutation per rule: 29 caught, 0 survived. Full offline suite (`uv run pytest -n auto`), after the fixes: 6,266 passed
 in 175 s.
