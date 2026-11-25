@@ -51,7 +51,7 @@ def puertos_publicados(texto: str) -> list[str]:
 
 def test_el_lector_ve_los_puertos_de_cada_servicio():
     texto = (
-        "services:\n  db:\n    ports:\n      # nota\n      - \"127.0.0.1:1:2\"\n"
+        "services:\n  db:\n    ports:\n\n      # nota\n      - \"127.0.0.1:1:2\"\n"
         "    environment:\n      A: b\n  web:\n    ports:\n      - 3:4\n"
     )
     assert puertos_publicados(texto) == ["127.0.0.1:1:2", "3:4"]
@@ -60,6 +60,11 @@ def test_el_lector_ve_los_puertos_de_cada_servicio():
 def test_el_lector_ve_la_lista_a_la_altura_de_ports():
     texto = "services:\n  db:\n    ports:\n    - \"5433:5432\"\n    environment:\n      A: b\n"
     assert puertos_publicados(texto) == ["5433:5432"]
+
+
+def test_el_lector_cierra_la_lista_ante_un_guion_menos_sangrado():
+    texto = "- db:\n    ports:\n      - 1:2\n- web\n"
+    assert puertos_publicados(texto) == ["1:2"]
 
 
 @pytest.mark.parametrize("linea", ('ports: ["5433:5432"]', "ports:  # nota"))

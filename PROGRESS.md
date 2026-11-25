@@ -2160,18 +2160,23 @@ the database. The demo copy already bound `127.0.0.1:5434`. At the owner's word 
   way. The design gets a dated note where it said 5433 is published on `0.0.0.0`.
 - The running container keeps the old binding until the owner recreates it: `pendientes.md` O-21 gives the command,
   run from the main checkout with `-p boe-agent`, since a run from a worktree would create a new project with an empty
-  volume.
+  volume. It also gives a `pg_locks` query that shows whether a writer holds the run lock, measured on a test
+  container. The restart itself is unrun: `docker compose config` shows the new port with `host_ip: 127.0.0.1`, and
+  O-21 says to check `docker ps` afterwards.
 - `tests/guardas/test_puertos_locales.py` checks that every port in the two compose files of the Mac starts with
   `127.0.0.1:`. Its reader takes a block list, with the dash deeper than `ports:` or level with it, and raises on a
   `ports:` with text after it on the line (a list on one line, a comment) or with no entry under it, so a port written
   another way fails the test. `pruebas.md` names it in its table of guards.
 - Mutations (`tests.apoyo.mutar`), each turning a test red: both compose files back to binding every interface, and
-  each branch of the reader (the level dash, the refusal of text after `ports:`, the refusal of an empty list in the
-  middle of a file and at its end).
-- A first review by a fresh agent found the reader skipped three valid compose styles, the restart command was unsafe
-  from a worktree, and the pending step was missing from `pendientes.md`. A two-axis review (standards and spec) found
-  the same and the T2 design line and the unproved claim above. All are fixed here.
-- Tests: the full offline suite, 6219 passed, and `scripts/check.sh` passed.
+  eleven in the reader. They drop the skip of blank lines and of comments, the dash check, the lower bound on the
+  dash's indentation and its level case, the guard that only closes a `ports:` already seen, the refusal of text
+  after `ports:`, the refusal of an empty list in the middle of a file and at its end, the quote strip, and the reset
+  after a list ends. The first round left the blank-line skip and the lower bound alive, so two tests were added.
+- Three fresh agents reviewed the diff. The first, a general review, found the reader skipped three valid compose
+  styles, the restart command was unsafe from a worktree, and the pending step was missing from `pendientes.md`. A
+  standards review and a spec review then found the same, plus the T2 design line and the unproved claim above. All
+  are fixed here.
+- Tests: the full offline suite, 6220 passed, and `scripts/check.sh` passed.
 
 ---
 
