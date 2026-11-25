@@ -12,7 +12,7 @@ services:
       # BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe, o el comando
       # se detiene con DsnAusente.
       # Sólo en 127.0.0.1: el superusuario `boe`, clave `boe`, no debe contestar a la red. Un contenedor
-      # llega por host.docker.internal: medido en 5434, sin medir en 5433 (2026-11-12-unidad-t2-tuberia-mac-design.md §1.7).
+      # llega por host.docker.internal: medido en 5434 y en 5433 (2026-11-12-unidad-t2-tuberia-mac-design.md §1.7).
       - "127.0.0.1:5433:5432"
     environment:
       POSTGRES_DB: boe

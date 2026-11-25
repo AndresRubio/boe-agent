@@ -2155,14 +2155,15 @@ bound on every interface (`0.0.0.0:5433->5432/tcp`). The superuser `boe` has the
 and the Mac's firewall was off (`socketfilterfw --getglobalstate`), so anyone on the same network could log in and drop
 the database. The demo copy already bound `127.0.0.1:5434`. At the owner's word this branch binds 5433 the same way.
 
-- `docker-compose.yml` publishes `"127.0.0.1:5433:5432"`. That a container still reaches 5433 through
-  `host.docker.internal` afterwards is unmeasured: the T2 design §1.7 measured it for 5434, which is bound the same
-  way. The design gets a dated note where it said 5433 is published on `0.0.0.0`.
-- The running container keeps the old binding until the owner recreates it: `pendientes.md` O-21 gives the command,
-  run from the main checkout with `-p boe-agent`, since a run from a worktree would create a new project with an empty
-  volume. It also gives a `pg_locks` query that shows whether a writer holds the run lock, measured on a test
-  container. The restart itself is unrun: `docker compose config` shows the new port with `host_ip: 127.0.0.1`, and
-  O-21 says to check `docker ps` afterwards.
+- `docker-compose.yml` publishes `"127.0.0.1:5433:5432"`. The T2 design gets a dated note where §1.7 said 5433 is
+  published on `0.0.0.0`.
+- At the owner's word, Claude recreated the running container on 2026-11-25, before the merge, with this branch's
+  file and `docker compose -p boe-agent up -d db`: `-p` keeps the project and its volume, since a run from a worktree
+  without it would create a new project with an empty volume. First, a `pg_locks` query (measured on a test container)
+  showed no session holding the run lock, and no other client was connected. The database kept its size and its 31
+  tables. `docker ps` now shows `127.0.0.1:5433->5432/tcp`. 5433 answers on `127.0.0.1` and not on the Mac's network
+  address, and a container still reaches it through `host.docker.internal`. `pendientes.md` O-21 has the figures and
+  the lock query for a later restart.
 - `tests/guardas/test_puertos_locales.py` checks that every port in the two compose files of the Mac starts with
   `127.0.0.1:`. Its reader takes a block list, with the dash deeper than `ports:` or level with it, and raises on a
   `ports:` with text after it on the line (a list on one line, a comment) or with no entry under it, so a port written
