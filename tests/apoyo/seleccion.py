@@ -26,7 +26,7 @@ from tests.apoyo.mutar import partir
 TODA_LA_SUITE = ("pyproject.toml", "uv.lock", "tests/fixtures/")
 #: Las guardas de docs de `pruebas.md`: corren siempre, en menos de un segundo.
 GUARDAS_DE_DOCS = ("tests/guardas/", "tests/apoyo/test_puntos_de_entrada.py")
-#: Zonas fuera de `src/` y `tests/`: sólo las alcanza una ruta escrita en una prueba.
+#: Zonas fuera de `src/` y `tests/`: sólo las alcanza una ruta escrita en un `.py`.
 SOLO_POR_RUTA = ("docs/", ".github/", ".githooks/", ".python-version", "LICENSE", "NOTICE",
                  "migraciones/", "despliegue/")
 #: Otro proyecto de uv, con su propia suite, que esta herramienta no corre.
@@ -72,7 +72,7 @@ def decidir(cambiados: Sequence[str], g: dict[str, Aristas]) -> Seleccion:
                 ruta.endswith(".md") and not ruta.startswith(("src/", "tests/"))):
             continue
         if _es_prueba(ruta):
-            # Otros ficheros de pruebas importan de este; también son suyos.
+            # También elige a los ficheros de pruebas que importan de este.
             elegidos |= {ruta} & set(pruebas)
             objetivos.add(ruta)
         elif ruta.startswith("src/boe_agent/") or (ruta.startswith("tests/") and ruta.endswith(".py")):
