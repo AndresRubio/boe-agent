@@ -2,7 +2,7 @@
 
 Desde la raíz: `uv run pytest --collect-only -q > RECOGIDOS`, y luego
 PYTHONPATH=. uv run python docs/superpowers/specs/2026-11-24-seleccion-de-tests/repetir.py . RECOGIDOS 60
-Corrido el 2026-11-24 (PROGRESS §119).
+Corrido el 2026-11-24 (PROGRESS §120).
 """
 
 import collections

@@ -1,4 +1,4 @@
-# Las mutaciones de PROGRESS §119, una por regla; cada una debe poner una prueba en rojo. Desde la raíz:
+# Las mutaciones de PROGRESS §120, una por regla; cada una debe poner una prueba en rojo. Desde la raíz:
 # uv run python -m tests.apoyo.mutar --lote docs/superpowers/specs/2026-11-24-seleccion-de-tests/mutaciones.py -- tests/apoyo/test_dependencias.py tests/apoyo/test_seleccion.py -q
 [
     {"fichero": "tests/apoyo/dependencias.py", "viejo": 'f"{c}/conftest.py"', "nuevo": 'f"{c}/conftest_NO.py"'},

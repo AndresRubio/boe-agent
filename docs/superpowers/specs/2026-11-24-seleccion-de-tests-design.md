@@ -106,7 +106,7 @@ name; those files take about a second.
 - A replay of the last 60 first-parent commits on `main`, and a pick for each module of
   `src/boe_agent/` alone: how many tests the tool would have run against the whole suite.
 
-The results of the last three are in `PROGRESS.md` §119. The scripts that produced them,
+The results of the last three are in `PROGRESS.md` §120. The scripts that produced them,
 and the batch of mutations, are in [`2026-11-24-seleccion-de-tests/`](2026-11-24-seleccion-de-tests/),
 each with its command line.
 

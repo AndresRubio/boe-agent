@@ -2,7 +2,7 @@
 
 Desde la raíz, con RECOGIDOS como en `repetir.py`:
 PYTHONPATH=. uv run python docs/superpowers/specs/2026-11-24-seleccion-de-tests/por_modulo.py RECOGIDOS
-Corrido el 2026-11-24 (PROGRESS §119).
+Corrido el 2026-11-24 (PROGRESS §120).
 """
 
 import collections

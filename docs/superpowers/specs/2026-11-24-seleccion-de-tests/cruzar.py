@@ -2,7 +2,7 @@
 
 Desde la raíz, con `volcar.py` en esta misma carpeta:
 PYTHONPATH=. uv run python docs/superpowers/specs/2026-11-24-seleccion-de-tests/cruzar.py . DIRECTORIO_TEMPORAL
-Corrido el 2026-11-24 (PROGRESS §119).
+Corrido el 2026-11-24 (PROGRESS §120).
 """
 
 import os
