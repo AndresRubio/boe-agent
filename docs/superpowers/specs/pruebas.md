@@ -196,7 +196,7 @@ ladder, measured 2026-10-29 on the 10-core Mac with Docker warm (the last two ro
 | mirror file | after an edit to `src/boe_agent/<paquete>/<modulo>.py` | `uv run pytest tests/<paquete>/test_<modulo>*.py` | seconds |
 | mirror package | before moving to another package, or before a commit | `uv run pytest -n auto tests/<paquete>/` | tens of seconds (`tests/db/`, the largest: 50 s) |
 | smoke layer | after a batch of edits | `uv run pytest -n auto -m "not db and not red and not modelo and not imagen"` | 2,589 tests, 30–39 s (2026-11-14) |
-| reached files | before a commit: the test files the change can reach, `db` tests included | `uv run python -m tests.apoyo.seleccion -- -n auto` | docs only: the doc guards, under a second; one module of `src/boe_agent/`: a median of 2,039 of 6,265 tests; `pregunta/guarda.py`: 2,337 tests, 81 s (2026-11-24) |
+| reached files | before a commit: the test files the change can reach, `db` tests included | `uv run python -m tests.apoyo.seleccion -- -n auto` | docs only: the doc guards, 253 tests in about 8 s (2026-11-25); one module of `src/boe_agent/`: a median of 2,039 of 6,265 tests; `pregunta/guarda.py`: 2,337 tests, 81 s (2026-11-24) |
 | full suite | the finish line: before merging to `main` or reporting a unit done | `uv run pytest -n auto` | 5,587 tests, 135–185 s (2026-11-14) |
 
 A `-m` on the command line replaces the one in `addopts`, so the smoke layer repeats
@@ -217,8 +217,8 @@ A `-m` on the command line replaces the one in `addopts`, so the smoke layer rep
   project's own environment, with pytest paths relative to `despliegue/aws`; a file elsewhere
   under `despliegue/`, such as `compose.aws.yml`, runs the root project, so mutate it by hand.
 - A change confined to docs and other prose runs the doc guards,
-  `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` (200 tests, under
-  a second): guards read `AGENTS.md`, this file and the `despliegue/` LEEMEs, and
+  `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` (253 tests, about
+  8 s on 2026-11-25): guards read `AGENTS.md`, this file and the `despliegue/` LEEMEs, and
   `test_comprobaciones.py` pins `.github/`, `.githooks/` and `.python-version`, so the
   same command covers a change there.
 - `uv run python -m tests.apoyo.seleccion` replaces the by-hand rules above with its own.

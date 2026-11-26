@@ -29,9 +29,9 @@ The answer is one of two:
    `docker-compose.yml`, `.gitignore`), or when a `.py` of `src/` or `tests/` is not valid
    Python or not UTF-8, as a half-written file is. An unknown file is never a reason to run less.
 2. Some files: the doc guards (`tests/guardas/` and
-   `tests/apoyo/test_puntos_de_entrada.py`, the set `pruebas.md` gives a docs-only change,
-   under a second), every changed test file that still exists, and every test file whose
-   dependencies reach a changed file.
+   `tests/apoyo/test_puntos_de_entrada.py`, the set `pruebas.md` gives a docs-only change:
+   253 tests in about 8 s on 2026-11-25), every changed test file that still exists, and
+   every test file whose dependencies reach a changed file.
 
 The areas it knows: `src/boe_agent/` and `tests/`, which it follows through the graph, and
 the areas with no Python that a test reaches only by writing their path: prose (`docs/`,
@@ -75,7 +75,8 @@ A changed file that is not Python stands for its directory's package: a template
 `src/boe_agent/web/plantillas/` reaches what `boe_agent/web/__init__.py` reaches, that is,
 every test that imports anything under `boe_agent.web`. Under `tests/`, a changed file that
 is not Python (the `.feature` files of `tests/bdd/features/`) selects every test file under
-the same top-level test folder.
+the same top-level test folder. One sitting directly in `tests/`, such as a `tests/README.md`,
+has no such folder and runs the full suite.
 
 The tool selects whole files, never single tests. A selected file runs with the default
 markers, so its `db` tests run too: that is the blind spot of the smoke layer this closes.

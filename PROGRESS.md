@@ -2204,8 +2204,14 @@ A third review on 2026-11-24, the same two axes and models, found no logic error
 `decidir` on the real graph for each rule of the design, and every result matched it. Two comments in
 `seleccion.py` were fixed: the one on `SOLO_POR_RUTA` said only a path written in a test reaches those zones, while
 the `migraciones/` path is written in `src/boe_agent/db/migraciones.py`, and the one on a changed test file now says
-it also selects the files that import it. `mismo_codigo` showed the code did not change. Also open from it: no one
-has timed the "under a second" claim for the doc guards.
+it also selects the files that import it. `mismo_codigo` showed the code did not change.
+
+A fourth review on 2026-11-25, the same two axes and models, found no logic error. Both reviewers timed the doc
+guards the third review had left untimed: `uv run pytest tests/guardas/ tests/apoyo/test_puntos_de_entrada.py`
+ran 253 tests in 7.64 s to 8.06 s, against the "under a second" the design, `pruebas.md` and a comment in
+`seleccion.py` claimed. The docs now give the measured figure and the comment gives none. The design also says
+now that a file that is not Python, sitting directly in `tests/`, runs the full suite, as `decidir` does for
+`tests/README.md`.
 
 Tests: `tests/apoyo/test_dependencias.py` and `test_seleccion.py`, 55 tests. `mutar --lote mutaciones.py`, one
 mutation per rule: 29 caught, 0 survived. Full offline suite (`uv run pytest -n auto`), after the fixes: 6,266 passed

@@ -24,7 +24,7 @@ from tests.apoyo.mutar import partir
 #: De la lista de suite entera de `pruebas.md`, lo que el grafo no ve: la configuración y
 #: las dependencias, y las fixturas, que las pruebas nombran relativas a `__file__`.
 TODA_LA_SUITE = ("pyproject.toml", "uv.lock", "tests/fixtures/")
-#: Las guardas de docs de `pruebas.md`: corren siempre, en menos de un segundo.
+#: Las guardas de docs de `pruebas.md`: corren siempre.
 GUARDAS_DE_DOCS = ("tests/guardas/", "tests/apoyo/test_puntos_de_entrada.py")
 #: Zonas fuera de `src/` y `tests/`: sólo las alcanza una ruta escrita en un `.py`.
 SOLO_POR_RUTA = ("docs/", ".github/", ".githooks/", ".python-version", "LICENSE", "NOTICE",
