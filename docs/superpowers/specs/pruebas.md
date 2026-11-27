@@ -11,7 +11,7 @@ because their subject is not a module:
 
 | | |
 |---|---|
-| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo`, `registro` (captures the event log, §73), `ataques_demo` (the chat's attack SQL that `test_roles_demo.py` and `test_guarda_sin_revokes.py` share), `trozos` (which CI job runs which tests, §93), `conexiones` (a second session on a test's base, and the double of `escritura.abrir` that command tests use, unit T1b), `herramientas_pg` (`pg_dump` and `pg_restore` run inside the session's container with `docker exec -i`, unit T2b); and `mutar`, the mutation check agents run from the command line (`python -m tests.apoyo.mutar`, §74), with its own tests in `test_mutar.py`; and `mismo_codigo`, the check that a change touched only comments and docstrings (`python -m tests.apoyo.mismo_codigo`), with its own tests in `test_mismo_codigo.py` |
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo`, `registro` (captures the event log, §73), `ataques_demo` (the chat's attack SQL that `test_roles_demo.py` and `test_guarda_sin_revokes.py` share), `trozos` (which CI job runs which tests, §93), `dependencias` (what each `.py` of `src/` and `tests/` reaches through imports, module names and paths written in strings, §120), `conexiones` (a second session on a test's base, and the double of `escritura.abrir` that command tests use, unit T1b), `herramientas_pg` (`pg_dump` and `pg_restore` run inside the session's container with `docker exec -i`, unit T2b); and `mutar`, the mutation check agents run from the command line (`python -m tests.apoyo.mutar`, §74), with its own tests in `test_mutar.py`; and `mismo_codigo`, the check that a change touched only comments and docstrings (`python -m tests.apoyo.mismo_codigo`), with its own tests in `test_mismo_codigo.py`; and `seleccion`, which runs the test files a change can reach (`python -m tests.apoyo.seleccion`, §120), with its own tests in `test_seleccion.py` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
 | `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated (`test_importe_no_se_agrega.py`); the package import rules of `AGENTS.md`, and that `comandos/tuberia.py` imports neither `db/escritura` nor `migraciones.aplicar` (`test_capas.py`); the packaged demo passes `web` what `comandos.web` reads and names the model of today's huella (`test_despliegue.py`); the pre-commit hook, the CI workflow, `.python-version` and the smoke layer written here and in `AGENTS.md` agree with what they should run (`test_comprobaciones.py`, §74); the AWS demo's model carries today's huella and no live deployment file names another (`test_modelo_aws.py`, §72, merged 2026-10-26); the eleven subclasses of `ParadaDura` are the closed list of hard stops (`test_paradas_duras.py`, unit T1a); `db/corridas.py` never says `UPDATE` or `DELETE`, since the runs tables are insert-only (`test_corridas_solo_insertan.py`, unit T2a); every `noqa` and `type: ignore` names its code and says why (`test_supresiones.py`, retro of T2); every pointer from a docstring to a section of the docs (`spec, «Heading»`) names a heading that exists, on the page the pointer names when it names one, or on any page of that name when several share it (`test_punteros_a_la_spec.py`, §113, §115); `scripts/check.sh` writes each run's output to a log of its own and a failed run prints its path last (`test_check_sh.py`, §117); no `PROGRESS.md` section number repeats, and from §20 up the newest comes first (`test_progress.py`, §117); the two compose files of the Mac publish every port on 127.0.0.1 only (`test_puertos_locales.py`, §119); and this table names every module of `tests/apoyo/` and every guard here (`test_pruebas_md.py`, §74) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
@@ -196,6 +196,7 @@ ladder, measured 2026-10-29 on the 10-core Mac with Docker warm (the last two ro
 | mirror file | after an edit to `src/boe_agent/<paquete>/<modulo>.py` | `uv run pytest tests/<paquete>/test_<modulo>*.py` | seconds |
 | mirror package | before moving to another package, or before a commit | `uv run pytest -n auto tests/<paquete>/` | tens of seconds (`tests/db/`, the largest: 50 s) |
 | smoke layer | after a batch of edits | `uv run pytest -n auto -m "not db and not red and not modelo and not imagen"` | 2,589 tests, 30–39 s (2026-11-14) |
+| reached files | before a commit: the test files the change can reach, `db` tests included | `uv run python -m tests.apoyo.seleccion -- -n auto` | docs only: the doc guards, 253 tests in about 8 s (2026-11-25); one module of `src/boe_agent/`: a median of 2,039 of 6,265 tests; `pregunta/guarda.py`: 2,337 tests, 81 s (2026-11-24) |
 | full suite | the finish line: before merging to `main` or reporting a unit done | `uv run pytest -n auto` | 5,587 tests, 135–185 s (2026-11-14) |
 
 A `-m` on the command line replaces the one in `addopts`, so the smoke layer repeats
@@ -205,10 +206,10 @@ A `-m` on the command line replaces the one in `addopts`, so the smoke layer rep
   `tests/guardas/test_pruebas_md.py`, which pins the table of guards above.
 - A module with no mirror file (`comandos/entidades.py`, `comandos/taxonomias.py`) goes
   straight to its package rung.
-- A change that touches `tests/conftest.py`, `tests/apoyo/`, `tests/fixtures/`,
-  `pyproject.toml`, `uv.lock`, `migraciones/`, `src/boe_agent/datos/` or `despliegue/`
-  skips the ladder and runs the full suite: data and roles that many tests read, or a
-  blast radius the mirror layout cannot name. `despliegue/aws/` is also its own uv
+- Working the ladder by hand, a change that touches `tests/conftest.py`, `tests/apoyo/`,
+  `tests/fixtures/`, `pyproject.toml`, `uv.lock`, `migraciones/`, `src/boe_agent/datos/` or
+  `despliegue/` skips the ladder and runs the full suite: data and roles that many tests
+  read, or a blast radius the mirror layout cannot name. `despliegue/aws/` is also its own uv
   project with its own suite, which the root suite does not collect: run
   `uv --directory despliegue/aws run pytest` too (194 tests, 65 s on 2026-11-02, with the
   CloudWatch unit; 127 tests, 40–80 s on 2026-10-30). CI runs it in its own job, with
@@ -216,23 +217,39 @@ A `-m` on the command line replaces the one in `addopts`, so the smoke layer rep
   project's own environment, with pytest paths relative to `despliegue/aws`; a file elsewhere
   under `despliegue/`, such as `compose.aws.yml`, runs the root project, so mutate it by hand.
 - A change confined to docs and other prose runs the doc guards,
-  `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` (200 tests, under
-  a second): guards read `AGENTS.md`, this file and the `despliegue/` LEEMEs, and
+  `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` (253 tests, about
+  8 s on 2026-11-25): guards read `AGENTS.md`, this file and the `despliegue/` LEEMEs, and
   `test_comprobaciones.py` pins `.github/`, `.githooks/` and `.python-version`, so the
   same command covers a change there.
+- `uv run python -m tests.apoyo.seleccion` replaces the by-hand rules above with its own.
+  It follows the
+  imports of `src/` and `tests/`, the module names and paths written in strings, and each
+  `conftest.py` above a test, and runs every test file the change can reach, plus the doc
+  guards. Of the full-suite list above it runs everything only for `pyproject.toml`,
+  `uv.lock`, `tests/fixtures/` and a file outside the areas it knows (`scripts/`,
+  `docker-compose.yml`). It follows the other five through the graph: every test reaches
+  `tests/conftest.py` and `migraciones/`, and the tests that read `despliegue/` or
+  `src/boe_agent/datos/` name it in a path or a module name. That last part rests on a
+  read of the tests on 2026-11-24, not on a test that checks it. A change under
+  `despliegue/aws/` makes it print that suite's command. Its rules and its blind spots:
+  [`2026-11-24-seleccion-de-tests-design.md`](2026-11-24-seleccion-de-tests-design.md).
 - A claim that the suite passes, in `PROGRESS.md` or a handoff, is backed by the
   finish-line run, never by a subset.
 
-The selection is a convention and carries no tooling. The `db`-marked tests are 2,683 of
+The mirror rungs and the smoke layer are a convention, and `seleccion` is the tool beside
+them. The `db`-marked tests are 2,683 of
 the 4,645 (58%) and take about 88% of the wall time (full minus smoke, over full, in
 both timed runs), and 850 of them live outside `tests/db/` (in `comandos/`, `web/`,
 `bdd/`, `pregunta/` and `apoyo/`), so no directory skip removes them. pytest-testmon
 would select them by real dependency, and its release notes say it supports pytest-xdist
 since its 1.4 (not tried here); what rules it out is the price of a dev dependency and
-its per-clone state against a full run of about two minutes. The blind spot, accepted:
+its per-clone state against a full run of about two minutes. `seleccion` reads the import
+graph instead: no dependency, no state, and a wider pick than coverage would give, since a
+module reaches every test of whatever imports it. The blind spot of the convention:
 between smoke runs, a regression in a `db`-marked test, or in a reverse dependency the
 mirror cannot see (a change in `comandos/` breaking `tests/web/`), stays invisible until
-the finish-line run, and CI repeats the full suite on every pull request and every push to
+the finish-line run. `seleccion` before a commit closes it for every dependency its edges
+see. CI repeats the full suite on every pull request and every push to
 `main`. The longest wait left
 is each worker's container start and template migration (~6–9 s, measured 2026-10-16 in
 the xdist paragraph above), with no known fix. A test that needs a statement cut short

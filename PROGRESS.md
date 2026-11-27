@@ -2148,6 +2148,85 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 120. `seleccion`: the test files a change can reach. Built 2026-11-24, branch `worktree-seleccion-de-tests` (cut from `main` `3443e6e`, with `main` `523ae6a` merged in)
+
+The owner read a post on the `e2e` framework's Filters API, which asks a small model whether a diff can affect each
+test, and asked for the same here without sending code anywhere. `uv run python -m tests.apoyo.seleccion [BASE] --
+-n auto` reads the import graph instead and runs the test files the change since the merge-base with `BASE` can
+reach. Design: `docs/superpowers/specs/2026-11-24-seleccion-de-tests-design.md`. There is no plan file; the unit
+was small enough to build test-first from the design.
+
+- `tests/apoyo/dependencias.py` gives each `.py` of `src/` and `tests/` its edges: imports (through
+  `importaciones.py`), module names written in strings, and paths written in strings and anchored at the repository
+  root. `alcance` follows them from a test file and from each `conftest.py` above it.
+- `tests/apoyo/seleccion.py` takes the change from git and decides. `pyproject.toml`, `uv.lock`, `tests/fixtures/`,
+  files outside the areas it knows and a `.py` it cannot parse run everything. Otherwise it runs the doc guards, the
+  changed test files and every test file whose reach holds a changed file, a changed test file included, since test
+  files import each other. The other five entries of `pruebas.md`'s full-suite list go
+  through the graph; `test_seleccion.py` holds the two lists to that sentence of `pruebas.md`.
+- `mutar.py`'s `_partir` became `partir`, so `seleccion` imports it instead of copying it.
+- `pruebas.md` gains a ladder row and a rule for the tool, and its paragraph on the convention now names it.
+  `AGENTS.md` gains the command.
+
+Measured on 2026-11-24, with the scripts in `docs/superpowers/specs/2026-11-24-seleccion-de-tests/`, each with its
+command line:
+
+- Cross-check against Python (`cruzar.py`, `volcar.py`): for each of the 184 test files, collecting it alone
+  (`pytest --collect-only` with a plugin that lists the loaded modules of `src/` and `tests/`) loaded nothing the
+  tool's reach left out. It checks imports only, not the files a test reads by path.
+- Replay of the last 60 first-parent commits on `main` (`repetir.py`), each against its own tree, weighted by the
+  6,265 tests collected during this unit: 7 would have run everything (`pyproject.toml` four times, `scripts/check.sh` twice,
+  `docker-compose.yml` once), and the median commit 5% of the tests (mean 33%).
+- A change to one module of `src/boe_agent/` alone, for each of its 97 modules (`por_modulo.py`): a median of 2,039 of 6,265 tests
+  (33%). `db/conexion.py`, `db/migraciones.py`, `dominio/errores.py` and three `__init__.py` reach every test,
+  because the root `conftest.py` imports them.
+- `pregunta/guarda.py` alone picks 61 of 184 files; they ran in 81 s (2,337 tests, one failure from the
+  `pruebas.md` row this unit had not yet added), against 164 s for the full suite below, both at a 1-minute load
+  near 2.4. The tool itself takes 2.3 s.
+
+A fresh agent (Opus, medium effort) reviewed the diff against `CODING_STANDARDS.md` and the design. It found one
+blocker: a changed test file selected only itself, while `tests/web/conftest.py` and several web and `pregunta` tests
+import from other test files, so a change to `tests/db/test_vistas.py` picked none of the 18 files under `tests/web/`.
+Fixed with a test; that change now picks all 18. Also fixed from its list: a file that does not parse now runs
+everything instead of a traceback, the claims about who reads `despliegue/` and `datos/` say they rest on a read of
+the tests, the design names the `Path("a", "b")` form and `.python-version` as blind spots, and the measurement
+scripts are tracked. The replay, the per-module count and the cross-check were rerun after the fix, with the same
+results.
+
+A second review on 2026-11-24, along two axes (standards and the design, one Opus agent each, medium effort), found
+no logic error. Three findings were fixed: `pruebas.md` still told a change to eight paths to run the full suite
+while saying the tool applied that rule, so the old rule now says it is for working by hand and the tool's bullet
+says it replaces it; the "While developing" paragraph of `AGENTS.md` names the tool; and the `dependencias.py`
+docstring no longer names its caller. Its judgement calls stay open: the `_test.py` and `NOTICE` cases no test
+covers, three test helpers that write a tree the same way, and `cruzar.py` importing the private `_es_prueba`.
+
+A third review on 2026-11-24, the same two axes and models, found no logic error either. The design reviewer ran
+`decidir` on the real graph for each rule of the design, and every result matched it. Two comments in
+`seleccion.py` were fixed: the one on `SOLO_POR_RUTA` said only a path written in a test reaches those zones, while
+the `migraciones/` path is written in `src/boe_agent/db/migraciones.py`, and the one on a changed test file now says
+it also selects the files that import it. `mismo_codigo` showed the code did not change.
+
+A fourth review on 2026-11-25, the same two axes and models, found no logic error. Both reviewers timed the doc
+guards the third review had left untimed: `uv run pytest tests/guardas/ tests/apoyo/test_puntos_de_entrada.py`
+ran 253 tests in 7.64 s to 8.06 s, against the "under a second" the design, `pruebas.md` and a comment in
+`seleccion.py` claimed. The docs now give the measured figure and the comment gives none. The design also says
+now that a file that is not Python, sitting directly in `tests/`, runs the full suite, as `decidir` does for
+`tests/README.md`.
+
+After the merge of `main`, at the owner's word, one test runs `decidir` on the real tree
+(`test_en_el_arbol_real_un_cambio_elige_cada_prueba_que_lo_alcanza`). For each of the 185 test files it changes, one
+at a time, every file of `src/` and `tests/` the test reaches and every path under a prefix it reaches, 437 changes in
+all, and requires the test among those picked unless the change runs the full suite (37 of them do). It found nothing
+missed. Run against the mutation batch on its own, it caught 4 of the 29, the blocker the first review found among
+them; the mutations of the graph survive it, since it takes its expected answers from the same graph. It takes about
+7 s, 2.1 s of them to build the graph.
+
+Tests: `tests/apoyo/test_dependencias.py` and `test_seleccion.py`, 56 tests. `mutar --lote mutaciones.py`, one
+mutation per rule: 29 caught, 0 survived. Full offline suite (`uv run pytest -n auto`), after the fixes: 6,266 passed
+in 175 s; on 2026-11-27, after the merge of `main` and the real-tree test, 6,276 passed in 249 s.
+
+---
+
 ## 119. 5433 answers only on 127.0.0.1. Built 2026-11-24 and 2026-11-25, branch `worktree-puerto-5433-local` (cut from `main` `3443e6e`)
 
 A safety audit on 2026-11-24 found `docker-compose.yml` publishing 5433 as `"5433:5432"`, and `docker ps` showed it

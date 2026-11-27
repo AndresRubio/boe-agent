@@ -47,6 +47,7 @@ uv run mypy                                                                     
 git config core.hooksPath .githooks                                              # runs ruff and mypy before each commit; once per clone
 scripts/check.sh                                                                 # every offline check: ruff, mypy and the smoke layer, all steps run, failed ones listed; a passed tree is remembered, `--force` reruns
 uv run python -m tests.apoyo.mutar FICHERO VIEJO NUEVO -- tests/x.py -q          # mutation check: exit 0 a test went red, 1 none did, 2 it proved nothing; what to mutate: `pruebas.md`
+uv run python -m tests.apoyo.seleccion [BASE] -- -n auto                         # run the test files the change since the merge-base with BASE (default main) can reach; `--lista` only prints them; `pruebas.md`
 uv run python -m tests.apoyo.mismo_codigo BASE [RUTA ...]                        # comment-only check: exit 0 the code of every changed `.py` equals BASE's, docstrings aside; 1 one differs; 2 nothing to compare, no such BASE, or a RUTA that is not a `.py`
 uv run python -m boe_agent.comandos.taxonomias                                   # [live, writes] load the 8 taxonomies
 uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # [live, writes] ingest one day into L0
@@ -98,7 +99,8 @@ request and every push to `main`. A branch without a pull request runs it by han
 
 While developing, run the tests the change implies: the changed module's mirror file
 (`tests/<paquete>/test_<modulo>*.py`), its package before moving on, the smoke layer
-above after a batch of edits, and the full offline suite (`uv run pytest -n auto`, about
+above after a batch of edits, the test files the change can reach
+(`uv run python -m tests.apoyo.seleccion -- -n auto`) before a commit, and the full offline suite (`uv run pytest -n auto`, about
 2 minutes) once at the finish line, before merging to `main` or reporting a unit done.
 Only that full run backs a claim that the suite passes. The rules, including which
 changes skip the ladder and run the full suite directly, are in
