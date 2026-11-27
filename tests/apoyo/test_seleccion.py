@@ -1,17 +1,18 @@
 """Qué pruebas elige `seleccion` para un cambio, y de dónde saca el cambio.
 
-`decidir` corre sobre un árbol pequeño en `tmp_path`; `cambios`, sobre un repositorio de git
-de usar y tirar. La lista de la suite entera se compara con la frase de `pruebas.md` que la
-da a las personas."""
+`decidir` corre sobre un árbol pequeño en `tmp_path`, y una vez sobre el árbol real; `cambios`,
+sobre un repositorio de git de usar y tirar. La lista de la suite entera se compara con la
+frase de `pruebas.md` que la da a las personas."""
 
 import re
 import subprocess
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
 
-from tests.apoyo.dependencias import grafo
+from tests.apoyo.dependencias import alcance, grafo
 from tests.apoyo.seleccion import TODA_LA_SUITE, Seleccion, cambios, decidir, elegir, main, orden_de_pytest
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -130,6 +131,27 @@ class TestAlgunosFicheros:
 
     def test_el_motivo_cuenta_los_elegidos(self, g):
         assert decidir(["tests/dominio/test_nif.py"], g).motivo == "3 de 13 ficheros de pruebas"
+
+
+def test_en_el_arbol_real_un_cambio_elige_cada_prueba_que_lo_alcanza():
+    """Cambiar un fichero que una prueba alcanza, o una ruta bajo un prefijo que alcanza, la
+    elige, salvo que el cambio corra la suite entera."""
+    g_real = grafo(RAIZ)
+    quien_lo_alcanza: dict[str, set[str]] = defaultdict(set)
+    for prueba in (r for r in g_real if Path(r).name.startswith("test_")):
+        llega = alcance(g_real, prueba)
+        for fichero in llega.ficheros.intersection(g_real):
+            quien_lo_alcanza[fichero].add(prueba)
+        for prefijo in llega.prefijos:
+            quien_lo_alcanza[prefijo].add(prueba)
+            if (RAIZ / prefijo).is_dir():
+                quien_lo_alcanza[f"{prefijo}/nuevo"].add(prueba)
+    perdidas = {}
+    for cambiado, pruebas in quien_lo_alcanza.items():
+        elegidas = decidir([cambiado], g_real).ficheros
+        if elegidas is not None and pruebas - set(elegidas):
+            perdidas[cambiado] = sorted(pruebas - set(elegidas))
+    assert perdidas == {}
 
 
 #: Lo que `pruebas.md` manda a la suite entera y la herramienta sigue por el grafo.

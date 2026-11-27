@@ -2213,9 +2213,17 @@ ran 253 tests in 7.64 s to 8.06 s, against the "under a second" the design, `pru
 now that a file that is not Python, sitting directly in `tests/`, runs the full suite, as `decidir` does for
 `tests/README.md`.
 
-Tests: `tests/apoyo/test_dependencias.py` and `test_seleccion.py`, 55 tests. `mutar --lote mutaciones.py`, one
+After the merge of `main`, at the owner's word, one test runs `decidir` on the real tree
+(`test_en_el_arbol_real_un_cambio_elige_cada_prueba_que_lo_alcanza`). For each of the 185 test files it changes, one
+at a time, every file of `src/` and `tests/` the test reaches and every path under a prefix it reaches, 437 changes in
+all, and requires the test among those picked unless the change runs the full suite (37 of them do). It found nothing
+missed. Run against the mutation batch on its own, it caught 4 of the 29, the blocker the first review found among
+them; the mutations of the graph survive it, since it takes its expected answers from the same graph. It takes about
+7 s, 2.1 s of them to build the graph.
+
+Tests: `tests/apoyo/test_dependencias.py` and `test_seleccion.py`, 56 tests. `mutar --lote mutaciones.py`, one
 mutation per rule: 29 caught, 0 survived. Full offline suite (`uv run pytest -n auto`), after the fixes: 6,266 passed
-in 175 s.
+in 175 s; on 2026-11-27, after the merge of `main` and the real-tree test, 6,276 passed in 249 s.
 
 ---
 

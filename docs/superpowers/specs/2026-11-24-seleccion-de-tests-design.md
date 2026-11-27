@@ -100,6 +100,10 @@ name; those files take about a second.
 
 - Unit tests on a small tree written into `tmp_path`: each edge, each rule, and the git side
   against a throwaway repository.
+- One test on the real tree: for each test file, a change to any file it reaches, or to a
+  path under a prefix it reaches, selects it, unless that change runs the full suite. It
+  takes its expected answers from the same graph, so it checks the rules of `decidir` and
+  not the graph; the cross-check below covers the graph.
 - A mutation per rule with `tests.apoyo.mutar --lote`: each must turn a test red.
 - A one-off cross-check against Python itself: for each test file, the modules that
   collecting it really imports must be a subset of what the tool says it reaches.
