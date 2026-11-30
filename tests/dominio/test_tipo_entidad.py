@@ -113,6 +113,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q2618002F": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q2663001B": "otros",  # julio–diciembre de 2025, umbral de 1 M€
     "Q2671003H": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2673001J": "otros",  # 2026-11-10..2026-11-29, umbral de 1 M€
     "Q2801011D": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q2801528G": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q2801660H": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
@@ -140,6 +141,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q2863002H": "otros",  # marzo–junio de 2025, umbral de 1 M€
     "Q2863007G": "otros",  # febrero de 2025, umbral de 1 M€
     "Q2866001G": "sin_animo_lucro",
+    "Q2867009I": "otros",  # 2026-11-10..2026-11-29, umbral de 1 M€
     "Q2868013J": "otros",  # enero–octubre de 2026, umbral de 1 M€
     "Q2871007G": "otros",
     "Q2873001H": "otros",  # marzo–junio de 2025, umbral de 1 M€
