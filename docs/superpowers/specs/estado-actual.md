@@ -49,14 +49,16 @@ updates this section together with its `PROGRESS.md` section.
 - `web.listo` says how long the boot took (§91, merged into `main` on 2026-11-04):
   `arranque_s` and `listas_s`, both in the saved query `boe-demo/arranques`, and `periodo_lineas` in
   place of the period block, so the event holds no text from `v_cobertura`. Checked on 5434, never on AWS.
-- 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-11-09 (1,484,062 current
-  grants, 22,146 contracts, 708 grants and 31 announcements quarantined). January and February 2025
+- 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-11-29 (1,503,183 current
+  grants, 22,919 contracts, 711 grants and 33 announcements quarantined). January and February 2025
   came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78),
-  January–October 2026 on 2026-10-27 (§81) and 2026-10-27..2026-11-09 on 2026-11-10 (§95), each at the
-  owner's word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
-  [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.554% after the curated
-  `Q` list grew to 251 rows (§95). The database is 2,306 MB. The demo copy on 5434 and `boe_demo.dump`
-  were rebuilt with the same days on 2026-11-11 and matched 5433 (§95), and again on 2026-11-18 (§116).
+  January–October 2026 on 2026-10-27 (§81), 2026-10-27..2026-11-09 on 2026-11-10 (§95) and
+  2026-11-10..2026-11-29 on 2026-11-30 (§121), each at the owner's word; measured in
+  [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
+  [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.549% after the curated
+  `Q` list grew to 253 rows (§121). The database is 2,354 MB. `ventanas de L0 sin reflejo en L1` reads 40/691:
+  BDNS re-dated 42 older grants into November, and their old days still hold the old copy until a re-sweep (§121).
+  The demo copy on 5434 and `boe_demo.dump` were rebuilt with the same days on 2026-11-30 (§121).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -94,8 +96,10 @@ updates this section together with its `PROGRESS.md` section.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
   `boe-demo-gemma4:27f0f04ff1fd` (§63).
-- The demo's copy on 5434 was rebuilt on 2026-11-18 from a fresh dump of 5433 (§116); it matches 5433, and it is
-  the first copy with `0042`–`0046`. Right after a rebuild, with the machine loaded, `/` and `/cobertura` can
+- The demo's copy on 5434 was rebuilt on 2026-11-30 from a 356 MB dump of 5433 holding 2025 and
+  2026-01-01..2026-11-29 (§121); it matches 5433. The pages take 8.7–22.8 s, `/metricas` 32.3 s, a grants answer
+  about 10.2 s, its coverage read about 11.8 s. Before that it was rebuilt on 2026-11-18 (§116), the first copy with
+  `0042`–`0046`. Right after a rebuild, with the machine loaded, `/` and `/cobertura` can
   answer 503 until the cache warms (CH-3). Before that it was rebuilt on 2026-11-11 from a 351 MB dump of 5433
   holding 2025 and 2026-01-01..2026-11-09 (§95). The pages take 9.0–19.3 s, `/metricas` 33.1 s, and a
   grants answer about 9.4 s, its coverage read about 10 s. Before that it was rebuilt on 2026-10-27 from a

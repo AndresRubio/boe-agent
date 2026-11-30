@@ -2148,7 +2148,7 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 121. `AGENTS.md` loses its command catalogue. Built 2026-11-30, branch `worktree-agents-md-corto` (cut from `main` `d51de55`)
+## 122. `AGENTS.md` loses its command catalogue. Built 2026-11-30, branch `worktree-agents-md-corto` (cut from `main` `d51de55`)
 
 The owner asked why every session in this project starts with 90k to 122k tokens of context before
 the first reply. The first request of session `2b240885` held 94,201 tokens, and `AGENTS.md`,
@@ -2170,6 +2170,107 @@ loaded through `CLAUDE.md` at every start, was about 7.7k of them (21,865 bytes)
   are its nits.
 
 Suite: `scripts/check.sh` passed (ruff, mypy, 2,991 smoke tests); the doc guards passed (262).
+
+---
+
+## 121. 2026-11-10..2026-11-29 on 5433, and the demo copy rebuilt. Loaded 2026-11-30 on `main` (`d51de55`)
+
+On 2026-11-30 the owner asked Claude to "ingest since last date ingested until today". Both queues ended at 2026-11-09
+(§95), so Claude ran the whole of [`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md) on 5433 over
+2026-11-10..2026-11-29 (20 days; the 30th, the day of the run, is not over in Madrid and `encolar` refuses it), the
+live queues included. A `pg_dump` came first (`despliegue/datos/boe-5433-antes-de-2026-11-10.dump`, 350,701,295
+bytes, git-ignored). No migration: 5433 is at `0046`, the last line of `CONGELADAS`. The scheduled job
+`es.boe-agent.tuberia` is not installed on the Mac, so no 09:00 run could meet the load.
+
+| Stage | Wall clock | Result |
+|---|---|---|
+| `cola encolar bdns` and `boe 2026-11-10 2026-11-29` | seconds | 20/20 nuevas each |
+| `cola procesar bdns --maximo 20` | 44 s | 20/20 `hecho`, 1 attempt each, 0 `fallido`, 0 `dead_letter` |
+| `cola procesar boe --maximo 20`, after it | 16 min 45 s | 20/20 `hecho`, 1 attempt each |
+| `proyeccion 2026-11-10 2026-11-29` | 8 s | 19,166 read, **19,121 nuevas, 42 corregidas, 3 cuarentenados**, 0 fallos |
+| `entidades` | seconds | 2,047 new, 381,658 updated, 1 retained; 1,484,062/1,484,062 counts conserved |
+| `convocantes` | seconds | 7 new, 2,097 current; 1,503,183/1,503,183 grants with a payer |
+| `rutas` | seconds | `regex-v1`: 1,288 new, 78,311 unchanged, 79,599 in all |
+| `proyeccion_boe 2026-11-10 2026-11-29` | seconds | 14 windows, 967 announcements, 726 formalizations, **773 contracts, 2 quarantined**; exit 1 (`resumen COMPLETO`, below the quota) |
+| `organos` | seconds | 468 current (465 before); `S2800568D` again the one buyer with several departments of one domain |
+| `entidades` again, with 2 more `Q` rows | seconds | 1,503,183/1,503,183 counts conserved |
+| both `--completitud` over 2025-01-01..2026-11-29, `cobertura`, `metricas` | seconds | exit 0; 0 of 698 days never attempted on either source |
+
+### What the sources contain, 2026-11-10..2026-11-29
+
+**BDNS: 75,755 records received, the same as the 18 non-empty days' declared counts summed.** 19,166 are
+organisations (25.300%). Saturday 2026-11-28 and Sunday 2026-11-29 were declared empty and stored no page, so under
+CO-1 `ventanas del mes barridas` reads November as 26/30 (2026-11-07 is the third empty day). Those two are the last
+days of the range and BDNS fills days in late, so a re-sweep may find records there. The days just before them are thin
+for the same reason: 1,047 records declared for 2026-11-26 and 603 for 2026-11-27, against about 5,000 on a full
+weekday.
+
+Grants dated inside the range, all in November 2026: **19,163**, €1,094,740,814.52 `ayuda_equivalente`, 23 without a
+NIF with €3,654,875.81. That is the 19,121 new grants plus the 42 corrected ones, which BDNS re-dated into November.
+
+With everything loaded, 5433 holds **1,503,183 current grants**, €64,314,363,849.85 `ayuda_equivalente`; 11,939
+(0.794%) have no NIF, with €633,204,259.59 (0.985%).
+
+**The 3 quarantined grants are D6-9's case.** Read from their L0 pages: each recipient is an organisation NIF followed
+by a name with an asterisk. One is from 2026-11-20 (a call for LGTBIQA+ diversity grants), two from 2026-11-25 (both
+under one Valencian decree, recipients with `P` NIFs, local bodies). They stay quarantined; 711 are open in all.
+
+**The 42 corrected grants moved days, and that moves a coverage figure.** Each one's earlier version carried a date
+between 2025-01-13 and 2026-10-29; the new one carries a date in November 2026 (20 of them went from 2026-09-21 to
+2026-11-16). Their old days still hold the old copy in L0, so `ventanas de L0 sin reflejo en L1` went from 27/673
+(§116) to **40/691**. All 17 old days of those grants are among the 40. They are the same shape as §116's 27: a stale
+copy of a re-dated grant, which clears when that day is re-swept (the deep re-sweep, or `cola rebarrer bdns` over it,
+`[live]`).
+
+**BOE: 967 announcements and 17 daily summaries**, 14 days with section 5A and 6 empty ones: Sundays 2026-11-15,
+2026-11-22 and 2026-11-29 without an edition, Saturdays 2026-11-14, 2026-11-21 and 2026-11-28 with an edition and no
+section 5A. The two quarantined announcements are `sin_adjudicatarios`, both causes §76 named: `BOE-B-2026-37618`
+repeats the awardee key `B87620662` in lot 1, and `BOE-B-2026-38859` awards with no `Adjudicatarios` block. 33 are open
+in all. The range: **773 current contracts** in 724 announcements, €585,361,796.83 once per lot (`cobertura 2026-11
+2026-11`, €671,378,763.62, less §95's November, €86,016,966.79). With everything, **22,919 current contracts**,
+€26,289,589,530.70 once per lot, 10.393% of it without an awardee key, 468 buyers.
+
+**Size: 2,354 MB** (2,468,133,911 bytes), against 2,306 MB after §95.
+
+### The curated `Q` list
+
+The runbook's query returned six untyped `Q` NIFs with at least €1M. Four are the ones `tipo_entidad_fuera.csv`
+already leaves out. Two crossed €1M with this load, and their names say what body they are:
+
+- `Q2673001J`, `CAMARA O.COMERCIO-INDUS.RIOJA`, €1,075,320.00 since May 2025: a chamber of commerce, typed `otros`
+  like the other chambers.
+- `Q2867009I`, `COLEGIO DE INGENIEROS DE CAMINOS CANALES Y PUERTOS`, €1,001,348.18 since July 2025: a professional
+  college, typed `otros` like the other colleges.
+
+The CSV went from 251 to 253 rows, both pinned in `EXCEPCIONES_PUBLICADAS`; `tests/dominio/test_tipo_entidad.py`
+passes, 26 tests. Money without an entity type went from 988,290,558.21/63,681,159,590.26 = 1.552% after the first
+`entidades` to **986,213,890.03/63,681,159,590.26 = 1.549%**, with 9,809 of 381,703 entities with a NIF untyped.
+
+### The demo copy on 5434
+
+`despliegue/LEEME.md`'s procedure, the same day: the old dump kept as `despliegue/datos/boe_demo-2026-11-18.dump`, a new
+`pg_dump -Fc --exclude-table=chunk --no-privileges` into `boe_demo.dump` (356 MB, 355,991,560 bytes, its table of
+contents read whole with `pg_restore -l`), then `down -v` and `up -d db`, healthy after about 245 s (16:15:29 →
+16:19:34 UTC), `ANALYZE` included. The copy matches 5433: 1,503,183 grants with €64,314,363,849.85
+`ayuda_equivalente`, 22,919 contracts, 46 migrations, 711 open grant quarantine rows and 64 open announcement
+quarantine rows (33 announcements, kept under parser versions `/7` and `/8`), 468 buyers, 1,396 queue rows `hecho`,
+and `l0_paginas` up to 2026-11-27. It is 2,238 MB. The restore log's one error is an autovacuum task the restore
+cancelled.
+
+The coverage read, timed twice as `boe_demo_chat` with its limit lifted and JIT off, on the exact query (no
+`count(*)` wrapper): `concesiones` 11.9 s and 11.7 s, `contratos` 1.7 s both times. §95 measured 10.0 s and 9.7 s;
+the chat's limit for this read is 30 s.
+
+Claude's `preview_start {name: "demo-web"}` could not listen: another demo web (pid 7423, started at 16:08 CET from this
+checkout, same DSNs and model) already held port 8000, and `comandos/web.py` fixes the port. Claude left that process
+running and checked through it, read-only. Its pages read 5434 on each request, so they show the new copy. The pages,
+timed once each with `curl`: all answer 200 and the home page lists the 23 months from 2025-01 to 2026-11. `/` 10.6 s,
+`/metricas` 32.3 s, `/cobertura` 8.7 s (it prints 711/1503894, 33/18694 and 40/691), `/retrasos` 13.8 s,
+`/ficha?q=Q2866001G` 22.8 s, `/buscar?q=cruz roja` 0.14 s. Through the chat's form, "¿Cuántas concesiones vigentes hay
+con fecha de concesión en noviembre de 2026?" gave 22,180 with real SQL and its quality lines (10.2 s timed with
+`curl`), the count on 5434 (§95's 3,017 for 1–9 November plus this load's 19,163). "¿Cuántos contratos vigentes publicó
+el BOE en noviembre de 2026?" gave 875 (5.6 s), distinct announcements, as in §95, not the 947 contract rows. The
+`chat.pregunta` lines went to the other process's log, which Claude did not read.
 
 ---
 

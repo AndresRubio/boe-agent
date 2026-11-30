@@ -303,6 +303,32 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The dev database's loads, 2026-11-10..2026-11-29, measured 2026-11-30 (PROGRESS §121)
+
+Read-only queries on 5433 right after the load of 2026-11-10..2026-11-29, before any re-sweep.
+
+- **BDNS: 19,121 new grants**, 42 corrected and 3 quarantined (D6-9's asterisk case; 711 open in all). 20/20
+  days, 75,755 records received, equal to the declared counts summed, **19,166 organisations (25.300%)**.
+  Awards dated in the range, all in November: 19,163 (the new grants and the 42 corrected ones, which BDNS re-dated
+  into November from days between 2025-01-13 and 2026-10-29), €1,094,740,814.52. Saturday 2026-11-28 and Sunday
+  2026-11-29 were declared empty by the source.
+- **With everything loaded: 1,503,183 current grants**, €64,314,363,849.85 `ayuda_equivalente`; 11,939 (0.794%)
+  without a NIF, with €633,204,259.59 (0.985%).
+- Money without an entity type is **986,213,890.03/63,681,159,590.26 = 1.549%** after `Q2673001J` and `Q2867009I`
+  were typed (1.552% before them), and 9,809 of 381,703 entities with a NIF have no type.
+- `ventanas de L0 sin reflejo en L1` reads **40/691** (27/673 before): the 17 old days of the 42 re-dated grants
+  are all among the 40.
+- **BOE: 967 announcements and 17 summaries, 773 current contracts** in 724 announcements, €585,361,796.83 once
+  per lot; 2 announcements quarantined (`sin_adjudicatarios`, 33 open in all). 14 publishing days with section 5A,
+  3 without an edition, 3 with an edition and no section 5A. With everything: 22,919 current contracts,
+  €26,289,589,530.70 once per lot, 10.393% without an awardee key, 468 buyers.
+- The BDNS queue took 44 s for 20 days and the BOE queue 16 min 45 s after it. The database is now **2,354 MB**
+  (2,468,133,911 bytes), against 2,306 MB before.
+- The demo copy on 5434, rebuilt 2026-11-30 from a 356 MB dump, is 2,238 MB and was healthy after about 245 s. The
+  chat's coverage read for `concesiones` took 11.9 s, then 11.7 s; `contratos` 1.7 s twice. Pages: `/` 10.6 s,
+  `/metricas` 32.3 s, `/cobertura` 8.7 s, `/retrasos` 13.8 s, `/ficha?q=Q2866001G` 22.8 s. A grants answer took
+  10.2 s and a contracts answer 5.6 s.
+
 ## The dev database's loads, 2026-10-27..2026-11-09, measured 2026-11-10 (PROGRESS §95)
 
 Read-only queries on 5433 right after the load of 2026-10-27..2026-11-09, before any re-sweep.
