@@ -2148,6 +2148,56 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 123. The Mac wrapper's tests stop losing the race with the fake `osascript`. Built 2026-11-30, branch `osascript-gracia-flaky` (cut from `main` `42a0ad5`)
+
+This section is §123 because pull request 26, open when this one was, holds §122. The unit changes one test file,
+`tests/despliegue/test_mac.py`, and no code under `src/` or `despliegue/`.
+
+**What failed.** On 2026-11-30 `test_un_osascript_colgado_se_corta_con_la_gracia_y_deja_su_codigo_en_el_registro`
+failed in the check gate's run on pull request 26's branch with `assert montaje.colgados() != []`, and passed on
+later runs. The wrapper had already cut `osascript` (the log held the line with code 124), so the timeout worked. The
+fake `osascript` had not yet reached the line that records its pid. With `BOE_TUBERIA_GRACIA=1` the wrapper waits
+five probes of 0.1 s and one step of 1 s, and on a loaded machine the fake took longer than that to start.
+
+**Why it is slow to start.** macOS's XProtect scans a newly written executable the first time it runs. On this Mac a
+fresh two-line script took 0.18–0.21 s on its first run and 0.00 s on its second, and every test writes fresh fakes.
+XProtect is one service for all the pytest workers, so under `-n auto` the scans queue.
+
+**The same race in more tests.** Every test with a grace of 1 s that expects a notice can lose it. The old file,
+run whole under `-n auto`, failed in every one of its 15 runs: between 1 and 8 of its 58 tests per run. The failures
+included the five signal tests (`avisos()` empty or the wrong last line),
+`test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124` (the last log line was the failed notice) and
+`test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir`.
+
+- A fake `sleep` now sits in front of `/bin/sleep` for every test. A step of 1 s first waits, polling every 0.1 s
+  for up to 10 s, until the test's fake `osascript` has exited or hung (once hung it is `/bin/sleep 600` and `pgrep`
+  stops matching it). If it waited, the step ends there. The wrapper counts steps, not seconds, so the counts the
+  tests assert do not change. The poll uses `pgrep -f … > /dev/null`, because Linux's `pgrep` (procps-ng, as on
+  CI's ubuntu-latest) has no `-q`.
+- The fake `sleep` is written once per pytest process (fixture `programas_comunes`; under `-n auto`, once per worker),
+  not once per test. Written per test it was one more scan per test, and `test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos` went from
+  7.3 s to 10–18 s under `-n auto` and missed its 12 s bound.
+- `instalar_sleep_que_cuenta` became `contar_pasos`, which switches the same fake on to record its arguments. The
+  comment above `_PASOS` already pointed at `Montaje.contar_pasos`, which did not exist.
+
+**Evidence.**
+
+- Delaying the fake `osascript` 3 s before it records anything (`tests.apoyo.mutar`, `/bin/sleep 3` before
+  `apuntar`) turns the hang test red on `main`'s file. With this change the hang test and
+  `test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124` both pass with that delay.
+- In the last three rounds, the old file failed one signal test per round and the new one passed all 58. The two
+  tests with wall-clock bounds took the same time in both: 6.9–7.5 s and 9.6–11.5 s new against 7.3–7.5 s and
+  10.0–10.5 s old.
+- 40 runs of the hang test alone under 30 `yes` processes all passed on `main`'s file, so plain CPU load does not
+  reproduce the failure. It takes many fresh executables starting at once.
+- Under a load average near 100 (another project's eval run), both versions failed, the new one on the 12 s and 15 s
+  bounds. Those bounds are untouched.
+
+`scripts/check.sh` passed (ruff, mypy, 2,991 smoke tests). The full offline suite passed (6,276) before the
+review's fixes, which changed only the fake `sleep`'s `pgrep` call and comments.
+
+---
+
 ## 121. 2026-11-10..2026-11-29 on 5433, and the demo copy rebuilt. Loaded 2026-11-30 on `main` (`d51de55`)
 
 On 2026-11-30 the owner asked Claude to "ingest since last date ingested until today". Both queues ended at 2026-11-09
