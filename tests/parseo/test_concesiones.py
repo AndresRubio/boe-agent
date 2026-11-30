@@ -1142,9 +1142,7 @@ class TestClasificacionDeInvarianteRonda3:
         # como vacío, no para transformar lo que se persiste: un valor con
         # contenido real y espacios alrededor no es cuarentena, y lo que
         # se guarda es el valor exacto que publicó la fuente, espacios
-        # incluidos -- la misma regla que ya protege `beneficiario_raw`
-        # (`AGENTS.md`: "Store what the source said... incluyendo el
-        # espacio final en 'ES - ESPAÑA '").
+        # incluidos -- la misma regla que ya protege `beneficiario_raw`.
         instrumentos = _instrumentos()
         registro = _plantilla()
         valor_con_espacios = "  CONTENIDO REAL CON ESPACIOS  "

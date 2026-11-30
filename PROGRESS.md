@@ -2154,7 +2154,7 @@ The owner asked why every session in this project starts with 90k to 122k tokens
 the first reply. The first request of session `2b240885` held 94,201 tokens, and `AGENTS.md`,
 loaded through `CLAUDE.md` at every start, was about 7.7k of them (21,865 bytes). It now has 13,586 bytes.
 
-- The 34 `python -m boe_agent.comandos.*` lines, the commands that apply no migrations, the run
+- The 33 `python -m boe_agent.comandos.*` lines, the commands that apply no migrations, the run
   lock, `DsnAusente`, the `mismo_codigo` line and the CI details moved to a new page,
   `docs/superpowers/specs/comandos.md`, with every command line byte for byte. `AGENTS.md` keeps
   the three tags, the `tuberia` exception and the development commands, and says to look a command

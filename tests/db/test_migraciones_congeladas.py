@@ -39,7 +39,7 @@ La copia de la demo (5434) aún no las tiene: las recibe con el volcado de la tu
 una copia completa; sus dos huellas, iguales a las de la tabla en el 5433. La copia de la demo
 (5434) tampoco las tiene aún.
 
-**La política** (`AGENTS.md`, "Migrations are checksummed"):
+**La política** (`pruebas.md`, «Frozen migrations are pinned, and rules go on the live definition»):
 
 - cuando una migración se aplica al 5433, su línea entra en `CONGELADAS` en el
   mismo cambio que borra sus ataduras de texto;
