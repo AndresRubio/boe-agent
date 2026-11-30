@@ -492,7 +492,7 @@ rewriting them.
 Every command applies pending migrations before doing its work **except the twelve
 read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos`, `buscar`,
 `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and
-`modelfile`, which apply none. `AGENTS.md`'s Commands block tags each command. Since T1b (§98)
+`modelfile`, which apply none. [`comandos.md`](comandos.md) tags each command. Since T1b (§98)
 a command that applies them first takes the run lock through `escritura.abrir`, one writing
 session per database, and exits 3 when another session holds it; the read-only modes take no
 lock.

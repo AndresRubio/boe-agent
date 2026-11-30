@@ -123,7 +123,7 @@ test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `00
 ## Environment
 
 `uv run ruff check` (defects only: E4/E7/E9, F, W, B) and `uv run mypy` (over `src/` and `tests/`) must pass;
-see `AGENTS.md`. There is no formatter.
+see `AGENTS.md` and [`comandos.md`](comandos.md). There is no formatter.
 
 Database tests start a real Postgres via testcontainers (`postgres:16-alpine`,
 overridable with `BOE_AGENT_TEST_IMAGE`); they skip cleanly if Docker is

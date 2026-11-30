@@ -2148,6 +2148,31 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 121. `AGENTS.md` loses its command catalogue. Built 2026-11-30, branch `worktree-agents-md-corto` (cut from `main` `d51de55`)
+
+The owner asked why every session in this project starts with 90k to 122k tokens of context before
+the first reply. The first request of session `2b240885` held 94,201 tokens, and `AGENTS.md`,
+loaded through `CLAUDE.md` at every start, was about 7.7k of them (21,865 bytes). It now has 13,586 bytes.
+
+- The 34 `python -m boe_agent.comandos.*` lines, the commands that apply no migrations, the run
+  lock, `DsnAusente`, the `mismo_codigo` line and the CI details moved to a new page,
+  `docs/superpowers/specs/comandos.md`, with every command line byte for byte. `AGENTS.md` keeps
+  the three tags, the `tuberia` exception and the development commands, and says to look a command
+  up in `comandos.md` before running it.
+- The migration paragraph keeps the rules an agent needs before writing a migration and links to
+  the `pruebas.md` section that has the rest. The conventions are shorter and point to
+  `05-scope-rules.md` and the registro design for their figures and details.
+- Pointers moved with the text: `estado-actual.md`, `pruebas.md`, the `verify` skill and the
+  docstring of `comandos/__init__.py` (comment only: `mismo_codigo main` exits 0).
+- A fresh reviewer compared the old file against the new one and the pages it links to. It found
+  the `[live]` line `uv run pytest -m red` and the rule that a decision or measurement goes into a
+  tracked doc missing, plus a stale pointer in `comandos/__init__.py`. All three are fixed, and so
+  are its nits.
+
+Suite: `scripts/check.sh` passed (ruff, mypy, 2,991 smoke tests); the doc guards passed (262).
+
+---
+
 ## 120. `seleccion`: the test files a change can reach. Built 2026-11-24, branch `worktree-seleccion-de-tests` (cut from `main` `3443e6e`, with `main` `523ae6a` merged in)
 
 The owner read a post on the `e2e` framework's Filters API, which asks a small model whether a diff can affect each
