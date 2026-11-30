@@ -300,7 +300,7 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
     # para que la restauración no cruce zonas.
     grupo_base = aws.ec2.SecurityGroup(
         "solo-instancia",
-        description="boe-demo: la base; sólo entra la instancia, por 5432",
+        description="boe-demo: la base; solo entra la instancia, por 5432",
         ingress=[aws.ec2.SecurityGroupIngressArgs(
             protocol="tcp", from_port=PUERTO_BASE, to_port=PUERTO_BASE,
             security_groups=[grupo.id])])

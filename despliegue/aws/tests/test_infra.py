@@ -54,6 +54,12 @@ def test_el_grupo_no_tiene_ninguna_entrada(recursos):
         {"protocol": "-1", "fromPort": 0, "toPort": 0, "cidrBlocks": ["0.0.0.0/0"]}]
 
 
+@pytest.mark.parametrize("grupo", [GRUPO, GRUPO_BASE])
+def test_la_descripcion_de_un_grupo_es_ascii(recursos, grupo):
+    # EC2 rechaza con un 400 la descripción de un grupo que tenga una tilde.
+    assert recursos[grupo]["description"].isascii()
+
+
 def test_la_instancia_exige_imdsv2_y_cifra_su_disco(recursos):
     instancia = recursos[INSTANCIA]
     assert instancia["metadataOptions"] == {
