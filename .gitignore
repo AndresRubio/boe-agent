@@ -6,8 +6,10 @@ __pycache__/
 .env
 .worktrees/
 .superpowers/
-# Local to each machine (launch.json, settings, worktrees), except the project's skills.
+# Local to each machine (launch.json, settings.local.json, worktrees), except the project's
+# skills and settings.json, which turns off plugins and skills every session would load.
 .claude/*
 !.claude/skills/
+!.claude/settings.json
 .DS_Store
 despliegue/datos/

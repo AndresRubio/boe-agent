@@ -2168,6 +2168,11 @@ loaded through `CLAUDE.md` at every start, was about 7.7k of them (21,865 bytes)
   the `[live]` line `uv run pytest -m red` and the rule that a decision or measurement goes into a
   tracked doc missing, plus a stale pointer in `comandos/__init__.py`. All three are fixed, and so
   are its nits.
+- `.claude/settings.json` is tracked now (`.gitignore` lets it through, `settings.local.json`
+  stays local). It turns off the `issue-pipeline` plugin and hides from the skill list 13
+  anthropic-skills and the 19 firecrawl skills, which this project does not use. A setting
+  per project in `~/.claude.json` would not reach the worktrees, since each one is a project
+  of its own there. The saving is estimated, not measured.
 
 Suite: `scripts/check.sh` passed (ruff, mypy, 2,991 smoke tests); the doc guards passed (262).
 
