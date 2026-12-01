@@ -2166,8 +2166,9 @@ XProtect is one service for all the pytest workers, so under `-n auto` the scans
 **The same race in more tests.** Every test with a grace of 1 s that expects a notice can lose it. The old file,
 run whole under `-n auto`, failed in every one of its 15 runs: between 1 and 8 of its 58 tests per run. The failures
 included the five signal tests (`avisos()` empty or the wrong last line),
-`test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124` (the last log line was the failed notice) and
-`test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir`.
+`test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124` (the last log line was the failed notice),
+`test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir` and, in one run, the hang test
+itself.
 
 - A fake `sleep` now sits in front of `/bin/sleep` for every test. A step of 1 s first waits, polling every 0.1 s
   for up to 10 s, until the test's fake `osascript` has exited or hung (once hung it is `/bin/sleep 600` and `pgrep`
@@ -2188,13 +2189,17 @@ included the five signal tests (`avisos()` empty or the wrong last line),
 - In the last three rounds, the old file failed one signal test per round and the new one passed all 58. The two
   tests with wall-clock bounds took the same time in both: 6.9–7.5 s and 9.6–11.5 s new against 7.3–7.5 s and
   10.0–10.5 s old.
-- 40 runs of the hang test alone under 30 `yes` processes all passed on `main`'s file, so plain CPU load does not
-  reproduce the failure. It takes many fresh executables starting at once.
-- Under a load average near 100 (another project's eval run), both versions failed, the new one on the 12 s and 15 s
-  bounds. Those bounds are untouched.
+- 40 runs of the hang test alone under 30 `yes` processes all passed on `main`'s file: plain CPU load did not
+  reproduce the failure. The likely cause is many fresh executables starting at once, which is an inference from
+  the XProtect timings, not a measurement.
+- Under a load average near 100 (another project's eval run), both versions failed. An earlier version of this fix
+  failed on the 12 s and 15 s bounds and once on
+  `test_una_senal_con_la_corrida_ya_terminada_se_anota_y_sale_con_el_codigo_de_la_corrida`, which was not
+  investigated. The final version was not measured at that load.
+- The final version passed 50 of 50 whole-file runs under `-n auto` on 2026-12-01, at load averages of 3.0–16.1,
+  each run taking 24.3–33.6 s.
 
-`scripts/check.sh` passed (ruff, mypy, 2,991 smoke tests). The full offline suite passed (6,276) before the
-review's fixes, which changed only the fake `sleep`'s `pgrep` call and comments.
+`scripts/check.sh` passed, and the full offline suite passed (6,276) on the final tree.
 
 ---
 

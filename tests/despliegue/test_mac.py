@@ -171,7 +171,8 @@ _OSASCRIPT = (
 )
 
 # Un paso de 1 s espera hasta 10 s a que el `osascript` falso acabe o se cuelgue, y si esperó no
-# duerme. Con `contar_pasos` apunta sus argumentos. Uno por proceso de pytest: ver PROGRESS §123.
+# duerme. Con `contar_pasos` apunta sus argumentos. Hay uno por proceso de pytest porque macOS examina
+# cada ejecutable nuevo en su primera llamada (unos 0,2 s, PROGRESS §123).
 _SLEEP = r"""#!/bin/bash
 [ -e "$STUB_LLAMADAS/contar_sleeps" ] && echo "$1" >> "$STUB_LLAMADAS/sleeps"
 if [ "$1" = 1 ]; then
