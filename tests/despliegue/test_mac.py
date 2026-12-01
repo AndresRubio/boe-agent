@@ -317,6 +317,11 @@ class Montaje:
         """Hace que el `sleep` falso apunte sus argumentos en `sleeps`, para contar pasos."""
         (self.llamadas / "contar_sleeps").touch()
 
+    def esperas(self) -> list[str]:
+        """Los argumentos de cada `sleep` del envoltorio, en orden (hace falta `contar_pasos`)."""
+        fichero = self.llamadas / "sleeps"
+        return fichero.read_text().split() if fichero.exists() else []
+
     def numero(self, nombre: str) -> int:
         return int((self.llamadas / nombre).read_text().strip() or 0)
 
@@ -628,9 +633,13 @@ def test_no_deja_el_marcador_de_inicio_en_el_directorio_temporal(montaje: Montaj
 
 
 def test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos(montaje: Montaje) -> None:
-    inicio = time.monotonic()
+    montaje.contar_pasos()
     resultado = montaje.correr(STUB_INFO_CUELGA="1", BOE_TUBERIA_ESPERA="2")
-    assert time.monotonic() - inicio < 12
+    # La sonda tiene un plazo de `SONDA_MINIMA` (5) pasos. Tras el TERM puede caer un paso más, y otro
+    # en el aviso si el `osascript` falso tarda en arrancar. Ninguna otra espera: sólo sondas de 0,1 s.
+    esperas = montaje.esperas()
+    assert set(esperas) <= {"0.1", "1"}
+    assert 5 <= esperas.count("1") <= 7
     assert resultado.returncode == 69
     assert montaje.corridas() == []
     (texto,) = montaje.avisos()
@@ -682,15 +691,18 @@ def test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124(
 def test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir(
     montaje: Montaje,
 ) -> None:
-    inicio = time.monotonic()
+    montaje.contar_pasos()
     resultado = montaje.correr(
         STUB_RUN_CUELGA="1",
         STUB_STOP_CUELGA="1",
         BOE_TUBERIA_PLAZO="2",
         BOE_TUBERIA_GRACIA="1",
     )
-    # Plazo 2, parada 2*gracia + 1, espera del cliente gracia: unos 6 s y holgura para una máquina cargada.
-    assert time.monotonic() - inicio < 15
+    # Plazo 2, `docker stop` 2 por gracia y la espera al cliente 1: cinco pasos. Tras el TERM a
+    # `docker stop` puede caer uno más, y otro en el aviso. Ninguna otra espera: sólo sondas de 0,1 s.
+    esperas = montaje.esperas()
+    assert set(esperas) <= {"0.1", "1"}
+    assert 5 <= esperas.count("1") <= 7
     assert resultado.returncode == 124
     (texto,) = montaje.avisos()
     assert "boe-tuberia puede seguir corriendo" in texto

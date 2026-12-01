@@ -2148,6 +2148,25 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 124. The Mac wrapper's two timed tests count steps instead of seconds. Built 2026-12-01, branch `pasos-en-vez-de-segundos` (cut from `osascript-gracia-flaky` `16aaa76`)
+
+This branch sits on pull request 28 (§123), because it changes the same test file and uses its `contar_pasos`.
+It changes `tests/despliegue/test_mac.py` and two spec pages, and no code under `src/` or `despliegue/`.
+
+- `test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos` and
+  `test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir` bounded the run at 12 s and
+  15 s of wall-clock time, and both failed under a load average near 100 (§123). They now record every `sleep` the
+  wrapper calls (`Montaje.esperas`) and assert that each is a 0.1 s probe or a 1 s step, and that the steps number
+  5 to 7. Five is what the wrapper's limits add up to. A step after the TERM and a step in the notice can each add one.
+- `hechos-medidos.md` holds the XProtect timings, and `pruebas.md` tells a test that races a fake program to count
+  steps and to share a fake once per process.
+
+**Evidence.** In six quiet runs both tests took exactly 5 steps and slept nothing but 0.1 s and 1 s. Three mutations of
+`despliegue/mac/tuberia.sh` turned the tests red: `SONDA_MINIMA` 5 to 9, a step of `sleep 2`, and `docker stop`'s
+limit from 2 to 6 times the grace. The file passed 5 of 5 runs under `-n auto`. `scripts/check.sh` passed, and the full offline suite passed (6,276).
+
+---
+
 ## 123. The Mac wrapper's tests stop losing the race with the fake `osascript`. Built 2026-11-30, branch `osascript-gracia-flaky` (cut from `main` `42a0ad5`)
 
 This section is §123 because pull request 26, open when this one was, holds §122. The unit changes one test file,
