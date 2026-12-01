@@ -2148,6 +2148,80 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 124. The Mac wrapper's two timed tests count steps instead of seconds. Built 2026-12-01, branch `pasos-en-vez-de-segundos` (cut from `osascript-gracia-flaky` `16aaa76`)
+
+This branch sits on pull request 28 (§123), because it changes the same test file and uses its `contar_pasos`.
+It changes `tests/despliegue/test_mac.py` and two spec pages, and no code under `src/` or `despliegue/`.
+
+- `test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos` and
+  `test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir` bounded the run at 12 s and
+  15 s of wall-clock time, and both failed under a load average near 100 (§123). They now record every `sleep` the
+  wrapper calls (`Montaje.esperas`) and assert that each is a 0.1 s probe or a 1 s step, and that the steps number
+  5 to 7. Five is what the wrapper's limits add up to. A step after the TERM and a step in the notice can each add one.
+- `hechos-medidos.md` holds the XProtect timings, and `pruebas.md` tells a test that races a fake program to count
+  steps and to share a fake once per process.
+
+**Evidence.** In six quiet runs both tests took exactly 5 steps and slept nothing but 0.1 s and 1 s. Three mutations of
+`despliegue/mac/tuberia.sh` turned the tests red: `SONDA_MINIMA` 5 to 9, a step of `sleep 2`, and `docker stop`'s
+limit from 2 to 6 times the grace. The file passed 5 of 5 runs under `-n auto`. `scripts/check.sh` passed, and the full offline suite passed (6,276).
+
+---
+
+## 123. The Mac wrapper's tests stop losing the race with the fake `osascript`. Built 2026-11-30, branch `osascript-gracia-flaky` (cut from `main` `42a0ad5`)
+
+This section is §123 because pull request 26, open when this one was, holds §122. The unit changes one test file,
+`tests/despliegue/test_mac.py`, and no code under `src/` or `despliegue/`.
+
+**What failed.** On 2026-11-30 `test_un_osascript_colgado_se_corta_con_la_gracia_y_deja_su_codigo_en_el_registro`
+failed in the check gate's run on pull request 26's branch with `assert montaje.colgados() != []`, and passed on
+later runs. The wrapper had already cut `osascript` (the log held the line with code 124), so the timeout worked. The
+fake `osascript` had not yet reached the line that records its pid. With `BOE_TUBERIA_GRACIA=1` the wrapper waits
+five probes of 0.1 s and one step of 1 s, and on a loaded machine the fake took longer than that to start.
+
+**Why it is slow to start.** macOS's XProtect scans a newly written executable the first time it runs. On this Mac a
+fresh two-line script took 0.18–0.21 s on its first run and 0.00 s on its second, and every test writes fresh fakes.
+XProtect is one service for all the pytest workers, so under `-n auto` the scans queue.
+
+**The same race in more tests.** Every test with a grace of 1 s that expects a notice can lose it. The old file,
+run whole under `-n auto`, failed in every one of its 15 runs: between 1 and 8 of its 58 tests per run. The failures
+included the five signal tests (`avisos()` empty or the wrong last line),
+`test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124` (the last log line was the failed notice),
+`test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir` and, in one run, the hang test
+itself.
+
+- A fake `sleep` now sits in front of `/bin/sleep` for every test. A step of 1 s first waits, polling every 0.1 s
+  for up to 10 s, until the test's fake `osascript` has exited or hung (once hung it is `/bin/sleep 600` and `pgrep`
+  stops matching it). If it waited, the step ends there. The wrapper counts steps, not seconds, so the counts the
+  tests assert do not change. The poll uses `pgrep -f … > /dev/null`, because Linux's `pgrep` (procps-ng, as on
+  CI's ubuntu-latest) has no `-q`.
+- The fake `sleep` is written once per pytest process (fixture `programas_comunes`; under `-n auto`, once per worker),
+  not once per test. Written per test it was one more scan per test, and `test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos` went from
+  7.3 s to 10–18 s under `-n auto` and missed its 12 s bound.
+- `instalar_sleep_que_cuenta` became `contar_pasos`, which switches the same fake on to record its arguments. The
+  comment above `_PASOS` already pointed at `Montaje.contar_pasos`, which did not exist.
+
+**Evidence.**
+
+- Delaying the fake `osascript` 3 s before it records anything (`tests.apoyo.mutar`, `/bin/sleep 3` before
+  `apuntar`) turns the hang test red on `main`'s file. With this change the hang test and
+  `test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124` both pass with that delay.
+- In the last three rounds, the old file failed one signal test per round and the new one passed all 58. The two
+  tests with wall-clock bounds took the same time in both: 6.9–7.5 s and 9.6–11.5 s new against 7.3–7.5 s and
+  10.0–10.5 s old.
+- 40 runs of the hang test alone under 30 `yes` processes all passed on `main`'s file: plain CPU load did not
+  reproduce the failure. The likely cause is many fresh executables starting at once, which is an inference from
+  the XProtect timings, not a measurement.
+- Under a load average near 100 (another project's eval run), both versions failed. An earlier version of this fix
+  failed on the 12 s and 15 s bounds and once on
+  `test_una_senal_con_la_corrida_ya_terminada_se_anota_y_sale_con_el_codigo_de_la_corrida`, which was not
+  investigated. The final version was not measured at that load.
+- The final version passed 50 of 50 whole-file runs under `-n auto` on 2026-12-01, at load averages of 3.0–16.1,
+  each run taking 24.3–33.6 s.
+
+`scripts/check.sh` passed, and the full offline suite passed (6,276) on the final tree.
+
+---
+
 ## 122. `AGENTS.md` loses its command catalogue. Built 2026-11-30, branch `worktree-agents-md-corto` (cut from `main` `d51de55`)
 
 The owner asked why every session in this project starts with 90k to 122k tokens of context before
