@@ -2165,6 +2165,14 @@ It changes `tests/despliegue/test_mac.py` and two spec pages, and no code under 
 `despliegue/mac/tuberia.sh` turned the tests red: `SONDA_MINIMA` 5 to 9, a step of `sleep 2`, and `docker stop`'s
 limit from 2 to 6 times the grace. The file passed 5 of 5 runs under `-n auto`. `scripts/check.sh` passed, and the full offline suite passed (6,276).
 
+**After the final review (2026-12-02).** The `docker stop` test counted its steps from the start of the run, so a slow
+first `docker info` (the fake `docker`'s first run, and its XProtect scan) could add an eighth step. It now counts from
+`docker inspect`, as the plazo test does. `hechos-medidos.md` and `pruebas.md` now say the queueing of XProtect scans
+across workers is inferred, and they drop the unmeasured "more than 1.5 s". The `_SLEEP` comment cites
+`hechos-medidos.md`. A `docker stop` limit of 5 times the grace turned the test red. 4 times did not, since the bound
+allows two extra steps. The file passed 5 of 5 runs under `-n auto`, `scripts/check.sh` passed, and the full offline
+suite passed (6,276).
+
 ---
 
 ## 123. The Mac wrapper's tests stop losing the race with the fake `osascript`. Built 2026-11-30, branch `osascript-gracia-flaky` (cut from `main` `42a0ad5`)

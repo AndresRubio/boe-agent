@@ -172,7 +172,7 @@ _OSASCRIPT = (
 
 # Un paso de 1 s espera hasta 10 s a que el `osascript` falso acabe o se cuelgue, y si esperó no
 # duerme. Con `contar_pasos` apunta sus argumentos. Hay uno por proceso de pytest porque macOS examina
-# cada ejecutable nuevo en su primera llamada (unos 0,2 s, PROGRESS §123).
+# cada ejecutable nuevo en su primera llamada (unos 0,2 s, `hechos-medidos.md`).
 _SLEEP = r"""#!/bin/bash
 [ -e "$STUB_LLAMADAS/contar_sleeps" ] && echo "$1" >> "$STUB_LLAMADAS/sleeps"
 if [ "$1" = 1 ]; then
@@ -698,11 +698,13 @@ def test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_se
         BOE_TUBERIA_PLAZO="2",
         BOE_TUBERIA_GRACIA="1",
     )
-    # Plazo 2, `docker stop` 2 por gracia y la espera al cliente 1: cinco pasos. Tras el TERM a
-    # `docker stop` puede caer uno más, y otro en el aviso. Ninguna otra espera: sólo sondas de 0,1 s.
+    # Desde `docker inspect`: plazo 2, `docker stop` 2 por gracia y la espera al cliente 1, cinco pasos.
+    # Tras el TERM a `docker stop` puede caer uno más, y otro en el aviso. Se cuenta desde `docker
+    # inspect` porque antes `docker info` es la primera llamada al `docker` falso y su examen puede
+    # costar un paso. Ninguna otra espera: sólo sondas de 0,1 s.
     esperas = montaje.esperas()
     assert set(esperas) <= {"0.1", "1"}
-    assert 5 <= esperas.count("1") <= 7
+    assert 5 <= esperas.count("1") - montaje.numero("pasos_al_inspeccionar") <= 7
     assert resultado.returncode == 124
     (texto,) = montaje.avisos()
     assert "boe-tuberia puede seguir corriendo" in texto

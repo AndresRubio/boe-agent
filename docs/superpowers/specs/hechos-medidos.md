@@ -756,7 +756,7 @@ baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). 
 
 - macOS's XProtect scans a newly written executable the first time it runs. A fresh two-line shell script took
   0.18–0.21 s on its first run and 0.00 s on its second, on the 10-core Mac.
-- XProtect is one service for the whole machine, so under `pytest -n auto` the scans of every worker queue. The
-  fake `osascript` in `tests/despliegue/test_mac.py` then took more than 1.5 s to start, and a wrapper with a 1 s
-  grace cut it before it recorded anything.
+- Inferred, not measured: XProtect is one service for the whole machine, so under `pytest -n auto` the scans of
+  every worker likely queue. A wrapper with a 1 s grace cut the fake `osascript` in `tests/despliegue/test_mac.py`
+  before it recorded anything, so that start took longer than the grace; its length was never timed.
 - 40 runs of that test alone under 30 `yes` processes passed: CPU load alone did not reproduce it.

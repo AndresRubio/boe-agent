@@ -171,7 +171,8 @@ not help (§93): with the data directory on tmpfs, four alternating pairs over f
 database-heavy files took 52.0 s against 53.4 s on the Mac, and CI's disk was not measured.
 
 A test that writes a fake program and then runs it pays for a security scan on the Mac: XProtect examines every
-new executable on its first run, about 0.2 s each, and the scans of all `-n auto` workers queue (`hechos-medidos.md`).
+new executable on its first run, about 0.2 s each, and the scans of all `-n auto` workers probably queue (inferred,
+not measured: `hechos-medidos.md`).
 So a test that races a fake program against a short timeout can lose on a loaded machine, and a test that bounds
 the wall-clock time of a run fails under load. Bound the wrapper's own steps instead: the Mac wrapper's tests count
 the fake `sleep`'s arguments (`Montaje.contar_pasos` and `Montaje.esperas` in `tests/despliegue/test_mac.py`), and
