@@ -78,7 +78,7 @@ updates this section together with its `PROGRESS.md` section.
   `v_cobertura` reads the same L0 cut as the code) and `0044` (unit B6: the last projected cut of each window and a
   person's acceptances) on 5433 on 2026-11-14 at the owner's word, with `migraciones.aplicar` from `main` at
   `7474829` after a full backup (O-18), and the three are pinned in `tests/db/test_migraciones_congeladas.py`. The
-  full projection that anchors every window (`carga-de-meses.md`) ran on 5433 on 2026-11-18 at the owner's word (O-18,
+  full projection that anchors every window ran on 5433 on 2026-11-18 at the owner's word (O-18,
   §116), and every loaded window has its anchor in `recorte_proyectado`. Claude applied `0045` (a BDNS day counts as swept only when its L0 cut adds up, ALM-1) and `0046`
   (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
   on 5433 on 2026-11-18 at the owner's word (O-20, §114), with `migraciones.aplicar` from `main` at `b542d46` after a

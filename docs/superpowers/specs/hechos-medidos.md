@@ -738,7 +738,7 @@ baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). 
   (2026-11-10..2026-11-17, not loaded).
 - `proyeccion 2025-01-01 2026-11-09` on 5433: 139 s, exit 0. 678 ventanas, 1,484,801 leidos, 0 nuevas, 1,484,062
   sin_cambios, 0 corregidas, 0 reparseadas, 31 desplazadas, 0 lapidas, 708 cuarentenados, 0 fallos. These
-  equal the clone run in `carga-de-meses.md` figure for figure.
+  equal the clone run in `PROGRESS.md` §103 figure for figure.
 - Afterwards `concesion` holds 1,484,128 rows (1,484,062 current), `recorte_proyectado` 673 rows (0 before), open
   `cuarentena` 708 (all `concesiones_l1/1`, `valor_fuera_de_rango`), and `cobertura` is identical before and after
   (`ventanas de L0 sin reflejo en L1` still 27/673). `metricas 2026-10` exits 0.

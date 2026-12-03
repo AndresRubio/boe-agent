@@ -3,6 +3,7 @@
 The procedure for loading a range of months from both sources into the dev database (5433),
 or re-sweeping months already loaded, and carrying the result to the demo copy (5434). Run the
 steps in order; each one ends on a check, and the next step starts only when that check holds.
+The last step runs a review and the tests before the record is committed to `main`.
 The runs so far are `PROGRESS.md` §76 (March–June 2025, 2026-10-25) and §78 (July–December, 2026-10-26);
 their timings below are a guide for planning, not a measurement to quote.
 
@@ -276,59 +277,43 @@ for m in 2026-01 2026-02; do printf "$m "; cobertura $m $m 2>/dev/null | grep '^
 
 The size: `SELECT pg_size_pretty(pg_database_size('boe'))`.
 
+### 12. Finish
+
+A load commits straight to `main` with no pull request, so before the push nothing else runs the
+finish line `AGENTS.md` sets before a merge to `main` (*Commands*; the ladder is in
+[`pruebas.md`](pruebas.md#which-tests-to-run-while-developing)). In order:
+
+1. A fresh agent (in Claude Code, for example `router:reviewer`) reads the whole diff, the
+   `PROGRESS.md` section and the state-page edits included, against `CODING_STANDARDS.md`. In a
+   load's record the rule that catches most is *Factual claims*: an explanation of a figure that
+   names no query or output proving it, and does not say it is unmeasured. The author fixes what
+   it finds.
+2. The tests, on the tree that will be committed, so after every fix:
+
+   ```bash
+   uv run python -m tests.apoyo.seleccion -- -n auto   # the test files the change can reach, db tests included
+   uv run pytest -n auto                               # the full suite
+   ```
+
+3. The commit, on the owner's word.
+
+`seleccion` also runs the `db` tests that the smoke layer of `scripts/check.sh` skips, in the files
+the change reaches. Measured 2026-12-03: with a change to `src/boe_agent/datos/tipo_entidad_*.csv`
+(step 8), `seleccion --lista` selects 119 files, among them `tests/db/test_entidades.py`,
+`tests/bdd/test_tipo_entidad.py` and the three `tests/comandos/test_tuberia*.py`; over those five
+files, `pytest --collect-only -q -m "not db and not red and not modelo and not imagen"` keeps 9
+of their 193 tests.
+
+Done when every finding of the review is fixed or answered, both test runs exit 0 after the last
+fix with Docker up (the `db` tests skip without it), and the owner has said to commit.
+
 ## Re-sweeping months already loaded
 
 Step 2 changes and the rest stays. `cola rebarrer bdns|boe $DESDE $HASTA` re-arms the `hecho`
 days of the range and queues the missing ones; `cola procesar` then re-probes each day and
 re-pages BDNS only where the day's count moved. To ask BOE again for announcements already
-stored, `barrido_boe --re-observar $DESDE $HASTA` (outside the queue). Then steps 3 to 7, and
-8 to 11 if the figures moved.
-
-## Applying `0042`, `0043` and `0044` (the owner's step)
-
-On 2026-11-14 Claude applied these three on 5433 at the owner's word, with `migraciones.aplicar` after a full
-backup (`despliegue/datos/boe-5433-antes-de-0042-0044.dump`), and their lines are in `CONGELADAS`. The full
-projection below that anchors every window ran on 5433 on 2026-11-18 at the owner's word (O-18, `PROGRESS.md` §116),
-with the figures of the clone run. The three migrations:
-
-- `0042`, the runs table (T2);
-- `0043`, `v_cobertura` over the same L0 cut as the code (unit B6);
-- `0044`, the last projected cut of each window (`recorte_proyectado`) and a person's acceptances
-  (`merma_aceptada`) (unit B6).
-
-The first writing command applies all three, in order, and freezes them. Take a backup first
-(step 1). The command that shows the B6 change is a hand projection of one of the 27 days that
-hold a stale copy of a re-dated grant:
-
-```bash
-proyeccion 2025-01-08 2025-01-08
-```
-
-On a clone of 5433's data (2026-11-14) it applied the three migrations and printed `3142
-sin_cambios` and `1 desplazadas`, with no other count above zero. It wrote one row to
-`recorte_proyectado`, the cut it read, and nothing to `concesion`.
-
-Over every loaded day, `proyeccion 2025-01-01 2026-11-09` printed 678 windows, 1,484,062
-`sin_cambios`, 31 `desplazadas` and 708 `cuarentenados`. `concesion` kept its 1,484,128 versions.
-The run wrote one `recorte_proyectado` row for each of the 673 windows L0 holds, once: a second
-run wrote none. Before unit B6 the same projection wrote two false `corregida` per re-dated grant.
-
-**Do not skip this step.** Run that full projection once, right after the migrations:
-
-```bash
-proyeccion 2025-01-01 $AYER
-```
-
-It writes nothing to L1 where L0 did not move, and it records each window's anchor. Without it,
-a window the pipeline never touched meets its first shrink with no anchor and falls back to the
-previous L0 total. A shrink that partly recovers before it is confirmed then waits for a person,
-and an unprojected walk at a bigger total widens the bound past what L1 reflects, room a second
-fault could bury in (design §2.2, DB6-11).
-
-After the migrations, `v_cobertura` gives the same rows as before except the population text of
-`ventanas de L0 sin reflejo en L1`, which still reads 27/673. Those 27 are the days with a stale
-copy. They clear when the pipeline's weekly deep re-sweep, or `cola rebarrer bdns` over them
-(`[live]`), re-pages them.
+stored, `barrido_boe --re-observar $DESDE $HASTA` (outside the queue). Then steps 3 to 7, 8 to
+11 if the figures moved, and 12 before any commit.
 
 ## Gotchas
 
