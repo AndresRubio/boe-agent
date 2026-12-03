@@ -52,6 +52,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q0300750G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q0332001G": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q0367002C": "otros",  # enero–octubre de 2026, umbral de 1 M€
+    "Q0367005F": "administracion",  # rebarrido de 2026-12-02, umbral de 1 M€
     "Q0373001G": "otros",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0400106A": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0618001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
@@ -291,6 +292,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q8650002B": "administracion",
     "Q8655030H": "otros",  # enero–octubre de 2026, umbral de 1 M€
     "Q8850004F": "administracion",  # enero–octubre de 2026, umbral de 1 M€
+    "Q9150013B": "administracion",  # rebarrido de 2026-12-02, umbral de 1 M€
     "Q9150016E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q9350003A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q9350012B": "administracion",  # 2026-10-27..2026-11-09, umbral de 1 M€
@@ -315,7 +317,16 @@ class TestElMapaEsUnDato:
 #: Los `Q` que la consulta del paso 8 de `carga-de-meses.md` devuelve y quedan
 #: fuera de la lista curada a propósito, porque su nombre no dice qué clase de
 #: entidad son. El fichero es lo que se consulta antes de curar.
-FUERA_PUBLICADOS = {"Q2812008G", "Q3500398G", "Q4500488D", "Q8855008B"}
+FUERA_PUBLICADOS = {
+    "Q0801883J",
+    "Q1500322A",
+    "Q2812008G",
+    "Q3500398G",
+    "Q3800517I",
+    "Q4500488D",
+    "Q8855008B",
+    "Q9650037F",
+}
 
 
 def _filas_fuera() -> list[dict[str, str]]:

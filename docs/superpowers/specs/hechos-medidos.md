@@ -303,6 +303,26 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The BDNS re-sweep of 2026-12-02 (PROGRESS §122)
+
+Read-only queries on 5433 right after re-sweeping 2026-11-10..2026-11-29 and the 45 days that held a stale copy of a
+re-dated grant.
+
+- **9,457 grants added, 2,171 corrected, 619 withdrawn** (tombstones), 4 copies displaced. 65 days swept, 1 attempt
+  each, 351 requests to BDNS. 58 of the first 60 days declared a different count than before.
+- **Days ten weeks old were still gaining records.** Declared counts: 2026-09-21 from 93,118 to 180,537, 2026-10-29
+  from 6,759 to 25,307, 2026-11-25 from 5,167 to 10,091, 2026-11-27 from 603 to 3,741. 2026-09-17 and 2026-09-18 gave
+  842 and 1,984 new grants.
+- **With everything: 1,512,021 current grants**, €64,878,660,486.24 `ayuda_equivalente`; 11,974 without a NIF, with
+  €646,739,663.25. November 2026: 27,303 grants, €1,752,368,379.28. 724 open quarantine rows, all D6-9's case.
+- `ventanas de L0 sin reflejo en L1`: **0/693** (40/691 before).
+- Money without an entity type **1,004,308,390.56/64,231,920,822.99 = 1.564%** with the curated list at 255 rows and
+  8 `Q` NIFs left out. The database is **2,384 MB** (2,500,017,175 bytes).
+- The demo copy on 5434, rebuilt the same day from a 366 MB dump, is 2,264 MB and was healthy after about 330 s. The
+  chat's coverage read for `concesiones` took 15.3 s cold, then 11.8 s; `contratos` 2.6 s, then 1.6 s. Pages: `/`
+  17.9 s, `/metricas` 30.1 s, `/cobertura` 8.0 s, `/retrasos` 12.6 s, `/ficha?q=Q2866001G` 19.7 s. A grants answer
+  took 28.0 s as the first question after the start and 10.9 s warm; a contracts answer 6.5 s.
+
 ## The dev database's loads, 2026-11-10..2026-11-29, measured 2026-11-30 (PROGRESS §121)
 
 Read-only queries on 5433 right after the load of 2026-11-10..2026-11-29, before any re-sweep.
