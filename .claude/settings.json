@@ -1,0 +1,39 @@
+{
+  "enabledPlugins": {
+    "issue-pipeline@andres-skills": false
+  },
+  "skillOverrides": {
+    "anthropic-skills:chrome-browser": "off",
+    "anthropic-skills:computer-use": "off",
+    "anthropic-skills:deep-research": "off",
+    "anthropic-skills:docs": "off",
+    "anthropic-skills:docx": "off",
+    "anthropic-skills:explain-usage": "off",
+    "anthropic-skills:google-workspace": "off",
+    "anthropic-skills:import-memory": "off",
+    "anthropic-skills:morning": "off",
+    "anthropic-skills:pdf": "off",
+    "anthropic-skills:pptx": "off",
+    "anthropic-skills:setup-claude": "off",
+    "anthropic-skills:xlsx": "off",
+    "firecrawl:firecrawl": "off",
+    "firecrawl:brand-identity": "off",
+    "firecrawl:business-contact-research": "off",
+    "firecrawl:design": "off",
+    "firecrawl:enrich-lead": "off",
+    "firecrawl:fantasy-sports": "off",
+    "firecrawl:find-leads": "off",
+    "firecrawl:firecrawl-deep-research": "off",
+    "firecrawl:flights-and-hotels": "off",
+    "firecrawl:job-postings": "off",
+    "firecrawl:local-businesses": "off",
+    "firecrawl:markets-and-filings": "off",
+    "firecrawl:news-coverage": "off",
+    "firecrawl:prices-and-plans": "off",
+    "firecrawl:property-listings": "off",
+    "firecrawl:read-docs": "off",
+    "firecrawl:read-literature": "off",
+    "firecrawl:seo-audit": "off",
+    "firecrawl:video-transcripts": "off"
+  }
+}

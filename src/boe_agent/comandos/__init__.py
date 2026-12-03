@@ -8,5 +8,5 @@ Esta capa está por encima de toda la pila y nada la importa. Por eso es la
 de las tandas e imprime: `db/`, `fuentes/`, `parseo/` y `dominio/` no saben que
 existe, y ninguna tiene que decidir si commitea o si informa.
 
-La lista de comandos vive en `AGENTS.md`.
+La lista de comandos vive en `docs/superpowers/specs/comandos.md`.
 """

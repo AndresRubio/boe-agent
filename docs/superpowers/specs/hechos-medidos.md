@@ -771,3 +771,12 @@ baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). 
   stays 0.
 - Open quarantine holds 31 rows at `anuncios_l1/7` and the same 31 announcements at `anuncios_l1/8`, because
   the quarantine key includes the parser version. Coverage counts each announcement once.
+
+## A new executable's first run on the Mac, measured 2026-11-30 (PROGRESS §124)
+
+- macOS's XProtect scans a newly written executable the first time it runs. A fresh two-line shell script took
+  0.18–0.21 s on its first run and 0.00 s on its second, on the 10-core Mac.
+- Inferred, not measured: XProtect is one service for the whole machine, so under `pytest -n auto` the scans of
+  every worker likely queue. A wrapper with a 1 s grace cut the fake `osascript` in `tests/despliegue/test_mac.py`
+  before it recorded anything, so that start took longer than the grace; its length was never timed.
+- 40 runs of that test alone under 30 `yes` processes passed: CPU load alone did not reproduce it.

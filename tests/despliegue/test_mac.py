@@ -170,9 +170,21 @@ _OSASCRIPT = (
     + 'apuntar "$@"\n[ -n "${STUB_OSASCRIPT_CUELGA:-}" ] && colgar\nexit "${STUB_OSASCRIPT_CODIGO:-0}"\n'
 )
 
-# Un `sleep` que apunta sus argumentos antes de dormir de verdad, para contar los pasos de un
-# segundo. Solo se instala en la prueba que los cuenta.
-_SLEEP = '#!/bin/bash\necho "$1" >> "$STUB_LLAMADAS/sleeps"\nexec /bin/sleep "$@"\n'
+# Un paso de 1 s espera hasta 10 s a que el `osascript` falso acabe o se cuelgue, y si esperó no
+# duerme. Con `contar_pasos` apunta sus argumentos. Hay uno por proceso de pytest porque macOS examina
+# cada ejecutable nuevo en su primera llamada (unos 0,2 s, `hechos-medidos.md`).
+_SLEEP = r"""#!/bin/bash
+[ -e "$STUB_LLAMADAS/contar_sleeps" ] && echo "$1" >> "$STUB_LLAMADAS/sleeps"
+if [ "$1" = 1 ]; then
+    for _ in $(seq 100); do
+        pgrep -f "${STUB_LLAMADAS%/*}/bin/osascript" > /dev/null || break
+        /bin/sleep 0.1
+        esperado=1
+    done
+    [ -n "${esperado:-}" ] && exit 0
+fi
+exec /bin/sleep "$@"
+"""
 
 # El guion de AppleScript que el envoltorio pasa siempre igual, línea a línea, y el
 # argumento `--` que separa el guion del texto, que va el último.
@@ -190,7 +202,7 @@ GUION_DEL_AVISO = [
 class Montaje:
     """Un repositorio falso con el envoltorio, los programas falsos y los caminos de la prueba."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path, comunes: Path) -> None:
         self.raiz = tmp_path / "repo"
         self.datos = self.raiz / "despliegue" / "datos"
         self.script = self.raiz / "despliegue" / "mac" / "tuberia.sh"
@@ -215,6 +227,7 @@ class Montaje:
             programa = self.bin / nombre
             programa.write_text(texto)
             programa.chmod(0o755)
+        self.comunes = comunes
         self.casa = tmp_path / "casa"
         self.casa.mkdir()
 
@@ -223,7 +236,9 @@ class Montaje:
         programas falsos primero, y `extra` pisa lo demás."""
         return {
             **os.environ,
-            "PATH": ruta if ruta is not None else f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "PATH": ruta
+            if ruta is not None
+            else os.pathsep.join([str(self.bin), str(self.comunes), os.environ["PATH"]]),
             "HOME": str(self.casa),
             "TMPDIR": str(self.temporal),
             "BOE_TUBERIA_FICHERO_ENTORNO": str(self.entorno),
@@ -298,11 +313,14 @@ class Montaje:
     def paradas(self) -> list[list[str]]:
         return [llamada for llamada in self.llamadas_de("docker") if llamada[0] == "stop"]
 
-    def instalar_sleep_que_cuenta(self) -> None:
-        """Pone un `sleep` falso delante en el PATH que apunta sus argumentos, para contar pasos."""
-        programa = self.bin / "sleep"
-        programa.write_text(_SLEEP)
-        programa.chmod(0o755)
+    def contar_pasos(self) -> None:
+        """Hace que el `sleep` falso apunte sus argumentos en `sleeps`, para contar pasos."""
+        (self.llamadas / "contar_sleeps").touch()
+
+    def esperas(self) -> list[str]:
+        """Los argumentos de cada `sleep` del envoltorio, en orden (hace falta `contar_pasos`)."""
+        fichero = self.llamadas / "sleeps"
+        return fichero.read_text().split() if fichero.exists() else []
 
     def numero(self, nombre: str) -> int:
         return int((self.llamadas / nombre).read_text().strip() or 0)
@@ -326,9 +344,19 @@ class Montaje:
         return self.registros / f"tuberia-{datetime.now().strftime('%Y-%m-%d')}.log"
 
 
+@pytest.fixture(scope="session")
+def programas_comunes(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """El directorio con el `sleep` falso, escrito una vez por proceso de pytest (ver `_SLEEP`)."""
+    directorio = tmp_path_factory.mktemp("comunes")
+    programa = directorio / "sleep"
+    programa.write_text(_SLEEP)
+    programa.chmod(0o755)
+    return directorio
+
+
 @pytest.fixture
-def montaje(tmp_path: Path) -> Iterator[Montaje]:
-    montado = Montaje(tmp_path)
+def montaje(tmp_path: Path, programas_comunes: Path) -> Iterator[Montaje]:
+    montado = Montaje(tmp_path, programas_comunes)
     yield montado
     # Por si una prueba falla con un programa falso aún dormido: no debe sobrevivirla.
     for pid in montado.procesos_vivos():
@@ -605,9 +633,13 @@ def test_no_deja_el_marcador_de_inicio_en_el_directorio_temporal(montaje: Montaj
 
 
 def test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos(montaje: Montaje) -> None:
-    inicio = time.monotonic()
+    montaje.contar_pasos()
     resultado = montaje.correr(STUB_INFO_CUELGA="1", BOE_TUBERIA_ESPERA="2")
-    assert time.monotonic() - inicio < 12
+    # La sonda tiene un plazo de `SONDA_MINIMA` (5) pasos. Tras el TERM puede caer un paso más, y otro
+    # en el aviso si el `osascript` falso tarda en arrancar. Ninguna otra espera: sólo sondas de 0,1 s.
+    esperas = montaje.esperas()
+    assert set(esperas) <= {"0.1", "1"}
+    assert 5 <= esperas.count("1") <= 7
     assert resultado.returncode == 69
     assert montaje.corridas() == []
     (texto,) = montaje.avisos()
@@ -632,7 +664,7 @@ def test_un_docker_inspect_colgado_se_corta_con_la_espera_y_no_deja_procesos(
 def test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124(
     montaje: Montaje,
 ) -> None:
-    montaje.instalar_sleep_que_cuenta()
+    montaje.contar_pasos()
     montaje.instalar_date_con_gancho()
     resultado = montaje.correr(
         STUB_RUN_CUELGA="1", BOE_TUBERIA_PLAZO="2", BOE_TUBERIA_GRACIA="1"
@@ -659,15 +691,20 @@ def test_una_corrida_que_pasa_el_plazo_para_el_contenedor_y_sale_con_124(
 def test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir(
     montaje: Montaje,
 ) -> None:
-    inicio = time.monotonic()
+    montaje.contar_pasos()
     resultado = montaje.correr(
         STUB_RUN_CUELGA="1",
         STUB_STOP_CUELGA="1",
         BOE_TUBERIA_PLAZO="2",
         BOE_TUBERIA_GRACIA="1",
     )
-    # Plazo 2, parada 2*gracia + 1, espera del cliente gracia: unos 6 s y holgura para una máquina cargada.
-    assert time.monotonic() - inicio < 15
+    # Desde `docker inspect`: plazo 2, `docker stop` 2 por gracia y la espera al cliente 1, cinco pasos.
+    # Tras el TERM a `docker stop` puede caer uno más, y otro en el aviso. Se cuenta desde `docker
+    # inspect` porque antes `docker info` es la primera llamada al `docker` falso y su examen puede
+    # costar un paso. Ninguna otra espera: sólo sondas de 0,1 s.
+    esperas = montaje.esperas()
+    assert set(esperas) <= {"0.1", "1"}
+    assert 5 <= esperas.count("1") - montaje.numero("pasos_al_inspeccionar") <= 7
     assert resultado.returncode == 124
     (texto,) = montaje.avisos()
     assert "boe-tuberia puede seguir corriendo" in texto

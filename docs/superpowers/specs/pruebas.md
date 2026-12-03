@@ -123,7 +123,7 @@ test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `00
 ## Environment
 
 `uv run ruff check` (defects only: E4/E7/E9, F, W, B) and `uv run mypy` (over `src/` and `tests/`) must pass;
-see `AGENTS.md`. There is no formatter.
+see `AGENTS.md` and [`comandos.md`](comandos.md). There is no formatter.
 
 Database tests start a real Postgres via testcontainers (`postgres:16-alpine`,
 overridable with `BOE_AGENT_TEST_IMAGE`); they skip cleanly if Docker is
@@ -169,6 +169,14 @@ jobs to 1..M. Without the variable nothing changes, and a malformed value stops 
 repeat a job here: `BOE_AGENT_TEST_TROZO=2/4 uv run pytest -n 2`. Cheaper Postgres settings did
 not help (§93): with the data directory on tmpfs, four alternating pairs over four
 database-heavy files took 52.0 s against 53.4 s on the Mac, and CI's disk was not measured.
+
+A test that writes a fake program and then runs it pays for a security scan on the Mac: XProtect examines every
+new executable on its first run, about 0.2 s each, and the scans of all `-n auto` workers probably queue (inferred,
+not measured: `hechos-medidos.md`).
+So a test that races a fake program against a short timeout can lose on a loaded machine, and a test that bounds
+the wall-clock time of a run fails under load. Bound the wrapper's own steps instead: the Mac wrapper's tests count
+the fake `sleep`'s arguments (`Montaje.contar_pasos` and `Montaje.esperas` in `tests/despliegue/test_mac.py`), and
+write a fake that every test shares once per process, not once per test.
 
 `BOE_AGENT_DSN` selects the target database and is **required**: a command run without it
 stops with `DsnAusente`. Set it explicitly before running the loader.
