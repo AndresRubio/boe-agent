@@ -57,9 +57,9 @@ updates this section together with its `PROGRESS.md` section.
   [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
   [`carga-de-meses.md`](carga-de-meses.md). On 2026-12-02, at the owner's word, Claude re-swept the 45 days that held a
   stale copy of a re-dated grant and 2026-11-10..2026-11-29 (§122): `ventanas de L0 sin reflejo en L1` went from
-  40/691 to 0/693, and BDNS had added 9,457 grants and withdrawn 619. Money without an entity type is 1.564% with the
-  curated `Q` list at 255 rows and 8 left out (§122). The database is 2,384 MB. The demo copy on 5434 and
-  `boe_demo.dump` were rebuilt the same day (§122).
+  40/691 to 0/693, 9,456 grants were new and 618 lost their current version. Money without an entity type is
+  1.564% with the curated `Q` list at 255 rows and 8 left out (§122). The database is 2,384 MB. The demo copy on
+  5434 and `boe_demo.dump` were rebuilt the same day (§122).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV

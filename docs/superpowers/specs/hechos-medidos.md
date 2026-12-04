@@ -306,11 +306,14 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
 ## The BDNS re-sweep of 2026-12-02 (PROGRESS §122)
 
 Read-only queries on 5433 right after re-sweeping 2026-11-10..2026-11-29 and the 45 days that held a stale copy of a
-re-dated grant.
+re-dated grant, and on 2026-12-03 and 2026-12-04 for the tombstones and the new grants.
 
-- **9,457 grants added, 2,171 corrected, 619 withdrawn** (tombstones), 4 copies displaced. 65 days swept, 1 attempt
-  each, 351 requests to BDNS. 58 of the first 60 days declared a different count than before.
-- **Days ten weeks old were still gaining records.** Declared counts: 2026-09-21 from 93,118 to 180,537, 2026-10-29
+- **9,456 new grants, 2,171 corrected, 619 tombstones**, 4 copies displaced. The projection's 9,457 `nuevas` include
+  grant 88584911, which BDNS moved from 2025-02-03 to 2026-10-29. The tombstones are that grant and 618 grants left
+  without a current version (€15,439,434.50 `ayuda_equivalente`), none of them in any page fetched on 2026-12-02;
+  whether BDNS withdrew them or moved them to a day the run did not touch is unmeasured. 65 days swept, 1 attempt each,
+  351 requests to BDNS. 58 of the first 60 days declared a different count than before.
+- **Days 5 to 10 weeks old were still gaining records.** Declared counts: 2026-09-21 from 93,118 to 180,537, 2026-10-29
   from 6,759 to 25,307, 2026-11-25 from 5,167 to 10,091, 2026-11-27 from 603 to 3,741. 2026-09-17 and 2026-09-18 gave
   842 and 1,984 new grants.
 - **With everything: 1,512,021 current grants**, €64,878,660,486.24 `ayuda_equivalente`; 11,974 without a NIF, with

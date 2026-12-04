@@ -2269,46 +2269,84 @@ re-swept those days through the queue (`[live]`, the runbook's *Re-sweeping mont
 recomputed. A `pg_dump` came first (`despliegue/datos/boe-5433-antes-del-rebarrido-2026-12-02.dump`, 356,021,863
 bytes). No migration, and BOE was not re-swept. 2026-11-30 and 2026-12-01 are not loaded.
 
+*(Corrected 2026-12-03, before any review of this section had run: the first version said BDNS withdrew 619 grants and
+gave three explanations no query backed. The tombstones, the quarantine and the conserved counts below now rest on
+read-only queries on 5433 and on the code. A review on 2026-12-04 found three more errors, fixed the same day: "BDNS
+withdrew" was itself an explanation no query proved, the state pages' 9,457 grants added counted the moved grant, and
+one of the six `Q` NIFs below crossed €1M with a September grant.)*
+
 | Stage | Wall clock | Result |
 |---|---|---|
 | `cola rebarrer bdns`, each of the 40 days, then 2026-11-10..2026-11-29 | seconds | 60 re-armed (2026-10-29 is in both lists once) |
 | `cola procesar bdns --maximo 60` | 11 min 48 s | 60/60 `hecho`, 1 attempt each; 58 days declared a different count |
 | `proyeccion 2025-01-01 2026-11-29` | 3 min 50 s | 698 windows, **6,625 nuevas, 1,844 corregidas, 601 lapidas**, 4 desplazadas, 0 fallos |
-| `entidades`, `convocantes`, `rutas` | seconds | exit 0; counts conserved 1,502,628/1,503,183 and 1,502,325/1,503,183 (the tombstones) |
+| `entidades`, `convocantes`, `rutas` | seconds | exit 0; counts conserved 1,502,628/1,503,183 (entities) and 1,502,325/1,503,183 (payers) |
 | `cobertura` | seconds | `ventanas de L0 sin reflejo en L1` **5/693** |
 | `cola rebarrer` and `procesar bdns` over those 5 days, `proyeccion` of each | about 1 min | 5/5 `hecho`; **2,832 nuevas, 327 corregidas, 18 lapidas**, 12 cuarentenados |
 | `entidades` (with 2 more typed `Q` and 4 more left out), `convocantes`, `rutas`, `--completitud`, `cobertura`, `metricas` | seconds | exit 0; 1,512,021/1,512,021 counts conserved; **0/693** without reflection |
 
 The queue sent BDNS 351 requests in all (316 and 35 `http.respuesta` events).
 
+The conserved count adds up, entity by entity (payer by payer for `convocantes`), the smaller of its current grants
+before and after the pass (`_recuentos_conservados` in `db/entidades.py`, `db/convocantes.py`), so it falls by each
+entity's net loss. In the first pass no correction changed a grant's NIF or `id_persona`, the entity key, and 690 of
+the 1,844 corrections changed the raw payer levels `nivel1`, `nivel2`, `nivel3` (query on 5433, 2026-12-04: each
+version closed between 20:00 and 20:30 UTC on 2026-12-02 against the version that replaced it at the same instant). So
+the entities' 555 comes only from grants left without a current version, net of what the same entities gained. The
+payers' 858 is larger than the first pass's 601 tombstones, which could take at most 601 from it, so corrections moved
+at least 257 grants to another payer. How many of the 690 land on another payer once `_plegar` folds the levels is
+unmeasured.
+
 ### What moved
 
 **The 5 days left after the first pass were new stale copies.** BDNS had moved 15 grants from 2025-08-01, 2025-10-21,
-2025-11-11, 2026-09-17 and 2026-09-18 to days the first pass re-swept. Re-sweeping those 5 days cleared them.
+2025-11-11, 2026-09-17 and 2026-09-18 to days the first pass re-swept: 3, 3, 1, 2 and 6 ids that were on each day's
+last pages before 20:25 UTC, are missing from its re-fetch, and are current under another date (query on 5433,
+2026-12-04). Re-sweeping those 5 days cleared them.
 
 **BDNS had grown days from September to November a lot.** The declared count of 2026-11-27 went from 603 to
 3,741, of 2026-11-25 from 5,167 to 10,091, of 2026-10-29 from 6,759 to 25,307 and of 2026-09-21 from 93,118 to
-180,537. 2026-09-17 and 2026-09-18 gave 842 and 1,984 new grants. Days ten weeks old were still gaining records, so
-the September–November days this run did not touch probably hold fewer grants than BDNS has now (O-2's daily
-re-sweep, whose depth is the owner's). Saturday 2026-11-28 and Sunday 2026-11-29, declared empty on 2026-11-30, now
-declare 4 and 1.
+180,537. 2026-09-17 and 2026-09-18 gave 842 and 1,984 new grants. Old days were still gaining records: 2026-09-21 was
+last fetched on 2026-10-27, so it gained them when it was between 5 and 10 weeks old (`l0_paginas.fetched_at`).
+So the September–November days this run did not touch probably hold fewer grants than BDNS has now (unmeasured;
+O-2's daily re-sweep, whose depth is the owner's). Saturday 2026-11-28 and Sunday 2026-11-29, declared empty on
+2026-11-30, now declare 4 and 1.
 
-**BDNS withdrew 619 grants** (601 + 18 tombstones), €15.1M among the 600 the first pass closed. 365 of those are from
-two calls dated 2026-09-21; the rest are scattered over older days, many of them ICO MRR lines. Each one keeps its
-history and gets a closed version, as append-only storage requires.
+**618 grants no longer have a current version**, with €15,439,434.50 `ayuda_equivalente`: 600 in the first pass and 18
+in the second. These are the grants whose every version closed on 2026-12-02 (query on 5433, 2026-12-03). None of
+their ids is in any BDNS page fetched on 2026-12-02 (query on 5433, 2026-12-04), so BDNS no longer lists them on any
+day the run fetched again. Those pages cover 63 windows: 2026-11-15 and 2026-11-21, also swept, kept their pages of
+2026-11-30 (why is unmeasured). Whether BDNS withdrew the 618 or moved them to a day the run did not touch is
+unmeasured. The two passes wrote 619 tombstones (601 + 18), one more than that. The extra one is grant 88584911,
+which BDNS moved from 2025-02-03 to 2026-10-29: the first pass closed it on the old day and wrote it again on the new
+one. So the 9,457 `nuevas` of the two passes are 9,456 new grants and this one. 365 of the 618 are dated
+2026-09-21 and come from two calls, 364 of them from one (`id_convocatoria` 1112706, Ministry of Agriculture). The
+other 253 are spread over 44 days and 49 calls; the largest share, 61, is the Instituto de Crédito Oficial's MRR line
+for companies and entrepreneurs (`id_convocatoria` 995555). Each one keeps its history and gets a closed version, as
+append-only storage requires.
 
 **Grants: 1,512,021 current**, €64,878,660,486.24 `ayuda_equivalente` (1,503,183 and €64,314,363,849.85 after §121);
-11,974 without a NIF, with €646,739,663.25. November 2026 now holds 27,303 grants with €1,752,368,379.28. The
-quarantine holds **724** open rows, all D6-9's asterisk case: 712 after the first pass (116 rows were re-observed, 115
-of them on a new page), and 12 more from 2026-09-18, all from one resolution of the Valencian education department
-with company NIFs.
+11,974 without a NIF, with €646,739,663.25. November 2026 now holds 27,303 grants with €1,752,368,379.28. The quarantine
+holds **724** open rows, all D6-9's asterisk case, against 711 before. The first pass re-paged the days of 115 open
+rows, so it closed them as `sustituidas` (their page had a newer observation) and quarantined the same 115 grants again
+from the new pages, matched by BDNS id. It also quarantined one grant of 2026-10-29 for the first time, which made 712.
+The second pass did the same for 2 rows of 2025-11-11 and added 12 from 2026-09-18, all from one resolution of the
+Valencian education department (`id_convocatoria` 1120786). Each of the 12 recipient fields starts with a string shaped
+like a company NIF (`^[ABCDEFGHJNPQRSUVW][0-9]{7}[0-9A-J]`). The proof is a query on 5433 of 2026-12-04: rows with
+`resuelta_en` and new rows with `detectada_en` on 2026-12-02, matched on `id_origen` within the window, with the call
+and the recipient read from the L0 record at each row's `posicion`. All 117 rows closed that day carry the current
+`parser_version` and have a later page of the same window and page number. In
+`_cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar` (`comandos/proyeccion.py`) that is the third branch,
+since the second, for displaced copies, only matches coordinates of the pages the pass itself read.
 
 **Size: 2,384 MB** (2,500,017,175 bytes), against 2,354 MB after §121.
 
 ### The curated `Q` list
 
 After the first pass the runbook's query returned nine untyped `Q` NIFs with at least €1M, and one more after the
-second. The late November grants pushed six of them over the threshold:
+second. Grants the re-sweep wrote pushed six of them over the threshold: four with grants dated 2026-11-12,
+`Q3800517I` with one dated 2026-11-17 and `Q0801883J` with one €180,000 grant dated 2026-09-18 (current
+`ayuda_equivalente` per NIF, query on 5433, 2026-12-04):
 
 - typed `administracion`, as earlier rows of the same kind: `Q0367005F` `AUTORIDAD PORTUARIA DE ALICANTE MOPT`
   (€3.8M) and `Q9150013B` `SERVICIO ANDALUZ DE LA SALUD` (€18.3M, €18.1M of it in four grants dated 2026-11-12);
