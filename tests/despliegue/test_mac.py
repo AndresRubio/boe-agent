@@ -170,7 +170,7 @@ _OSASCRIPT = (
     + 'apuntar "$@"\n[ -n "${STUB_OSASCRIPT_CUELGA:-}" ] && colgar\nexit "${STUB_OSASCRIPT_CODIGO:-0}"\n'
 )
 
-# Un paso de 1 s espera hasta 10 s a que el `osascript` falso acabe o se cuelgue, y si esperó no
+# Un paso de 1 s espera hasta 10 s mientras el `osascript` falso siga vivo, y si esperó no
 # duerme. Con `contar_pasos` apunta sus argumentos. Hay uno por proceso de pytest porque macOS examina
 # cada ejecutable nuevo en su primera llamada (unos 0,2 s, `hechos-medidos.md`).
 _SLEEP = r"""#!/bin/bash
@@ -699,9 +699,8 @@ def test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_se
         BOE_TUBERIA_GRACIA="1",
     )
     # Desde `docker inspect`: plazo 2, `docker stop` 2 por gracia y la espera al cliente 1, cinco pasos.
-    # Tras el TERM a `docker stop` puede caer uno más, y otro en el aviso. Se cuenta desde `docker
-    # inspect` porque antes `docker info` es la primera llamada al `docker` falso y su examen puede
-    # costar un paso. Ninguna otra espera: sólo sondas de 0,1 s.
+    # Tras el TERM a `docker stop` puede caer uno más, y otro en el aviso. Antes va `docker info`,
+    # la primera llamada al `docker` falso, y su examen puede costar un paso.
     esperas = montaje.esperas()
     assert set(esperas) <= {"0.1", "1"}
     assert 5 <= esperas.count("1") - montaje.numero("pasos_al_inspeccionar") <= 7

@@ -2277,7 +2277,7 @@ one of the six `Q` NIFs below crossed €1M with a September grant.)*
 
 | Stage | Wall clock | Result |
 |---|---|---|
-| `cola rebarrer bdns`, each of the 40 days, then 2026-11-10..2026-11-29 | seconds | 60 re-armed (2026-10-29 is in both lists once) |
+| `cola rebarrer bdns`, each of the 40 days, then 2026-11-10..2026-11-29 | seconds | 60 re-armed, 40 + 20 different days (`cola_de_trabajo`, query on 5433, 2026-12-04) |
 | `cola procesar bdns --maximo 60` | 11 min 48 s | 60/60 `hecho`, 1 attempt each; 58 days declared a different count |
 | `proyeccion 2025-01-01 2026-11-29` | 3 min 50 s | 698 windows, **6,625 nuevas, 1,844 corregidas, 601 lapidas**, 4 desplazadas, 0 fallos |
 | `entidades`, `convocantes`, `rutas` | seconds | exit 0; counts conserved 1,502,628/1,503,183 (entities) and 1,502,325/1,503,183 (payers) |
@@ -2381,6 +2381,25 @@ again. "¿Cuántos contratos vigentes publicó el BOE en noviembre de 2026?" gav
 `chat.pregunta` lines carry real SQL. Two `curl` questions sent while the form's question ran were refused with 503
 (`chat.rechazo`, `ocupado`): the chat takes one question at a time.
 
+### Checks and review, after the commit
+
+`056ea52` went to `main` with only `tests/dominio/test_tipo_entidad.py` run and no fresh review, though AGENTS.md asks
+for the full offline suite and a fresh agent's review before `main`. The full suite ran on 2026-12-03 on `main`
+`2f8265e`, which holds this section's commit and §121's: 6,276 passed in 383.70 s. On 2026-12-04 two fresh agents
+reviewed `d51de55...HEAD` against `CODING_STANDARDS.md` and against the specs, and found no blocker. Their reports and
+the suite's output are in that Claude session's log, outside the repository; the tests run before the commit are the
+ones this section names. The fixes that followed rewrote three test comments (`tests/parseo/test_concesiones.py`,
+`tests/despliegue/test_mac.py`; `mismo_codigo` exits 0) and the queue line of this section's table.
+
+### Open for the owner
+
+The spec review asked about two rows left out in `tipo_entidad_fuera.csv`: `Q9650037F`
+`INSTITUTO CARTOGRAFICO VALENCIANO` and `Q1500322A` `INSTITUTO GALEGO DA CALIDADE ALIMENTARIA`, €5,903,050 current
+`ayuda_equivalente` between them (query on 5433, 2026-12-04). Their reason is that the name does not say what kind of
+body it is. The typed list holds names of the same shape, such as `Q8550002C` `INSTITUTO CANARIO DE ESTADISTICA`,
+typed `administracion` on a basis its note cites. Typing the two needs a cited basis for each; the owner decides
+(O-22).
+
 ---
 
 ## 121. 2026-11-10..2026-11-29 on 5433, and the demo copy rebuilt. Loaded 2026-11-30 on `main` (`d51de55`)
@@ -2455,6 +2474,8 @@ already leaves out. Two crossed €1M with this load, and their names say what b
 The CSV went from 251 to 253 rows, both pinned in `EXCEPCIONES_PUBLICADAS`; `tests/dominio/test_tipo_entidad.py`
 passes, 26 tests. Money without an entity type went from 988,290,558.21/63,681,159,590.26 = 1.552% after the first
 `entidades` to **986,213,890.03/63,681,159,590.26 = 1.549%**, with 9,809 of 381,703 entities with a NIF untyped.
+That test was the only one run before `743e1d0` went to `main`, and no fresh agent reviewed it then. §122 records the
+full suite and the review that came later.
 
 ### The demo copy on 5434
 

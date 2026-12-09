@@ -8,6 +8,8 @@ Usa los fixtures reales de `tests/fixtures/concesiones_2026-09-03.json`
 (600 registros, 291 de organización, 309 personas físicas sintéticas -- ver
 `tests/fixtures/README.md`) y `tests/fixtures/instrumentos.json` (la
 taxonomía real de seis instrumentos).
+
+Spec de lo que se guarda tal cual: `docs/superpowers/specs/storage/01-model.md`.
 """
 
 import copy
@@ -1138,11 +1140,9 @@ class TestClasificacionDeInvarianteRonda3:
     def test_texto_obligatorio_con_espacios_alrededor_de_contenido_real_se_admite_verbatim(
         self, campo
     ):
-        # El `strip()` de arriba es para **decidir** si el campo cuenta
-        # como vacío, no para transformar lo que se persiste: un valor con
-        # contenido real y espacios alrededor no es cuarentena, y lo que
-        # se guarda es el valor exacto que publicó la fuente, espacios
-        # incluidos -- la misma regla que ya protege `beneficiario_raw`.
+        # El `strip()` de arriba sólo decide si el campo cuenta como vacío.
+        # Lo que se guarda es el valor exacto que publicó la fuente, espacios
+        # incluidos, como `beneficiario_raw` (`storage/01-model.md`).
         instrumentos = _instrumentos()
         registro = _plantilla()
         valor_con_espacios = "  CONTENIDO REAL CON ESPACIOS  "
