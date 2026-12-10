@@ -2383,13 +2383,23 @@ again. "¿Cuántos contratos vigentes publicó el BOE en noviembre de 2026?" gav
 
 ### Checks and review, after the commit
 
-`056ea52` went to `main` with only `tests/dominio/test_tipo_entidad.py` run and no fresh review, though AGENTS.md asks
-for the full offline suite and a fresh agent's review before `main`. The full suite ran on 2026-12-03 on `main`
-`2f8265e`, which holds this section's commit and §121's: 6,276 passed in 383.70 s. On 2026-12-04 two fresh agents
-reviewed `d51de55...HEAD` against `CODING_STANDARDS.md` and against the specs, and found no blocker. Their reports and
-the suite's output are in that Claude session's log, outside the repository; the tests run before the commit are the
-ones this section names. The fixes that followed rewrote three test comments (`tests/parseo/test_concesiones.py`,
-`tests/despliegue/test_mac.py`; `mismo_codigo` exits 0) and the queue line of this section's table.
+*(Corrected 2026-12-09: the first version of this subsection and the message of `fe188a6` said that only
+`tests/dominio/test_tipo_entidad.py` ran before `056ea52`, and §121 said the same of `743e1d0`. `scripts/check.sh` had
+passed before both, and CI ran the full suite on both right after the push.)*
+
+Before `056ea52`, `scripts/check.sh` (ruff, mypy and the smoke layer, 2,991 passed) and the 26 tests of
+`tests/dominio/test_tipo_entidad.py` passed. One edit to this file came between that run and the commit. The local full
+run and the fresh agent's review that AGENTS.md asks for before `main` did not happen. CI ran the full offline suite on
+`056ea52` after the push and passed (`comprobaciones`, run 47206164284). A local full run followed on 2026-12-03, on
+`main` `2f8265e` with uncommitted edits to this section: 6,276 passed in 383.70 s. `2f8265e` holds this section's
+commit and §121's.
+
+On 2026-12-04 two fresh agents reviewed `d51de55...HEAD` against `CODING_STANDARDS.md` and against the specs, and found
+no blocker. The fixes that followed rewrote three test comments (`tests/parseo/test_concesiones.py`,
+`tests/despliegue/test_mac.py`; `mismo_codigo` exits 0) and the queue line of this section's table. The findings left
+open are REV-1 to REV-7 in `pendientes.md`, and O-22 below. The output of the local runs and the reviewers' reports are
+in the log of Claude session `6dfe5cdc-6bdb-4572-a076-d5420b73f80b`, outside the repository: `check.sh` before `743e1d0`
+at 2026-11-30 16:25 UTC and before `056ea52` at 2026-12-02 21:03 UTC.
 
 ### Open for the owner
 
@@ -2474,8 +2484,9 @@ already leaves out. Two crossed €1M with this load, and their names say what b
 The CSV went from 251 to 253 rows, both pinned in `EXCEPCIONES_PUBLICADAS`; `tests/dominio/test_tipo_entidad.py`
 passes, 26 tests. Money without an entity type went from 988,290,558.21/63,681,159,590.26 = 1.552% after the first
 `entidades` to **986,213,890.03/63,681,159,590.26 = 1.549%**, with 9,809 of 381,703 entities with a NIF untyped.
-That test was the only one run before `743e1d0` went to `main`, and no fresh agent reviewed it then. §122 records the
-full suite and the review that came later.
+`scripts/check.sh` (2,991 passed) also ran before `743e1d0` went to `main`, without a local full run or a fresh agent's
+review. CI ran the full offline suite on it after the push and passed (`comprobaciones`, run 46489539950). §122, *Checks
+and review, after the commit*, says where the `check.sh` output is and records the review that came later.
 
 ### The demo copy on 5434
 

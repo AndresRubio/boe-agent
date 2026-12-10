@@ -296,6 +296,31 @@ for the owner to rank:
   during the run" or "could not record this pass"), show up as steps. Only the labels are wrong: the verdict comes
   from the exit status.
 
+### Left by the review of 2026-12-04 (`d51de55...b007363`; `PROGRESS.md` §122)
+
+Seven findings that were only reported in chat. None is a blocker. Not done, for the owner to rank, except REV-6, which
+is a record with nothing to do:
+
+- REV-1. In `tests/despliegue/test_mac.py`, `test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos` and
+  `test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_seguir` repeat the same check on the
+  wrapper's waits (only 0.1 s and 1 s, and 5 to 7 one-second steps). One method of `Montaje` could hold it.
+- REV-2. In `tests/dominio/test_tipo_entidad.py` the pins of `Q0367005F` and `Q9150013B` say "rebarrido de
+  2026-12-02", while the notes of those rows in `tipo_entidad_excepciones.csv` say "curada sobre enero de
+  2025–noviembre de 2026".
+- REV-3. The O-2 row of this page grows with every load, and each load already has its `PROGRESS.md` section.
+- REV-4. `AGENTS.md` says `estado-actual.md` holds no running date or count. Its *Now* section does, for example 5433's
+  loaded range and its current grants. One of the two has to change.
+- REV-5. `estado-actual.md` ("Read-only modes and migrations") counts twelve commands that apply no migrations before
+  they work. `comandos.md` ("Migrations and the run lock") lists thirteen: it adds `tuberia`, which it tags
+  `[live, writes]`.
+- REV-6. The message of `36c673d`, which turned off `issue-pipeline` and 32 skills in `.claude/settings.json`, cites
+  §122. Its record is §123, since the section was renumbered when it merged. The commit is on `main`, so its message
+  stays.
+- REV-7. The fix that made the AWS database group's description ASCII (`b23f28e`) has no `PROGRESS.md` section, and its
+  test, `test_la_descripcion_de_un_grupo_es_ascii`, covers the two security groups only. The description of the
+  `siete-dias` EventBridge rule in `despliegue/aws/infra.py` still has accents. Whether AWS accepts them was not
+  checked.
+
 ## 4. Older open decisions
 
 | id | Question | Detail |
