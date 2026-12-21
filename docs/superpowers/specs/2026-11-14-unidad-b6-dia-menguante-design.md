@@ -196,9 +196,9 @@ The anchor. Every projection of a BDNS window that commits records the cut it re
 append-only table, `recorte_proyectado` (migration `0044`): the cut's declared total and the
 `fetched_at` of its newest page. It writes one row per change, so a projection of the same cut
 writes nothing. The anchor of a window is its newest row there, the total L1 was last made to
-reflect. A window projected before this unit has no row yet, and the runbook's full projection
-right after the migrations anchors every window (`carga-de-meses.md`). Skipping it costs safety
-as well as liveness: an unprojected walk at a bigger total can make the fallback wider than what
+reflect. A window projected before this unit has no row yet, and a full projection right after
+the migrations anchors every window (run on 5433 on 2026-11-18, `PROGRESS.md` §116).
+Skipping it costs safety as well as liveness: an unprojected walk at a bigger total can make the fallback wider than what
 L1 reflects, so a second fault could bury within it (the gate review's N-1). Until its first projection under
 this unit commits, its anchor is `Declaracion.total_anterior`, the total of the newest L0
 observation older than the cut (the rule that held up to `defc1e4`, right for a one-step shrink).
