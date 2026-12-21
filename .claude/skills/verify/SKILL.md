@@ -9,8 +9,8 @@ Surfaces: the `python -m boe_agent.comandos.*` commands, the demo web app, and f
 files their own suite (*AWS deploy files*, below).
 
 **Never run these. They send requests to BDNS or BOE, and only the owner launches them:**
-`taxonomias`, `ingesta_de_un_dia`, `barrido`, `barrido_boe`, `recogida_boe`, `conciliacion`
-and `cola procesar`. The `--completitud` mode of `barrido` and `barrido_boe` is the exception:
+`taxonomias`, `ingesta_de_un_dia`, `barrido`, `barrido_boe`, `recogida_boe`, `conciliacion`,
+`tuberia` and `cola procesar`. The `--completitud` mode of `barrido` and `barrido_boe` is the exception:
 it reads the database and sends nothing. `docs/superpowers/specs/comandos.md` tags every command
 `live`, `writes` or `read-only`.
 
@@ -140,7 +140,7 @@ Clean up afterwards: `docker rm -f verify-clone`, `git worktree remove --force <
 
 ## Web demo
 
-`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd`; 5434 rebuilt after O-7 on 2026-10-19, at `0039` since O-9). `.claude/launch.json`
+`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd`; when 5434 was last rebuilt is in `docs/superpowers/specs/estado-actual.md`). `.claude/launch.json`
 is local and not in git; on a fresh machine create a `demo-web` entry that runs `comandos.md`'s
 `comandos.web` line with the two DSNs of `despliegue/LEEME.md` (*Conexiones*) and
 `BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd`, through `uv run --extra web`, on port 8000.
