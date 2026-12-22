@@ -364,6 +364,24 @@ Read-only queries on 5433 after the load, which BDNS's WAF cut short.
   requests to `/` answered 503 after 30.6 and 30.9 s (CH-3), then 6.5–7.0 s. `/cobertura` 21.4 s, `/retrasos` 9.5 s,
   `/ficha?q=Q2866001G` 13.4 s, `/metricas` 24.7 s. A grants answer took 26.3 s and a contracts answer 5.7 s.
 
+## A restored copy after `ANALYZE` and after `VACUUM (ANALYZE)`, measured 2026-12-22 (PROGRESS §127)
+
+Each copy restored from the 370 MB `boe_demo.dump` into a throwaway `pgvector/pgvector:pg16` container with 2 GB of
+memory, read with `SELECT * FROM v_cobertura` and `jit = off`.
+
+- `EXPLAIN (ANALYZE, BUFFERS)` at load average 6 to 8, on one copy: after `ANALYZE` 13.9 s and 13.5 s, 1,023,757 blocks
+  read, 1,521,332 heap fetches; after a `VACUUM (ANALYZE)` of the same copy 9.3 s and 8.4 s, 558,494 blocks read, 0 heap
+  fetches.
+- Three reads in a row, each variant on its own fresh copy. First run: after `ANALYZE` 71.1, 87.7 and 52.6 s at load
+  average 54; after `VACUUM (ANALYZE)` 6.4, 6.2 and 6.2 s at 10. Second run: 12.2, 12.1 and 11.9 s at 8.3; 7.0, 6.3 and
+  7.0 s at 4.6. `ANALYZE` took 4 to 9 s, `VACUUM (ANALYZE)` with `max_parallel_maintenance_workers = 0` 8 to 9 s.
+- The `metricas` command at load average 31 to 42: 94.0 and 67.9 s after `ANALYZE`, 69.3 and 42.8 s after a
+  `VACUUM (ANALYZE)` of the same copy.
+- 5434 rebuilt with `VACUUM (ANALYZE)`, load average 10 to 14: healthy after 222 s. The chat's coverage read for
+  `concesiones` 9.0 s, then 8.5 s; `contratos` 1.9 s. Web boot (`arranque_s`) 20.3 s. The first two requests to `/`
+  200 in 11.1 and 11.9 s, then 8.2–9.6 s. `/cobertura` 9.1 s, `/retrasos` 10.4 s, `/metricas` 29.6, 29.0 and 28.5 s.
+  The `metricas` command on it, at load average 15 to 19, 36.9 s and 30.0 s.
+
 ## The BDNS re-sweep of 2026-12-02 (PROGRESS §122)
 
 Read-only queries on 5433 right after re-sweeping 2026-11-10..2026-11-29 and the 45 days that held a stale copy of a

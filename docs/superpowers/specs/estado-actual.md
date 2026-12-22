@@ -60,7 +60,7 @@ updates this section together with its `PROGRESS.md` section.
   15 and then 7 requests, and the owner chose to finish without it: 176 BDNS days of the 180-day re-sweep wait in the
   queue, 2026-12-01..2026-12-20 among them (O-23). `ventanas de L0 sin reflejo en L1` reads 1/695, 2026-12-01's partial
   cut. Money without an entity type is 1.537% with the curated `Q` list at 260 rows and 6 left out (§126). The database
-  is 2,403 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-22 (§126).
+  is 2,403 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-22 (§126), and 5434 again the same day from the same dump with `VACUUM (ANALYZE)` (§127, CH-3): the first `/` answers 200 in 11.1 s, the pages 8.2–10.4 s, `/metricas` 28.5–29.6 s.
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -103,7 +103,7 @@ updates this section together with its `PROGRESS.md` section.
   coverage read about 11.8 s warm. Before that it was rebuilt on 2026-11-30 from a 356 MB dump of 5433 holding 2025
   and 2026-01-01..2026-11-29 (§121): pages 8.7–22.8 s, `/metricas` 32.3 s, a grants answer about 10.2 s. Before that it was rebuilt on 2026-11-18 (§116), the first copy with
   `0042`–`0046`. Right after a rebuild, with the machine loaded, `/` and `/cobertura` can
-  answer 503 until the cache warms (CH-3). Before that it was rebuilt on 2026-11-11 from a 351 MB dump of 5433
+  answer 503 for a few minutes (CH-3; on 2026-12-22 §127 found the restore left no visibility map, and `VACUUM (ANALYZE)` after it fixed that). Before that it was rebuilt on 2026-11-11 from a 351 MB dump of 5433
   holding 2025 and 2026-01-01..2026-11-09 (§95). The pages take 9.0–19.3 s, `/metricas` 33.1 s, and a
   grants answer about 9.4 s, its coverage read about 10 s. Before that it was rebuilt on 2026-10-27 from a
   348 MB dump holding 2025 and January–October 2026 (§81): pages 9.6–28.3 s, `/metricas` 49.0 s, a grants

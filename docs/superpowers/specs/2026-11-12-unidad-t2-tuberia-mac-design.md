@@ -135,7 +135,7 @@ carry, and `roles_demo.sql` sets every grant on the copies (DT2-15).
 ### 1.8 The demo copy on 5434
 
 - Its first boot restores `/datos/boe_demo.dump` with `pg_restore --exit-on-error` as the admin
-  `boe`, runs `ANALYZE`, then `roles_demo.sh` (`despliegue/initdb/10-restaurar.sh`, `20-roles.sh`).
+  `boe`, runs `ANALYZE` *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, then `roles_demo.sh` (`despliegue/initdb/10-restaurar.sh`, `20-roles.sh`).
 - `roles_demo.sql` changes the database it runs in (`REVOKE CONNECT, TEMPORARY ... FROM PUBLIC`
   and the grants, by `current_database()`, lines 35 to 37; every `GRANT` and `REVOKE` on
   relations and functions) and the cluster (`CREATE ROLE`, `ALTER ROLE ... SET`, lines 90 to 105).
@@ -317,7 +317,7 @@ password on a command line (the DSN goes through the environment of the child pr
 - `rotar(directorio, *, conservar=7)`: deletes the oldest checked backups beyond seven. It runs
   only after the new one passed `comprobar`, and it never counts a `.parcial` file.
 - `restaurar_al_lado(dsn_admin, volcado, *, roles: Path) -> None`: drops a leftover `boe_nueva`,
-  creates it, `pg_restore --exit-on-error` into it, `ANALYZE`, and runs `roles` (the image's copy
+  creates it, `pg_restore --exit-on-error` into it, `ANALYZE` *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, and runs `roles` (the image's copy
   of `roles_demo.sql`) inside it.
 - `comprobar_copia(conn_origen, conn_nueva, directorio_migraciones)`: `migraciones.estado` on
   `boe_nueva` returns three empty tuples, and a fixed list of counts matches the origin's (current

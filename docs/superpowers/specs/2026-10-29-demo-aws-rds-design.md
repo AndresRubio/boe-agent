@@ -46,7 +46,7 @@ Chosen with the owner, 2026-10-29:
 
 - The container restores the dump as the superuser `boe` into database `boe`
   (`despliegue/initdb/10-restaurar.sh`), runs `ANALYZE` (without it the coverage read takes
-  26.9 s instead of 7.0 s, same file), then `roles_demo.sh`.
+  26.9 s instead of 7.0 s, same file) *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, then `roles_demo.sh`.
 - `roles_demo.sql` revokes from `PUBLIC` 40 signatures of `pg_catalog` functions under 29 names:
   `set_config`, `pg_terminate_backend`, `pg_cancel_backend`, the `*_to_xml*` family,
   `pg_logical_emit_message` and the advisory locks. Its own comments record why: one
@@ -158,7 +158,7 @@ missing.
 4. Downloads the RDS certificate bundle for eu-west-1 into `/opt/boe-demo`.
 5. Compares the dump's sha256 with the comment on database `boe`. If they differ or there is no
    comment, it drops `boe` (connected to `postgres`), creates it, runs
-   `pg_restore --exit-on-error` and `ANALYZE`, then `roles_demo.sh` with `PGHOST`, `PGSSLMODE` and
+   `pg_restore --exit-on-error` and `ANALYZE` *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, then `roles_demo.sh` with `PGHOST`, `PGSSLMODE` and
    `PGPASSWORD` in the environment (the script itself is unchanged), and only then writes
    `COMMENT ON DATABASE boe` with the hash. A restore that fails halfway leaves no comment, so the
    next run starts it over. When only the code changed, the hashes match and the restore is skipped.
@@ -229,7 +229,7 @@ Without Docker or AWS:
   instance before stopping; the resource list matches §3.
 - `test_arranque.py` and `test_arranque_en_ubuntu.py`, with fake `aws`, `psql` and `pg_restore`: a
   stopped database gets started; a matching hash skips the restore; a new hash runs drop, create,
-  restore, `ANALYZE`, roles and comment in that order; a failed restore leaves no comment and exits
+  restore, `ANALYZE` *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, roles and comment in that order; a failed restore leaves no comment and exits
   1; no admin password reaches `claves.env`.
 - `test_compose.py`: on AWS the web's connection strings point at RDS with `verify-full` and the
   bundle; nothing starts `db`.
