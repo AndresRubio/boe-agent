@@ -540,7 +540,8 @@ def restaurar_al_lado(
 
     Primero `reparar`. Luego, desde `postgres`, borra una `<base>_nueva` que sobrara y la
     crea; `pg_restore --exit-on-error` con el volcado por la entrada; dentro de ella
-    `ANALYZE` y el texto de `roles` (la copia de `roles_demo.sql` de la imagen), y confirma.
+    `VACUUM (ANALYZE)` (`_vaciar`), y el texto de `roles` (la copia de `roles_demo.sql` de
+    la imagen), y confirma.
     Los roles van dentro porque su texto cambia la base en la que corre, y una base nueva
     no hereda nada de la anterior (diseño §1.8).
 
@@ -560,8 +561,8 @@ def restaurar_al_lado(
                 _secretos(dsn_nueva),
                 herramientas,
             )
+            _vaciar(dsn_nueva)
             with conectar(dsn_nueva) as conn:  # el `with` confirma al salir sin error
-                conn.execute("ANALYZE")
                 conn.execute(roles.read_text(encoding="utf-8"))
         except BaseException:
             # Se calla un fallo al borrar: el que se relanza es el que importa, y una
@@ -569,6 +570,17 @@ def restaurar_al_lado(
             with contextlib.suppress(psycopg.Error):
                 _ejecutar(admin, _borrar(nueva))
             raise
+
+
+def _vaciar(dsn: str) -> None:
+    """`VACUUM (ANALYZE)` en la base de `dsn`, en autocommit: no corre en una transacción.
+
+    Deja también el mapa de visibilidad, que `ANALYZE` no deja (PROGRESS §127). Sin
+    trabajadores paralelos, que no caben en los 64 MB de `/dev/shm` de un contenedor."""
+    with contextlib.closing(conectar(dsn)) as conn:
+        conn.autocommit = True
+        conn.execute("SET max_parallel_maintenance_workers = 0")
+        conn.execute("VACUUM (ANALYZE)")
 
 
 def _contar(conn: psycopg.Connection, consulta: LiteralString) -> int:

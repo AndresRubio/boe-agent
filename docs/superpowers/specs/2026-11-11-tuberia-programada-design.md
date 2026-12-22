@@ -205,7 +205,7 @@ the instance, the restore below targets that container instead of RDS, and nothi
   match it does nothing. EventBridge runs the same check through SSM Run Command when S3 reports
   a new `datos/boe_demo.dump`. If the instance is off, that command fails harmlessly and the next
   start catches the dump.
-- A restore restores into `boe_nueva`, runs `ANALYZE` and the demo roles, and checks the row
+- A restore restores into `boe_nueva`, runs `ANALYZE` *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)* and the demo roles, and checks the row
   counts and that its migration list equals the code's. Then it switches. The run lock is per
   database, and PostgreSQL renames a database only when nobody is connected to it, the lock's
   holder included, so the lock alone cannot cover the rename. The switch therefore takes the

@@ -686,15 +686,18 @@ def test_restaurar_comprobar_y_cambiar_dejan_la_base_nueva_con_sus_roles(
     assert _filas(dsn_contenedor, servida) == NUEVAS
     assert _lee_concesion_como_las_paginas(dsn_contenedor, servida) == 1
     assert _bases(dsn_contenedor, servida) == {servida: True}
-    assert _analizada(dsn_contenedor, servida, "concesion")
+    assert _vaciada_y_analizada(dsn_contenedor, servida, "concesion")
 
 
-def _analizada(dsn_contenedor: str, nombre: str, tabla: str) -> bool:
-    """Si `tabla` pasó por un `ANALYZE` a mano (`last_analyze`; el automático es otra columna)."""
+def _vaciada_y_analizada(dsn_contenedor: str, nombre: str, tabla: str) -> bool:
+    """Si `tabla` pasó por un `VACUUM` y un `ANALYZE` a mano (`last_vacuum`, `last_analyze`;
+    los automáticos son otras columnas)."""
     conn = conectar(dsn_de_la_base(dsn_contenedor, nombre))
     try:
         fila = conn.execute(
-            "SELECT last_analyze IS NOT NULL FROM pg_stat_user_tables WHERE relname = %s", (tabla,)
+            "SELECT last_vacuum IS NOT NULL AND last_analyze IS NOT NULL"
+            " FROM pg_stat_user_tables WHERE relname = %s",
+            (tabla,),
         ).fetchone()
     finally:
         conn.close()

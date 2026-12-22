@@ -138,9 +138,10 @@ if [ "$GUARDADA" != "$HUELLA" ]; then
   psql -d postgres -v ON_ERROR_STOP=1 \
     -c 'DROP DATABASE IF EXISTS boe WITH (FORCE)' -c 'CREATE DATABASE boe'
   pg_restore --exit-on-error -d boe "$VOLCADO"
-  # pg_restore no deja estadísticas: sin ANALYZE la cobertura tarda 26,9 s en vez de 7,0 s
-  # (despliegue/initdb/10-restaurar.sh).
-  psql -d boe -v ON_ERROR_STOP=1 -c ANALYZE
+  # pg_restore no deja estadísticas ni mapa de visibilidad, y sin ellos la cobertura va
+  # lenta (despliegue/initdb/10-restaurar.sh): VACUUM (ANALYZE) deja las dos cosas. Sin
+  # trabajadores paralelos, como allí, aunque RDS no tiene ese /dev/shm; su tiempo aquí no está medido.
+  psql -d boe -v ON_ERROR_STOP=1 -c 'SET max_parallel_maintenance_workers = 0' -c 'VACUUM (ANALYZE)'
   echo "== $(date -u +%FT%TZ) copia restaurada y analizada"
   RESTAURADA=1
 fi

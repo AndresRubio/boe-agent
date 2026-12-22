@@ -2148,6 +2148,93 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 127. A restored copy gets `VACUUM (ANALYZE)` instead of `ANALYZE` (CH-3), and when to retry BDNS (O-23). Built 2026-12-22, branch `claude/ch3-vacuum` (cut from `main` `d56aa67`)
+
+The owner asked Claude to decide CH-3 and O-23 itself and to verify the decision. No migration, and nothing on 5433
+changed.
+
+### CH-3: what made the first reads slow
+
+CH-3 proposed a warm-up read of `v_cobertura` after each rebuild, on the idea that a fresh copy is only a cold cache.
+Claude measured it first, and the cache is not the cause. `pg_restore` leaves no visibility map, and `ANALYZE` does not
+build one. Without it every index-only scan has to visit the table for each row. `EXPLAIN (ANALYZE, BUFFERS)` of
+`SELECT * FROM v_cobertura` with `jit = off`, on a throwaway copy restored from `boe_demo.dump` (the demo's image,
+2 GB of memory, load average 6 to 8):
+
+| After | Time | Blocks read | Heap fetches |
+|---|---|---|---|
+| `ANALYZE` | 13.9 s, then 13.5 s | 1,023,757 | 1,521,332 |
+| `VACUUM (ANALYZE)` on the same copy | 9.3 s, then 8.4 s | 558,494 | 0 |
+
+1,521,332 is the number of grants: every grant row was fetched from the table. A warm-up read would have filled the
+cache and left the map missing. The five minutes of 503s on 2026-11-18 may have been autovacuum building the map on its own; that is unmeasured.
+
+Two more runs, each on its own fresh copy, timed the same read three times in a row:
+
+| Run | Load average | After `ANALYZE` | After `VACUUM (ANALYZE)` |
+|---|---|---|---|
+| 1 | 54 for `ANALYZE`, 10 for `VACUUM` | 71.1, 87.7, 52.6 s | 6.4, 6.2, 6.2 s |
+| 2 | 8.3 for `ANALYZE`, 4.6 for `VACUUM` | 12.2, 12.1, 11.9 s | 7.0, 6.3, 7.0 s |
+
+The maintenance step took 4 to 9 s with `ANALYZE` and 8 to 9 s with `VACUUM (ANALYZE)`.
+
+### What changed
+
+All three places that restore a dump now run `VACUUM (ANALYZE)` with `max_parallel_maintenance_workers = 0`.
+Parallel workers need more than the 64 MB of `/dev/shm` a container gets (`boe-demo-db-1` has 64 MB), as the verify
+skill already warned for clones.
+
+- `despliegue/initdb/10-restaurar.sh`, the demo copy's first start.
+- `db/volcados.restaurar_al_lado`, the scheduled run's switch, in a new `_vaciar` that opens its own connection in
+  autocommit (`VACUUM` does not run inside a transaction). A failure there drops `<base>_nueva` like any other step.
+- `despliegue/aws/arranque.sh.plantilla`, the AWS boot's restore into RDS.
+
+Tests: `test_restaurar_comprobar_y_cambiar_dejan_la_base_nueva_con_sus_roles` now checks `last_vacuum` as well as
+`last_analyze` on `concesion` (`_vaciada_y_analizada`), and the AWS boot test's list of steps expects `VACUUM (ANALYZE)`.
+Two mutations of `volcados.py` were caught: `VACUUM (ANALYZE)` back to `ANALYZE`, and the `_vaciar` call removed (both
+"atrapada: 1 prueba(s) en rojo"). `tests/db/test_volcados.py` passed (54), and the AWS boot tests passed (15).
+
+### The demo copy rebuilt with it
+
+Claude rebuilt 5434 from the same 370 MB dump with the worktree's `initdb` mounted over the main checkout's. It was
+healthy after 222 s, against about 310 s in §126. `concesion` and `contrato` show `last_vacuum` and `last_analyze`,
+and it holds 1,521,332 current grants. Load average 10 to 14 during the checks.
+
+| | §126, `ANALYZE` | Now, `VACUUM (ANALYZE)` |
+|---|---|---|
+| Chat's grants coverage read | 10.9 s, then 15.1 s | 9.0 s, then 8.5 s |
+| Chat's contracts coverage read | 1.8 s, then 1.7 s | 1.9 s |
+| Web boot (`arranque_s`) | 30.7 s | 20.3 s |
+| First requests to `/` | 503 after 30.6 and 30.9 s | 200 in 11.1 s and 11.9 s |
+| `/` after that | 6.5–7.0 s | 8.2–9.6 s |
+| `/cobertura` | 21.4 s | 9.1 s |
+| `/retrasos` | 9.5 s | 10.4 s |
+| `/metricas` | 24.7 s | 29.6, 29.0, 28.5 s |
+
+`/metricas` was slower than in §126, so Claude checked whether `VACUUM` causes it. The `metricas` command, timed on a
+throwaway copy at load average 31 to 42, took 94.0 s and 67.9 s after `ANALYZE` and 69.3 s and 42.8 s after a
+`VACUUM (ANALYZE)` of the same copy. On 5434 it took 36.9 s and 30.0 s at load average 15 to 19. `VACUUM` does not
+slow it, and the page has taken 24.7 to 39.5 s on the rebuilds since 2026-11-11 (§95, §116, §121, §122, §126). The pages role's 30 s limit applies
+to each statement, and the page runs several, so it answers 200.
+
+### O-23: when to retry the 176 BDNS days
+
+Claude read the two blocked runs' event logs. The client kept its pace both times: the gaps between requests were 1.2
+to 5.3 s (15 requests on 2026-12-21) and 0.2 to 5.2 s (7 on 2026-12-22), with a 1.0 s minimum between starts
+(`PAUSA_POR_DEFECTO`). Nothing under `red/` or `fuentes/` has changed since 2026-11-30, and §122 made 351 requests on
+2026-12-02 without a block. So nothing in this project explains the blocks, and slowing the client has no measurement
+behind it.
+
+The decision: one more attempt on a later Madrid day, no earlier than 2026-12-23, with the newest days first
+(2026-12-01..2026-12-20 through `cola.procesar` with a range, as §126 did, then the rest oldest first). The client
+already stops at the first block, and a blocked day waits for the next Madrid day, the pipeline's own rule (DT2-6).
+If that attempt is blocked too, Claude stops retrying by hand, and the next step (writing to BDNS, a slower pace, or
+waiting a week) is the owner's. The run is `[live]`, so it waits for the owner's word.
+
+### Evidence
+
+A fresh reviewer (`router:reviewer`) read the diff against `CODING_STANDARDS.md` and this section. It found no blocker and four should-fix items, all in the docs: two dated design specs without a note (`2026-11-11-tuberia-programada-design.md`, `2026-10-29-demo-aws-rds-design.md`), the pages' range in `estado-actual.md`, `/metricas`' past range here, and an unmeasured claim about autovacuum stated as fact. Claude fixed all four and six of its nits. It left two: the stale 2026-12-02 bullet in `estado-actual.md` (from §126), and the by-hand backup restore in `despliegue/LEEME.md`, which keeps no `VACUUM` because nobody serves from it. `ruff check` and `mypy` passed, and `seleccion` passed (899) before the fixes. After them the AWS deploy suite passed (196, none skipped) and the full offline suite passed: `uv run pytest -n auto`, 6,277 passed in 3 min 11 s, the same count as §126 because one test changed and none was added. `scripts/check.sh` passed.
+
 ## 126. Four open decisions closed, and 2026-11-30..2026-12-20 loaded with BDNS cut short by its WAF. Run 2026-12-21 and 2026-12-22, branch `claude/pendientes-tras-122-4b1905` (cut from `main` `93bc978`)
 
 Claude put four open items to the owner one at a time: O-22, the depth of the BDNS re-sweep (O-2), the seven findings

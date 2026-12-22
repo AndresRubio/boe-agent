@@ -225,7 +225,7 @@ then run `entidades` again. Done when every NIF the list returns is in `tipo_ent
 
 Follow `despliegue/LEEME.md` (*Hacer el volcado*, *Rehacerla desde cero*). First keep the old
 dump under another name (`mv despliegue/datos/boe_demo.dump despliegue/datos/boe_demo-<months>.dump`),
-then dump without privileges, `down -v`, `up -d db`, and wait for `healthy` (about 220 s in §81, `ANALYZE` included). Done when 5434
+then dump without privileges, `down -v`, `up -d db`, and wait for `healthy` (about 220 s in §81, `ANALYZE` included; 222 s in §127 with `VACUUM (ANALYZE)`). Done when 5434
 answers the step 7 counts with the same figures as 5433 (`docker exec boe-demo-db-1 psql -U boe -d boe ...`).
 
 ### 10. Check the web
