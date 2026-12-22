@@ -2183,7 +2183,14 @@ rows without an `ORDER BY` still follows the unmasked key in some views, which D
 command in the AWS design, two texts that said more than their test checks, and rollout steps that were out of order
 or missing. All are fixed.
 
-**Not live yet.** Nothing ran on 5433 or 5434. The steps for the demo copy, the model and the pipeline image are O-24.
+**On the demo, 2026-12-22**, at the owner's word. Claude merged the branch (`a0aed09`), built the pipeline image from
+that commit and pointed `boe-tuberia:fijada` at it, ran `roles_demo.sh` on 5434 (1 min 54 s, on a machine with a load
+average near 70) and baked `boe-demo-gemma4:a4e4116658fd`. Before the roles ran, the chat's user read both columns there.
+Afterwards each one gave `column does not exist`, and the same user counted 1,521,332 current grants. Nothing ran on 5433.
+
+The app then ran in a test process against 5434 with the baked model. `/` answered 200 in 7.8 s. A grants count, a
+contracts count and a question asking for the two hashes answered 200 in 57.7, 30.8 and 35.6 s on the same busy machine.
+No page had a hash or an unmasked DNI. Starting the web itself is what is left of O-24.
 
 ---
 
