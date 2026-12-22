@@ -162,7 +162,7 @@ INTERVALO_DE_COMPROBACION = "10s"
 
 #: Los días que el re-barrido diario de BDNS vuelve a pedir, ayer incluido:
 #: BDNS registra concesiones con meses de retraso.
-DIAS_DEL_REBARRIDO = 120
+DIAS_DEL_REBARRIDO = 180
 
 #: Los días seguidos `fallido` o `dead_letter` que paran una fuente en la corrida.
 PARAR_TRAS_FALLIDOS = 3
@@ -503,7 +503,7 @@ def _planear(conn: psycopg.Connection, fuente: _Fuente, *, hoy: date, ayer: date
     - los días nuevos, del siguiente al más nuevo encolado hasta `ayer`, se
       encolan;
     - una fuente con re-barrido diario (BDNS) re-arma
-      `[max(ayer - 119, primera), ayer]`;
+      `[max(ayer - (DIAS_DEL_REBARRIDO - 1), primera), ayer]`;
     - la ventana acaba en `ayer` y empieza en lo más antiguo de: el primer día
       nuevo, el inicio del re-barrido y, para una fuente sin él (el BOE), su
       día abierto más antiguo que no está en `dead_letter`. Un BOE sin ninguno
@@ -540,7 +540,7 @@ def _planear(conn: psycopg.Connection, fuente: _Fuente, *, hoy: date, ayer: date
 
 
 def _rango_profundo(conn: psycopg.Connection, bdns: _Fuente, ayer: date) -> _Profunda | None:
-    """El rango de la pasada profunda, `[primera, ayer - 120]`, o `None` si BDNS
+    """El rango de la pasada profunda, `[primera, ayer - DIAS_DEL_REBARRIDO]`, o `None` si BDNS
     no se planeó o su cola no llega tan atrás. Lee si tiene días abiertos.
 
     Se mira al planear, antes de reabrir y de llenar: tras semanas apagado, los

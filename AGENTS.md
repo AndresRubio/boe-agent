@@ -15,9 +15,10 @@ announcement).
   [`estado-actual.md`](docs/superpowers/specs/estado-actual.md) (*Now*). A change that moves
   the state updates *Now* there.
 - What waits, and every open owner decision: [`pendientes.md`](docs/superpowers/specs/pendientes.md).
-- `estado-actual.md`, `pendientes.md` and the `PROGRESS.md` header hold no running date or
-  count, since a line every unit rewrites conflicts between parallel branches (§92). A unit's
-  suite count goes in its own `PROGRESS.md` section.
+- `pendientes.md` and the `PROGRESS.md` header hold no running date or count, since a line
+  every unit rewrites conflicts between parallel branches (§92). The one place for them is
+  `estado-actual.md`'s *Now*: 5433's loaded range and current counts live there, and the unit
+  that moves them rewrites them. A unit's suite count goes in its own `PROGRESS.md` section.
 - Don't read whole: `PROGRESS.md` (§1–§13b are the first units, then the newest section
   comes first) and `docs/superpowers/plans/` (records). Read the section you need.
 

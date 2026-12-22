@@ -354,7 +354,7 @@ every writing `_main` opens through `escritura.abrir`, which applies migrations.
    are a load by hand. Otherwise, with `ayer = hoy - 1`:
    - new days: from the day after the newest queued day (`extremos`) to `ayer`, queued with
      `encolar(..., hoy=hoy)`;
-   - BDNS re-arms `[ayer - 119, ayer]` with `rebarrer` (the 120-day re-sweep);
+   - BDNS re-arms `[ayer - 119, ayer]` with `rebarrer` (the 120-day re-sweep) *(180 since 2026-12-21, PROGRESS.md §126, O-2.)*;
    - the claim window ends at `ayer` (F9) and starts at the earliest of: the first new day, the
      re-sweep's start for BDNS, and for BOE its oldest open day that is not `dead_letter`. BDNS
      days older than its window wait for the weekly pass (T1 §2.3).
@@ -362,7 +362,7 @@ every writing `_main` opens through `escritura.abrir`, which applies migrations.
    Sunday 00:00 in Madrid (§9, answer 6): `reabrir_temporales` for both sources, then
    `taxonomias.cargar_todas` with a BDNS client of its own.
 7. It fills L0 [F1, F2, F5]: the BDNS daily window, then BOE, then on a weekly run the BDNS deep
-   re-sweep over `[oldest queued BDNS day, ayer - 120]`, the days the daily window does not hold.
+   re-sweep over `[oldest queued BDNS day, ayer - 120]` *(180 since 2026-12-21, PROGRESS.md §126, O-2.)*, the days the daily window does not hold.
    The deep pass re-arms that range with `rebarrer` only when the range holds no open day. When an
    earlier weekly pass left days open there (a block, the breaker, a hard stop), it resumes them
    without re-arming, so a cut-short re-sweep finishes on the next runs instead of starting over.
@@ -742,7 +742,7 @@ item 22.
 2. `semanal_hecha_desde` takes the Sunday as a date and compares it with `hoy`. `hoy` comes from
    the `ahora` the tests inject, while `acabada_en` is the database clock, which tests cannot move.
 3. The BDNS daily re-sweep starts no earlier than the queue's first day,
-   `[max(ayer - 119, primera), ayer]`, so a queue younger than 120 days is not extended backwards
+   `[max(ayer - 119, primera), ayer]` *(180 since 2026-12-21, PROGRESS.md §126, O-2.)*, so a queue younger than 120 days is not extended backwards
    by the schedule (DT2-7).
 4. A missing variable refuses before connecting, exit 2, with no row. T2a reads `BOE_AGENT_DSN`,
    `BOE_TUBERIA_IMAGEN` and `BOE_TUBERIA_DATOS` (an existing directory); `BOE_TUBERIA_DSN_COPIA`

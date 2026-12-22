@@ -67,7 +67,7 @@ to L1 (`concesion`) window by window. A day can shrink in four shapes. The code 
    keeps every grant. The queue parks it in `dead_letter`; `reabrir_temporales` never reopens
    it, because `VentanaVacia` is not in `CAUSAS_TEMPORALES` (`comandos/cola.py:302`).
 
-The pipeline re-sweeps every BDNS day: the last 120 days daily (`tuberia.py:136`,
+The pipeline re-sweeps every BDNS day: the last 120 days daily *(180 since 2026-12-21, PROGRESS.md §126, O-2.)* (`tuberia.py:136`,
 `DIAS_DEL_REBARRIDO`) and the rest weekly (`_rango_profundo`, `:495`). So once the pipeline
 runs, any shrink in shapes 2 to 4 is found within a week and stays stuck from then on.
 
@@ -241,7 +241,7 @@ bound and waits for a person's acceptance (§2.3). Tombstones below the threshol
 the first sighting, as before (shape 1).
 
 Under the pipeline, the run that re-sweeps the day projects it and raises `VentanaMenguada`, so
-the day is listed in `sin_proyectar`. A day within 120 days is probed again by the next daily
+the day is listed in `sin_proyectar`. A day within 120 days *(180 since 2026-12-21, PROGRESS.md §126, O-2.)* is probed again by the next daily
 run, about 24 h after the walk, and projects then. An older day is probed again by the weekly
 deep re-sweep, so it waits up to a week and fails `VentanaMenguada` on each daily run meanwhile.
 Every tombstone counts in `lapidas`, which the pipeline's gate subtracts as rows closed on

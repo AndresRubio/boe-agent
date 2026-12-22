@@ -102,7 +102,7 @@ losing 4,105 in two days, it will happen.
 > day closes again. A day that loses a whole page reconciles, because the current cut ends
 > where the newest observation's declared total ends (§2.1). A shrink that would bury more than
 > a fifth of what L1 holds, or leave an empty batch, waits for a second complete observation
-> at least 12 h after the walk: the next daily run for a day within 120 days, the weekly deep
+> at least 12 h after the walk: the next daily run for a day within 180 days, the weekly deep
 > re-sweep (up to a week) for an older one. It is then applied, all or nothing, if its
 > tombstones are no more than the records the source dropped since L1 was last projected
 > (§2.2). A shrink mixed with additions, and a day that drops to `totalElements: 0`, wait for

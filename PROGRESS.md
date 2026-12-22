@@ -2148,6 +2148,190 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 126. Four open decisions closed, and 2026-11-30..2026-12-20 loaded with BDNS cut short by its WAF. Run 2026-12-21 and 2026-12-22, branch `claude/pendientes-tras-122-4b1905` (cut from `main` `93bc978`)
+
+Claude put four open items to the owner one at a time: O-22, the depth of the BDNS re-sweep (O-2), the seven findings
+REV-1 to REV-7, and loading the days after 2026-11-29. The owner decided each one. For O-22 they said to decide from
+the context and test before deciding. This section records what was built and what the load did. No migration: 5433
+is at `0046`, the last line of `CONGELADAS`. The launchd job `es.boe-agent.tuberia` is not installed on the Mac
+(`launchctl print`), so no 09:00 run could meet the load.
+
+### O-22: the two institutes are typed
+
+Both are `administracion`, each on an official text:
+
+- `Q9650037F` INSTITUTO CARTOGRAFICO VALENCIANO: Ley 2/2020 de la Generalitat Valenciana, art. 3.1 (BOE-A-2021-1353),
+  "El Institut Cartogràfic Valencià es un organismo autónomo de la Generalitat".
+- `Q1500322A` INSTITUTO GALEGO DA CALIDADE ALIMENTARIA: Lei 2/2005, art. 31.1, creates it as "un ente de derecho
+  público", and Decreto 52/2018 gives it its current name (Agacal) and its form as an autonomous public agency.
+  Claude read both from the official PDFs with `pdftotext`.
+
+Both rows moved from `tipo_entidad_fuera.csv` to `tipo_entidad_excepciones.csv`, with their pins. On a clone of 5433,
+`entidades` gave `sin tipo de entidad: 9815/382713` and `dinero sin tipo de entidad: 998405340.56/64231920822.99 =
+1.554%`, against 9,817 and €1,004,308,390.56 (1.564%) in §122. The difference, €5,903,050, is the two bodies' money.
+`organismos_q_sin_clasificar` then returned only the six NIFs left in `tipo_entidad_fuera.csv`. The owner approved the
+rerun on 5433 once the tests passed, and it printed the same figures, with 1,512,021/1,512,021 counts conserved.
+
+### O-2: the daily BDNS re-sweep covers 180 days
+
+The owner chose 180 days (it was 120). `DIAS_DEL_REBARRIDO` in `comandos/tuberia.py` is now 180, so the daily window
+is `[max(ayer - 179, primera), ayer]` and the weekly deep pass covers `[primera, ayer - 180]`. Before choosing, the
+owner saw this measurement. Read-only on `l0_paginas`: each day grouped by its age when first fetched, and its growth
+in records declared at the 2026-12-02 re-sweep (the query is in `hechos-medidos.md`, under this load).
+
+| Age when first fetched | Days | Growth at the re-sweep |
+|---|---|---|
+| 3–6 days | 4 | +82.52% |
+| 7–13 days | 7 | +73.22% |
+| 14–20 days | 6 | +6.91% |
+| 36–40 days | 3 | +239.76% |
+| 47 days | 1 | +8.73% |
+| 281–349 days | 6 | +0.25% |
+| 370–614 days | 34 | +0.02% |
+
+Ages 48 to 280 days were not measured. This load's three June days add a point there: first fetched on 2026-10-27,
+at 123 to 125 days old, they grew 3% to 15% by 2026-12-21, at 178 to 180 days old (*What BDNS gave*, below).
+
+Five tests in `tests/comandos/test_tuberia.py` had dates written for 120 days. They now take them from three
+constants built from `DIAS_DEL_REBARRIDO`, so a change of depth does not break them. One new test,
+`test_el_rebarrido_diario_de_bdns_cubre_180_dias` in `tests/comandos/test_tuberia_configuracion.py`, pins the owner's
+number. A mutation of 180 to 120 left `test_tuberia.py` green ("sobrevive"), which is what the constants are for, and
+turned the pin red ("atrapada: 1 prueba(s) en rojo"). The pages that gave the depth say 180 now (`carga-de-meses.md`,
+`ingestion/04-sync.md`, `despliegue/LEEME.md`, `estado-actual.md`, `pendientes.md`). The three dated design specs that
+say 120 (`2026-11-11-tuberia-programada-design.md`, `2026-11-12-unidad-t2-tuberia-mac-design.md` and
+`2026-11-14-unidad-b6-dia-menguante-design.md`) get a dated note at each place.
+
+### REV-1 to REV-7: the review of 2026-12-04
+
+The owner chose to fix all of them, in order, and to reword `AGENTS.md` for REV-4.
+
+- REV-1. `Montaje.pasos_de_un_segundo()` in `tests/despliegue/test_mac.py` holds the check the two timed tests
+  repeated: it fails on any wait other than 0.1 s or 1 s, and returns the number of 1 s steps. The file passed (58).
+- REV-2. The pins of `Q0367005F` and `Q9150013B` now say "enero de 2025–noviembre de 2026, umbral de 1 M€", as their
+  rows' notes do.
+- REV-3. The O-2 row of `pendientes.md` is closed with the decision, the command to run it by hand, and the sections
+  of each load.
+- REV-4. `AGENTS.md` now says that 5433's loaded range and current counts live in `estado-actual.md`'s *Now*, the
+  one place for them, and that `pendientes.md` and the `PROGRESS.md` header hold none.
+- REV-5. `estado-actual.md` now says `tuberia` applies no migrations either, though it writes, so `comandos.md`
+  lists thirteen.
+- REV-6. A record only: the message of `36c673d` cites §122 for what became §123.
+- REV-7. A record too. Commit `b23f28e` (2026-11-30, "demo AWS: la descripción del grupo de la base, en ASCII", in
+  `despliegue/aws/infra.py` and its test) has no section, and this line is its record. EC2 limits the characters of
+  `GroupDescription`. EventBridge's `PutRule` reference gives `Description` a maximum length of 512 and no pattern,
+  so the accents in the `siete-dias` rule's description are allowed on paper. No deploy has tried them.
+
+### The load, 2026-11-30..2026-12-20
+
+The owner said "Yes, load through 12-20". A `pg_dump` came first
+(`despliegue/datos/boe-5433-antes-de-2026-11-30.dump`, 366,383,661 bytes, after the O-22 rerun). The BDNS queue
+re-armed 180 days so that the new depth ran once by hand.
+
+| Stage | Wall clock | Result |
+|---|---|---|
+| `cola rebarrer bdns 2026-06-24 2026-12-20` | seconds | 21/180 nuevas, 159/180 rearmadas |
+| `cola encolar boe 2026-11-30 2026-12-20` | seconds | 21/21 nuevas |
+| `cola procesar bdns --maximo 180`, 2026-12-21 | 46 s | 2026-06-24, 25 and 26 `hecho`, then a WAF block after 15 requests; exit 1 |
+| `cola procesar boe --maximo 21` | 16 min 32 s | 21/21 `hecho`, exit 0 |
+| `proyeccion_boe 2026-11-30 2026-12-20` | seconds | `resumen COMPLETO`: 13 windows, 966 announcements, 723 formalizations, **901 contracts, 2 quarantined**, 0 fallos |
+| `organos` | seconds | 471 buyers (3 new), 0 unmapped; exit 0 |
+| BDNS again, 2026-12-22 09:41 Madrid time, new days first | 15 s | 2026-11-30 `hecho`, then a WAF block after 7 requests; exit 1 |
+| `proyeccion 2026-06-24 2026-11-30` | 23 s | 160 windows, **9,339 nuevas, 181 corregidas, 28 lapidas**, 0 new quarantine rows, 0 fallos |
+| `entidades`, `convocantes`, `rutas` | 80 s, 2 s, 4 s | exit 0; counts conserved 1,512,003/1,512,021 (entities) and 1,511,992/1,512,021 (payers) |
+| both `--completitud` over 2025-01-01..2026-12-20, `cobertura`, `metricas` | seconds | BOE exit 0, 0 of 719 days never attempted; BDNS exit 1, 19 never attempted and 2 failed |
+| `entidades` again, with 3 more `Q` rows | seconds | 1,521,332/1,521,332 counts conserved |
+
+### BDNS blocked twice, and the owner chose to finish without it
+
+The client stopped on BDNS's WAF page both times (`http.parada`, motivo `bloqueo`, host `www.infosubvenciones.es`).
+On 2026-12-21 that came after 15 requests and on 2026-12-22 after 7. Each time the day in progress went back to
+`pendiente` with 0 attempts (2026-06-27, then 2026-12-01), and no day went to `dead_letter`. The owner said to retry
+the next morning with the new days first. `cola procesar` takes no range, so Claude ran `cola.procesar(...,
+desde=2026-11-30, hasta=2026-12-20)` through `registro.correr`, the same function, lock and log as the command. After
+the second block the owner chose to finish the load without BDNS. Why BDNS blocks after so few requests is
+unmeasured. The queue now holds 176 days `pendiente` of the 180 (`cola estado bdns 2026-06-24 2026-12-20`), and the
+next `cola procesar bdns` claims them oldest first.
+
+Two days show it in the checks. 2026-06-27's newest ledger row is the `BloqueoWAF` failure, and its older L0 cut
+still matches L1. 2026-12-01 holds the pages fetched before the block (4,530 organisations and 5,470 discarded
+records, a cut that does not add up), so `ventanas de L0 sin reflejo en L1` reads **1/695** (0/693 in §122), and
+that day is the one (query on `v_recorte_l0` against current grants and open quarantine). Projection leaves such a
+day alone until a complete cut arrives. `barrido --completitud` counts the two as `fallidos` and 2026-12-02..12-20
+as never attempted.
+
+### What BDNS gave
+
+**2026-11-30: 20,699 records declared, 7,725 organisations (37.321%)**, all new grants, dated that day, with
+€774,250,046.81 `ayuda_equivalente`. That is November's whole change: 35,028 grants with €2,526,618,426.09, against
+27,303 with €1,752,368,379.28 in §122.
+
+**The three June days, first fetched 2026-10-27, had grown.** Declared counts went from 9,447 to 10,585 (2026-06-24),
+65,134 to 74,852 (2026-06-25) and 5,813 to 6,004 (2026-06-26). Their projection gave 1,614 new grants, 181 corrected
+and 28 tombstones (€814,719.57). No correction changed a grant's NIF, `id_persona` or date, and 20 changed the payer
+levels `nivel1` to `nivel3` (versions closed at 17:42 UTC on 2026-12-22 against the version that replaced them at the
+same instant). So the entities' loss of 18 conserved counts comes from the 28 tombstones, net of what the same
+entities gained, and the payers' 29 is one more than the tombstones could take, so at least one correction moved a
+grant to another payer. The 129 `cuarentenados` in the projection's total are rows already open: no quarantine row
+was detected on 2026-12-22, and 724 stay open, all D6-9's case.
+
+With everything: **1,521,332 current grants**, €65,668,373,893.33 `ayuda_equivalente`; 11,974 without a NIF, with
+€646,739,663.25.
+
+### What BOE gave
+
+**21 days, 966 announcements**, 13 days with section 5A. 2026-12-06, 2026-12-13 and 2026-12-20 had no edition, and
+2026-12-05, 2026-12-07, 2026-12-08, 2026-12-12 and 2026-12-19 had one with no section 5A. **901 current contracts**
+in 721 announcements. The two quarantined are `sin_adjudicatarios`, `BOE-B-2026-39836` (2026-12-02) and
+`BOE-B-2026-40079` (2026-12-04): 35 announcements are open in all, 66 rows, since the key holds the parser version.
+Once per lot, `cobertura 2026-11 2026-11` reads €689,810,026.45 (12.481% without an awardee key) and `cobertura 2026-12
+2026-12` €838,389,385.20 (2.651%). With everything: **23,820 current contracts**, €27,146,410,178.73 once per lot,
+10.170% without an awardee key, 471 buyers. `organos` printed `S2800568D` again as the one buyer with several
+departments of one domain.
+
+### Three more public bodies typed
+
+`organismos_q_sin_clasificar` returned three new NIFs, each typed `administracion` on an official text:
+
+- `Q4700613E` INSTITUTO TECNOLOGICO AGRARIO DE CASTILLA Y LEON: Ley 7/2002 de Castilla y León, art. 1
+  (BOE-A-2002-10231), creates it "como ente público que se rige fundamentalmente por el derecho privado".
+- `Q5855973C` CENTRE D ESTUDIS DEMOGRÀFICS: the staff annex of the Generalitat's 2020 budget lists "Consorci Centre
+  d'Estudis Demogràfics (7120)" under the consortia subsector.
+- `Q7850058D` INSTITUTO COMPLUTENSE DE CIENCIAS MUSICALES: BOE-A-2025-10748 says it is attached to the Universidad
+  Complutense with its own legal personality, and "clasificado como administración pública de la Comunidad Autónoma
+  de Madrid" in the Ministry's register of universities and centres.
+
+Money without an entity type is now **999,267,969.41/65,021,634,230.08 = 1.537%** (1.542% before the three, which
+hold €3,095,636.82), and 9,815 of 383,081 entities with a NIF have no type. The curated list has 260 rows and 6 are
+left out.
+
+### The demo copy
+
+The old dump is kept as `despliegue/datos/boe_demo-2026-12-02.dump`. The new `boe_demo.dump` is 370,276,564 bytes,
+and 5433 is **2,403 MB** (2,519,309,335 bytes). After `down -v` and `up -d db` from the main checkout's compose file,
+5434 was healthy after about 310 s and is 2,281 MB. It answers 1,521,332 current grants, 23,820 current contracts,
+724 and 66 open quarantine rows, €65,668,373,893.33 `ayuda_equivalente` and 46 migrations, the same as 5433.
+
+As the chat role with `jit = off`, the coverage read took 10.9 s and then 15.1 s for `concesiones`, and 1.8 s and
+1.7 s for `contratos`. The web was ready after 30.7 s (`web.listo`). The first two requests to `/`, one from the
+browser pane and one from `curl` at the same moment, answered 503 (`QueryCanceled`) after 30.6 and 30.9 s, with the
+five-minute load average at 14.36 two minutes later. That is CH-3, already open, which happened the same way on 2026-11-18. The next
+three took 6.5 to 7.0 s with 200. `/cobertura` took 21.4 s, `/retrasos` 9.5 s, `/ficha?q=Q2866001G` 13.4 s,
+`/buscar?q=agricultura` 0.3 s and `/metricas` 24.7 s, all 200. The home page lists the BOE days up to 2026-12-19
+and BDNS November at 29/30. Through the form, a grants question ("¿Cuántas concesiones vigentes tienen fecha de
+concesión en noviembre de 2026?") gave 35,028 in 26.3 s, the figure on 5433, and a contracts question ("¿Cuántos
+contratos vigentes hay?") gave one row in 5.7 s, with real SQL in both `chat.pregunta` lines.
+
+### Evidence
+
+A fresh review read the whole diff against `CODING_STANDARDS.md` and found no blocker. It reproduced the figures of
+this section read-only on 5433, and its three should-fix findings are fixed: the dated notes in the three design
+specs, the O-2 query in `hechos-medidos.md`, and this paragraph. Of its nits, the docstrings of `comandos/tuberia.py`
+now give the windows in terms of `DIAS_DEL_REBARRIDO`, the tests use `_siguiente` for the next day, and the citation
+of `Q5855973C` names the budget annex. On the final tree `ruff check` and `mypy` passed, `seleccion -- -n auto`
+passed (4,403 tests in 4 min 0 s) and the full offline suite passed (6,277 tests in 3 min 14 s), with Docker up.
+
+---
+
 ## 125. The Mac wrapper's two timed tests count steps instead of seconds. Built 2026-12-01, branch `pasos-en-vez-de-segundos` (cut from `osascript-gracia-flaky` `16aaa76`)
 
 This branch sits on pull request 28 (§124), because it changes the same test file and uses its `contar_pasos`.

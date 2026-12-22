@@ -1,5 +1,5 @@
 """`comandos/tuberia.configuracion`: los plazos de sesión que lleva cada DSN de la corrida
-(diseño T2 §13.2 punto 3, DT2d-9).
+(diseño T2 §13.2 punto 3, DT2d-9), y la profundidad del re-barrido diario (O-2).
 
 Sin base: sólo lee DSN y los devuelve.
 """
@@ -36,6 +36,11 @@ def test_las_constantes_de_los_plazos():
     assert tuberia.PLAZO_DE_CONEXION == 10
     assert tuberia.PLAZO_DE_BLOQUEO == "5min"
     assert tuberia.INTERVALO_DE_COMPROBACION == "10s"
+
+
+def test_el_rebarrido_diario_de_bdns_cubre_180_dias():
+    # O-2: la profundidad la eligió el dueño el 2026-12-21 (PROGRESS §126).
+    assert tuberia.DIAS_DEL_REBARRIDO == 180
 
 
 def test_los_dos_dsn_llevan_los_tres_plazos_de_sesion(tmp_path: Path):

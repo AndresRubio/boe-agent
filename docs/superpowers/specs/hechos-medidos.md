@@ -303,6 +303,67 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The dev database's loads, 2026-11-30..2026-12-20, measured 2026-12-22 (PROGRESS §126)
+
+Read-only queries on 5433 after the load, which BDNS's WAF cut short.
+
+- BDNS's WAF stopped the client twice: on 2026-12-21 after 15 requests, on 2026-12-22 after 7. 176 of the 180
+  re-armed days are still `pendiente`, with 0 attempts.
+- 2026-11-30: 20,699 records declared, 7,725 organisations (37.321%), all new grants dated that day, with
+  €774,250,046.81 `ayuda_equivalente`.
+- Three June days grew between ages 123–125 and 178–180 days. Declared counts: 2026-06-24 from 9,447 to 10,585,
+  2026-06-25 from 65,134 to 74,852, 2026-06-26 from 5,813 to 6,004. They gave 1,614 new grants, 181 corrected (none
+  changed its NIF, `id_persona` or date; 20 changed the payer levels) and 28 tombstones (€814,719.57).
+- With everything: 1,521,332 current grants, €65,668,373,893.33 `ayuda_equivalente`; 11,974 without a NIF, with
+  €646,739,663.25. November 2026: 35,028 grants, €2,526,618,426.09. 724 open quarantine rows, all D6-9's case.
+- `ventanas de L0 sin reflejo en L1`: **1/695**, 2026-12-01, whose pages stopped at the block (4,530 organisations
+  and 5,470 discarded records, a cut that does not add up).
+- Money without an entity type **999,267,969.41/65,021,634,230.08 = 1.537%** with the curated list at 260 rows and
+  6 `Q` NIFs left out (1.542% before the 3 typed in §126, 1.554% after O-22's 2).
+- BOE: 966 announcements over 21 days, 13 with section 5A, 3 without an edition, 5 with an edition and no
+  section 5A; **901 current contracts** in 721 announcements, 2 announcements quarantined (`sin_adjudicatarios`;
+  35 open, 66 rows). Once per lot: November 2026 €689,810,026.45 (12.481% without an awardee key), December 1–20
+  €838,389,385.20 (2.651%). With everything: 23,820 current contracts, €27,146,410,178.73 once per lot, 10.170% without
+  an awardee key, 471 buyers.
+- The BOE queue took 16 min 32 s for 21 days. The database is **2,403 MB** (2,519,309,335 bytes).
+- How long BDNS days keep growing, for O-2 (read-only on `l0_paginas`, 2026-12-21). For each day swept before
+  2026-12-02 and again that day: its age when first fetched (the first `date(fetched_at)` minus the day), and the
+  growth of its declared total from that first fetch to the 2026-12-02 one.
+
+  | Age when first fetched | Days | Growth |
+  |---|---|---|
+  | 3–6 days | 4 | +82.52% |
+  | 7–13 days | 7 | +73.22% |
+  | 14–20 days | 6 | +6.91% |
+  | 36–40 days | 3 | +239.76% |
+  | 47 days | 1 | +8.73% |
+  | 281–349 days | 6 | +0.25% |
+  | 370–614 days | 34 | +0.02% |
+
+  Ages 48 to 280 were not swept twice, so they are unmeasured. The 36–40 row rests mostly on one day, which went from
+  2,997 to 186,000 records declared; the other two went from 93,118 to 180,537 and from 23,515 to 39,915. The query,
+  grouped by age (sum `antes` and `despues` over each row's ages for the table):
+
+  ```sql
+  WITH por_fecha AS (
+    SELECT ventana, date(fetched_at) AS dia, max(total_elements) AS total
+    FROM l0_paginas WHERE fuente = 'bdns' GROUP BY 1, 2
+  ), primera AS (
+    SELECT DISTINCT ON (ventana) ventana, dia, total FROM por_fecha ORDER BY ventana, dia
+  ), rebarrido AS (
+    SELECT ventana, total FROM por_fecha WHERE dia = '2026-12-02'
+  )
+  SELECT p.dia - p.ventana::date AS edad, count(*) AS dias, sum(p.total) AS antes, sum(r.total) AS despues
+  FROM primera p JOIN rebarrido r USING (ventana)
+  WHERE p.dia < '2026-12-02'
+  GROUP BY 1 ORDER BY 1;
+  ```
+
+- The demo copy on 5434, rebuilt 2026-12-22 from a 370 MB dump, is 2,281 MB and was healthy after about 310 s. The
+  chat's coverage read for `concesiones` took 10.9 s, then 15.1 s; `contratos` 1.8 s, then 1.7 s. The first two
+  requests to `/` answered 503 after 30.6 and 30.9 s (CH-3), then 6.5–7.0 s. `/cobertura` 21.4 s, `/retrasos` 9.5 s,
+  `/ficha?q=Q2866001G` 13.4 s, `/metricas` 24.7 s. A grants answer took 26.3 s and a contracts answer 5.7 s.
+
 ## The BDNS re-sweep of 2026-12-02 (PROGRESS §122)
 
 Read-only queries on 5433 right after re-sweeping 2026-11-10..2026-11-29 and the 45 days that held a stale copy of a

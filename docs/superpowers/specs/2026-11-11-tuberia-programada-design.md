@@ -85,7 +85,7 @@ period until it restarts.
 | When it runs | 09:00 Europe/Madrid, at boot, and by hand; each run fetches everything due since the last pull recorded in the database, however long the gap | A fixed one-day window |
 | Where it runs | A container, same image on the Mac and in AWS | `uv run` on the Mac host |
 | What it may do | The whole runbook, with no step waiting for the owner | Asking before each live run |
-| AWS's share | Every day due since the last pull plus the 120-day BDNS re-sweep, when its data is over ~36 h old; no weekly deep re-sweep | A daily run regardless |
+| AWS's share | Every day due since the last pull plus the 120-day BDNS re-sweep *(180 since 2026-12-21, PROGRESS.md §126, O-2.)*, when its data is over ~36 h old; no weekly deep re-sweep | A daily run regardless |
 | How AWS gets a new dump | Pulumi keeps uploading it; S3 "object created" goes to EventBridge, which runs the restore check through SSM Run Command | An IAM key on the Mac; an SQS queue and poller; polling S3 |
 | How it restores | The full dump into a second database, checked, then renamed in | Shipping only the changes; a second schema |
 | Database role | One without DDL rights for the pipeline; the admin only restores | The admin for everything |
@@ -145,7 +145,7 @@ for an hour, three days or a month.
 - For each source the run fetches every day that is not `hecho` yet, up to yesterday: the days
   the queue already holds as `pendiente` or `fallido`, and the days after the newest `hecho`
   one, which it queues first. Dead-letter days wait for the weekly reopen.
-- BDNS also re-sweeps the 120 days before yesterday, because grants keep arriving late (§1.2).
+- BDNS also re-sweeps the 120 days before yesterday *(180 since 2026-12-21, PROGRESS.md §126, O-2.)*, because grants keep arriving late (§1.2).
   When the newest `hecho` day is older than that, the new days already cover the gap.
 - The unit is the day, because both sources are asked by day. A restart a few hours after a
   finished run on the same day finds nothing due and ends at once. One that crosses midnight
@@ -221,7 +221,7 @@ the instance, the restore below targets that container instead of RDS, and nothi
 - A systemd timer starts the pipeline at 09:00 Madrid time and after every boot, once the restore
   check is done. It runs only when the newest finished run in its database is more than about 36
   hours old, so BDNS is not asked twice for what the Mac already fetched. It fetches every day due
-  since the last pull plus the 120-day BDNS re-sweep (§3), never the weekly deep re-sweep, and
+  since the last pull plus the 120-day BDNS re-sweep *(180 since 2026-12-21, PROGRESS.md §126, O-2.)* (§3), never the weekly deep re-sweep, and
   keeps no backups: the Mac's dump rebuilds it. A newer dump replaces what AWS fetched on
   its own, and the queue state inside the dump makes the next run fetch the missing days again.
 - Nobody has measured how BDNS's firewall treats AWS addresses, and the instance's public address
