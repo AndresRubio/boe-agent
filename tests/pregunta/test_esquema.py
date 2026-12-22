@@ -101,12 +101,13 @@ def test_la_lista_del_chat_es_la_que_ve_el_modelo():
     ]
 
 
-def test_las_dos_columnas_trampa_no_llegan_al_chat():
-    # C2: el importe facial de una concesión y el de una adjudicación repetido por lote.
+def test_las_columnas_fuera_del_chat():
     assert esquema.COLUMNAS_FUERA_DEL_CHAT == {
-        "concesion": ("importe",), "v_adjudicacion": ("importe_adjudicacion",)}
+        "concesion": ("content_hash", "fila_hash", "importe"),
+        "v_adjudicacion": ("importe_adjudicacion",)}
     _, lista = _concesiones_y_lista(esquema.bloque_de_permisos())
-    assert "concesion -importe" in lista and "v_adjudicacion -importe_adjudicacion" in lista
+    assert "concesion -content_hash -fila_hash -importe" in lista
+    assert "v_adjudicacion -importe_adjudicacion" in lista
     assert "concesion" not in lista and "v_adjudicacion" not in lista
     assert set(esquema.COLUMNAS_FUERA_DEL_CHAT) <= set(esquema.RELACIONES_CHAT)
 

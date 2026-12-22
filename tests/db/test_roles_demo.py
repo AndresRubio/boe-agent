@@ -319,15 +319,22 @@ class TestElDuenoDeLoTapado:
                              ).fetchone() is not None
 
 
+def _roles_con_la_linea_de_concesion(linea: str) -> str:
+    """`roles_demo.sql` con `linea` en el sitio de la de `concesion` en la lista del chat."""
+    fuera = (f"-{c}" for c in esquema.COLUMNAS_FUERA_DEL_CHAT["concesion"])
+    actual = f"\n{' '.join(('concesion', *fuera))}\n"
+    texto = roles_sin()
+    assert texto.count(actual) == 1
+    return texto.replace(actual, f"\n{linea}\n")
+
+
 class TestLasColumnasFueraDelChat:
-    """C2: `concesion.importe` y `v_adjudicacion.importe_adjudicacion` no están en las
-    vistas del chat; el definidor sigue leyendo las dos relaciones enteras."""
+    """Las de `COLUMNAS_FUERA_DEL_CHAT` no están en las vistas del chat; el definidor sigue
+    leyendo sus relaciones enteras."""
 
     def test_al_quitar_la_exclusion_la_columna_vuelve(self, base):
         admin = base["admin"]
-        texto = roles_sin()
-        assert texto.count("\nconcesion -importe\n") == 1
-        admin.execute(texto.replace("\nconcesion -importe\n", "\nconcesion\n"))
+        admin.execute(_roles_con_la_linea_de_concesion("concesion"))
         admin.commit()
         try:
             assert _como(base["chat"], "SELECT importe FROM concesion") == []
@@ -348,7 +355,7 @@ class TestLasColumnasFueraDelChat:
 
     def test_una_exclusion_de_una_columna_que_no_existe_para_el_fichero(self, base):
         admin = base["admin"]
-        texto = roles_sin().replace("\nconcesion -importe\n", "\nconcesion -no_existe\n")
+        texto = _roles_con_la_linea_de_concesion("concesion -no_existe")
         with pytest.raises(errors.RaiseException, match="no_existe"):
             admin.execute(texto)
         admin.rollback()
@@ -357,7 +364,7 @@ class TestLasColumnasFueraDelChat:
         # Desde B10 ninguna línea elige columnas (era l0_documentos documento_id ventana):
         # tras la relación sólo van columnas excluidas.
         admin = base["admin"]
-        texto = roles_sin().replace("\nconcesion -importe\n", "\nconcesion ayuda_equivalente\n")
+        texto = _roles_con_la_linea_de_concesion("concesion ayuda_equivalente")
         with pytest.raises(errors.RaiseException, match="ayuda_equivalente"):
             admin.execute(texto)
         admin.rollback()

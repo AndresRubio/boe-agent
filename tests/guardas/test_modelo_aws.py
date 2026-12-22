@@ -81,9 +81,9 @@ def test_el_rastreo_ve_los_ficheros_y_las_etiquetas():
 @pytest.mark.parametrize(("texto", "ajenas"), [
     ("`boe-demo-qwen25coder3b:3ef39f777eb8`", ["boe-demo-qwen25coder3b:3ef39f777eb8"]),
     ("ollama create boe-demo-gemma4:6e4150687978 -f x", ["boe-demo-gemma4:6e4150687978"]),
-    ("boe-demo-gemma4:27f0f04ff1fd", []),                       # la de hoy
+    ("boe-demo-gemma4:a4e4116658fd", []),                       # la de hoy
     ("la huella pasó a `6e4150687978`", []),                    # historia, sin el prefijo
     ("boe-demo-x y boe-demo-gemma4:latest", []),                # sin huella de 12 hex
 ])
 def test_el_patron_ve_solo_las_etiquetas_con_prefijo(texto, ajenas):
-    assert etiquetas_ajenas(texto, "27f0f04ff1fd") == ajenas
+    assert etiquetas_ajenas(texto, "a4e4116658fd") == ajenas

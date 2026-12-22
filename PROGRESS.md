@@ -2148,6 +2148,45 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 128. The chat's `concesion` stops carrying the two record hashes. Built 2026-12-22, branch `claude/code-review-report-6a0e46` (on `main` `a2b1210`)
+
+The view of `concesion` that the chat reads (`demo_chat.concesion`) no longer has `content_hash` and `fila_hash`. Both
+are computed over the unmasked record, so whoever reads them can check a guess at a masked NIF. The pages do not
+change, and no migration is needed.
+
+- `esquema.COLUMNAS_FUERA_DEL_CHAT` lists the two columns, and the generated block of `despliegue/roles_demo.sql`
+  leaves them out of the view. The eight BDNS catalogues keep their `content_hash`: they name nobody.
+- The prompt's fingerprint goes from `27f0f04ff1fd` to `a4e4116658fd`, because the schema text loses two columns.
+  Once a copy has the new roles, the web refuses a model baked with the old prompt. The new prompt has no accuracy score.
+- `test_ninguna_relacion_del_chat_trae_el_hash_de_una_concesion_o_un_contrato` reads every chat relation and looks for
+  the hashes seeded in `concesion` and `contrato`. `test_solo_los_catalogos_tienen_una_columna_hash_en_el_chat` fails
+  when any other chat relation gains a column with `hash` in its name.
+- Two tests of `tests/db/test_roles_demo.py` changed the `concesion` line with a `replace` that did nothing once the
+  line was different. The three that edit that line now share a helper that fails when the line is not there.
+
+**Evidence.** Five tests failed before the change. Putting back either column in `roles_demo.sql` turns the tests red
+(`mutar --lote`, 2 caught). On a throwaway `postgres:16` with one invented person, the chat's own user read both
+columns with `main`'s roles and got `UndefinedColumn` for each after `roles_demo.sh` ran from this branch.
+`comandos.modelfile` printed `boe-demo-gemma4:a4e4116658fd`, and `comandos.web` with the old baked model exited 2. With
+`gemma4:latest`, unbaked, the chat answered a count of grants, and a question that asked for the two hashes put no hash
+on the page. The full offline suite passed (6,281), and so did the AWS suite (196).
+
+An earlier full run had one failure, `test_con_el_dsn_de_la_corrida_el_cerrojo_queda_libre_al_morir_el_cliente`, which
+this change does not touch. The test polls `pg_stat_activity` inside one transaction, and PostgreSQL keeps showing the
+list of the first read, so a client that starts its query after that read is never seen. A probe on a test container
+showed it: with the query active, a second read in the same transaction found nothing, and one after a `rollback`
+found it. It is not fixed here (PRU-8 in `pendientes.md`).
+
+**The review** (one agent, on the diff) found no blocker. It read the chat's relations on databases that differ only in
+the hidden digits: with `main`'s roles only the two hashes changed, and with these roles no value did. The order of
+rows without an `ORDER BY` still follows the unmasked key in some views, which DW-22 already accepts. It found a stale
+command in the AWS design, two texts that said more than their test checks, and rollout steps that were out of order
+or missing. All are fixed.
+
+**Not live yet.** Nothing ran on 5433 or 5434. The steps for the demo copy, the model and the pipeline image are O-24.
+
+---
+
 ## 127. A restored copy gets `VACUUM (ANALYZE)` instead of `ANALYZE` (CH-3), and when to retry BDNS (O-23). Built 2026-12-22, branch `claude/ch3-vacuum` (cut from `main` `d56aa67`)
 
 The owner asked Claude to decide CH-3 and O-23 itself and to verify the decision. No migration, and nothing on 5433

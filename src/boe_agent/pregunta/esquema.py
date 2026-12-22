@@ -89,7 +89,10 @@ ESQUEMA_CHAT = "demo_chat"
 #: y el definidor lee las dos relaciones enteras: los `buscar_*` leen
 #: `public.concesion` como él.
 #:
-#: Esconderlas evita que el modelo sume esas dos columnas. No evita la misma
+#: Tampoco lleva los dos hashes de una concesión. Se calculan sobre el registro
+#: sin tapar, y quien los lee puede comprobar con ellos un NIF tapado.
+#:
+#: Esconder los dos importes evita que el modelo los sume. No evita la misma
 #: trampa por otra columna: `importe_lote` también se repite en cada
 #: adjudicatario del lote, y sumarlo sin `FILTER (WHERE representa_al_lote)` da
 #: 10.466.508.482,06 € contra los 2.029.756.308,06 € de la regla del lote en la
@@ -98,7 +101,7 @@ ESQUEMA_CHAT = "demo_chat"
 #: la de control del prompt viejo. Sólo lo frenan la regla del prompt y la
 #: descripción de `v_adjudicacion`, que lo dicen.
 COLUMNAS_FUERA_DEL_CHAT = {
-    "concesion": ("importe",),
+    "concesion": ("content_hash", "fila_hash", "importe"),
     "v_adjudicacion": ("importe_adjudicacion",),
 }
 
@@ -298,8 +301,8 @@ def bloque_de_permisos() -> str:
     """Las líneas `GRANT` de las páginas, las de las funciones que llaman las
     vistas del chat y, en un `SET` de `AJUSTE_RELACIONES_CHAT`, la lista del
     chat: una relación por línea, con cada columna de `COLUMNAS_FUERA_DEL_CHAT`
-    tras un `-` (`concesion -importe`). En orden fijo, terminadas en `\\n`.
-    Pura.
+    tras un `-` (`v_adjudicacion -importe_adjudicacion`). En orden fijo,
+    terminadas en `\\n`. Pura.
 
     Se genera para que la lista que el modelo ve (`RELACIONES_CHAT`) sea la que
     el rol concede: escrita dos veces, un día una tabla aparecería en el

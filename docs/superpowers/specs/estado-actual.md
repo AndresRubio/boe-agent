@@ -97,7 +97,9 @@ updates this section together with its `PROGRESS.md` section.
   `/cobertura?desde=&hasta=`); its rows that followed it end their `poblacion` in `, del periodo`.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
-  `boe-demo-gemma4:27f0f04ff1fd` (§63).
+  `boe-demo-gemma4:27f0f04ff1fd` (§63). The code's prompt is `a4e4116658fd` since §128, which took
+  `content_hash` and `fila_hash` out of the chat's `concesion`. The copy on 5434, the baked model and the
+  pipeline image change with O-24 (`pendientes.md`).
 - The demo's copy on 5434 was rebuilt on 2026-12-02 from a 366 MB dump of 5433 taken after the BDNS re-sweep
   (§122); it matches 5433. The pages take 8.0–19.7 s, `/metricas` 30.1 s, a grants answer about 10.9 s warm, its
   coverage read about 11.8 s warm. Before that it was rebuilt on 2026-11-30 from a 356 MB dump of 5433 holding 2025

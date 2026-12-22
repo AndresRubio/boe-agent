@@ -271,7 +271,7 @@ class TestLaMetricaPyme:
 class TestElChatNoVeLoQueAnade0039:
     """DAb-1: `0039` sólo añade relaciones que el chat no lee, y el texto del
     esquema que lee el chat (`pregunta/esquema.texto_del_esquema`, del que sale
-    la huella del prompt `27f0f04ff1fd`) es el mismo antes y después, en la forma
+    la huella del prompt, `instrucciones.HUELLA`) es el mismo antes y después, en la forma
     de `tests/db/test_retraso_convocante.py::TestElChatNoVeLoQueAnade0038`.
 
     Antes es una base con las migraciones anteriores a `0039` y los roles sin los
