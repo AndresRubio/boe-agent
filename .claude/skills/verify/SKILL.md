@@ -54,9 +54,8 @@ not in git), add this entry to its `configurations`, start it with
 }
 ```
 
-`<huella>` is the fingerprint of the prompt that the copy on 5434 gives: `27f0f04ff1fd` until O-24
-(`docs/superpowers/specs/pendientes.md`) is done, and then `instrucciones.HUELLA`. With the wrong one the web
-exits with 2.
+`<huella>` is `instrucciones.HUELLA`, the fingerprint of the prompt that the copy on 5434 gives. With the wrong
+one the web exits with 2.
 
 Only one entry can hold port 8000: stop `demo-web` first if it runs. `preview_start` reports
 "Server started on port 8000" before the server listens, and also for a run that dies without

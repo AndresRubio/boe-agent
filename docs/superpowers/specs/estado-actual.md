@@ -84,7 +84,7 @@ updates this section together with its `PROGRESS.md` section.
   (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
   on 5433 on 2026-11-18 at the owner's word (O-20, §114), with `migraciones.aplicar` from `main` at `b542d46` after a
   full backup (`despliegue/datos/boe-5433-antes-de-0045-0046.dump`), and the two are pinned in
-  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` is `b542d46`. The same day Claude
+  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` was `b542d46` until 2026-12-22 and is `a0aed09` since (§128). The same day Claude
   re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
   `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and
   `boe_demo.dump` were rebuilt the same day (§116) and hold `0001`–`0046` and the unescaped names. The launchd job `es.boe-agent.tuberia` is not installed on
@@ -97,9 +97,8 @@ updates this section together with its `PROGRESS.md` section.
   `/cobertura?desde=&hasta=`); its rows that followed it end their `poblacion` in `, del periodo`.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
-  `boe-demo-gemma4:27f0f04ff1fd` (§63). The code's prompt is `a4e4116658fd` since §128, which took
-  `content_hash` and `fila_hash` out of the chat's `concesion`. The copy on 5434, the baked model and the
-  pipeline image change with O-24 (`pendientes.md`).
+  `boe-demo-gemma4:a4e4116658fd` since 2026-12-22 (§128, which took `content_hash` and `fila_hash` out of the
+  chat's `concesion`; `27f0f04ff1fd` before, §63). The copy on 5434 has those roles since the same day.
 - The demo's copy on 5434 was rebuilt on 2026-12-02 from a 366 MB dump of 5433 taken after the BDNS re-sweep
   (§122); it matches 5433. The pages take 8.0–19.7 s, `/metricas` 30.1 s, a grants answer about 10.9 s warm, its
   coverage read about 11.8 s warm. Before that it was rebuilt on 2026-11-30 from a 356 MB dump of 5433 holding 2025
