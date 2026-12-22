@@ -103,13 +103,13 @@ docker compose -f despliegue/docker-compose.demo.yml up -d --build
 docker compose -f despliegue/docker-compose.demo.yml logs web | tail -5   # esperar "modelo … listo"
 ```
 
-El modelo es `boe-demo-gemma4:27f0f04ff1fd` (DW-20): gemma4 con el prompt de la demo horneado
+El modelo es `boe-demo-gemma4:a4e4116658fd` (DW-20): gemma4 con el prompt de la demo horneado
 (DW-19), así que la web envía sólo la pregunta. `BOE_DEMO_MODELO` lo cambia. Si el modelo no
 existe en el Ollama del Mac, `web` sale con 2 y lo nombra. Se crea así, con la copia arriba:
 
 ```bash
 BOE_DEMO_DSN_CHAT=postgresql://boe_demo_chat:boe_demo_chat@localhost:5434/boe uv run python -m boe_agent.comandos.modelfile gemma4:latest > "$TMPDIR/Modelfile"
-ollama create boe-demo-gemma4:27f0f04ff1fd -f "$TMPDIR/Modelfile"
+ollama create boe-demo-gemma4:a4e4116658fd -f "$TMPDIR/Modelfile"
 ```
 
 La etiqueta es la huella del prompt: si el esquema o las reglas cambian, la huella cambia, `web`
@@ -139,9 +139,27 @@ T2c o posterior, que da al rol de las páginas cuatro columnas de `corrida`; una
 vieja que la web deja la copia sin ese permiso, y la línea lo dice («Esta copia no deja a la web leer
 sus corridas»). Construir las dos del mismo commit lo evita.
 
+*2026-12-22, los hashes de `concesion` fuera del chat:* la huella pasó a `a4e4116658fd`. La vista de
+`concesion` que lee el chat ya no lleva `content_hash` ni `fila_hash`. No hay migración, así que sirve la
+misma copia. Los pasos, con este commit en el checkout del que se levantó la demo:
+
+1. Reconstruir `boe-tuberia:fijada` de este commit («Construir la imagen»). La imagen lleva dentro su
+   `roles_demo.sql`, y una anterior devuelve las dos columnas al chat cuando publica.
+2. Parar la web y aplicar los roles otra vez:
+
+   ```bash
+   docker compose -f despliegue/docker-compose.demo.yml stop web
+   docker compose -f despliegue/docker-compose.demo.yml up -d db
+   docker compose -f despliegue/docker-compose.demo.yml exec db bash /despliegue/roles_demo.sh
+   ```
+
+3. Hornear el modelo nuevo, como arriba.
+4. Levantar la web con `docker compose -f despliegue/docker-compose.demo.yml up -d --build web`. Si la web se
+   lanza desde `.claude/launch.json`, se para allí en el paso 2, y su `BOE_DEMO_MODELO` pasa a llevar la huella nueva.
+
 Para parar: `docker compose -f despliegue/docker-compose.demo.yml down` (sin `-v`) quita los
 contenedores y guarda la copia; `stop web` sólo para la web. Para descargar el modelo del
-Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:27f0f04ff1fd","keep_alive":0}'`.
+Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:a4e4116658fd","keep_alive":0}'`.
 
 ## En AWS
 

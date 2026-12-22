@@ -25,7 +25,7 @@ def test_el_texto(conexion_bd, dsn_contenedor):
     assert "importe_propio" in texto and "ayuda_equivalente" in texto
     assert "contenido" not in texto                   # el texto de un anuncio no
     assert "\ncontrato — " not in f"\n{texto}"        # la tabla que sólo lee el rol
-    # C2: las dos columnas trampa no están en las columnas de su relación.
+    # Las columnas fuera del chat no están en las de su relación.
     lineas = texto.split("\n")
     for relacion, fuera in esquema.COLUMNAS_FUERA_DEL_CHAT.items():
         (i,) = [n for n, linea in enumerate(lineas) if linea.startswith(f"{relacion} — ")]

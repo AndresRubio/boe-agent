@@ -45,7 +45,7 @@ not in git), add this entry to its `configurations`, start it with
   "runtimeArgs": [
     "BOE_DEMO_DSN_PAGINAS=postgresql://boe_demo_paginas:boe_demo_paginas@localhost:5434/boe",
     "BOE_DEMO_DSN_CHAT=postgresql://boe_demo_chat:boe_demo_chat@localhost:5434/boe",
-    "BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd",
+    "BOE_DEMO_MODELO=boe-demo-gemma4:<huella>",
     "PYTHONDONTWRITEBYTECODE=1",
     "uv", "run", "--directory", "<absolute path of the worktree>", "--extra", "web",
     "python", "-m", "boe_agent.comandos.web"
@@ -53,6 +53,10 @@ not in git), add this entry to its `configurations`, start it with
   "port": 8000
 }
 ```
+
+`<huella>` is the fingerprint of the prompt that the copy on 5434 gives: `27f0f04ff1fd` until O-24
+(`docs/superpowers/specs/pendientes.md`) is done, and then `instrucciones.HUELLA`. With the wrong one the web
+exits with 2.
 
 Only one entry can hold port 8000: stop `demo-web` first if it runs. `preview_start` reports
 "Server started on port 8000" before the server listens, and also for a run that dies without
@@ -140,10 +144,10 @@ Clean up afterwards: `docker rm -f verify-clone`, `git worktree remove --force <
 
 ## Web demo
 
-`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd`; when 5434 was last rebuilt is in `docs/superpowers/specs/estado-actual.md`). `.claude/launch.json`
+`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:<huella>`, the one of *From a worktree*; when 5434 was last rebuilt is in `docs/superpowers/specs/estado-actual.md`). `.claude/launch.json`
 is local and not in git; on a fresh machine create a `demo-web` entry that runs `comandos.md`'s
 `comandos.web` line with the two DSNs of `despliegue/LEEME.md` (*Conexiones*) and
-`BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd`, through `uv run --extra web`, on port 8000.
+`BOE_DEMO_MODELO=boe-demo-gemma4:<huella>`, through `uv run --extra web`, on port 8000.
 Pages: `/`, `/metricas` (8 tables), `/cobertura`, `/retrasos`, `/buscar?q=`, `/ficha?q=` (2 tables),
 `/preguntar?q=` (chat, a few seconds per question).
 

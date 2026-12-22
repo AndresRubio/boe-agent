@@ -403,14 +403,35 @@ class TestLaFormaEsLaMisma:
         "SELECT sum(c.importe) FROM concesion c",
         "SELECT importe_adjudicacion FROM v_adjudicacion",
         "SELECT sum(a.importe_adjudicacion) FROM v_adjudicacion a",
+        "SELECT content_hash FROM concesion",
+        "SELECT fila_hash FROM concesion",
     ))
-    def test_el_chat_no_nombra_las_columnas_trampa(self, base, consulta):
+    def test_el_chat_no_nombra_las_columnas_fuera(self, base, consulta):
         with pytest.raises(errors.UndefinedColumn):
             _como(base["chat"], consulta)
 
+    def test_ninguna_relacion_del_chat_trae_el_hash_de_una_concesion_o_un_contrato(self, base):
+        hashes = {h for fila in base["admin"].execute(
+            "SELECT content_hash, fila_hash FROM public.concesion"
+            " UNION ALL SELECT fila_hash, fila_hash FROM public.contrato") for h in fila}
+        assert len(hashes) == 7     # las cuatro concesiones y los tres contratos de `base`
+        con_hash = [
+            r for r in esquema.RELACIONES_CHAT
+            if any(hashes & {str(c) for c in fila}
+                   for fila in _como(base["chat"], f"SELECT * FROM {r}"))]
+        assert con_hash == []
+
+    def test_solo_los_catalogos_tienen_una_columna_hash_en_el_chat(self, base):
+        # Los catálogos de BDNS no nombran a nadie. Una columna nueva con `hash` en el nombre
+        # falla aquí aunque `base` no le siembre filas.
+        con_hash = {f[0] for f in base["admin"].execute(
+            "SELECT table_name FROM information_schema.columns"
+            " WHERE table_schema = 'demo_chat' AND column_name LIKE '%hash%'")}
+        assert con_hash == set(esquema.TAXONOMIAS)
+
     def test_el_definidor_sigue_corriendo_cada_envoltorio(self, base):
         # Los envoltorios leen public.concesion y public.contrato enteros como su dueño:
-        # quitar dos columnas de las vistas del chat no les quita nada.
+        # quitar columnas de las vistas del chat no les quita nada.
         for consulta in (
             "SELECT count(*) FROM buscar_entidades('persona de prueba')",
             "SELECT count(*) FROM buscar_adjudicatarios('autonomo de prueba')",

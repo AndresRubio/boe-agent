@@ -187,6 +187,8 @@ Fix, in two parts.
    (`… es ayuda_equivalente.`, and the lot rule without `nunca sumes importe_adjudicacion`), as do
    the two descriptions. `organo`'s description says its `importe_adjudicacion_vigente` already
    counts each lot once. `ayuda_supera_importe` stays.
+   *(Added 2026-12-22, PROGRESS.md §128: `concesion` also excludes `content_hash` and `fila_hash`, so its
+   line is `concesion -content_hash -fila_hash -importe`.)*
 2. The guard scans an aggregate's whole balanced-parenthesis argument for a bare `importe` (or the
    `->>'importe'` form), which catches `DISTINCT`, `coalesce`, `nullif`, `round`, casts and `CASE`,
    and its scope grows to `src/boe_agent/datos/*.csv` and `despliegue/*.sql`. For the two CSV files

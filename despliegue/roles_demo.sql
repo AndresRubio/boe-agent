@@ -427,7 +427,7 @@ GRANT EXECUTE ON FUNCTION public.normalizar_busqueda(text) TO boe_demo_definidor
 SET boe_demo.relaciones_del_chat = '
 actividades
 beneficiarios
-concesion -importe
+concesion -content_hash -fila_hash -importe
 convocante
 convocante_grafia
 entidad
@@ -464,8 +464,8 @@ v_ventanas_barridas
 -- demo_chat.<relación> con las columnas de public.<relación>, en su orden, con su nombre y
 -- su tipo, y cada una de texto (categoría S del catálogo: text, character, varchar)
 -- pasada por demo_chat.enmascarar y devuelta a su tipo; las demás, tal cual. Las columnas
--- que la línea nombra tras un guion (concesion -importe, C2) no entran; una palabra sin
--- guion tras la relación, o una columna que la relación no tiene, para el script. (Hasta
+-- que la línea nombra tras un guion (v_adjudicacion -importe_adjudicacion) no entran; una
+-- palabra sin guion tras la relación, o una columna que no tiene, para el script. (Hasta
 -- B10 una línea podía elegir columnas, l0_documentos documento_id ventana; el día de un
 -- anuncio es ahora v_anuncio_publicado, entera.) Del catálogo y no a mano: una columna
 -- nueva queda cubierta sin tocar este fichero. Una columna de otra categoría que la de

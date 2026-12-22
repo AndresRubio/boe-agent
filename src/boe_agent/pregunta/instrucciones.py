@@ -118,7 +118,7 @@ REGLAS = (
 #: (`tests/pregunta/test_texto_del_esquema.py`): una regla, una descripción, una columna de
 #: una vista del chat o un ejemplo que cambie la mueve, y el test pide el valor nuevo.
 #: El nombre del modelo horneado la lleva (`nombre_horneado`).
-HUELLA = "27f0f04ff1fd"
+HUELLA = "a4e4116658fd"
 
 _PAQUETE_DATOS = "boe_agent.datos"
 _NOMBRE_EJEMPLOS = "ejemplos_prompt.csv"
