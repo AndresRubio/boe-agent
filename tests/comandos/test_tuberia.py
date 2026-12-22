@@ -30,7 +30,7 @@ import re
 import shutil
 import sys
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -105,6 +105,22 @@ DSN_COPIA_PARADA = "postgresql://nadie@127.0.0.1:1/postgres"
 
 def _d(iso: str) -> date:
     return date.fromisoformat(iso)
+
+
+def _menos(iso: str, dias: int) -> str:
+    return (_d(iso) - timedelta(days=dias)).isoformat()
+
+
+def _siguiente(iso: str) -> str:
+    return _menos(iso, -1)
+
+
+#: Con `VIERNES`: el primer día del re-barrido diario y el último de la pasada
+#: profunda. Salen de `DIAS_DEL_REBARRIDO` para que cambiarlo no rompa las fechas.
+INICIO_DEL_REBARRIDO = _menos("2026-11-12", tuberia.DIAS_DEL_REBARRIDO - 1)
+FIN_DE_LA_PROFUNDA = _menos("2026-11-12", tuberia.DIAS_DEL_REBARRIDO)
+#: Quince días de la pasada profunda, antes del re-barrido diario.
+INICIO_DE_LA_PROFUNDA = _menos(FIN_DE_LA_PROFUNDA, 14)
 
 
 def _isos(desde: str, hasta: str) -> list[str]:
@@ -390,21 +406,21 @@ def test_un_esquema_alterado_escribe_una_rechazada_sin_fuentes(conn, correr, mon
 
 
 def test_las_ventanas_acaban_ayer_en_madrid(conn, correr):
-    _sembrar_cola(conn, "bdns", "2026-07-01", "2026-11-09")
-    _sembrar_cola(conn, "boe", "2026-07-01", "2026-11-09")
+    _sembrar_cola(conn, "bdns", INICIO_DE_LA_PROFUNDA, "2026-11-09")
+    _sembrar_cola(conn, "boe", INICIO_DE_LA_PROFUNDA, "2026-11-09")
     fuente = FuenteFalsa()
     boe = _boe_tranquilo("2026-11-10", "2026-11-12")
 
     informe = correr(Fabrica(fuente, boe))
 
     bdns_fila = _fuente(conn, informe.corrida_id, "bdns")
-    assert (bdns_fila["desde"], bdns_fila["hasta"]) == ("2026-07-16", "2026-11-12")
-    assert "2026-07-16" in fuente.sondas and "2026-11-12" in fuente.sondas
+    assert (bdns_fila["desde"], bdns_fila["hasta"]) == (INICIO_DEL_REBARRIDO, "2026-11-12")
+    assert INICIO_DEL_REBARRIDO in fuente.sondas and "2026-11-12" in fuente.sondas
     assert max(fuente.sondas) == "2026-11-12"
     boe_fila = _fuente(conn, informe.corrida_id, "boe")
     assert (boe_fila["desde"], boe_fila["hasta"]) == ("2026-11-10", "2026-11-12")
     assert boe.sumarios_pedidos == ["2026-11-10", "2026-11-11", "2026-11-12"]
-    assert _corrida(conn, informe.corrida_id)["cuentas"]["profunda"]["hasta"] == "2026-07-15"
+    assert _corrida(conn, informe.corrida_id)["cuentas"]["profunda"]["hasta"] == FIN_DE_LA_PROFUNDA
     assert bdns_fila["proyeccion_terminada"] is True
     assert bdns_fila["corte_de_proyeccion"] is not None
 
@@ -424,7 +440,7 @@ def test_una_cola_vacia_no_se_carga_sola(conn, correr):
 
 
 def test_una_cola_joven_no_encola_dias_anteriores_a_su_primer_dia(conn, correr):
-    """Review Focus 2, departure 3: el re-barrido de 120 días no estira hacia
+    """Review Focus 2, departure 3: el re-barrido diario no estira hacia
     atrás una cola más joven."""
     _sembrar_cola(conn, "bdns", "2026-10-01", "2026-11-09")
 
@@ -437,17 +453,19 @@ def test_una_cola_joven_no_encola_dias_anteriores_a_su_primer_dia(conn, correr):
 
 
 def test_tras_semanas_apagado_la_ventana_empieza_en_el_primer_dia_nuevo(conn, correr):
-    """Review Focus 1. La cola acaba mucho antes de `ayer - 119`: la ventana
+    """Review Focus 1. La cola acaba mucho antes del re-barrido diario: la ventana
     empieza en el primer día nuevo y llega a ayer, y la pasada profunda no
     re-arma un rango que ya tenía esos días nuevos `pendiente`."""
-    _sembrar_cola(conn, "bdns", "2026-05-01", "2026-06-01")
-    _sembrar_cola(conn, "boe", "2026-05-01", "2026-06-01")
+    fin = _menos(INICIO_DEL_REBARRIDO, 45)
+    primer_dia_nuevo = _siguiente(fin)
+    _sembrar_cola(conn, "bdns", _menos(fin, 31), fin)
+    _sembrar_cola(conn, "boe", _menos(fin, 31), fin)
 
-    informe = correr(Fabrica(FuenteFalsa(), _boe_tranquilo("2026-06-02", "2026-11-12")))
+    informe = correr(Fabrica(FuenteFalsa(), _boe_tranquilo(primer_dia_nuevo, "2026-11-12")))
 
-    assert _fuente(conn, informe.corrida_id, "bdns")["desde"] == "2026-06-02"
+    assert _fuente(conn, informe.corrida_id, "bdns")["desde"] == primer_dia_nuevo
     cola = _cola(conn, "bdns")
-    assert all(cola[v]["estado"] == "hecho" for v in _isos("2026-06-02", "2026-11-12"))
+    assert all(cola[v]["estado"] == "hecho" for v in _isos(primer_dia_nuevo, "2026-11-12"))
     assert _corrida(conn, informe.corrida_id)["cuentas"]["profunda"]["rearmada"] is False
 
 
@@ -473,9 +491,9 @@ def test_un_bloqueo_en_bdns_deja_correr_al_boe_y_la_siguiente_corrida_del_dia_no
     conn, correr
 ):
     """DT2-6: un bloqueo para su fuente el resto del día en Madrid; la otra
-    fuente sigue. La cola llega más atrás que `ayer - 120`, así que la pasada
+    fuente sigue. La cola llega más atrás que el re-barrido diario, así que la pasada
     profunda, que el bloqueo impide, deja la semanal por hacer."""
-    _sembrar_cola(conn, "bdns", "2026-07-01", "2026-11-09")
+    _sembrar_cola(conn, "bdns", INICIO_DE_LA_PROFUNDA, "2026-11-09")
     _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
     fuente = FuenteFalsa(alterar=_bloquear_la_sonda(2))
     fabrica = Fabrica(fuente, _boe_tranquilo("2026-11-10", "2026-11-12"))
@@ -486,7 +504,7 @@ def test_un_bloqueo_en_bdns_deja_correr_al_boe_y_la_siguiente_corrida_del_dia_no
     assert _corrida(conn, primera.corrida_id)["semanal"] is False
 
     fila = _fuente(conn, primera.corrida_id, "bdns")
-    assert (fila["parada"], fila["dia_parado"]) == ("bloqueo", "2026-07-17")
+    assert (fila["parada"], fila["dia_parado"]) == ("bloqueo", _siguiente(INICIO_DEL_REBARRIDO))
     assert all(_cola(conn, "boe")[v]["estado"] == "hecho" for v in _isos("2026-11-10", "2026-11-12"))
     assert primera.resultado == "incompleta" and primera.salida == 1
 
@@ -633,7 +651,7 @@ def test_unas_taxonomias_que_fallan_dejan_la_semanal_por_hacer(conn, correr):
     """Departure 6, y la resolución G: con las taxonomías falladas la pasada
     profunda no corre, porque la semanal vuelve en la corrida siguiente y un
     rango re-armado cada vez volvería a pedirlo entero."""
-    _sembrar_cola(conn, "bdns", "2026-07-01", "2026-11-09")
+    _sembrar_cola(conn, "bdns", INICIO_DE_LA_PROFUNDA, "2026-11-09")
     _sembrar_cola(conn, "boe", "2026-11-01", "2026-11-09")
     boe = _boe_tranquilo("2026-11-10", "2026-11-13")
     taxos = Taxonomias(RuntimeError("la taxonomía no llegó"))
@@ -644,7 +662,7 @@ def test_unas_taxonomias_que_fallan_dejan_la_semanal_por_hacer(conn, correr):
     corrida = _corrida(conn, informe.corrida_id)
     assert corrida["semanal"] is False
     assert corrida["cuentas"]["profunda"]["corrida"] is False
-    assert not set(_isos("2026-07-01", "2026-07-15")) & set(fuente.sondas)
+    assert not set(_isos(INICIO_DE_LA_PROFUNDA, FIN_DE_LA_PROFUNDA)) & set(fuente.sondas)
     assert informe.resultado != "al_dia"
     assert "taxonomias:RuntimeError" in {a.clave for a in informe.avisos}
 
@@ -657,8 +675,8 @@ def test_una_semanal_cortada_se_reanuda_sin_rearmar(conn, correr):
     """DT2-16. La pasada profunda se bloquea en su cuarto día; la corrida del
     día siguiente reclama lo que quedó abierto y no vuelve a armar el rango,
     así que los tres días que ya hizo no se vuelven a sondear."""
-    _sembrar_cola(conn, "bdns", "2026-07-06", "2026-11-09")
-    profundos = _isos("2026-07-06", "2026-07-15")
+    _sembrar_cola(conn, "bdns", _menos(FIN_DE_LA_PROFUNDA, 9), "2026-11-09")
+    profundos = _isos(_menos(FIN_DE_LA_PROFUNDA, 9), FIN_DE_LA_PROFUNDA)
 
     def bloquear_el_cuarto(peticion, cuerpo):
         if peticion.page_size == 1 and peticion.ventana == profundos[3]:

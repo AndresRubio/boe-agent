@@ -206,7 +206,7 @@ publicación (sección siguiente). Cada paso de abajo es del dueño.
    ```
 
 La primera corrida hace también la parte semanal: la re-barrida profunda de BDNS, del primer
-día de la cola hasta 120 días antes de ayer: una sonda por día del rango, unas 560 hoy, una más cada día. Tarda más que una diaria.
+día de la cola hasta 180 días antes de ayer: una sonda por día del rango, unas 540 a 2026-12-21, una más cada día. Tarda más que una diaria.
 
 Salidas: 0 la corrida quedó `al_dia` y no falló ni al reparar la copia local ni al publicar; 1 acabó
 `incompleta`, `fallida` o `parada_dura`, quedó `al_dia` con uno de esos dos fallos, o una

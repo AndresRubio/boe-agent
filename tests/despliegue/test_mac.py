@@ -317,10 +317,13 @@ class Montaje:
         """Hace que el `sleep` falso apunte sus argumentos en `sleeps`, para contar pasos."""
         (self.llamadas / "contar_sleeps").touch()
 
-    def esperas(self) -> list[str]:
-        """Los argumentos de cada `sleep` del envoltorio, en orden (hace falta `contar_pasos`)."""
+    def pasos_de_un_segundo(self) -> int:
+        """Los `sleep 1` del envoltorio (hace falta `contar_pasos`). Falla si hubo una espera
+        distinta de esos pasos y de las sondas de 0,1 s."""
         fichero = self.llamadas / "sleeps"
-        return fichero.read_text().split() if fichero.exists() else []
+        esperas = fichero.read_text().split() if fichero.exists() else []
+        assert set(esperas) <= {"0.1", "1"}
+        return esperas.count("1")
 
     def numero(self, nombre: str) -> int:
         return int((self.llamadas / nombre).read_text().strip() or 0)
@@ -637,9 +640,7 @@ def test_un_docker_info_colgado_se_corta_con_la_espera_y_no_deja_procesos(montaj
     resultado = montaje.correr(STUB_INFO_CUELGA="1", BOE_TUBERIA_ESPERA="2")
     # La sonda tiene un plazo de `SONDA_MINIMA` (5) pasos. Tras el TERM puede caer un paso más, y otro
     # en el aviso si el `osascript` falso tarda en arrancar. Ninguna otra espera: sólo sondas de 0,1 s.
-    esperas = montaje.esperas()
-    assert set(esperas) <= {"0.1", "1"}
-    assert 5 <= esperas.count("1") <= 7
+    assert 5 <= montaje.pasos_de_un_segundo() <= 7
     assert resultado.returncode == 69
     assert montaje.corridas() == []
     (texto,) = montaje.avisos()
@@ -701,9 +702,7 @@ def test_un_docker_stop_colgado_no_alarga_la_salida_y_el_aviso_dice_que_puede_se
     # Desde `docker inspect`: plazo 2, `docker stop` 2 por gracia y la espera al cliente 1, cinco pasos.
     # Tras el TERM a `docker stop` puede caer uno más, y otro en el aviso. Antes va `docker info`,
     # la primera llamada al `docker` falso, y su examen puede costar un paso.
-    esperas = montaje.esperas()
-    assert set(esperas) <= {"0.1", "1"}
-    assert 5 <= esperas.count("1") - montaje.numero("pasos_al_inspeccionar") <= 7
+    assert 5 <= montaje.pasos_de_un_segundo() - montaje.numero("pasos_al_inspeccionar") <= 7
     assert resultado.returncode == 124
     (texto,) = montaje.avisos()
     assert "boe-tuberia puede seguir corriendo" in texto

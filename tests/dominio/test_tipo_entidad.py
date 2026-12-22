@@ -52,7 +52,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q0300750G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q0332001G": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q0367002C": "otros",  # enero–octubre de 2026, umbral de 1 M€
-    "Q0367005F": "administracion",  # rebarrido de 2026-12-02, umbral de 1 M€
+    "Q0367005F": "administracion",  # enero de 2025–noviembre de 2026, umbral de 1 M€
     "Q0373001G": "otros",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0400106A": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0618001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
@@ -96,6 +96,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q1373001E": "otros",  # julio–diciembre de 2025, umbral de 1 M€
     "Q1418001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q1500256A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1500322A": "administracion",  # enero de 2025–noviembre de 2026, umbral de 1 M€
     "Q1500336A": "administracion",
     "Q1500378C": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q1500422I": "administracion",  # marzo–junio de 2025, umbral de 1 M€
@@ -239,6 +240,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q4618002B": "administracion",
     "Q4667007A": "otros",  # julio–diciembre de 2025, umbral de 1 M€
     "Q4673002D": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q4700613E": "administracion",  # enero de 2025–noviembre de 2026, umbral de 1 M€
     "Q4700649I": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q4700672A": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q4718001C": "administracion",
@@ -263,6 +265,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q5855012J": "otros",  # febrero de 2025, umbral de 1 M€
     "Q5855029D": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q5855049B": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
+    "Q5855973C": "administracion",  # enero de 2025–noviembre de 2026, umbral de 1 M€
     "Q5856176B": "otros",  # febrero de 2025, umbral de 1 M€
     "Q5856178H": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q5856181B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
@@ -281,6 +284,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q7550005H": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q7555308A": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q7850003J": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
+    "Q7850058D": "administracion",  # enero de 2025–noviembre de 2026, umbral de 1 M€
     "Q7855055E": "otros",  # febrero de 2025, umbral de 1 M€
     "Q8050008E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q8050013E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
@@ -292,13 +296,14 @@ EXCEPCIONES_PUBLICADAS = {
     "Q8650002B": "administracion",
     "Q8655030H": "otros",  # enero–octubre de 2026, umbral de 1 M€
     "Q8850004F": "administracion",  # enero–octubre de 2026, umbral de 1 M€
-    "Q9150013B": "administracion",  # rebarrido de 2026-12-02, umbral de 1 M€
+    "Q9150013B": "administracion",  # enero de 2025–noviembre de 2026, umbral de 1 M€
     "Q9150016E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q9350003A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q9350012B": "administracion",  # 2026-10-27..2026-11-09, umbral de 1 M€
     "Q9650009E": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q9650012I": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q9650026I": "otros",  # julio–diciembre de 2025, umbral de 1 M€
+    "Q9650037F": "administracion",  # enero de 2025–noviembre de 2026, umbral de 1 M€
     "Q9655132J": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q9655140C": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q9655801J": "otros",  # febrero de 2025, umbral de 1 M€
@@ -319,13 +324,11 @@ class TestElMapaEsUnDato:
 #: entidad son. El fichero es lo que se consulta antes de curar.
 FUERA_PUBLICADOS = {
     "Q0801883J",
-    "Q1500322A",
     "Q2812008G",
     "Q3500398G",
     "Q3800517I",
     "Q4500488D",
     "Q8855008B",
-    "Q9650037F",
 }
 
 

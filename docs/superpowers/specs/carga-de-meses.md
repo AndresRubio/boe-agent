@@ -91,7 +91,7 @@ Since unit B6 the line of each window also counts `desplazadas`: copies of a re-
 that a newer L0 observation under another day already speaks for, which write nothing. A
 `fallo` with `VentanaMenguada` or `LoteVacio` is a day that shrank and is not confirmed yet.
 Under the pipeline the day projects by itself once a complete observation at least 12 h after
-the walk finds the same smaller total: the next daily run for a day within 120 days, the weekly
+the walk finds the same smaller total: the next daily run for a day within 180 days, the weekly
 deep re-sweep for an older one. By hand, rerun `proyeccion` for that day after the next probe.
 The confirmation lets the tombstones through, all or none, only when they are no more than the
 records the source dropped since L1 was last projected, so a shrink that comes with additions,
