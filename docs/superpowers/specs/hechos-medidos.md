@@ -303,6 +303,18 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The BDNS load of 2026-12-01..2026-12-05, measured 2026-12-22 (PROGRESS §129)
+
+- `cola.procesar` over 2026-12-01..2026-12-20, 23:39:35 to 23:40:22 Madrid time: 18 requests, all 200, 0.9 to
+  5.06 s between responses, then the WAF page (`http.parada`, `bloqueo`, 18 requests). Five days `hecho`.
+- `proyeccion 2026-12-01 2026-12-05`: 17,849 read, 17,840 new, 9 corrected, 0 tombstones, 0 failures, 0 quarantined.
+  The 9 corrected grants were re-dated from 2025-01-30, 2025-02-20, 2025-03-28, 2025-07-31, 2025-08-12, 2025-10-21,
+  2026-05-25 and 2026-11-18 (two), and those 8 windows are the 8 in `ventanas de L0 sin reflejo en L1` (8/699).
+- `entidades`: 1,539,172 current grants, 1,511 new entities; money without an entity type 1.574%, then 1.570%
+  (€1,030,464,436.72 of €65,632,148,949.44) once `Q1073001H` and `Q4367035E` were typed. 5433 is 2,426 MB.
+- The demo copy rebuilt from a 373,746,915-byte dump: healthy after 234 s, 2,303 MB. The chat's coverage read for
+  `concesiones` 7.1 s, then 5.6 s; `contratos` 1.7 s; load average 6 to 15.
+
 ## The dev database's loads, 2026-11-30..2026-12-20, measured 2026-12-22 (PROGRESS §126)
 
 Read-only queries on 5433 after the load, which BDNS's WAF cut short.
