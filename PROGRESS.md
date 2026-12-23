@@ -2177,7 +2177,14 @@ red (`mutar --lote`, 2 caught). The full offline suite passed (`uv run pytest -n
 ledger only, a time range that `hechos-medidos.md` did not hold, and three notes that still described the old read
 (DT2c-8 of the T2 design, O-12 and `estado-actual.md`). All are fixed, and the two-ledger test comes from it.
 
-**Not live yet.** The running web, `boe-demo-web-1`, has the old code until it is rebuilt from `main` (O-25).
+**On the demo, 2026-12-23**, at the owner's word. Claude merged the branch (`38710d5`) and rebuilt `boe-demo-web-1` from
+`main` with the command of O-25. It logged `web.listo` after 50.6 s. `/` answered 200 in 1.7, 0.3 and 0.7 s, with the
+same HTML as the old web's, and the chat answered one question per ledger with rows.
+
+`/cobertura`, `/retrasos`, `/metricas` and `/ficha?q=Q2866001G` answered 503 at the 30 s limit from 23:45 to 23:53 Madrid
+time, also one at a time. This change does not touch their code. The Mac was short of memory: another program had
+loaded `qwen2.5-coder:7b` (5.5 GB) next to Docker's 8 GB machine on 16 GB of RAM, and macOS was swapping. Once that model
+unloaded, all four answered 200 with nothing changed (`hechos-medidos.md`).
 
 ---
 

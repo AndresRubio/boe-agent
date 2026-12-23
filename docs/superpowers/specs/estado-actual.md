@@ -67,8 +67,9 @@ updates this section together with its `PROGRESS.md` section.
   web runs on it since 2026-12-23 as the compose container `boe-demo-web-1`, on port 8000 with the model of §128, and
   passed `carga-de-meses.md` step 10: the pages took 12.2–26.7 s, `/metricas` 38.2 s and a grants answer 14.3 s (§128).
   With the Mac busy `/` passed the pages role's 30 s limit and answered 503 three times on 2026-12-23
-  (`hechos-medidos.md`). In the code `/` no longer reads the figures it does not print (§130), and answers in under
-  0.3 s; the running web gets that with O-25. `/cobertura` still reads all of them.
+  (`hechos-medidos.md`). Since that night the web runs §130: `/` no longer reads the figures it does not print,
+  and answered in 0.3 to 1.7 s right after the restart. `/cobertura`, `/metricas`, `/retrasos` and `/ficha` still answer
+  503 when the Mac runs out of memory, as when Ollama holds another model (§130).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV

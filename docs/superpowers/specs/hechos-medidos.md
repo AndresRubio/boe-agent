@@ -326,6 +326,13 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   `SELECT * FROM v_cobertura` 12.91 s, then 8.49 s (1,375 rows); only `ventanas del mes barridas` and `completitud del
   sumario` 0.10 s, then 0.10 s (642 rows, the same as in the full read). The app with only that read answered `/` in
   0.29, 0.16 and 0.14 s at load average 29 to 31.
+- The web rebuilt with §130 the same night, on a Mac short of memory (16 GB of RAM; Docker's machine 8 GB; Ollama
+  holding `qwen2.5-coder:7b`, 5.5 GB, for another program; about 14 GB of swap used and about 160 MB/s of swap-ins).
+  From 23:45 to 23:53 Madrid time `/cobertura`, `/ficha?q=Q2866001G`, `/retrasos` and `/metricas` passed the 30 s limit
+  each time, also one at a time, and `/` took 0.3 to 2.9 s, with one of 24.4 s. While `/cobertura` ran, 13 of 15
+  samples of `pg_stat_activity` showed `DataFileRead`. At 23:58, with that model unloaded, 38 MB/s of swap-ins and
+  about 10 GB of swap used: `/` 0.8 s, `/cobertura` 22.7 s, `/ficha?q=Q2866001G` 18.8 s, `/retrasos` 9.5 s, `/metricas`
+  28.1 s, all 200.
 
 ## The dev database's loads, 2026-11-30..2026-12-20, measured 2026-12-22 (PROGRESS §126)
 
