@@ -50,17 +50,22 @@ updates this section together with its `PROGRESS.md` section.
   `arranque_s` and `listas_s`, both in the saved query `boe-demo/arranques`, and `periodo_lineas` in
   place of the period block, so the event holds no text from `v_cobertura`. Checked on 5434, never on AWS.
 - 5433 holds BOE for the whole of 2025 and for 2026-01-01..2026-12-20, and BDNS for the whole of 2025 and for
-  2026-01-01..2026-11-30 (1,521,332 current grants, 23,820 contracts, 724 grants and 35 announcements quarantined).
+  2026-01-01..2026-12-05 (1,539,172 current grants, 23,820 contracts, 724 grants and 35 announcements quarantined).
   January and February 2025 came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26
   (§78), January–October 2026 on 2026-10-27 (§81), 2026-10-27..2026-11-09 on 2026-11-10 (§95),
-  2026-11-10..2026-11-29 on 2026-11-30 (§121) and 2026-11-30..2026-12-20 on 2026-12-21 and 2026-12-22 (§126), each at
+  2026-11-10..2026-11-29 on 2026-11-30 (§121), 2026-11-30..2026-12-20 on 2026-12-21 and 2026-12-22 (§126)
+  and BDNS 2026-12-01..2026-12-05 on 2026-12-22 (§129), each at
   the owner's word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
   [`carga-de-meses.md`](carga-de-meses.md). On 2026-12-02, at the owner's word, Claude re-swept the 45 days that held a
-  stale copy of a re-dated grant and 2026-11-10..2026-11-29 (§122). In §126 BDNS answered with its WAF page twice, after
-  15 and then 7 requests, and the owner chose to finish without it: 176 BDNS days of the 180-day re-sweep wait in the
-  queue, 2026-12-01..2026-12-20 among them (O-23). `ventanas de L0 sin reflejo en L1` reads 1/695, 2026-12-01's partial
-  cut. Money without an entity type is 1.537% with the curated `Q` list at 260 rows and 6 left out (§126). The database
-  is 2,403 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-22 (§126), and 5434 again the same day from the same dump with `VACUUM (ANALYZE)` (§127, CH-3): the first `/` answers 200 in 11.1 s, the pages 8.2–10.4 s, `/metricas` 28.5–29.6 s.
+  stale copy of a re-dated grant and 2026-11-10..2026-11-29 (§122). BDNS answered with its WAF page three times, after
+  15, 7 and 18 requests (§126, §129), and by-hand retries stopped there: 171 BDNS days wait in the queue,
+  2026-06-27..2026-11-29 and 2026-12-06..2026-12-20, and what to do next is the owner's call (O-23).
+  `ventanas de L0 sin reflejo en L1` reads 8/699: the old dates of 9 grants BDNS re-dated into December, which a
+  re-sweep of those days clears: 2026-11-18 is queued, the other seven wait for the weekly deep pass (§129). Money without an entity type is 1.570% with the curated `Q` list at 262 rows
+  and 6 left out (§129). The database is 2,426 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on
+  2026-12-22 from 5433 as it stands, from `main` at `a0aed09` with `VACUUM (ANALYZE)` and §128's roles (§129); its
+  web check (`carga-de-meses.md` step 10) is open, since the web needs the model of O-24 now. The pages were last
+  timed on §127's copy: the first `/` 200 in 11.1 s, the pages 8.2–10.4 s, `/metricas` 28.5–29.6 s.
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -100,8 +105,11 @@ updates this section together with its `PROGRESS.md` section.
   `boe-demo-gemma4:27f0f04ff1fd` (§63). The code's prompt is `a4e4116658fd` since §128, which took
   `content_hash` and `fila_hash` out of the chat's `concesion`. The copy on 5434, the baked model and the
   pipeline image change with O-24 (`pendientes.md`).
-- The demo's copy on 5434 was rebuilt on 2026-12-02 from a 366 MB dump of 5433 taken after the BDNS re-sweep
-  (§122); it matches 5433. The pages take 8.0–19.7 s, `/metricas` 30.1 s, a grants answer about 10.9 s warm, its
+- The demo's copy on 5434 was last rebuilt on 2026-12-22 from a 374 MB dump of 5433 holding BDNS through
+  2026-12-05 and BOE through 2026-12-20 (§129); it matches 5433, and its chat coverage read takes 5.6–7.1 s for
+  grants. Before that it was rebuilt twice on 2026-12-22 (§126, §127, the second with `VACUUM (ANALYZE)`), and
+  on 2026-12-02 from a 366 MB dump of 5433 taken after the BDNS re-sweep
+  (§122), whose pages took 8.0–19.7 s, `/metricas` 30.1 s, a grants answer about 10.9 s warm, its
   coverage read about 11.8 s warm. Before that it was rebuilt on 2026-11-30 from a 356 MB dump of 5433 holding 2025
   and 2026-01-01..2026-11-29 (§121): pages 8.7–22.8 s, `/metricas` 32.3 s, a grants answer about 10.2 s. Before that it was rebuilt on 2026-11-18 (§116), the first copy with
   `0042`–`0046`. Right after a rebuild, with the machine loaded, `/` and `/cobertura` can
