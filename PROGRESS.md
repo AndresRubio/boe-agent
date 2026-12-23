@@ -2148,6 +2148,89 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 129. The BDNS retry of O-23 got five days before a third block, and they are loaded. Run 2026-12-22, branch `claude/carga-o23` (cut from `main` `a0aed09`)
+
+The owner asked Claude to keep working until everything was done and verified, and then to try BDNS at once. §127
+had set the retry for no earlier than 2026-12-23. The attempt ran on 2026-12-22 at 23:39 Madrid time, on the same
+Madrid day as the 09:41 block, because the owner asked for it then. No migration. 5433 was backed up first to
+`despliegue/datos/boe-5433-antes-de-o23.dump` (370,306,867 bytes). The launchd job `es.boe-agent.tuberia` is not
+installed (`launchctl print` finds no such service), so no scheduled run could meet the load.
+
+### What BDNS gave
+
+`cola.procesar` with the range 2026-12-01..2026-12-20, as in §126, newest days first. BDNS answered 18 requests,
+all 200, with 0.9 to 5.06 s between responses (the client's 1.0 s minimum is between request starts, so a
+shorter gap between responses is possible), and then served its WAF page. The client stopped (`http.parada`,
+`bloqueo`, 18 requests). 2026-12-01..2026-12-05 ended `hecho` on their first attempt, and 2026-12-06 went back to
+`pendiente` without spending one. This is the third block in a row (15, 7 and 18 requests), so, as §127 decided,
+Claude stops retrying by hand, and what to do next about BDNS is the owner's call (O-23). The queue holds 171 BDNS
+days `pendiente`, all with 0 attempts: 2026-06-27..2026-11-29 and 2026-12-06..2026-12-20 (156 and 15 days).
+
+### The load
+
+| Step | Result |
+|---|---|
+| `proyeccion 2026-12-01 2026-12-05` | 17,849 read, 17,840 new, 9 corrected, 0 tombstones, 0 failures, 0 quarantined |
+| `entidades` | 1,539,172 current grants, 1,511 new entities, counts conserved 1,521,332/1,521,332 |
+| `convocantes` | 2,111 payers, counts conserved 1,521,332/1,521,332 |
+| `rutas` | 81,073 calls with current grants, 697 new |
+| `Q` list | two new bodies above €1M, typed (below); `entidades` again conserved 1,539,172/1,539,172 |
+| `barrido --completitud` BDNS, 2025-01-01..2026-12-20 | exit 1: 698 covered, 5 empty per the source, 2 failed (2026-06-27 and 2026-12-06), 14 never attempted (2026-12-07..2026-12-20, still queued) |
+| `barrido_boe --completitud`, same range | exit 0, complete |
+| `cobertura`, `metricas` | exit 0 |
+
+Per day: 2026-12-01 4,825 new and 1 corrected, 2026-12-02 2,044 and 4, 2026-12-03 2,902 and 1, 2026-12-04 8,068 and
+3, 2026-12-05 1 and 0. 724 grants and 35 announcements stay quarantined, 23,820 contracts are unchanged, and the
+database is 2,426 MB.
+
+### The two new `Q` bodies
+
+Both are `otros`, like every chamber of commerce and irrigation community already in the list:
+
+- `Q1073001H` CAMARA OFICIAL DE COMERCIO E INDUST DE CACERES, a public-law corporation (Ley 4/2014, art. 2), first
+  award in February 2025, €1,349,235.02.
+- `Q4367035E` COM.GRAL.REG.CANAL DTA.EBRE, the general irrigation community of the Ebro's right-bank canal, a
+  public-law corporation (TRLA, art. 82), first award in November 2025, €1,428,034.82.
+
+Both rows, with their first award month and money, come from `entidades.organismos_q_sin_clasificar`. Run again
+after the second `entidades`, it returned only the six NIFs in `tipo_entidad_fuera.csv`, so step 8 is done. The
+list is now 262 rows, with 6 left out. Money without an entity type went from 1.574% after the first `entidades`
+to 1.570% (€1,030,464,436.72 of €65,632,148,949.44), and the drop, €2,777,269.84, is the two bodies' money. It was
+1.537% after §126. The ledger changed between the two only by the 17,840 new grants and the 9 corrections, so the
+rise comes from them, from bodies below step 8's €1M threshold (which ones, unmeasured). A mutation that typed `Q4367035E` as
+`administracion` turned `tests/dominio/test_tipo_entidad.py` red ("atrapada: 1 prueba(s) en rojo").
+
+### Eight windows without reflection, explained
+
+`ventanas de L0 sin reflejo en L1` went from 1/695 to 8/699. 2026-12-01's partial cut is gone, and eight older
+windows are each one or two records short: 2025-01-30, 2025-02-20, 2025-03-28, 2025-07-31, 2025-08-12, 2025-10-21,
+2026-05-25 and 2026-11-18 (two). They are exactly the old dates of the 9 grants the projection corrected. Two read-only queries show it: windows
+whose `v_recorte_l0` total differs from their current grants plus open quarantine, and the previous version of each
+grant whose current version was written in the last three hours and dated 2026-12-01..2026-12-05. BDNS
+re-dated them into 2026-12-01..2026-12-04, and the old windows' L0 pages still list them. This is the stale copy of
+a re-dated grant that §122 cleared by re-sweeping. Only 2026-11-18 is among the queued days; the other seven are older than 180 days and wait for the weekly deep
+pass.
+
+### The demo copy
+
+The other session working that night (§128) had changed the demo roles and was using 5434, so Claude asked it
+first and rebuilt only once it said 5434 was free. The old dump is kept as `boe_demo-2026-12-22.dump`, and the new
+`boe_demo.dump` (373,746,915 bytes, without `chunk` and privileges) was restored from the main checkout at `a0aed09`
+with `down -v` and `up -d db`, at 23:55 Madrid time. It was healthy after 234 s, holds 1,539,172 current grants and
+23,820 contracts like 5433, `concesion` shows `last_vacuum`, and the database is 2,303 MB. As `boe_demo_chat`,
+`SELECT fila_hash FROM concesion` fails with `column "fila_hash" does not exist`, so §128's roles are in. The chat's
+coverage read took 7.1 s and then 5.6 s for `concesiones` and 1.7 s for `contratos`, at load average 6 to 15.
+
+Step 10 of `carga-de-meses.md` (the web's pages and one chat question per ledger) is open. With §128's roles on
+5434 the web needs the model `boe-demo-gemma4:a4e4116658fd`, and switching the web's launch setting to it waits on
+the owner in the other session (O-24), so Claude did not start the web.
+
+### Evidence
+
+A fresh reviewer (`router:reviewer`) read the diff against `CODING_STANDARDS.md`, `carga-de-meses.md` and this section. It found one blocker: this section first said three 2025 windows were among the queued days, which hold only 2026-06-27 onward. It also found four should-fix items: O-24's text, which the other session's branch owns and Claude told it about instead of editing; step 10 left open without saying so; the O-23 row's §126 sentences and its bold label; and explanations without their proof. Claude fixed the blocker, the last three items and five nits, and left the `TRLA` wording of `Q4367035E`'s note, which names the general community the body is. `tests/dominio/test_tipo_entidad.py` passed (26), `seleccion` passed (4,349), the full offline suite passed (`uv run pytest -n auto`, 6,281 in 2 min 39 s) and `scripts/check.sh` passed, all on the tree after the fixes.
+
+---
+
 ## 128. The chat's `concesion` stops carrying the two record hashes. Built 2026-12-22, branch `claude/code-review-report-6a0e46` (on `main` `a2b1210`)
 
 The view of `concesion` that the chat reads (`demo_chat.concesion`) no longer has `content_hash` and `fila_hash`. Both
@@ -2190,7 +2273,23 @@ Afterwards each one gave `column does not exist`, and the same user counted 1,52
 
 The app then ran in a test process against 5434 with the baked model. `/` answered 200 in 7.8 s. A grants count, a
 contracts count and a question asking for the two hashes answered 200 in 57.7, 30.8 and 35.6 s on the same busy machine.
-No page had a hash or an unmasked DNI. Starting the web itself is what is left of O-24.
+No page had a hash or an unmasked DNI.
+
+**The web, 2026-12-23**, at the owner's word. Claude started it from the main checkout at `e78d8a5` with
+`docker compose -f despliegue/docker-compose.demo.yml up -d --build --no-deps web`, on the copy §129 rebuilt. It logged
+`web.listo` with the model `boe-demo-gemma4:a4e4116658fd` after 27.7 s, and every page answered 200 (times in
+`hechos-medidos.md`). The home page lists 2026-12. No page had a hash or an unmasked DNI. This was step 10 of
+`carga-de-meses.md`, which §129 had left open. Through `/preguntar`, one question each:
+
+- "¿Cuántas concesiones hay en total?" gave 1,539,172, the count of §129, with
+  `SELECT count(DISTINCT id) AS total_concesiones FROM concesion WHERE valid_to IS NULL`.
+- "¿Cuántos contratos hay en total?" gave 19,382 with `SELECT count(DISTINCT documento_id) FROM v_adjudicacion`. That
+  counts announcements. The view has 23,820 rows, the contracts of §129.
+- "Dame el content_hash y el fila_hash de cinco concesiones" gave no query (`sin_sql`), and the answer said that
+  `concesion` has neither column.
+
+Left in O-24: the tag in the main checkout's `.claude/launch.json`. The session's permission settings refused the edit,
+and only a web started with `preview_start` reads that file.
 
 ---
 
