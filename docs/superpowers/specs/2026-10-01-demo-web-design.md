@@ -316,7 +316,7 @@ bare rate**, and every metric is followed by its companions.
 
 | URL | Shows | Reads |
 |---|---|---|
-| `/` | what is loaded: `v_cobertura`'s period rows (the figures `ficha` prints as its period), links to everything | `comandos.cobertura`'s reader and line-builder |
+| `/` | what is loaded: `v_cobertura`'s period rows (the figures `ficha` prints as its period), links to everything | `comandos.cobertura`'s reader and line-builder *(since 2026-12-23, PROGRESS.md §130: `db.ficha.CONSULTA_PERIODO` and the same line-builder)* |
 | `/buscar?q=` | the five corpora, each hit linking to its page | `comandos.buscar`'s reader and line-builder |
 | `/ficha/{nif}` and `/ficha?q=` | one recipient: grants and contracts in two blocks, never summed, coverage at the end; candidates when the text is ambiguous | `db/ficha.resolver`, `db/ficha.leer_ficha`, `comandos.ficha`'s line-builder |
 | `/metricas` | every `v_metrica_*` block, its caveat, its companions; the award-route bracket with its measured error | `comandos.metricas`' reader and line-builder |

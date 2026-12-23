@@ -31,7 +31,7 @@ Readers, and whether they can set the period:
 |---|---|---|
 | `metricas`, `/metricas` | the 33 rows without `ventana` (`CONSULTA_COMPANERAS`) and the windowed rows of `FIGURAS_DE_PERIODO` (`CONSULTA_PERIODO`), in one `leer_varias` transaction | sets both under a period |
 | `cobertura`, `/cobertura` | every row, `ORDER BY libro, figura, ventana NULLS FIRST` (`leer`) | none today |
-| `/` (home) | every row, keeps `FIGURAS_DE_PERIODO` | none |
+| `/` (home) | every row, keeps `FIGURAS_DE_PERIODO` *(since 2026-12-23, PROGRESS.md §130: only `CONSULTA_PERIODO`)* | none |
 | `ficha`, `/ficha` | rows without `ventana`, and `CONSULTA_PERIODO` | none |
 | `cola estado` | `dias en dead_letter` of one book | none |
 | the chat's companion card (`ejecucion.cobertura_de`) | rows without `ventana` of the books read, under the role's `statement_timeout = '10s'` | cannot: its guard admits a `SELECT` only, and `roles_demo.sql` revokes `set_config` |

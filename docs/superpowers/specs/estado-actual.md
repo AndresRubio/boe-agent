@@ -66,8 +66,9 @@ updates this section together with its `PROGRESS.md` section.
   2026-12-22 from 5433 as it stands, from `main` at `a0aed09` with `VACUUM (ANALYZE)` and §128's roles (§129). The
   web runs on it since 2026-12-23 as the compose container `boe-demo-web-1`, on port 8000 with the model of §128, and
   passed `carga-de-meses.md` step 10: the pages took 12.2–26.7 s, `/metricas` 38.2 s and a grants answer 14.3 s (§128).
-  With the Mac busy `/` can pass the pages role's 30 s limit and answer 503: three times on 2026-12-23
-  (`hechos-medidos.md`).
+  With the Mac busy `/` passed the pages role's 30 s limit and answered 503 three times on 2026-12-23
+  (`hechos-medidos.md`). In the code `/` no longer reads the figures it does not print (§130), and answers in under
+  0.3 s; the running web gets that with O-25. `/cobertura` still reads all of them.
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -114,7 +115,7 @@ updates this section together with its `PROGRESS.md` section.
   coverage read about 11.8 s warm. Before that it was rebuilt on 2026-11-30 from a 356 MB dump of 5433 holding 2025
   and 2026-01-01..2026-11-29 (§121): pages 8.7–22.8 s, `/metricas` 32.3 s, a grants answer about 10.2 s. Before that it was rebuilt on 2026-11-18 (§116), the first copy with
   `0042`–`0046`. Right after a rebuild, with the machine loaded, `/` and `/cobertura` can
-  answer 503 for a few minutes (CH-3; on 2026-12-22 §127 found the restore left no visibility map, and `VACUUM (ANALYZE)` after it fixed that). Before that it was rebuilt on 2026-11-11 from a 351 MB dump of 5433
+  answer 503 for a few minutes (since §130 only `/cobertura` does that read; CH-3; on 2026-12-22 §127 found the restore left no visibility map, and `VACUUM (ANALYZE)` after it fixed that). Before that it was rebuilt on 2026-11-11 from a 351 MB dump of 5433
   holding 2025 and 2026-01-01..2026-11-09 (§95). The pages take 9.0–19.3 s, `/metricas` 33.1 s, and a
   grants answer about 9.4 s, its coverage read about 10 s. Before that it was rebuilt on 2026-10-27 from a
   348 MB dump holding 2025 and January–October 2026 (§81): pages 9.6–28.3 s, `/metricas` 49.0 s, a grants

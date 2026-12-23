@@ -13,8 +13,11 @@ from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Texto, clasificar
+from boe_agent.web import app as web_app
 from boe_agent.web.app import MENSAJE_PERSONA
 from boe_agent.web.enlaces import enmascarar_personas
+from tests.comandos.test_metricas import ConexionQueAnota
+from tests.db.test_vistas import _sembrar_observacion_boe, _sembrar_ventana_barrida
 from tests.web.conftest import DNI, lineas_de, partido
 
 pytestmark = pytest.mark.db
@@ -276,6 +279,46 @@ def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
     assert esperadas == [linea.replace(DNI, DNI_TAPADO) for linea in crudas]
     assert lineas_de(respuesta.text) == esperadas
     assert respuesta.text.count('class="ln') == len(esperadas)
+
+
+def test_inicio_pinta_los_dias_de_los_dos_libros_en_el_orden_de_cobertura(demo):
+    """La siembra de `demo` tiene una sola ventana de BDNS y ninguna del BOE; aquí
+    hay dos de cada libro, sembradas al revés de como se pintan."""
+    admin = demo["admin"]
+    _sembrar_ventana_barrida(admin, "2024-12-10", "2024-12-20 06:00:00+00")
+    _sembrar_observacion_boe(admin, "2025-01-03", declarados=4, almacenados=3)
+    _sembrar_observacion_boe(admin, "2025-01-02", declarados=2, almacenados=2)
+    admin.commit()
+    lineas = lineas_de(demo["cliente"].get("/").text)
+    assert lineas == _lineas_de_inicio(admin)
+    assert [linea.split(":")[0] for linea in lineas] == [
+        "concesiones/ventanas del mes barridas/2024-12",
+        "concesiones/ventanas del mes barridas/2025-01",
+        "contratos/completitud del sumario/2025-01-02",
+        "contratos/completitud del sumario/2025-01-03",
+    ]
+
+
+def test_inicio_no_lee_las_figuras_de_cobertura_que_no_pinta(demo, monkeypatch):
+    """Varias de las demás recorren un libro entero: con ellas `/` pasó los 30 s
+    del rol de las páginas (`hechos-medidos.md`, 2026-12-23)."""
+    reales, anotadas = [], []
+    conectar_real = web_app.conectar
+
+    def anotar(dsn):
+        reales.append(conectar_real(dsn))
+        anotadas.append(ConexionQueAnota(reales[-1]))
+        return anotadas[-1]
+
+    monkeypatch.setattr(web_app, "conectar", anotar)
+    try:
+        assert demo["cliente"].get("/").status_code == 200
+    finally:
+        for conn in reales:
+            conn.close()
+    sentencias = [s for conn in anotadas for transaccion in conn.transacciones
+                  for s in transaccion]
+    assert [s for s in sentencias if "v_cobertura" in s] == [db_ficha.CONSULTA_PERIODO]
 
 
 @pytest.mark.parametrize("ruta", ("/metricas", "/buscar?q=prueba"))
