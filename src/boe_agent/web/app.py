@@ -378,6 +378,21 @@ def forma_del_periodo(ruta: str) -> str:
 FORMA_DEL_PERIODO = forma_del_periodo("/metricas")
 
 
+def leer_filas_del_periodo(conn) -> list[tuple]:
+    """Las filas de `v_cobertura` que dicen qué días se miraron
+    (`db.ficha.CONSULTA_PERIODO`), por libro y ventana. Lanza
+    `EsquemaIncompleto` si a la copia le falta una tabla.
+
+    No lee las demás figuras: varias recorren un libro entero.
+
+    Transacción: la abre y la deshace al salir."""
+    return leer_varias(
+        conn, tablas=cobertura.TABLAS_EXIGIDAS,
+        consultas={"periodo": (db_ficha.CONSULTA_PERIODO,
+                               {"figuras": list(db_ficha.FIGURAS_DE_PERIODO)})},
+    )["periodo"]
+
+
 def leer_periodo_cargado(conn) -> tuple[str, ...]:
     """El bloque del periodo que imprime `metricas` sin periodo
     (`metricas.lineas_del_periodo`): `## periodo: …`, la línea de las fechas de
@@ -388,12 +403,7 @@ def leer_periodo_cargado(conn) -> tuple[str, ...]:
     No se lee con cada pregunta: el chat no dice el periodo en el prompt. Lo
     lee `leer_cargado` al arrancar y en cada recarga (la copia puede cambiar
     bajo la web, `web.recarga`) y se sirve de `Recarga.actual`."""
-    filas = leer_varias(
-        conn, tablas=cobertura.TABLAS_EXIGIDAS,
-        consultas={"periodo": (db_ficha.CONSULTA_PERIODO,
-                               {"figuras": list(db_ficha.FIGURAS_DE_PERIODO)})},
-    )["periodo"]
-    return tuple(metricas.lineas_del_periodo(filas, None))
+    return tuple(metricas.lineas_del_periodo(leer_filas_del_periodo(conn), None))
 
 
 def leer_cargado(conn_paginas, conn_chat, *,
@@ -677,10 +687,9 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):
         with conexion() as conn:
-            filas = cobertura.leer_cobertura(conn)
+            filas = leer_filas_del_periodo(conn)
             ultima = corridas.ultima_corrida(conn)
-        periodo = [fila for fila in filas if fila[1] in db_ficha.FIGURAS_DE_PERIODO]
-        return pagina(request, "qué hay cargado", cobertura.lineas(periodo),
+        return pagina(request, "qué hay cargado", cobertura.lineas(filas),
                       clave="inicio", activo="inicio",
                       linea_de_frescura=frescura.linea(ultima))
 

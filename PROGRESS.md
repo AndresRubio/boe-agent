@@ -2148,6 +2148,39 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 130. The demo's home page reads only the coverage rows it prints. Built 2026-12-23, branch `claude/code-review-report-6a0e46` (on `main` `ff0094b`)
+
+`/` read all of `v_cobertura` and kept two figures in Python. Several of the others scan a whole ledger, so the page took
+9.6 to 30.2 s on 2026-12-23 and answered 503 three times at the pages role's 30 s limit (`hechos-medidos.md`). The owner
+asked for the fix.
+
+- `web/app.py`: `inicio` now runs `db.ficha.CONSULTA_PERIODO`, the query that the web already ran at boot for the
+  chat's period block. `leer_filas_del_periodo` holds that read, and both callers share it.
+- `test_inicio_no_lee_las_figuras_de_cobertura_que_no_pinta` records the SQL that `/` sends. It failed before the change,
+  with `SELECT * FROM v_cobertura`. `test_inicio_pinta_los_dias_de_los_dos_libros_en_el_orden_de_cobertura` compares the
+  page's lines with the full read, filtered, on two windows of each ledger. The older test that does it has one BDNS
+  window and none of the BOE.
+- `/cobertura` prints every figure, so it keeps the full read and can still reach the limit on a busy machine.
+- On AWS, `demo.sh` waits for `/`, so `encender` says `lista` without waiting for the full read. That says nothing about
+  how long `/cobertura` or `/metricas` take there (O-12).
+- No migration, and no change to the prompt or to any figure.
+
+**Evidence.** Read-only on 5434 as the pages role: the full read took 12.91 and then 8.49 s for 1,375 rows, and the two
+figures 0.10 s both times for 642 rows, equal to the full read's. The app from this branch, in a test process against
+5434, answered `/` in 0.29, 0.16 and 0.14 s at a load average of 29 to 31. Its HTML was identical to the running web's,
+which took 10.95 s just before.
+
+Two breaks made on purpose in what `/` reads (the BOE figure dropped, the order reversed) each turned the two-ledger test
+red (`mutar --lote`, 2 caught). The full offline suite passed (`uv run pytest -n auto`, 6,283).
+
+**The review** (one agent, on the diff) found the change correct and no blocker. It found that the older test covered one
+ledger only, a time range that `hechos-medidos.md` did not hold, and three notes that still described the old read
+(DT2c-8 of the T2 design, O-12 and `estado-actual.md`). All are fixed, and the two-ledger test comes from it.
+
+**Not live yet.** The running web, `boe-demo-web-1`, has the old code until it is rebuilt from `main` (O-25).
+
+---
+
 ## 129. The BDNS retry of O-23 got five days before a third block, and they are loaded. Run 2026-12-22, branch `claude/carga-o23` (cut from `main` `a0aed09`)
 
 The owner asked Claude to keep working until everything was done and verified, and then to try BDNS at once. §127

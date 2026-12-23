@@ -320,7 +320,12 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
 - `/` on that web under load, the same evening, from its own log (UTC, when each answer ended): 503 after 30.5 s at
   22:01:12, during a full run of the suite; 200 in 13.7 s at 22:05:28; 503 after 30.6 s at 22:06:18, 200 in 30.2 s at
   22:06:53 and 503 after 30.1 s at 22:07:23, with the load average at 28 to 31; 200 in 20.8 s at 22:08:30 and in 16.1 s
-  at 22:08:46, with it at 18 to 23. The 503s are `QueryCanceled`. The Mac has 10 cores.
+  at 22:08:46, with it at 18 to 23. The 503s are `QueryCanceled`. The Mac has 10 cores. The next six, from 22:09:49 to
+  22:19:42, answered 200 in 17.2, 9.6, 28.0, 15.0, 10.6 and 10.8 s.
+- What `/` reads, the same evening on 5434 as the pages role with `jit = off` (PROGRESS §130), load average 12 to 13:
+  `SELECT * FROM v_cobertura` 12.91 s, then 8.49 s (1,375 rows); only `ventanas del mes barridas` and `completitud del
+  sumario` 0.10 s, then 0.10 s (642 rows, the same as in the full read). The app with only that read answered `/` in
+  0.29, 0.16 and 0.14 s at load average 29 to 31.
 
 ## The dev database's loads, 2026-11-30..2026-12-20, measured 2026-12-22 (PROGRESS §126)
 

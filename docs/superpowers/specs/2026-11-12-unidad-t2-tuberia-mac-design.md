@@ -1020,7 +1020,8 @@ All reversible: T2c adds no migration and no table.
   reads ordered by `id`. Where a run writes the served database in place (AWS), a run that commits
   between the two reads puts a newer line next to an older table, for one view. Reading both in one
   `REPEATABLE READ` transaction would close that, at the cost of changing `cobertura.leer_cobertura`,
-  which the command shares; on the Mac the copy changes only by a switch, which ends every session.
+  which the command shares *(since 2026-12-23, PROGRESS.md §130, only `/cobertura` calls it; `/` reads its rows with
+  `CONSULTA_PERIODO`)*; on the Mac the copy changes only by a switch, which ends every session.
   Rejected: keeping it in `Cargado`, which can lag a minute plus a reload behind the page.
 - DT2c-9. Without a runs table, or with an empty one, the line says the copy records no run of the
   pipeline and was loaded by hand; with a table the pages role cannot read (a copy restored by an
