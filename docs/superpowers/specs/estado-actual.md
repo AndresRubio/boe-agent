@@ -66,6 +66,8 @@ updates this section together with its `PROGRESS.md` section.
   2026-12-22 from 5433 as it stands, from `main` at `a0aed09` with `VACUUM (ANALYZE)` and §128's roles (§129). The
   web runs on it since 2026-12-23 as the compose container `boe-demo-web-1`, on port 8000 with the model of §128, and
   passed `carga-de-meses.md` step 10: the pages took 12.2–26.7 s, `/metricas` 38.2 s and a grants answer 14.3 s (§128).
+  With the Mac busy `/` can pass the pages role's 30 s limit and answer 503: three times on 2026-12-23
+  (`hechos-medidos.md`).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV

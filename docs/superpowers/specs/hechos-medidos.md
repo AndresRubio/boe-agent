@@ -317,6 +317,10 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
 - The web on that copy, 2026-12-23 (PROGRESS §128), load average 6 to 9: `/` 12.2 s, then 12.7 s at the same
   time as `/cobertura` (13.1 s). One at a time, `/retrasos` 17.1 s, `/metricas` 38.2 s, `/buscar?q=cruz roja` 0.13 s
   and `/ficha?q=Q2866001G` 26.7 s, then 19.3 and 21.4 s. A grants answer took 14.3 s and a contracts answer 4.8 s.
+- `/` on that web under load, the same evening, from its own log (UTC, when each answer ended): 503 after 30.5 s at
+  22:01:12, during a full run of the suite; 200 in 13.7 s at 22:05:28; 503 after 30.6 s at 22:06:18, 200 in 30.2 s at
+  22:06:53 and 503 after 30.1 s at 22:07:23, with the load average at 28 to 31; 200 in 20.8 s at 22:08:30 and in 16.1 s
+  at 22:08:46, with it at 18 to 23. The 503s are `QueryCanceled`. The Mac has 10 cores.
 
 ## The dev database's loads, 2026-11-30..2026-12-20, measured 2026-12-22 (PROGRESS §126)
 

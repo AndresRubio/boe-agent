@@ -2288,8 +2288,13 @@ No page had a hash or an unmasked DNI.
 - "Dame el content_hash y el fila_hash de cinco concesiones" gave no query (`sin_sql`), and the answer said that
   `concesion` has neither column.
 
-Left in O-24: the tag in the main checkout's `.claude/launch.json`. The session's permission settings refused the edit,
-and only a web started with `preview_start` reads that file.
+The session's permission settings refused the edit of the main checkout's `.claude/launch.json`, which only a web
+started with `preview_start` reads. The owner changed the tag there the same day, and O-24 is done. Claude did not
+try a start that way.
+
+Later that evening `/` answered 503 three times (`QueryCanceled`, the pages role's 30 s limit). The first came while
+Claude ran the full suite, and the other two with the load average at 28 to 31, measured by the session of §129. With
+the load at 18 to 23 it answered 200 in 20.8 and 16.1 s. The load fits as the cause and is not proven to be it.
 
 ---
 
