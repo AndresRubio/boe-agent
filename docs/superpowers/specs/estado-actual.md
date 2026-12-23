@@ -63,9 +63,9 @@ updates this section together with its `PROGRESS.md` section.
   `ventanas de L0 sin reflejo en L1` reads 8/699: the old dates of 9 grants BDNS re-dated into December, which a
   re-sweep of those days clears: 2026-11-18 is queued, the other seven wait for the weekly deep pass (§129). Money without an entity type is 1.570% with the curated `Q` list at 262 rows
   and 6 left out (§129). The database is 2,426 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on
-  2026-12-22 from 5433 as it stands, from `main` at `a0aed09` with `VACUUM (ANALYZE)` and §128's roles (§129); its
-  web check (`carga-de-meses.md` step 10) is open, since the web needs the model of O-24 now. The pages were last
-  timed on §127's copy: the first `/` 200 in 11.1 s, the pages 8.2–10.4 s, `/metricas` 28.5–29.6 s.
+  2026-12-22 from 5433 as it stands, from `main` at `a0aed09` with `VACUUM (ANALYZE)` and §128's roles (§129). The
+  web runs on it since 2026-12-23 as the compose container `boe-demo-web-1`, on port 8000 with the model of §128, and
+  passed `carga-de-meses.md` step 10: the pages took 12.2–26.7 s, `/metricas` 38.2 s and a grants answer 14.3 s (§128).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -89,7 +89,7 @@ updates this section together with its `PROGRESS.md` section.
   (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
   on 5433 on 2026-11-18 at the owner's word (O-20, §114), with `migraciones.aplicar` from `main` at `b542d46` after a
   full backup (`despliegue/datos/boe-5433-antes-de-0045-0046.dump`), and the two are pinned in
-  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` is `b542d46`. The same day Claude
+  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` was `b542d46` until 2026-12-22 and is `a0aed09` since (§128). The same day Claude
   re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
   `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and
   `boe_demo.dump` were rebuilt the same day (§116) and hold `0001`–`0046` and the unescaped names. The launchd job `es.boe-agent.tuberia` is not installed on
@@ -102,9 +102,8 @@ updates this section together with its `PROGRESS.md` section.
   `/cobertura?desde=&hasta=`); its rows that followed it end their `poblacion` in `, del periodo`.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
-  `boe-demo-gemma4:27f0f04ff1fd` (§63). The code's prompt is `a4e4116658fd` since §128, which took
-  `content_hash` and `fila_hash` out of the chat's `concesion`. The copy on 5434, the baked model and the
-  pipeline image change with O-24 (`pendientes.md`).
+  `boe-demo-gemma4:a4e4116658fd` since 2026-12-22 (§128, which took `content_hash` and `fila_hash` out of the
+  chat's `concesion`; `27f0f04ff1fd` before, §63). The copy on 5434 has those roles since the same day.
 - The demo's copy on 5434 was last rebuilt on 2026-12-22 from a 374 MB dump of 5433 holding BDNS through
   2026-12-05 and BOE through 2026-12-20 (§129); it matches 5433, and its chat coverage read takes 5.6–7.1 s for
   grants. Before that it was rebuilt twice on 2026-12-22 (§126, §127, the second with `VACUUM (ANALYZE)`), and

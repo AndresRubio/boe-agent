@@ -314,6 +314,9 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   (€1,030,464,436.72 of €65,632,148,949.44) once `Q1073001H` and `Q4367035E` were typed. 5433 is 2,426 MB.
 - The demo copy rebuilt from a 373,746,915-byte dump: healthy after 234 s, 2,303 MB. The chat's coverage read for
   `concesiones` 7.1 s, then 5.6 s; `contratos` 1.7 s; load average 6 to 15.
+- The web on that copy, 2026-12-23 (PROGRESS §128), load average 6 to 9: `/` 12.2 s, then 12.7 s at the same
+  time as `/cobertura` (13.1 s). One at a time, `/retrasos` 17.1 s, `/metricas` 38.2 s, `/buscar?q=cruz roja` 0.13 s
+  and `/ficha?q=Q2866001G` 26.7 s, then 19.3 and 21.4 s. A grants answer took 14.3 s and a contracts answer 4.8 s.
 
 ## The dev database's loads, 2026-11-30..2026-12-20, measured 2026-12-22 (PROGRESS §126)
 

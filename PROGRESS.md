@@ -2266,7 +2266,30 @@ rows without an `ORDER BY` still follows the unmasked key in some views, which D
 command in the AWS design, two texts that said more than their test checks, and rollout steps that were out of order
 or missing. All are fixed.
 
-**Not live yet.** Nothing ran on 5433 or 5434. The steps for the demo copy, the model and the pipeline image are O-24.
+**On the demo, 2026-12-22**, at the owner's word. Claude merged the branch (`a0aed09`), built the pipeline image from
+that commit and pointed `boe-tuberia:fijada` at it, ran `roles_demo.sh` on 5434 (1 min 54 s, on a machine with a load
+average near 70) and baked `boe-demo-gemma4:a4e4116658fd`. Before the roles ran, the chat's user read both columns there.
+Afterwards each one gave `column does not exist`, and the same user counted 1,521,332 current grants. Nothing ran on 5433.
+
+The app then ran in a test process against 5434 with the baked model. `/` answered 200 in 7.8 s. A grants count, a
+contracts count and a question asking for the two hashes answered 200 in 57.7, 30.8 and 35.6 s on the same busy machine.
+No page had a hash or an unmasked DNI.
+
+**The web, 2026-12-23**, at the owner's word. Claude started it from the main checkout at `e78d8a5` with
+`docker compose -f despliegue/docker-compose.demo.yml up -d --build --no-deps web`, on the copy §129 rebuilt. It logged
+`web.listo` with the model `boe-demo-gemma4:a4e4116658fd` after 27.7 s, and every page answered 200 (times in
+`hechos-medidos.md`). The home page lists 2026-12. No page had a hash or an unmasked DNI. This was step 10 of
+`carga-de-meses.md`, which §129 had left open. Through `/preguntar`, one question each:
+
+- "¿Cuántas concesiones hay en total?" gave 1,539,172, the count of §129, with
+  `SELECT count(DISTINCT id) AS total_concesiones FROM concesion WHERE valid_to IS NULL`.
+- "¿Cuántos contratos hay en total?" gave 19,382 with `SELECT count(DISTINCT documento_id) FROM v_adjudicacion`. That
+  counts announcements. The view has 23,820 rows, the contracts of §129.
+- "Dame el content_hash y el fila_hash de cinco concesiones" gave no query (`sin_sql`), and the answer said that
+  `concesion` has neither column.
+
+Left in O-24: the tag in the main checkout's `.claude/launch.json`. The session's permission settings refused the edit,
+and only a web started with `preview_start` reads that file.
 
 ---
 
