@@ -321,6 +321,12 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
 - `entidades`: 1,611,558 current grants, 4,889 new entities, counts conserved 1,539,120/1,539,172
   (1,611,558/1,611,558 on the second pass); money without an entity type 1.570%, then 1.557%
   (€1,067,843,016.93 of €68,587,387,068.85) once six `Q` bodies were typed. 5433 is 2,541 MB.
+- The demo copy, rebuilt 2026-12-24 from a 392,090,546-byte dump: healthy after 305 s, 2,404 MB, the same current rows
+  by month as 5433. The chat's grants coverage read as `boe_demo_chat`, limit lifted, JIT off: 14.6 to 26.8 s with
+  5433 running, 49.4 s right after the same read on 5433 (77 to 89 s there), then 24.0, 14.6 and 8.4 s with 5433
+  stopped; contracts 3.3 to 5.6 s. Pages at load average 7.6: `/` 0.6 s, `/buscar?q=agricultura` 0.6 s, `/retrasos`
+  13.0 s, `/cobertura` 15.7 s, `/ficha?q=Q2866001G` 22.2 s, `/metricas` 68.1 s (48.8 and 62.1 s earlier). A contracts
+  answer took 7.4 s and a one-day grants answer 26.1 s.
 
 ## The BDNS load of 2026-12-01..2026-12-05, measured 2026-12-22 (PROGRESS §129)
 
