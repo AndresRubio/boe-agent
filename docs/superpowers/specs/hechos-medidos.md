@@ -303,6 +303,25 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The BDNS retry and load of 2026-12-23 (PROGRESS §131)
+
+- `cola.procesar`, one range at a time, newest first, 23:27:48 to 23:34:31 Madrid time: 2026-12-06..2026-12-20
+  34 requests, 2026-11-01..2026-11-29 87, 2026-10-01..2026-10-31 65, the last of them the WAF page for 2026-10-15
+  (`http.parada`, `bloqueo`, 65 requests). All 186 came back with status 200, the WAF page included, 0.1 to 7.63 s
+  apart. 58 days `hecho`.
+- `proyeccion 2026-10-01 2026-12-20`: 158,398 read, 72,532 new, 77,509 unchanged, 8,313 corrected, 146 tombstones,
+  44 quarantined, 3 substituted, 1 failure (2026-10-15, `CoberturaIrreconciliable`: its pages declare 52,899 to
+  56,963 records). By month: October 9,245 new and 7,245 corrected, November 42,988 and 1,068, December 20,299 and 0.
+  Of the 44 quarantined, 41 are new rows, all `valor_fuera_de_rango` on `beneficiario`, and 3 were already open on
+  2026-10-29; 762 stay open.
+- Re-dated tonight, by old date: 2026-08-17 24 grants (to 2026-10-02), 2025-07-31 two, and one each from 2025-06-02,
+  2025-07-10, 2025-07-29, 2025-08-05, 2025-08-12, 2025-09-15, 2025-10-20, 2025-10-29, 2025-11-18, 2026-01-29,
+  2026-03-31 and 2026-10-13 (re-swept itself, so it matches). With §129's seven left over and 2026-10-15's cut,
+  `ventanas de L0 sin reflejo en L1` reads 19/715.
+- `entidades`: 1,611,558 current grants, 4,889 new entities, counts conserved 1,539,120/1,539,172
+  (1,611,558/1,611,558 on the second pass); money without an entity type 1.570%, then 1.557%
+  (€1,067,843,016.93 of €68,587,387,068.85) once six `Q` bodies were typed. 5433 is 2,541 MB.
+
 ## The BDNS load of 2026-12-01..2026-12-05, measured 2026-12-22 (PROGRESS §129)
 
 - `cola.procesar` over 2026-12-01..2026-12-20, 23:39:35 to 23:40:22 Madrid time: 18 requests, all 200, 0.9 to

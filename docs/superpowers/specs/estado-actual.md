@@ -50,21 +50,25 @@ updates this section together with its `PROGRESS.md` section.
   `arranque_s` and `listas_s`, both in the saved query `boe-demo/arranques`, and `periodo_lineas` in
   place of the period block, so the event holds no text from `v_cobertura`. Checked on 5434, never on AWS.
 - 5433 holds BOE for the whole of 2025 and for 2026-01-01..2026-12-20, and BDNS for the whole of 2025 and for
-  2026-01-01..2026-12-05 (1,539,172 current grants, 23,820 contracts, 724 grants and 35 announcements quarantined).
+  2026-01-01..2026-12-20 (1,611,558 current grants, 23,820 contracts, 762 grants and 35 announcements quarantined).
   January and February 2025 came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26
   (§78), January–October 2026 on 2026-10-27 (§81), 2026-10-27..2026-11-09 on 2026-11-10 (§95),
-  2026-11-10..2026-11-29 on 2026-11-30 (§121), 2026-11-30..2026-12-20 on 2026-12-21 and 2026-12-22 (§126)
-  and BDNS 2026-12-01..2026-12-05 on 2026-12-22 (§129), each at
+  2026-11-10..2026-11-29 on 2026-11-30 (§121), 2026-11-30..2026-12-20 on 2026-12-21 and 2026-12-22 (§126),
+  BDNS 2026-12-01..2026-12-05 on 2026-12-22 (§129) and BDNS 2026-12-06..2026-12-20 on 2026-12-23 (§131), each at
   the owner's word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
   [`carga-de-meses.md`](carga-de-meses.md). On 2026-12-02, at the owner's word, Claude re-swept the 45 days that held a
-  stale copy of a re-dated grant and 2026-11-10..2026-11-29 (§122). BDNS answered with its WAF page three times, after
-  15, 7 and 18 requests (§126, §129), and by-hand retries stopped there: 171 BDNS days wait in the queue,
-  2026-06-27..2026-11-29 and 2026-12-06..2026-12-20, and what to do next is the owner's call (O-23).
-  `ventanas de L0 sin reflejo en L1` reads 8/699: the old dates of 9 grants BDNS re-dated into December, which a
-  re-sweep of those days clears: 2026-11-18 is queued, the other seven wait for the weekly deep pass (§129). Money without an entity type is 1.570% with the curated `Q` list at 262 rows
-  and 6 left out (§129). The database is 2,426 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on
-  2026-12-22 from 5433 as it stands, from `main` at `a0aed09` with `VACUUM (ANALYZE)` and §128's roles (§129). The
-  web runs on it since 2026-12-23 as the compose container `boe-demo-web-1`, on port 8000 with the model of §128, and
+  stale copy of a re-dated grant and 2026-11-10..2026-11-29 (§122). BDNS answered with its WAF page after 15, 7 and 18
+  requests (§126, §129). At the owner's word one more retry ran on 2026-12-23, newest days first, and got 58 days
+  in 186 requests before a fourth block (§131). 113 BDNS days wait in the queue for their re-sweep at the new
+  180-day depth, all with 0 attempts: 2026-06-27..2026-09-30 and 2026-10-15..2026-10-31. Their grants are the ones
+  earlier loads wrote. What to do next is the owner's call (O-23). `ventanas de L0 sin reflejo en L1` reads 19/715:
+  2026-10-15, cut short by the block, and the old dates of grants BDNS re-dated into October–December. A re-sweep of
+  those days clears them: 2026-08-17 and 2026-10-15 are queued, the other seventeen wait for the weekly deep pass
+  (§131). Money without an entity type is 1.557% with the curated `Q` list at 268 rows and 7 left out (§131). The
+  database is 2,541 MB. The demo copy on 5434 and `boe_demo.dump` were last rebuilt on 2026-12-22, from `main` at
+  `a0aed09` with `VACUUM (ANALYZE)` and §128's roles (§129). They hold BDNS through 2026-12-05, so they lack §131's
+  load until the next rebuild (O-26). The web
+  runs on them since 2026-12-23 as the compose container `boe-demo-web-1`, on port 8000 with the model of §128, and
   passed `carga-de-meses.md` step 10: the pages took 12.2–26.7 s, `/metricas` 38.2 s and a grants answer 14.3 s (§128).
   With the Mac busy `/` passed the pages role's 30 s limit and answered 503 three times on 2026-12-23
   (`hechos-medidos.md`). Since that night the web runs §130: `/` no longer reads the figures it does not print,
@@ -109,8 +113,8 @@ updates this section together with its `PROGRESS.md` section.
   `boe-demo-gemma4:a4e4116658fd` since 2026-12-22 (§128, which took `content_hash` and `fila_hash` out of the
   chat's `concesion`; `27f0f04ff1fd` before, §63). The copy on 5434 has those roles since the same day.
 - The demo's copy on 5434 was last rebuilt on 2026-12-22 from a 374 MB dump of 5433 holding BDNS through
-  2026-12-05 and BOE through 2026-12-20 (§129); it matches 5433, and its chat coverage read takes 5.6–7.1 s for
-  grants. Before that it was rebuilt twice on 2026-12-22 (§126, §127, the second with `VACUUM (ANALYZE)`), and
+  2026-12-05 and BOE through 2026-12-20 (§129); it matched 5433 until §131's BDNS load of 2026-12-23, and its chat
+  coverage read takes 5.6–7.1 s for grants. Before that it was rebuilt twice on 2026-12-22 (§126, §127, the second with `VACUUM (ANALYZE)`), and
   on 2026-12-02 from a 366 MB dump of 5433 taken after the BDNS re-sweep
   (§122), whose pages took 8.0–19.7 s, `/metricas` 30.1 s, a grants answer about 10.9 s warm, its
   coverage read about 11.8 s warm. Before that it was rebuilt on 2026-11-30 from a 356 MB dump of 5433 holding 2025
