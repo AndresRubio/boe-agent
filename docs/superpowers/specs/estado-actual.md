@@ -65,15 +65,14 @@ updates this section together with its `PROGRESS.md` section.
   2026-10-15, cut short by the block, and the old dates of grants BDNS re-dated into October–December. A re-sweep of
   those days clears them: 2026-08-17 and 2026-10-15 are queued, the other seventeen wait for the weekly deep pass
   (§131). Money without an entity type is 1.557% with the curated `Q` list at 268 rows and 7 left out (§131). The
-  database is 2,541 MB. The demo copy on 5434 and `boe_demo.dump` were last rebuilt on 2026-12-22, from `main` at
-  `a0aed09` with `VACUUM (ANALYZE)` and §128's roles (§129). They hold BDNS through 2026-12-05, so they lack §131's
-  load until the next rebuild (O-26). The web
-  runs on them since 2026-12-23 as the compose container `boe-demo-web-1`, on port 8000 with the model of §128, and
-  passed `carga-de-meses.md` step 10: the pages took 12.2–26.7 s, `/metricas` 38.2 s and a grants answer 14.3 s (§128).
-  With the Mac busy `/` passed the pages role's 30 s limit and answered 503 three times on 2026-12-23
-  (`hechos-medidos.md`). Since that night the web runs §130: `/` no longer reads the figures it does not print,
-  and answered in 0.3 to 1.7 s right after the restart. `/cobertura`, `/metricas`, `/retrasos` and `/ficha` still answer
-  503 when the Mac runs out of memory, as when Ollama holds another model (§130).
+  database is 2,541 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-24 from 5433 with §131's
+  load, so they match 5433 (O-26, §131). The web runs on them as the compose container `boe-demo-web-1`, on port 8000
+  with the model of §128, built from `main` at `f900e72`, and passed `carga-de-meses.md` step 10. On the last pass,
+  at load average 7.6, `/` and `/buscar` answered in 0.6 s and the other pages in 13.0–22.2 s, all 200; `/metricas`'
+  three 200 answers took 48.8–68.1 s.
+  Right after the rebuild, with the Mac busy, `/cobertura` answered 503 twice, `/metricas` and `/retrasos` once
+  each, and one grants answer came without its quality lines (§131). `/cobertura`, `/metricas`, `/retrasos` and
+  `/ficha` also answer 503 when the Mac runs out of memory, as when Ollama holds another model (§130).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -112,9 +111,10 @@ updates this section together with its `PROGRESS.md` section.
   names no period; the answer card prints the loaded months from data, and the baked model is
   `boe-demo-gemma4:a4e4116658fd` since 2026-12-22 (§128, which took `content_hash` and `fila_hash` out of the
   chat's `concesion`; `27f0f04ff1fd` before, §63). The copy on 5434 has those roles since the same day.
-- The demo's copy on 5434 was last rebuilt on 2026-12-22 from a 374 MB dump of 5433 holding BDNS through
-  2026-12-05 and BOE through 2026-12-20 (§129); it matched 5433 until §131's BDNS load of 2026-12-23, and its chat
-  coverage read takes 5.6–7.1 s for grants. Before that it was rebuilt twice on 2026-12-22 (§126, §127, the second with `VACUUM (ANALYZE)`), and
+- The demo's copy on 5434 was last rebuilt on 2026-12-24 from a 392 MB dump of 5433 holding BDNS and BOE through
+  2026-12-20 (§131), and its chat coverage read took 24.0, 14.6 and 8.4 s for grants as the cache warmed. Before
+  that it was rebuilt on 2026-12-22 from a 374 MB dump holding BDNS through 2026-12-05 (§129), when that read took
+  5.6–7.1 s. Before that it was rebuilt twice on 2026-12-22 (§126, §127, the second with `VACUUM (ANALYZE)`), and
   on 2026-12-02 from a 366 MB dump of 5433 taken after the BDNS re-sweep
   (§122), whose pages took 8.0–19.7 s, `/metricas` 30.1 s, a grants answer about 10.9 s warm, its
   coverage read about 11.8 s warm. Before that it was rebuilt on 2026-11-30 from a 356 MB dump of 5433 holding 2025
