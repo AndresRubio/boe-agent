@@ -67,8 +67,9 @@ updates this section together with its `PROGRESS.md` section.
   (§131). Money without an entity type is 1.557% with the curated `Q` list at 268 rows and 7 left out (§131). The
   database is 2,541 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-24 from 5433 with §131's
   load, so they match 5433 (O-26, §131). The web runs on them as the compose container `boe-demo-web-1`, on port 8000
-  with the model of §128, built from `main` at `f900e72`, and passed `carga-de-meses.md` step 10. Once the cache was
-  warm, `/` and `/buscar` answered in 0.6 s, the other pages in 13.0–22.2 s and `/metricas` in 48.8–68.1 s, all 200.
+  with the model of §128, built from `main` at `f900e72`, and passed `carga-de-meses.md` step 10. On the last pass,
+  at load average 7.6, `/` and `/buscar` answered in 0.6 s and the other pages in 13.0–22.2 s, all 200; `/metricas`'
+  three 200 answers took 48.8–68.1 s.
   Right after the rebuild, with the Mac busy, `/cobertura` answered 503 twice, `/metricas` and `/retrasos` once
   each, and one grants answer came without its quality lines (§131). `/cobertura`, `/metricas`, `/retrasos` and
   `/ficha` also answer 503 when the Mac runs out of memory, as when Ollama holds another model (§130).

@@ -2248,7 +2248,7 @@ read on 5433, where it took 77 to 89 s. With 5433 stopped it took 24.0, 14.6 and
 5.6–7.1 s in §129, and the same grants question then came back with its quality lines. The last pass over the pages,
 at load average 7.6, gave all 200: `/` 0.6 s, `/buscar?q=agricultura` 0.6 s, `/retrasos` 13.0 s, `/cobertura`
 15.7 s, `/ficha?q=Q2866001G` 22.2 s and `/metricas` 68.1 s. `/metricas` took 48.8 to 68.1 s across its three 200 answers,
-against 38.2 s in §128. Nobody has looked into why.
+against 38.2 s in §128 (the cause is unmeasured).
 
 ### Evidence
 
@@ -2267,6 +2267,12 @@ its decision to O-26, leaving `main`'s own §130 and O-25 untouched. It also bro
 `main` (the web rebuilt from `38710d5`) and rewrapped three long lines. On the rebased tree
 `tests/dominio/test_tipo_entidad.py` and the doc guards passed (286), `seleccion` passed (4,351), the full offline
 suite passed (`uv run pytest -n auto`, 6,283 in 5 min 5 s) and `scripts/check.sh` passed.
+
+The rebuild of 2026-12-24 was checked by comparing current rows by month on both ledgers between 5433 and 5434
+(no difference), by step 10's pages and chat questions above, and by a fresh reviewer (`router:reviewer`) that read
+the record's diff and checked its counts read-only on 5434. It found no blocker, one should-fix (a closing line
+that left `/metricas`' slowdown untracked, now marked unmeasured) and three nits, all fixed. `scripts/check.sh`
+passed (2,992) and `seleccion` passed (295).
 
 ---
 
