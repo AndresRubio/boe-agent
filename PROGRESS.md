@@ -2148,6 +2148,114 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 131. A fourth BDNS retry got 58 days before the next block, and they are loaded. Run 2026-12-23, branch `claude/carga-o23-b` (rebased onto `main` `328d23e`)
+
+On 2026-12-23 the owner decided to wait a week before the next BDNS try and to start it themself by writing "try
+now" (O-23). They wrote it the same evening, so the retry ran at 23:27 Madrid time, a day after the third block
+and a week before the planned date. No migration. 5433 was backed up first to
+`despliegue/datos/boe-5433-antes-de-o23-b.dump` (373,777,218 bytes, 213 entries in its table of contents). The
+launchd job `es.boe-agent.tuberia` is not installed (`launchctl print` exits 113), so no scheduled run could
+meet the load.
+
+### What BDNS gave
+
+`cola.procesar` with one range at a time, newest first, through the runner of §126: 2026-12-06..2026-12-20, then
+2026-11-01..2026-11-29, then 2026-10-01..2026-10-31. The three runs sent 34, 87 and 65 requests, all answered
+with status 200, 0.1 to 7.63 s apart. The 65th of the third run, for 2026-10-15, came back as BDNS's WAF page
+(`http.parada`, `bloqueo`, 65 requests in that run): the client logs and counts that page like any response.
+58 days ended `hecho` on their first attempt: all of the first two ranges and 2026-10-01..2026-10-14.
+2026-10-15 went back to `pendiente` without spending one, and the runner did not try the next range. The four
+blocks so far came after 15, 7, 18 and 186 requests. The queue holds 113 BDNS days `pendiente`, all with 0
+attempts: 2026-06-27..2026-09-30 and 2026-10-15..2026-10-31. Every one was loaded before and waits only for its
+re-sweep at the 180-day depth of §126. What to do next is the owner's call again (O-23).
+
+### The load
+
+| Step | Result |
+|---|---|
+| `proyeccion 2026-10-01 2026-12-20` | exit 1: 158,398 read, 72,532 new, 77,509 unchanged, 8,313 corrected, 146 tombstones, 44 quarantined, 3 substituted, 1 failure (2026-10-15) |
+| `entidades` | 1,611,558 current grants, 4,889 new entities, counts conserved 1,539,120/1,539,172 |
+| `convocantes` | 2,122 payers, 11 new, counts conserved 1,539,117/1,539,172, every current grant with a payer |
+| `rutas` | 84,319 calls with current grants, 3,249 new |
+| `Q` list | six new bodies above €1M typed and one left out (below); `entidades` again conserved 1,611,558/1,611,558 |
+| `barrido --completitud` BDNS, 2025-01-01..2026-12-20 | exit 1: 713 covered, 4 empty per the source, 2 failed (2026-06-27 and 2026-10-15, both queued), 0 never attempted |
+| `barrido_boe --completitud`, same range | exit 0, complete |
+| `cobertura`, `metricas` | exit 0 |
+
+By month, October gave 9,245 new and 7,245 corrected, November 42,988 and 1,068, December 20,299 and 0.
+2026-12-01..2026-12-05, projected in §129, read back unchanged. The first pass's counts conserved fell 52 short for
+entities and 55 for payers. The 146 tombstones and the 8,313 corrections are where a shortfall can come from, and
+the split between them is unmeasured. 2026-10-15 failed with `CoberturaIrreconciliable`: its pages hold
+two states of the source (52,899 to 56,963 declared records), the earlier load's and tonight's cut-short one, so
+the day writes nothing until its re-sweep. Of the 44 `cuarentenados`, 41 are new rows on
+2026-11-03..2026-12-10 and 3 are rows already open on 2026-10-29 that the projection judged again. The 41 are all
+`valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9, and three earlier rows were resolved as
+substituted, so 762 stay open. 23,820 contracts
+and 35 quarantined announcements are unchanged, and the database is 2,541 MB.
+
+### The `Q` list
+
+Six bodies are typed as the list types their kind:
+
+- `Q0673001D` CAMARA OFICIAL DE COMERCIO E INDUST DE BADAJOZ and `Q0873004F` CAMBRA OFICIAL DE COMERÇ I INDUSTRIA
+  DE TERRASSA, `otros`, public-law corporations (Ley 4/2014, art. 2).
+- `Q0801526E` CONSORCI HABITATGE A. METROPOL BCN, `administracion`, a consortium (Ley 40/2015, art. 118).
+- `Q1300422A` INSTITUTO REGIONAL DE INVESTIGACION Y DESARROLLO AGROALIMENTARIO Y FORESTAL, `administracion`, an
+  autonomous body of Castilla-La Mancha (IRIAF).
+- `Q5095008H` INSTITUTO TECNOLOGICO DE ARAGON, `administracion`, a public-law entity of the Government of Aragón
+  (ITAINNOVA), like `Q5000654C`.
+- `Q5855022I` FEDERACIO CATALANA DE FUTBOL, `sin_animo_lucro`, a sports federation like `Q5856227C`.
+
+`Q1500340C` AUDITORIO DE GALICIA stays out in `tipo_entidad_fuera.csv`: its name is a building's and does not
+say what kind of body it is. Each row's first award month and money come from
+`entidades.organismos_q_sin_clasificar`. Run again after the second `entidades`, it returned only the seven NIFs
+in `tipo_entidad_fuera.csv`, so step 8 is done. The list is now 268 rows, with 7 left out. Money without an
+entity type went from 1.570% after the first `entidades` to 1.557% (€1,067,843,016.93 of €68,587,387,068.85),
+and the drop, €8,647,569.60, is exactly the six bodies' money. A mutation that typed `Q5095008H` as `otros`
+turned `tests/dominio/test_tipo_entidad.py` red ("atrapada: 1 prueba(s) en rojo").
+
+### Nineteen windows without reflection, explained
+
+`ventanas de L0 sin reflejo en L1` went from 8/699 to 19/715. 2026-10-15 is one: its cut does not reconcile.
+The other eighteen are each one to 24 records short, and each record is the old copy of a grant BDNS re-dated
+into a later day, which the old window's L0 pages still list (the stale copy §122 cleared by re-sweeping). Two
+read-only queries show it: windows whose `v_recorte_l0` total differs from their current grants plus open
+quarantine, and the previous version of each grant whose current version was written in the last three hours
+with another date. Tonight's projection re-dated 2026-08-17's 24 grants to 2026-10-02 and one or two from each of
+2025-06-02, 2025-07-10, 2025-07-29, 2025-07-31, 2025-08-05, 2025-08-12, 2025-09-15, 2025-10-20, 2025-10-29,
+2025-11-18, 2026-01-29 and 2026-03-31 (and one from 2026-10-13, which was re-swept itself and matches). That
+makes eleven new short windows. The other seven were already short in §129: 2025-01-30, 2025-02-20, 2025-03-28,
+2025-07-31, 2025-08-12, 2025-10-21 and 2026-05-25, and of those 2025-07-31 lost two more records tonight
+and 2025-08-12 one. §129's 2026-11-18 was re-swept tonight and matches now. Of the eighteen, only 2026-08-17
+is among the queued days. The other seventeen are older than 180 days and wait for the weekly deep pass.
+
+### The demo copy
+
+Steps 9 and 10 of `carga-de-meses.md` are open. The copy on 5434 and `boe_demo.dump` still hold 5433 as it
+stood on 2026-12-22 (BDNS through 2026-12-05). The web runs on them, rebuilt from `main` at `38710d5` with §130's
+home page (O-25), and `/` answered in 0.3 to 1.7 s after that restart. Rebuilding the copy waits for the
+owner's word (O-26 in `pendientes.md`).
+
+### Evidence
+
+A fresh reviewer (`router:reviewer`) read the diff against `CODING_STANDARDS.md`, `carga-de-meses.md`, `AGENTS.md`
+and §129, and checked the figures read-only on 5433. It found no blocker and agreed with the six type decisions and
+the one left out. It found four should-fix items: a claim about why the first pass's conserved counts fell short,
+which no query backed; the 44 quarantined against the 41 new rows; three wordings of where the WAF page fell; and
+the O-23 row's stale last sentence, with the demo rebuild missing as an owner decision. Claude fixed all four (the
+shortfall's split is now marked unmeasured, the 3 rows already open on 2026-10-29 are named, the WAF page is the
+65th request as `http.parada` counts it, and O-26 is new) and two nits, the quoting of the new left-out row and one
+long line. Claude left the running counts in the O-23 row, as the row's earlier notes do, and the optional legal
+citations for `Q1300422A` and `Q5095008H`, which precedent rows such as `Q4100689A` and `Q5000654C` also lack.
+Overnight the `night-critic` task found that `main` had moved to `328d23e` and already held a §130 and an O-25,
+both from the review session. Claude rebased the branch onto that `main` and renumbered this section to §131 and
+its decision to O-26, leaving `main`'s own §130 and O-25 untouched. It also brought the demo text in line with
+`main` (the web rebuilt from `38710d5`) and rewrapped three long lines. On the rebased tree
+`tests/dominio/test_tipo_entidad.py` and the doc guards passed (286), `seleccion` passed (4,351), the full offline
+suite passed (`uv run pytest -n auto`, 6,283 in 5 min 5 s) and `scripts/check.sh` passed.
+
+---
+
 ## 130. The demo's home page reads only the coverage rows it prints. Built 2026-12-23, branch `claude/code-review-report-6a0e46` (on `main` `ff0094b`)
 
 `/` read all of `v_cobertura` and kept two figures in Python. Several of the others scan a whole ledger, so the page took

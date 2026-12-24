@@ -56,6 +56,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q0373001G": "otros",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0400106A": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0618001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q0673001D": "otros",  # enero de 2025–20 de diciembre de 2026, umbral de 1 M€
     "Q0700451H": "otros",
     "Q0700535H": "administracion",  # enero–octubre de 2026, umbral de 1 M€
     "Q0718001A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
@@ -67,6 +68,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q0801200G": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0801209H": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0801214H": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
+    "Q0801526E": "administracion",  # enero de 2025–20 de diciembre de 2026, umbral de 1 M€
     "Q0801576J": "administracion",  # enero–octubre de 2026, umbral de 1 M€
     "Q0801897J": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0801970E": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
@@ -77,6 +79,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q0863003J": "otros",  # marzo–junio de 2025, umbral de 1 M€
     "Q0867012G": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0873001B": "otros",  # julio–diciembre de 2025, umbral de 1 M€
+    "Q0873004F": "otros",  # enero de 2025–20 de diciembre de 2026, umbral de 1 M€
     "Q0876006H": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q0878003C": "sin_animo_lucro",  # julio–diciembre de 2025, umbral de 1 M€
     "Q0878004A": "sin_animo_lucro",  # julio–diciembre de 2025, umbral de 1 M€
@@ -93,6 +96,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q1173007D": "otros",  # marzo–junio de 2025, umbral de 1 M€
     "Q1200280D": "administracion",  # enero–octubre de 2026, umbral de 1 M€
     "Q1267007A": "administracion",  # enero–octubre de 2026, umbral de 1 M€
+    "Q1300422A": "administracion",  # enero de 2025–20 de diciembre de 2026, umbral de 1 M€
     "Q1368009E": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q1373001E": "otros",  # julio–diciembre de 2025, umbral de 1 M€
     "Q1418001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
@@ -257,6 +261,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q5068031C": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q5073001I": "otros",  # julio–diciembre de 2025, umbral de 1 M€
     "Q5095002A": "otros",  # julio–diciembre de 2025, umbral de 1 M€
+    "Q5095008H": "administracion",  # enero de 2025–20 de diciembre de 2026, umbral de 1 M€
     "Q5350007J": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q5350015C": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q5450008G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
@@ -265,6 +270,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q5850017D": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q5850030G": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q5855012J": "otros",  # febrero de 2025, umbral de 1 M€
+    "Q5855022I": "sin_animo_lucro",  # enero de 2025–20 de diciembre de 2026, umbral de 1 M€
     "Q5855029D": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q5855049B": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q5855973C": "administracion",  # enero de 2025–noviembre de 2026, umbral de 1 M€
@@ -326,6 +332,7 @@ class TestElMapaEsUnDato:
 #: entidad son. El fichero es lo que se consulta antes de curar.
 FUERA_PUBLICADOS = {
     "Q0801883J",
+    "Q1500340C",
     "Q2812008G",
     "Q3500398G",
     "Q3800517I",
