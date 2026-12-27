@@ -2215,6 +2215,21 @@ one group carries a readable and an unreadable award amount, the order decides b
 
 The full offline suite passed on this `main` (`uv run pytest -n 4`, 6,350 in 6 min 36 s), and so did `scripts/check.sh`.
 
+**On the demo, 2026-12-27**, at the owner's word. Claude merged the branch (`96c7085`), pushed `main` and rebuilt
+`boe-demo-web-1` from it with `docker compose -f despliegue/docker-compose.demo.yml up -d --build --no-deps web`. It logged
+`web.listo` after 15.7 s, and its 98 Python files are the ones in `main`. No page answered 503 and the log has no
+`web.error`. The chat answered one question per ledger with rows, in 13.2 s for grants and 6.4 s for contracts. Inside the
+container, `por_nombres` finds both ledgers after an `E'…'` string, and an invented DNI at the cut comes out as `****567…`.
+
+The pages were timed at load average 9 to 17, with another program's tests running on the Mac. While `/metricas` loaded
+in 55.6 s, `/` took 0.7 s, `/buscar` 0.2 s, `/cobertura` 12.3 s and `/retrasos` 30.7 s. `/metricas` alone took 41.0 s, and
+one entity's `/ficha/<NIF>` between 22.5 and 27.0 s in four requests. Some minutes earlier the old build, one page at a
+time, gave 17.0 s for `/cobertura` and 31.8 s for `/metricas`. This change touches no query of these pages, and the web's
+own process used 0.14 s of CPU in the 22.5 s of the last `/ficha`. The rest is the database.
+
+The pipeline's image is still the one of `a0aed09`, so the scheduled run gets the ingest and parser fixes when that image
+is rebuilt (`despliegue/LEEME.md`). A command run from the checkout has them now.
+
 ---
 
 ## 132. A fifth BDNS retry got all 113 queued days with no block, and they are loaded. Run 2026-12-27, branch `claude/carga-o23-c` (on `main` `9c0ae5d`)
