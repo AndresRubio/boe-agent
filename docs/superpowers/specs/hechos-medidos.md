@@ -303,6 +303,31 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The `/metricas` page on the demo copy, measured 2026-12-27 (after PROGRESS §132)
+
+Measured on 5434 as rebuilt in §132, read-only throughout. The loaded run was at about 09:20 Madrid time, with the
+web of `849c840`; the quiet one at about 19:20, with the web restarted at 11:07 for §133. Page times are `curl`'s
+`time_total`; query times are psql's `\timing` on the exact statements `metricas.leer_metricas` sends (one per view
+of `metricas.VISTAS`, the two companion reads and the period read), each run alone; load averages are `uptime`'s;
+memory and disk figures come from `docker stats` and the container's cgroup `memory.stat`.
+
+- Quiet machine (load average 2.5 to 3.5, 5433 stopped): `/metricas` 200 in 27.7, 27.1 and 27.3 s. Its 17
+  queries, timed one by one as `boe_demo_paginas` with JIT off, add up to about the same, in two runs: the coverage
+  read without `ventana` (both ledgers in one query) 6.8 and 7.1 s; `v_metrica_solapamiento` 3.5 and 3.1 s,
+  `v_metrica_dependencia_beneficiario` 3.4 and 3.3 s, `v_metrica_pares_repetidos` 3.2 and 3.3 s,
+  `v_metrica_concentracion_convocante` 3.0 and 2.8 s, `v_metrica_composicion` 3.0 and 3.2 s; the other eleven 0.08
+  to 0.73 s each.
+- `EXPLAIN (ANALYZE, BUFFERS)` of that coverage read: 9.9 s, shared hit 333,509 and read 630,259 blocks (about 5.2 GB
+  from outside Postgres's own memory). Inside it, the nodes over `concesion` (1,684,100 current rows) take 2.3 s for
+  the current grants, 1.9 s for the tombstoned ones, 1.6 s for the routes and 0.9 s for an index scan whose estimate
+  was 8,429 rows.
+- `shared_buffers` is 128 MB, the default. The container's limit is 2 GiB and its file cache held 1.98 GB of it; the
+  database is 2,512 MB, `concesion` 1,511 MB and 1,834 MB with its indexes. A warm page load read about 0.1 GB from
+  disk (the container's block I/O, 56.9 to 57.0 GB).
+- At load average 57 (other sessions' test suites, the Docker VM at 161% CPU) the same page answered 503 after 36 s
+  with `QueryCanceled`, the pages role's 30 s limit. Under that load the coverage read without `ventana` passed 120 s,
+  the grants one alone passed 200 s, and the contracts one took 18.9 s.
+
 ## Amounts, stored pages and long texts in the demo's dump, measured 2026-12-27 (PROGRESS §133)
 
 Read from the dump of 2026-12-24 (`boe_demo-antes-de-132.dump` since §132) with `pg_restore -a` to a pipe and a Python
@@ -338,6 +363,10 @@ script, with no database. The scripts were temporary and printed only counts and
   `/cobertura` 18.8 and 22.2 s, `/retrasos` 23.2 s, `/ficha?q=Q2866001G` 38.9 s, `/metricas` 53.4 and 61.8 s. The
   chat's grants coverage read as `boe_demo_chat`, limit lifted, JIT off: 19.1 s, then 14.6 s; contracts 2.7 s. A
   contracts answer took 7.4 s and a one-day grants answer 18.5 s.
+- The day that left the empty count (4 to 3) is 2026-10-24: in `conteos_dia`, `vacia` on 2026-10-27 18:33 UTC
+  (the source declared 0 records), then `ingerida` with `total_elements` 5 on 2026-12-26 23:16 UTC. The three still
+  empty are 2025-08-16, 2026-01-03 and 2026-01-11; the two failed ones that cleared, 2026-06-27 and 2026-10-15, are
+  `repaginada`.
 
 ## The BDNS retry and load of 2026-12-23 (PROGRESS §131)
 
