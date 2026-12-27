@@ -210,8 +210,8 @@ _CABECERA = re.compile(r"<dt>\s*(\d+)\.(\d+)\)\s*(Contrato|Lote)\b([^<]*)</dt>")
 
 def _desescapar(texto: str) -> str:
     """El texto como lo daría un parser de XML, una sola vez: `&amp;amp;` es
-    `&amp;`. El documento ya pasó por `ET.fromstring`, así que toda referencia
-    numérica es de un carácter legal.
+    `&amp;`. Toda referencia numérica es de un carácter legal, porque `parsear`
+    ya pasó el documento por `_referencia_ilegal`.
 
     Por qué: lo que se lee del XML en crudo con una regex (`_pares`,
     `_DEPARTAMENTO`) llega con el transporte puesto, y `*_raw` es lo que se
@@ -223,6 +223,20 @@ def _desescapar(texto: str) -> str:
         return chr(int(m.group(2)) if m.group(2) else int(m.group(3), 16))
 
     return _REFERENCIA.sub(resolver, texto)
+
+
+def _referencia_ilegal(texto: str) -> str | None:
+    """La primera referencia numérica a un carácter que XML no admite.
+
+    `ET.fromstring` no la ve dentro de una sección CDATA o de un comentario,
+    donde es texto, y `_desescapar` la resolvería. Así llegarían a un contrato
+    un U+0000, que `text` no guarda, o una marca de `organo_grafia`."""
+    for m in _REFERENCIA.finditer(texto):
+        try:
+            ET.fromstring(f"<r>{m.group(0)}</r>")
+        except ET.ParseError:
+            return m.group(0)
+    return None
 
 
 def _pares(texto: str) -> Iterator[tuple[str, str, str]]:
@@ -458,6 +472,11 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
         raiz = ET.fromstring(texto)
     except ET.ParseError as exc:
         return ContratoEnCuarentena(documento_id, "xml_ilegible", str(exc), None)
+    ilegal = _referencia_ilegal(texto)
+    if ilegal is not None:
+        return ContratoEnCuarentena(
+            documento_id, "xml_ilegible", f"{ilegal} no es un carácter de XML", None
+        )
 
     encontrada = re.search(PATRON_MODALIDAD, texto)
     modalidad = encontrada.group(1).strip() if encontrada else None

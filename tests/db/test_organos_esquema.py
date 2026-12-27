@@ -20,6 +20,7 @@ aquí queda lo que las guardas rechazan.
 import psycopg
 import pytest
 
+from boe_agent.dominio.convocante import AUSENTE, SEPARADOR
 
 
 @pytest.fixture
@@ -75,15 +76,16 @@ class TestOrganoNifNoVacio:
 
 
 @pytest.mark.db
-class TestOrganoSinControl:
-    """`organo_sin_control`: `nif_organo` no es una columna generada, así
-    que esta CHECK es lo único que le impide llevar un carácter de control."""
+class TestOrganoSinMarcas:
+    """`organo_sin_marcas` (`0047`): el NIF no lleva ninguna de las dos marcas
+    de `clave_grafia`. Lo que deja entrar lo escribe
+    `TestUnCaracterDeControlNoParaLaDimension`, en `tests/db/test_organos.py`."""
 
-    @pytest.mark.parametrize("caracter", ["\x1f", "\x1e"])
-    def test_un_caracter_de_control_se_rechaza(self, conn, caracter):
+    @pytest.mark.parametrize("marca", [SEPARADOR, AUSENTE])
+    def test_una_marca_se_rechaza(self, conn, marca):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar(conn, nif_organo=f"S281{caracter}015G")
-        assert excinfo.value.diag.constraint_name == "organo_sin_control"
+            _insertar(conn, nif_organo=f"S281{marca}015G")
+        assert excinfo.value.diag.constraint_name == "organo_sin_marcas"
         conn.rollback()
 
 
@@ -328,20 +330,24 @@ class TestOrganoGrafiaVeces:
 
 
 @pytest.mark.db
-class TestOrganoGrafiaSinControl:
-    """`organo_grafia_sin_control`: el cierre de F6 aplicado a esta tabla
-    -- diseño §4.5 (f). Un carácter de control en cualquiera de los cuatro
-    campos crudos se rechaza."""
+class TestOrganoGrafiaSinMarcas:
+    """`organo_grafia_sin_marcas` (`0047`): una marca dentro de un campo crudo
+    se confundiría con las que `clave_grafia` pone entre campos, y dos grafías
+    distintas podrían dar la misma clave."""
 
     @pytest.mark.parametrize(
         "columna", ["organo_raw", "nuts_raw", "departamento_codigo_raw", "departamento_raw"]
     )
-    @pytest.mark.parametrize("caracter", ["\x1f", "\x1e"])
-    def test_un_caracter_de_control_en_cualquier_columna_se_rechaza(
-        self, conn_con_organo, columna, caracter
+    @pytest.mark.parametrize("marca", [SEPARADOR, AUSENTE])
+    def test_una_marca_en_cualquier_columna_se_rechaza(
+        self, conn_con_organo, columna, marca
     ):
-        valor = GRAFIA_VALIDA[columna] if columna != "organo_raw" else "X"
+        # Los otros campos van a NULL: sin su `coalesce`, la CHECK daría NULL y
+        # la fila entraría.
+        crudos = dict.fromkeys(
+            ["organo_raw", "nuts_raw", "departamento_codigo_raw", "departamento_raw"]
+        )
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_grafia(conn_con_organo, **{columna: f"{valor}{caracter}Y"})
-        assert excinfo.value.diag.constraint_name == "organo_grafia_sin_control"
+            _insertar_grafia(conn_con_organo, **{**crudos, columna: f"X{marca}Y"})
+        assert excinfo.value.diag.constraint_name == "organo_grafia_sin_marcas"
         conn_con_organo.rollback()

@@ -38,6 +38,7 @@ Violation means **quarantine**, never best-effort admission.
 | **a failed count is never folded into a sum**; it is an explicit error state, not a zero | both |
 | **a suspiciously empty result is an error state, not data**; an empty batch is never applied | both (BDNS grants have one exception since 2026-11-14, unit B6: see the note under *Guard at both layers*) |
 | `finalidad` coverage on ingested concesiones is 100% | BDNS |
+| no level of the granting body carries `U+001F` or `U+001E`, the marks of the payer dimension's key (added 2026-12-27, PROGRESS.md §134; see [`01-model.md`](../storage/01-model.md)) | BDNS |
 
 ## Differential filter tests in CI
 

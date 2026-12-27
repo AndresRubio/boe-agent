@@ -2148,6 +2148,67 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 134. A tab or a line break in a public body's name no longer stops the pipeline. Built 2026-12-27, branch `claude/caracteres-de-control` (on `main` `8c9b44f`)
+
+The bug review of §133 found this one and left it open, because it needs a migration. `contrato` and `concesion` keep the
+text the source publishes. Four CHECKs of `0012` and `0013` refused every control character in the payer dimensions, so
+one tab in a buyer's or granting body's name made `organos` or `convocantes` fail with `CheckViolation`. Both rewrite
+their whole dimension, so the failure came back on every run, and a run with a failed step publishes nothing.
+
+**The owner's decision, 2026-12-27**: relax the rule and keep each name as published. Storing a cleaned name was the
+other way. It drops money from the totals by granting body, since `v_concesion_rollup` joins the grant's own text to
+the stored spelling.
+Tried on a test database, the grant with the tab was left without a granting body.
+
+**What changed**
+
+- `migraciones/0047_marcas_de_grafia.sql`: the four CHECKs refuse only `U+001F` and `U+001E`, the two marks that the
+  generated keys are built with. Their names go from `…_sin_control` to `…_sin_marcas`, as `0028` did when a guard
+  changed meaning.
+- `parseo/concesiones.py`: a grant with one of the two marks in `nivel1`, `nivel2` or `nivel3` goes to quarantine as
+  `valor_fuera_de_rango`.
+- `parseo/anuncios.py`: XML 1.0 forbids both marks, and `ET.fromstring` already sent such an announcement to quarantine as
+  `xml_ilegible`, except when the reference (`&#31;`) sits in a CDATA section or a comment. There it is plain text to the
+  XML parser, and `_desescapar` resolved it afterwards. Now every numeric reference is checked, which also stops a
+  U+0000 that `text` cannot store.
+
+`PARSER_VERSION` stays in both: no stored grant has a control character in its levels, and none of the 28,445 stored
+announcements has a CDATA section, a comment or a numeric reference, so no stored record gives another result.
+
+**Evidence.** The tests came first. 41 cases failed on what the code did and 22 on the new names of the CHECKs. 45 breaks
+made on purpose in the migration and the parsers each turned a test red (`mutar`). Two had passed unnoticed at first: a mark
+next to an absent level, where a CHECK without its `coalesce` gives NULL and lets the row in. The tests now leave the other
+fields absent.
+
+On a throwaway copy of the demo database without its L0 pages, a tab went into the name of the buyer with the most
+contracts (1,781 rows) and a line break into one grant's third level. `main` failed both recomputes, on
+`organo_grafia_sin_control` and `convocante_grafia_sin_control`. This branch applied `0047` and finished both, with no
+contract without its buyer row and no grant without its granting body. With the two characters taken out again, the four
+tables hold the same rows as the demo's.
+
+The final code then ran from L0 on a second clone with one day of each source, 2025-01-15 of BDNS and 2025-03-12 of BOE.
+In it one grant and one announcement had a tab in the body's name, another grant had `U+001F`, and another announcement
+had `&#31;` inside a CDATA section. `main` stored all four and failed `convocantes` and `organos`. This branch quarantined
+the two with a mark, stored the two with a tab and finished both, with no grant or contract left without its body. Over the
+28,445 stored announcements, the old and the new BOE parser give the same result: 19,391 with contracts, 644 in quarantine
+and 8,410 that award nothing.
+
+No stored name has the problem today (`hechos-medidos.md`). A very long name still stops its dimension, for a buyer or a
+granting body, because the index on the key has a size limit. That one is older and stays open (DIM-1 in
+`pendientes.md`).
+
+**The review** (one agent, on the diff) found no blocker. It found the CDATA case, which the first version of this section
+said could not happen, and it is fixed above. It also showed that the parser rule protects new rows only: when a grant
+stored with a mark is projected again, the record goes to quarantine and the old row stays current, so `convocantes` would
+still fail. The demo copy has no such row, and O-29 now looks for one on 5433 before applying. Two figures in the notes were
+corrected.
+
+The full offline suite passed (6,422: 3,350 with a database and 3,072 without), and so did `scripts/check.sh`.
+
+**Not applied.** `0047` is on no database but the tests' and the copy. Applying it on 5433 is O-29.
+
+---
+
 ## 133. Eight cases the code did not expect, in the ingest, the parsers and the demo. Built 2026-12-27, branch `claude/code-review-report-6a0e46` (on `main` `06d7f2a`)
 
 The owner asked for these eight fixes. Each one is an input or a state that no test covered. The ones that can be looked

@@ -13,8 +13,9 @@ Spec: `docs/superpowers/specs/storage/01-model.md`.
 """
 
 #: Separa los tres niveles dentro de la clave que construye la columna
-#: generada de `0012`. U+001F (unit separator): no es un valor que un nivel
-#: pueda tener, y una CHECK de la tabla lo comprueba en vez de suponerlo.
+#: generada de `0012`. U+001F (unit separator): ningún nivel lo lleva, porque
+#: `parseo/concesiones.py` aparta el registro que lo trae y una CHECK de la
+#: tabla lo comprueba.
 SEPARADOR = "\x1f"
 
 #: Marca "este nivel no lo publicó la fuente". U+001E (record separator).

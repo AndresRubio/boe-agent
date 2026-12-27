@@ -342,6 +342,17 @@ script, with no database. The scripts were temporary and printed only counts and
   granting body, and 716 entity names. Masking before or after the cut gives the same page for every one. BOE body names
   and CPV labels were not measured.
 
+## Control characters in the stored names, measured 2026-12-27 (PROGRESS §134)
+
+Read from the demo copy on 5434, read only, with `~ '[\x01-\x1f]'` over every row, current or not.
+
+- BOE: 25,747 rows of `contrato` (23,820 current). None has a control character in the buyer's NIF, name, NUTS,
+  department code or department. The longest buyer name takes 151 bytes.
+- BDNS: 1,702,004 rows of `concesion` (1,684,100 current). None has one in its three levels. 69 have one in the
+  beneficiary's name and 17,379 in the call's title. In the current rows they are tabs, line feeds and carriage returns.
+- BOE documents: none of the 28,445 rows of `l0_documentos` has a CDATA section, an XML comment or a numeric reference.
+- Payer dimensions: `organo` 471 rows, `organo_grafia` 600, `convocante` 2,135 and `convocante_grafia` 2,136.
+
 ## The BDNS retry and load of 2026-12-27 (PROGRESS §132)
 
 - `cola.procesar`, one range at a time, newest first, 00:15:10 to 00:40:38 Madrid time: 2026-10-15..2026-10-31

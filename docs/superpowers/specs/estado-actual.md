@@ -101,7 +101,8 @@ updates this section together with its `PROGRESS.md` section.
   re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
   `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and
   `boe_demo.dump` were rebuilt the same day (§116) and hold `0001`–`0046` and the unescaped names. The launchd job `es.boe-agent.tuberia` is not installed on
-  this Mac. The next migration is `0047`. Since §79 `db/conexion.conectar` starts every
+  this Mac. `0047` (a tab or a line break in a payer's name no longer stops its dimension, §134) is written and not
+  applied: it waits for the owner (O-29). The next migration is `0048`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
