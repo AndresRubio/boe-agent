@@ -2234,7 +2234,7 @@ Every page answered 200 on the first pass, at load average 7: `/` 0.6 s, `/busca
 `/cobertura` 22.2 s and `/metricas` 61.8 s. The chat counted 675 contracts published in December 2026 in 7.4 s
 and 864 current grants dated 2026-09-02 in 18.5 s, each card with its quality lines (`ventanas de L0 sin reflejo
 en L1` at 35/716 on the grants one). As the chat role, the grants coverage read took 19.1 s and then 14.6 s, under
-its 30 s limit and above §131's 8.4 s warm; contracts took 2.7 s.
+its 30 s limit; §131's second read also took 14.6 s, and no third read was taken. Contracts took 2.7 s.
 
 ### Evidence
 
