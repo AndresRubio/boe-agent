@@ -2267,8 +2267,9 @@ By month, June 2026 (27th to 30th) gave 1,082 new and 187 corrected, July 7,342 
 `CoberturaIrreconciliable`, now reconciles and projected. The first pass's counts conserved fell 507 short for
 entities and 1,229 for payers. The 949 tombstones and the 5,380 corrections are where a shortfall can come from (a
 correction can move a grant to another payer, which is why the payers' gap can pass the tombstones), and the split
-between them is unmeasured. The empty days per the source went from 4 to 3 and the failed ones from 2 to 0; which
-day left the empty count is unmeasured. All 927 open quarantine rows are
+between them is unmeasured. The empty days per the source went from 4 to 3 and the failed ones from 2 to 0. The day
+that left the empty count is 2026-10-24: BDNS declared 0 records for it on 2026-10-27 and 5 on this run, which makes
+it the one day ingested for the first time (read afterwards in `conteos_dia`). All 927 open quarantine rows are
 `valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9: 762 before, plus 291 new, minus 126 older rows
 resolved as substituted. 23,820 contracts and 35 quarantined announcements are unchanged, and the database is
 2,667 MB.
@@ -2329,7 +2330,8 @@ conservation gaps had no sentence, as §131's had; O-27 named stopping 5433 as i
 and `Q0700676J`'s note gave no legal basis. Claude fixed all three. For the third it read Decret 46/2021 in the
 BOIB, whose article 1 gives IRFAP's form, so the note now cites it. It also fixed four nits: the backup's entry
 count against §131's, the launchd line, "tonight" in `hechos-medidos.md`, and three long lines in
-`estado-actual.md`. The change from 4 to 3 empty days, which the reviewer also raised, is marked unmeasured.
+`estado-actual.md`. The reviewer also asked which day left the empty count; a later read-only query named it
+(2026-10-24, above).
 Before the fixes `scripts/check.sh` passed, `seleccion` passed (4,351) and the full offline suite passed
 (`uv run pytest -n auto`, 6,283 in 5 min 51 s, the same count as §131 because only pins were added). After them
 `tests/dominio/test_tipo_entidad.py` and the doc guards passed (286).

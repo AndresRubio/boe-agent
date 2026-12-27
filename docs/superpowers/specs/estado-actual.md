@@ -72,7 +72,8 @@ updates this section together with its `PROGRESS.md` section.
   1.9 s, the other pages in 18.8–38.9 s and `/metricas` in 53.4 and 61.8 s. 5433 was stopped while 5434's cache warmed, and no page answered 503 (§132). After the rebuild of
   2026-12-24, with the Mac busy and 5433 running, `/cobertura` answered 503 twice, `/metricas` and `/retrasos` once
   each, and one grants answer came without its quality lines (§131). `/cobertura`, `/metricas`, `/retrasos` and
-  `/ficha` also answer 503 when the Mac runs out of memory, as when Ollama holds another model (§130).
+  `/ficha` also answer 503 when the Mac runs out of memory, as when Ollama holds another model (§130). On 2026-12-27
+  `/metricas` took 27 to 28 s on a quiet machine and answered 503 at load average 57 (O-28).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
