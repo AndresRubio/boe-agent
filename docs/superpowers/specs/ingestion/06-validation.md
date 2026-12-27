@@ -16,6 +16,12 @@ of where it is caught: every rung of `http.py` passes it except `exige_advertenc
 `RespuestaInvalida` is retryable. A sweep that does not **count** these leaves exactly
 the gap the failed-count invariant below exists to close.
 
+*(Added 2026-12-27, PROGRESS.md §133.)* Two more bodies are a `RespuestaInvalida`: one that
+cannot be decompressed (`httpx.DecodingError`, which is not a `TransportError`), and JSON with an integer of more
+than 4,300 digits, which Python refuses to convert. The client retries both, except in the BOE summary's JSON, which
+is read after the client returns; there the day fails and the queue tries it again. A gzip body cut short is not
+one of them: `httpx` returns the part that arrived. Whether BDNS or BOE has ever sent any of these is unmeasured.
+
 ## Invariants
 
 Violation means **quarantine**, never best-effort admission.

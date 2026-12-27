@@ -325,6 +325,8 @@ nothing.
 `recoger_dia` catches `json.JSONDecodeError` at `:110` and raises `RespuestaInvalida`
 naming the day. `_observar_dia` then records a `fallo` observation, and the queue a failed
 attempt with a temporary cause. RV-1 closes with this and §2.3.
+*(Added 2026-12-27, PROGRESS.md §133: it catches `ValueError`, which also covers an integer of more than
+4,300 digits.)*
 
 ### 2.6 `dominio/calendario.py`: today in Madrid [T1a, F9]
 

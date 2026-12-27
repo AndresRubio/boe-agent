@@ -16,6 +16,8 @@ excepción: `v_metrica_solapamiento` cuenta aquí como los dos libros.
 import re
 from collections.abc import Callable
 
+from boe_agent.pregunta import lexico
+
 CONCESIONES = "concesiones"
 CONTRATOS = "contratos"
 _C = frozenset({CONCESIONES})
@@ -72,9 +74,10 @@ _IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]*")
 # literal no se lea como comentario, ni una comilla dentro de un comentario
 # como literal, ni un `libro = '…'` comentado o dentro de un literal como
 # filtro: el filtro sólo cuenta donde el recorrido lo encuentra fuera de ambos.
+# Un identificador entre comillas también es un trozo, y su nombre cuenta.
 _TROZOS = re.compile(
-    r"(?P<filtro>\blibro\s*=\s*'(?P<libro>concesiones|contratos)'(?!'))"
-    r"|'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/",
+    r"(?P<filtro>\b(?i:libro)\s*=\s*'(?P<libro>concesiones|contratos)'(?!'))"
+    rf"|(?P<nombre>{lexico.ENTRE_COMILLAS})|{lexico.CADENA}|{lexico.COMENTARIO}",
     re.S,
 )
 # Lo que hace que un `libro = '…'` deje de filtrar a un solo libro.
@@ -94,28 +97,28 @@ def por_columna(columnas, filas) -> frozenset[str] | None:
     return valores if valores <= (_C | _K) else None
 
 
-def _nombres(texto: str) -> set[str]:
-    """Los identificadores de un texto ya en minúsculas, sin literales ni
+def _nombres(sql: str) -> set[str]:
+    """Los identificadores de `sql`, en minúsculas, sin literales ni
     comentarios."""
-    limpio = _TROZOS.sub(lambda m: m[0] if m["filtro"] else " ", texto)
-    return set(_IDENTIFICADOR.findall(limpio))
+    limpio = _TROZOS.sub(lambda m: m[0] if m["filtro"] or m["nombre"] else " ", sql)
+    return set(_IDENTIFICADOR.findall(limpio.lower()))
 
 
 def por_nombres(sql: str) -> frozenset[str] | None:
     """Los libros de las relaciones y funciones que el texto nombra, sin
     contar literales ni comentarios. Una CTE o un alias que se llame como una
-    tabla cuenta: el error va hacia más libros, nunca hacia menos.
+    tabla cuenta: el error va hacia más libros. Hacia menos sólo puede ir tras
+    una de las dos formas que `lexico` no sigue.
     `v_cobertura` cuenta como un libro sólo si el texto la filtra con
     `libro = '…'` por uno solo, fuera de literales y comentarios, y no tiene
     `<>`, `!=`, `not` ni `or`; si no, como los dos."""
-    texto = sql.lower()
-    citados = {m["libro"] for m in _TROZOS.finditer(texto) if m["filtro"]}
-    nombres = _nombres(texto)
+    citados = {m["libro"] for m in _TROZOS.finditer(sql) if m["filtro"]}
+    nombres = _nombres(sql)
     libros: set[str] = set()
     for nombre in nombres & LIBRO_DE.keys():
         libros |= LIBRO_DE[nombre]
     if "v_cobertura" in nombres:
-        uno = len(citados) == 1 and not _NEGACION.search(texto)
+        uno = len(citados) == 1 and not _NEGACION.search(sql.lower())
         libros |= citados if uno else (_C | _K)
     return frozenset(libros) or None
 
@@ -162,7 +165,7 @@ def libros_leidos(columnas, filas, sql: str,
 
     El solapamiento va aparte porque esa vista lee los dos libros pero su
     columna `libro` dice `contratos` en todas las filas."""
-    if "v_metrica_solapamiento" in _nombres(sql.lower()):
+    if "v_metrica_solapamiento" in _nombres(sql):
         return _C | _K
     return (por_columna(columnas, filas) or frozenset()) | (
         por_nombres(sql) or por_plan(plan())

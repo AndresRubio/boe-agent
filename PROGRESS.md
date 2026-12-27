@@ -2148,6 +2148,75 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 133. Eight cases the code did not expect, in the ingest, the parsers and the demo. Built 2026-12-27, branch `claude/code-review-report-6a0e46` (on `main` `06d7f2a`)
+
+The owner asked for these eight fixes. Each one is an input or a state that no test covered. The ones that can be looked
+for in the stored data are not in it (below). No migration and no change to the prompt.
+
+**In the ingest**
+
+- `red/cliente.py`: a body that cannot be decompressed is a `RespuestaInvalida`, so it is retried and recorded against its
+  day. The same holds for JSON with an integer of more than 4,300 digits. In the BOE summary (`comandos/recogida_boe.py`),
+  which is read after the client returns, that integer fails the day and the queue tries it again.
+- `dominio/canonico.py`: half of a UTF-16 pair is written back as its JSON escape, so the page that carries one is hashed
+  and stored. The projection sets aside only the record that has it in a top-level field. No stored hash changes.
+- `comandos/proyeccion_boe.py`: both forms read their dates before connecting, since connecting applies the pending
+  migrations.
+
+**In the parsers and the reconciliation**
+
+- `parseo/anuncios.py`: an amount is read only when the whole value is one. Anything else goes to quarantine as
+  `sin_importe`, and a contract whose own value cannot be read does not take its lot's. This closes the `_IMPORTE` lead
+  of the [local review](docs/superpowers/specs/2026-11-13-revision-local.md).
+- `db/concesiones_versionadas.py`: `retencion_de_cuarentena` reads each quarantined record from its L0 page in Python. L0
+  is `text` and accepts pages that a cast to `jsonb` refuses. An amount that is not a finite number is unreadable.
+
+**In the demo**
+
+- `comandos/ficha.py`: `lineas_salida` takes `tapar`, what to do to a value before cutting it at 100 characters. The web
+  passes its mask, and the terminal nothing. The chat's cells already worked in that order (A14).
+- `pregunta/lexico.py`, new: how PostgreSQL writes a string, a quoted name and a comment. `libros.py` and `revision.py`
+  had one version each, and only the second knew `E'…'` and `$tag$…$tag$`.
+- `web/app.py`: a psycopg error that had no page, such as a missing permission or column while the copy is rebuilt, has a
+  503 page with the error's class.
+
+`PARSER_VERSION` stays in both parsers. The BOE one rises when `fila_hash` is computed differently, and no stored
+announcement gives another result. A new version would write a second quarantine row for every announcement that is still
+broken.
+
+**Evidence.** Each fix had its test first: 37 cases failed before the code changed, and the 631 older ones in those files
+passed. The demo's dump of 2026-12-24 (`boe_demo-antes-de-132.dump` since §132), read without a database, says three
+things (`hechos-medidos.md`):
+
+- the 23,850 amounts have four shapes, and the new rule reads all of them as before;
+- none of its 3,688 BDNS pages holds an escaped NUL, a bare `NaN` or `Infinity`, or half of a UTF-16 pair;
+- no call title, body name or entity name over 100 characters changes on the page.
+
+The old and the new SQL readers agree, in ledgers and in mask, on the 78 distinct queries that the repository's CSV and
+JSON files hold. None of those uses `E'…'`, `$…$` or a quoted name, so the new forms rest on their tests.
+
+On a throwaway PostgreSQL with that dump's `concesion`, `cuarentena` and `l0_paginas`, the old and the new
+`retencion_de_cuarentena` give the same cells, field by field: 577 for 2025 and 185 for 2026, the 762 open rows. How long
+each takes is unmeasured, since that copy had no index on `concesion`. The web of this branch, served over HTTP on another
+throwaway database with the tests' seed, answered 200 on the seven addresses asked for, painted a person's NIF at the cut as
+`****567…`, and answered 503 with `InsufficientPrivilege` alone after a `REVOKE` on `v_cobertura`.
+
+57 breaks made on purpose in the new code each turned a test red (`mutar`). Eleven had passed unnoticed at first. Seven of
+them got a test, and four pointed at code that was not needed, which is gone: the doubled quote of a quoted name, an option
+of `json.loads`, and the capitals of the value in `libro = '…'`, since `'CONTRATOS'` names no ledger.
+
+**The review** (one agent, on the diff) found no blocker. It tried 300,000 generated SQL texts against the new reader and
+200,000 strings against the canonical text, with no wrong result. Two things needed a fix: the quarantine `detalle` of an
+unreadable amount said that the value was missing, and the query of step 3 in `carga-de-meses.md` did not say which pages
+make it fail. Of its six minor notes, five are fixed: how the specs describe a damaged body and its retries, a comment
+ended by a carriage return, the two SQL forms the reader does not follow, and two comments. The sixth stays as it is: when
+one group carries a readable and an unreadable award amount, the order decides between reading it and quarantine. None of the
+23,850 amounts is unreadable.
+
+The full offline suite passed on this `main` (`uv run pytest -n 4`, 6,350 in 6 min 36 s), and so did `scripts/check.sh`.
+
+---
+
 ## 132. A fifth BDNS retry got all 113 queued days with no block, and they are loaded. Run 2026-12-27, branch `claude/carga-o23-c` (on `main` `9c0ae5d`)
 
 On 2026-12-27 the owner wrote "try now" again (O-23), three days after §131's block. No migration. Claude

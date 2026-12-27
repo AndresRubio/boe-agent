@@ -47,6 +47,8 @@ The function commits once per page, and rolls back on the `sin_cambios` path and
 
 `l0_paginas` is append-only and has no `valid_to`: BDNS only shows the present, so the appended rows are the only record that the data changed.
 
+*(Added 2026-12-27, PROGRESS.md §133.)* Half of a UTF-16 pair does not stop a page. JSON can carry one as a lone escape (`\ud800`), and neither UTF-8 nor PostgreSQL's `text` accepts the character it stands for. `serializar_canonico` writes it back as that escape, so the page is hashed and stored, and reading it returns the same record. The projection then sets aside only the record that has one in a top-level field (`valor_fuera_de_rango`). No text without one changes, so no stored hash does.
+
 ### The current cut
 
 `_recorte_vigente` answers which rows of `l0_paginas` count for a window right now. It takes four steps, and none is optional:

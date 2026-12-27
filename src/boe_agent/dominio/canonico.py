@@ -26,15 +26,21 @@ def serializar_canonico(registros: list[dict]) -> str:
     - `ensure_ascii=False` + UTF-8: lo almacenado se parece a lo que devolvió la
       fuente, y los bytes hasheados son los guardados.
     - `separators` sin espacios: el espacio incidental no es dato.
+    - Medio par UTF-16 suelto (`json.loads` lo admite, UTF-8 y Postgres no) va
+      como su escape de JSON, `\\ud800`: la página se puede hashear y guardar, y
+      `json.loads` devuelve el mismo registro.
 
     No reutiliza `taxonomias.hash_contenido`: allí el texto canónico es
     intermedio y se tira, y aquí se almacena (L0) o se compara (L1). Hacen
     falta texto y hash por separado, y calcularlos por dos caminos sería la
     divergencia a evitar.
     """
-    return json.dumps(
+    canonico = json.dumps(
         registros, sort_keys=True, ensure_ascii=False, separators=(",", ":")
     )
+    # UTF-8 sólo rechaza los medios pares, y `backslashreplace` los escribe
+    # justo como los escribe JSON.
+    return canonico.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def hash_canonico(canonico: str) -> str:

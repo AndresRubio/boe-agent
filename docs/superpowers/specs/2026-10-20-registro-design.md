@@ -62,7 +62,7 @@ the ones that take dates, source names and flags do.
 | `comando.inicio` | INFO | every entry point | `pid`, `argumentos` (dated commands only) |
 | `comando.fin` | INFO on 0; WARNING on 143 (SIGTERM), 3 (another run holds the lock, unit T1b) or `interrumpido` (Ctrl-C); ERROR otherwise | every entry point | `salida` (exit code, or `interrumpido`), `segundos` |
 | `comando.excepcion` | ERROR | every entry point | `excepcion` (class only) |
-| `http.respuesta` | INFO | `red/cliente.py`, every request that got an answer | `host`, `ruta` (path, no query), `estado`, `bytes`, `ms`, `espera_ritmo_ms` |
+| `http.respuesta` | INFO | `red/cliente.py`, every request that got an answer *(2026-12-27, §133: except one whose body cannot be decompressed, whose status `httpx` does not give; it shows as `http.reintento` or `http.agotado`)* | `host`, `ruta` (path, no query), `estado`, `bytes`, `ms`, `espera_ritmo_ms` |
 | `http.reintento` | WARNING | `red/cliente.py` | `motivo` (`RespuestaInvalida`, `ConnectError`…; a `BloqueoWAF` is no longer retried since unit T1a), `intento`, `reintentos`, `espera_s` |
 | `http.agotado` | ERROR | `red/cliente.py` | `motivo`, `intento`, `reintentos` |
 | `http.parada` | ERROR on `bloqueo`; WARNING on `tope` | `red/cliente.py`, once per client, when it stops | `motivo` (`bloqueo`: a WAF block page; `tope`: the request cap the caller set), `host`, `ruta` (path, no query), `peticiones` (requests sent, retries included). Every later request of that client raises `ClienteParado` and sends nothing (unit T1a) |
@@ -78,7 +78,7 @@ the ones that take dates, source names and flags do.
 | `proyeccion.rango` | INFO; WARNING if `fallos` | same | `fuente`, `desde`, `hasta`, the summary *(2026-11-14, T2d: without `motivos_de_fallo`; `ventanas_con_fallo` stays, and the returned summary keeps both.)* |
 | `web.listo` | INFO | `comandos/web.py` | `modelo`, `huella`, `fichas`, `num_ctx`, `prompt_en_el_modelo`, `periodo_lineas` (how many lines the period block has; §91 took the lines out, since they are formatted from `v_cobertura`), `listas_s` (the seconds in `esquema.listas_cerradas`), `arranque_s` (from the start of `_main` to this event), the chat limits |
 | `web.peticion` | INFO; ERROR on 5xx | `web/app.py`, middleware | `metodo`, `ruta` (template or `sin_ruta`), `estado`, `ms` |
-| `web.error` | ERROR | `web/app.py`, the three exception handlers | `ruta`, `excepcion` |
+| `web.error` | ERROR | `web/app.py`, the exception handlers (four since 2026-12-27, §133) | `ruta`, `excepcion` |
 | `web.recarga` | INFO | `web/recarga.py`, when the copy's `sello` changed (T2c, T2 design §12) | `cambio` (the parts of the `sello` that changed: `arranque`, `base`, `corrida`), `periodo_lineas`, `listas_s`, `segundos` |
 | `web.recarga_fallida` | WARNING | `web/recarga.py` | `paso` (`sello`, `lectura`, `hilo`), `excepcion` (the class only), `espera_s` (the wait before the next check, doubled after each failure in a row) |
 | `chat.pregunta` | INFO on `filas` that found something, WARNING otherwise (a `vacia` answer too, since §77) | `web/app.py` | `pregunta` and `sql` masked, `resultado`, `filas`, `vacia` (no row, or only zeros and NULLs; §77), `segundos`, `modelo`, `intento`, `revisiones`, `advertencias` (§77), `libros` |

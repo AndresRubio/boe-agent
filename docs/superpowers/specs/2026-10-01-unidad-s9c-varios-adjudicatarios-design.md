@@ -100,7 +100,9 @@ can only be 0, and a winner a correction drops would stay current forever.
   root differs between blocks (12 vs 13) and templates, so it is not compared. The match is neither by order nor
   by the "Contrato NN" text. If a lot has only a lot-level value (`R.L.f`), every winner gets it
   (today's behaviour). If per-contract values exist and a winner's contract has none, the
-  announcement goes to quarantine `sin_importe`, as a missing amount already does. A value whose
+  announcement goes to quarantine `sin_importe`, as a missing amount already does.
+  *(Added 2026-12-27, PROGRESS.md §133: a contract whose own value is there and cannot be read goes there too. It
+  does not take the lot's.)* A value whose
   contract has no winner is reported in `parcial`. `PARSER_VERSION` goes up; only rows whose
   amount changes are rewritten (`fila_hash` has no parser version), but every still-broken
   announcement gets a new quarantine row, because the quarantine grain includes the version.
