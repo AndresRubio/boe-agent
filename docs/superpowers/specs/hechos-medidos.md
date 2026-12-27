@@ -303,6 +303,23 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The BDNS retry and load of 2026-12-27 (PROGRESS §132)
+
+- `cola.procesar`, one range at a time, newest first, 00:15:10 to 00:40:38 Madrid time: 2026-10-15..2026-10-31
+  54 requests, September 215, August 95, July 138, 2026-06-27..2026-06-30 20. All 522 came back with status 200,
+  0.09 to 8.84 s apart, and none was a WAF page. 113 days `hecho` on their first attempt (106 repaginated, 6
+  unchanged, 1 ingested); 719 of 719 BDNS days of 2025-01-01..2026-12-20 are `hecho`.
+- `proyeccion 2026-06-27 2026-10-31`, exit 0: 127 windows, 262,447 read, 73,491 new, 183,285 unchanged, 5,380
+  corrected, 949 tombstones, 291 quarantined, 126 substituted, 0 failures. By month: June 1,082 new and 187
+  corrected, July 7,342 and 2,078, August 3,755 and 1,694, September 40,743 and 1,180, October 20,569 and 241.
+  927 quarantine rows stay open, all `valor_fuera_de_rango` on `beneficiario`.
+- Re-dated on 2026-12-27 out of windows older than 180 days: 21 grants from 18 windows (2025-02-18 to 2026-05-04), into
+  2026-07-02..2026-10-30. With §131's seventeen left over, `ventanas de L0 sin reflejo en L1` reads 35/716.
+- `entidades`: 1,684,100 current grants, 8,657 new entities, counts conserved 1,611,051/1,611,558
+  (1,684,100/1,684,100 on the second pass); money without an entity type 1.581%, then 1.575%
+  (€1,106,153,293.25 of €70,221,086,472.19) once three `Q` bodies were typed. `convocantes`: 2,135 payers,
+  conserved 1,610,329/1,611,558. `rutas`: 86,908 calls, 2,596 new. 5433 is 2,667 MB.
+
 ## The BDNS retry and load of 2026-12-23 (PROGRESS §131)
 
 - `cola.procesar`, one range at a time, newest first, 23:27:48 to 23:34:31 Madrid time: 2026-12-06..2026-12-20

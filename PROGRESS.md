@@ -2148,6 +2148,99 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 132. A fifth BDNS retry got all 113 queued days with no block, and they are loaded. Run 2026-12-27, branch `claude/carga-o23-c` (on `main` `9c0ae5d`)
+
+On 2026-12-27 the owner wrote "try now" again (O-23), three days after §131's block. No migration. Claude
+backed up 5433 first to `despliegue/datos/boe-5433-antes-de-o23-c.dump` (392,120,849 bytes, 198 non-comment entries in its
+table of contents, as §131's backup has; §131's 213 counted every line). The launchd job `es.boe-agent.tuberia` is
+still not installed (`launchctl print` exits 113), so no scheduled run could meet the load.
+
+### What BDNS gave
+
+`cola.procesar` with one range at a time, newest first, through the runner of §126: 2026-10-15..2026-10-31, then
+September, August and July 2026, then 2026-06-27..2026-06-30. The five runs sent 54, 215, 95, 138 and 20 requests,
+522 in all, from 00:15:10 to 00:40:38 Madrid time. Every one came back with status 200, 0.09 to 8.84 s apart, and
+none was a WAF page (`http.parada` never appears). All 113 days ended `hecho` on their first attempt: 106
+repaginated, 6 unchanged and 1 ingested. The queue now holds 719 of 719 BDNS days `hecho` for
+2025-01-01..2026-12-20, with none `pendiente`, `fallido` or `dead_letter`. The four blocks before this run came
+after 15, 7, 18 and 186 requests, and this one sent 522 without one.
+
+### The load
+
+| Step | Result |
+|---|---|
+| `proyeccion 2026-06-27 2026-10-31` | exit 0: 127 windows, 262,447 read, 73,491 new, 183,285 unchanged, 5,380 corrected, 949 tombstones, 291 quarantined, 126 substituted, 0 failures |
+| `entidades` | 1,684,100 current grants, 8,657 new entities, counts conserved 1,611,051/1,611,558 |
+| `convocantes` | 2,135 payers, 13 new, counts conserved 1,610,329/1,611,558, every current grant with a payer |
+| `rutas` | 86,908 calls with current grants, 2,596 new |
+| `Q` list | three new bodies above €1M typed (below); `entidades` again conserved 1,684,100/1,684,100 |
+| `barrido --completitud` BDNS, 2025-01-01..2026-12-20 | exit 0: 716 covered, 3 empty per the source, 0 failed, 0 never attempted |
+| `barrido_boe --completitud`, same range | exit 0, complete |
+| `cobertura`, `metricas` | exit 0 |
+
+By month, June 2026 (27th to 30th) gave 1,082 new and 187 corrected, July 7,342 and 2,078, August 3,755 and
+1,694, September 40,743 and 1,180, October 20,569 and 241. 2026-10-15, which failed in §131 with
+`CoberturaIrreconciliable`, now reconciles and projected. The first pass's counts conserved fell 507 short for
+entities and 1,229 for payers. The 949 tombstones and the 5,380 corrections are where a shortfall can come from (a
+correction can move a grant to another payer, which is why the payers' gap can pass the tombstones), and the split
+between them is unmeasured. The empty days per the source went from 4 to 3 and the failed ones from 2 to 0; which
+day left the empty count is unmeasured. All 927 open quarantine rows are
+`valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9: 762 before, plus 291 new, minus 126 older rows
+resolved as substituted. 23,820 contracts and 35 quarantined announcements are unchanged, and the database is
+2,667 MB.
+
+### The `Q` list
+
+Three bodies are typed as the list types their kind:
+
+- `Q0700676J` INSTITUT DE FORMACIÓ I RECERCA AGROALIMENTÀRIA I PESQUERA DE LES ILLES BALEARS (IRFAP),
+  `administracion`: Decret 46/2021, art. 1 (BOIB 158, 2021-11-16), makes it an administrative body without legal
+  personality, attached to SEMILLA, the Government of the Balearic Islands' public business entity for agriculture.
+  Public business entities are typed `administracion` already (ADIF `Q2801660H`, SEPES `Q2801671E`), and so are
+  regional research institutes such as IFAPA (`Q4100689A`) and IRIAF (`Q1300422A`).
+- `Q1267004H` COMUNIDAD DE REGANTES DEL CANAL COTA 100, `otros`, an irrigators' community (TRLA, art. 82), like
+  `Q0367002C` and `Q4367035E`.
+- `Q3300287D` CONSEJO REGULADOR IGP TERNERA ASTUR, `otros`, the regulatory council of a protected geographical
+  indication, like the councils of designations of origin (`Q0921001D`, `Q2671003H`).
+
+Run again after the second `entidades`, `entidades.organismos_q_sin_clasificar` returned only the seven NIFs in
+`tipo_entidad_fuera.csv`, so step 8 is done. The list is now 271 rows, with 7 left out. Money without an entity
+type went from 1.581% after the first `entidades` to 1.575% (€1,106,153,293.25 of €70,221,086,472.19), and the
+drop, €3,912,255.28, is exactly the three bodies' money. A mutation that typed `Q0700676J` as `otros` turned
+`tests/dominio/test_tipo_entidad.py` red ("atrapada: 1 prueba(s) en rojo").
+
+### Thirty-five windows without reflection, explained
+
+`ventanas de L0 sin reflejo en L1` went from 19/715 to 35/716. Every one of the 35 cuts reconciles, and each
+window is one to four records short. Each missing record is the old copy of a grant BDNS re-dated into a later
+day, which the old window's L0 pages still list, as in §131. The same two read-only queries show it. Tonight's
+projection re-dated 21 grants out of 18 windows older than 180 days, from 2025-02-18 to 2026-05-04, into days
+between 2026-07-02 and 2026-10-30; those 18 windows are new on the list. The other 17 were already short in
+§131: its 19 minus 2026-10-15 and 2026-08-17, which were re-swept tonight and match now. None of the 113 days
+fetched tonight is on the list. All 35 are older than 180 days and wait for the weekly deep pass.
+
+### The demo copy
+
+Steps 9 and 10 of `carga-de-meses.md` are open. The copy on 5434 and `boe_demo.dump` hold 5433 as §131 left it
+(1,611,558 grants), and the web runs on them. Rebuilding the copy waits for the owner's word (O-27 in
+`pendientes.md`).
+
+### Evidence
+
+A fresh reviewer (`router:reviewer`) read the diff against `CODING_STANDARDS.md`, `carga-de-meses.md`, `AGENTS.md`
+and §131, and checked the figures read-only on 5433: the grants, the quarantine, the queue, `v_cobertura`, the
+three NIFs' money and the 35 windows all matched. It found no blocker and three should-fix items: the first pass's
+conservation gaps had no sentence, as §131's had; O-27 named stopping 5433 as if it were a step of the procedure;
+and `Q0700676J`'s note gave no legal basis. Claude fixed all three. For the third it read Decret 46/2021 in the
+BOIB, whose article 1 gives IRFAP's form, so the note now cites it. It also fixed four nits: the backup's entry
+count against §131's, the launchd line, "tonight" in `hechos-medidos.md`, and three long lines in
+`estado-actual.md`. The change from 4 to 3 empty days, which the reviewer also raised, is marked unmeasured.
+Before the fixes `scripts/check.sh` passed, `seleccion` passed (4,351) and the full offline suite passed
+(`uv run pytest -n auto`, 6,283 in 5 min 51 s, the same count as §131 because only pins were added). After them
+`tests/dominio/test_tipo_entidad.py` and the doc guards passed (286).
+
+---
+
 ## 131. A fourth BDNS retry got 58 days before the next block, and they are loaded. Run 2026-12-23, branch `claude/carga-o23-b` (rebased onto `main` `328d23e`)
 
 On 2026-12-23 the owner decided to wait a week before the next BDNS try and to start it themself by writing "try
