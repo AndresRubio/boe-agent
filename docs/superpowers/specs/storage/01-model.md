@@ -168,6 +168,13 @@ convocante_grafia               -- BDNS, the raw triples that fold into one paye
   PRIMARY KEY (convocante_id, clave_grafia)
 ```
 
+*(Added 2026-12-27, PROGRESS.md §134.)* A published name is kept as it comes, tabs and line breaks
+included. These four tables refuse only `\x1F` and `\x1E`, the two marks of the generated keys
+(`0047`), because inside a field they could give two different spellings one key. Each parser
+quarantines the record that carries one: an announcement as `xml_ilegible`, since XML 1.0 forbids
+both, and a grant with one in a level as `valor_fuera_de_rango`, since JSON allows them. The
+recompute rewrites the whole dimension, so a single refused row would stop it on every run.
+
 > **This sketch drew `organo` as one table with `nombre` and `nuts` as scalar columns and
 > `dominio_politica` as `text`, until 2026-09-22.** Unit S7 built the two tables above, and
 > a measurement over the 47 announcement fixtures forced each of the three differences

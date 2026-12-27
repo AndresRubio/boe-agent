@@ -216,6 +216,47 @@ class TestLaClaveFundeLasGrafiasYSoloEsas:
         assert _uno(conn, "SELECT count(*) FROM convocante") == 2
 
 
+class TestUnCaracterDeControlNoParaLaDimension:
+    """BDNS publica tabuladores y saltos de línea en otros textos
+    (`hechos-medidos.md`), y JSON admite cualquier carácter de control. Ningún
+    nivel los trae todavía, así que estos son sintéticos."""
+
+    @pytest.mark.parametrize("nivel", range(3), ids=["nivel1", "nivel2", "nivel3"])
+    @pytest.mark.parametrize(
+        "caracter", ["\t", "\n", "\r", "\x01"], ids=["tab", "lf", "cr", "soh"]
+    )
+    def test_se_escribe_tal_cual_y_su_concesion_encuentra_su_convocante(
+        self, conn, nivel, caracter
+    ):
+        triple = ["ESTADO", "MINISTERIO", "DIRECCION"]
+        triple[nivel] = f"{triple[nivel]}{caracter}X"
+        _sembrar_concesiones(conn, [(*triple, None)])
+
+        proyectar_convocantes(conn)
+
+        assert _todo(
+            conn, "SELECT nivel1_raw, nivel2_raw, nivel3_raw FROM convocante_grafia"
+        ) == [tuple(triple)]
+        # La vista une por el triple crudo: una grafía escrita sin el carácter
+        # dejaría esta concesión sin convocante.
+        assert _uno(
+            conn,
+            "SELECT count(*) FROM v_concesion_rollup WHERE convocante_id IS NULL",
+        ) == 0
+
+    def test_un_tabulador_y_un_espacio_son_el_mismo_convocante(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [
+                ("ESTADO", "MINISTERIO\tDE X", None, None),
+                ("ESTADO", "MINISTERIO DE X", None, None),
+            ],
+        )
+        proyectar_convocantes(conn)
+        assert _uno(conn, "SELECT count(*) FROM convocante") == 1
+        assert _uno(conn, "SELECT count(*) FROM convocante_grafia") == 2
+
+
 class TestCodigoInvente:
     def test_se_conserva_cuando_todas_las_filas_coinciden(self, conn):
         # 66 de los 421 convocantes medidos lo llevan (15,68 %); los demás

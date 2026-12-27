@@ -21,6 +21,7 @@ aquí queda lo que las guardas rechazan.
 import psycopg
 import pytest
 
+from boe_agent.dominio.convocante import AUSENTE, SEPARADOR
 
 
 @pytest.fixture
@@ -133,26 +134,20 @@ class TestConvocanteNivelesNoVacios:
 
 
 @pytest.mark.db
-class TestConvocanteNivelesSinControl:
-    """`convocante_niveles_sin_control`: ningún nivel puede llevar `\\x1f`
-    (separador de la clave) ni `\\x1e` (marca de ausencia), porque si uno
-    lo hiciera dos convocantes distintos podrían producir la misma
-    `clave`."""
+class TestConvocanteNivelesSinMarcas:
+    """`convocante_niveles_sin_marcas` (`0047`): si un nivel llevara una de las
+    dos marcas, dos convocantes distintos podrían producir la misma `clave`."""
 
-    @pytest.mark.parametrize("caracter", ["\x1f", "\x1e"])
-    def test_un_caracter_de_control_en_nivel1_se_rechaza(self, conn, caracter):
+    @pytest.mark.parametrize("nivel", ["nivel1", "nivel2", "nivel3"])
+    @pytest.mark.parametrize("marca", [SEPARADOR, AUSENTE])
+    def test_una_marca_en_cualquier_nivel_se_rechaza(self, conn, nivel, marca):
+        # Los otros niveles van a NULL: sin su `coalesce`, la CHECK daría NULL
+        # y la fila entraría.
+        niveles = {"nivel2": None, "nivel3": None, nivel: f"X{marca}Y"}
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar(conn, nivel1=f"ESTADO{caracter}X")
+            _insertar(conn, **niveles)
         assert (
-            excinfo.value.diag.constraint_name == "convocante_niveles_sin_control"
-        )
-        conn.rollback()
-
-    def test_un_caracter_de_control_en_nivel3_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar(conn, nivel3="Y\x1fZ")
-        assert (
-            excinfo.value.diag.constraint_name == "convocante_niveles_sin_control"
+            excinfo.value.diag.constraint_name == "convocante_niveles_sin_marcas"
         )
         conn.rollback()
 
@@ -277,22 +272,22 @@ def conn_con_convocante(conn):
 
 
 @pytest.mark.db
-class TestConvocanteGrafiaSinControl:
-    """`convocante_grafia_sin_control`: el hallazgo F6 que `0012` dejó
-    abierto y `0013` cierra sin tocar `0012` (diseño §4.5). `0012` le dio a
-    `convocante` una CHECK de control de caracteres sobre sus niveles
-    NORMALIZADOS y no le dio la equivalente a las columnas CRUDAS de esta
-    tabla -- un `\\x1f` en un nivel crudo se absorbería en la codificación
-    de `clave_grafia` y dos triples distintos podrían producir una clave."""
+class TestConvocanteGrafiaSinMarcas:
+    """`convocante_grafia_sin_marcas` (`0047`): la misma guarda sobre las
+    columnas crudas, porque `clave_grafia` se genera de ellas y no de los
+    niveles normalizados."""
 
-    def test_un_caracter_de_control_en_nivel1_raw_se_rechaza(
-        self, conn_con_convocante
+    @pytest.mark.parametrize("nivel", ["nivel1_raw", "nivel2_raw", "nivel3_raw"])
+    @pytest.mark.parametrize("marca", [SEPARADOR, AUSENTE])
+    def test_una_marca_en_cualquier_nivel_crudo_se_rechaza(
+        self, conn_con_convocante, nivel, marca
     ):
         conn, id_ = conn_con_convocante
+        niveles = {"nivel2_raw": None, "nivel3_raw": None, nivel: f"X{marca}Y"}
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_grafia(conn, convocante_id=id_, nivel1_raw="ESTADO\x1fX")
+            _insertar_grafia(conn, convocante_id=id_, **niveles)
         assert (
-            excinfo.value.diag.constraint_name == "convocante_grafia_sin_control"
+            excinfo.value.diag.constraint_name == "convocante_grafia_sin_marcas"
         )
         conn.rollback()
 

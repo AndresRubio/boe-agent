@@ -230,6 +230,35 @@ class TestLoQueNoSeEntiendeSeCuarentena:
         assert isinstance(salida, ContratoEnCuarentena)
         assert salida.invariante == "xml_ilegible"
 
+    COMPRADOR = "<dd>Dirección Adjunta de Medios Personales"
+
+    def _con_comprador(self, prefijo: str, *, en_cdata: bool) -> str:
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count(self.COMPRADOR) == texto.count("<texto>") == 1
+        texto = texto.replace(self.COMPRADOR, self.COMPRADOR.replace("<dd>", f"<dd>{prefijo}"))
+        if en_cdata:
+            texto = texto.replace("<texto>", "<texto><![CDATA[").replace("</texto>", "]]></texto>")
+        return texto
+
+    @pytest.mark.parametrize("en_cdata", [False, True], ids=["texto", "cdata"])
+    @pytest.mark.parametrize(
+        "ilegal", ["\x1e", "\x1f", "&#30;", "&#x1F;", "&#0;", "&#xD800;", "&#x110000;"]
+    )
+    def test_un_caracter_que_xml_no_admite_no_llega_a_ningun_contrato(self, ilegal, en_cdata):
+        # `organo_grafia` rechaza U+001E y U+001F, y `text` no admite los demás.
+        # En CDATA una referencia es texto para expat, pero `_desescapar` la
+        # resuelve.
+        texto = self._con_comprador(ilegal, en_cdata=en_cdata)
+        salida = parsear(texto, "BOE-B-2025-8960")
+        assert isinstance(salida, ContratoEnCuarentena)
+        assert salida.invariante == "xml_ilegible"
+
+    def test_una_referencia_legal_en_cdata_no_aparta_el_anuncio(self):
+        salida = parsear(self._con_comprador("&#65; ", en_cdata=True), "BOE-B-2025-8960")
+        assert isinstance(salida, list), salida
+        assert salida[0].organo_raw is not None
+        assert salida[0].organo_raw.startswith("A Dirección Adjunta")
+
 
 class TestNoInventaNada:
     def test_el_numero_de_contratos_es_el_de_adjudicatarios_declarados(self):

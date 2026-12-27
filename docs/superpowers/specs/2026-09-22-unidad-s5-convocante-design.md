@@ -273,7 +273,9 @@ This is `entidad.clave`'s pattern, and it is chosen for `entidad`'s recorded rea
   was not published"; it is not a value any level can hold, and a CHECK proves it:
   `nivel1/2/3` must not contain `\x1F` or `\x1E`. Measured: 0 of the 1,251 non-null
   level strings in the corpus contain any control character, so the CHECK is a guard,
-  not a filter.
+  not a filter. *(Added 2026-12-27, PROGRESS.md §134: until `0047` the CHECK refused every
+  control character, so one tab in a level stopped the whole dimension. It now refuses
+  these two, and the parser quarantines the record that carries one.)*
 - It is version-independent: no Postgres 15 floor in a file that can never be edited.
 
 The `raw` side keeps its own table (§3.3), so the generated key never has to encode a

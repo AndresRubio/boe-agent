@@ -25,6 +25,7 @@ import pytest
 
 from tests.apoyo.migracion_texto import sin_comentarios
 
+from boe_agent.dominio.convocante import AUSENTE as NIVEL_AUSENTE, SEPARADOR
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import es_persona_fisica, id_de_concesion
 from boe_agent.parseo.concesiones import (
@@ -973,9 +974,14 @@ class TestElPrimerDefectoGana:
                 id="textos obligatorios antes que los nulables",
             ),
             pytest.param(
-                {"nivel2": 5, "importe": "hola"},
-                INVARIANTE_TIPO, "nivel2",
-                id="textos nulables antes que importe",
+                {"codigoInvente": 5, "nivel1": f"A{SEPARADOR}B"},
+                INVARIANTE_TIPO, "codigoInvente",
+                id="textos nulables antes que las marcas de la clave",
+            ),
+            pytest.param(
+                {"nivel2": f"A{SEPARADOR}B", "importe": "hola"},
+                INVARIANTE_VALOR_FUERA_DE_RANGO, "nivel2",
+                id="marcas de la clave antes que importe",
             ),
             pytest.param(
                 {"importe": "hola", "ayudaEquivalente": "hola"},
@@ -1030,8 +1036,8 @@ class TestElPrimerDefectoGana:
         # `startswith` y no un `split("=")` en los dos lados: partiendo
         # también el esperado, el caso del instrumento comparaba
         # `"instrumento"` contra `"instrumento"` y no miraba nunca el texto
-        # que viene detrás del `=`. Así dice lo mismo en once casos y algo
-        # más en el duodécimo.
+        # que viene detrás del `=`. Así dice lo mismo en los demás casos y algo
+        # más en ése.
         assert resultado.invariante == invariante
         assert resultado.detalle.startswith(detalle)
 
@@ -1955,6 +1961,38 @@ class TestSustitutoUtf16Solitario:
 
         with pytest.raises(PersonaFisicaEnL1):
             parsear(registro, instrumentos=instrumentos)
+
+
+class TestUnNivelConUnaMarcaDeLaClave:
+    """`convocante_grafia` compone su clave con estas dos marcas y rechaza un
+    nivel que las lleve. Dejar pasar el registro pararía la dimensión entera en
+    cada corrida."""
+
+    @pytest.mark.parametrize("campo", ["nivel1", "nivel2", "nivel3"])
+    @pytest.mark.parametrize("marca", [SEPARADOR, NIVEL_AUSENTE])
+    def test_va_a_cuarentena_nombrando_el_campo(self, campo, marca):
+        registro = {**_plantilla(), campo: f"MINISTERIO{marca}X"}
+
+        resultado = parsear(registro, instrumentos=_instrumentos())
+
+        assert resultado == RegistroEnCuarentena(
+            INVARIANTE_VALOR_FUERA_DE_RANGO, campo, None
+        )
+
+    @pytest.mark.parametrize("campo", ["nivel1", "nivel2", "nivel3"])
+    @pytest.mark.parametrize("caracter", ["\t", "\n", "\r", "\x01"])
+    def test_otro_caracter_de_control_se_guarda_tal_cual(self, campo, caracter):
+        registro = {**_plantilla(), campo: f"MINISTERIO{caracter}X"}
+
+        resultado = parsear(registro, instrumentos=_instrumentos())
+
+        assert isinstance(resultado, Concesion)
+        assert getattr(resultado, campo) == f"MINISTERIO{caracter}X"
+
+    def test_una_marca_en_otro_campo_no_aparta_el_registro(self):
+        registro = {**_plantilla(), "convocatoria": f"AYUDAS{SEPARADOR}2025"}
+
+        assert isinstance(parsear(registro, instrumentos=_instrumentos()), Concesion)
 
 
 class TestValoresAnidadosNoEnumerablesPorElEscaneo:

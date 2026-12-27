@@ -1,7 +1,7 @@
 """Parser puro de concesiones BDNS: de registro crudo (L0) a fila de L1.
 
-Sólo usa la librería estándar y `boe_agent.dominio` (`canonico`, `mascara`,
-`nif`, `errores`); no hace ninguna llamada de red. `parsear` devuelve una
+Sólo usa la librería estándar y `boe_agent.dominio` (`canonico`, `convocante`,
+`mascara`, `nif`, `errores`); no hace ninguna llamada de red. `parsear` devuelve una
 `Concesion` o un `RegistroEnCuarentena`, nunca los dos ni ninguno.
 
 Invariantes:
@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from boe_agent.dominio import canonico
+from boe_agent.dominio.convocante import AUSENTE, SEPARADOR
 from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.dominio.mascara import MASCARA, contiene_mascara, es_mascara_inicial
 from boe_agent.dominio.nif import extraer_nif as _extraer_nif
@@ -43,8 +44,9 @@ INVARIANTE_TIPO = "tipo_invalido"
 INVARIANTE_FECHA = "fecha_invalida"
 #: El quinto invariante (`migraciones/0007_l1_concesiones.sql`,
 #: `cuarentena_invariante_valido`): el campo está, tiene el tipo correcto y su
-#: valor es uno que una CHECK de `concesion` rechaza (cadena obligatoria
-#: vacía, importe negativo o no finito). Criterio completo en `parsear`.
+#: valor es uno que una CHECK rechaza: de `concesion` (cadena obligatoria vacía,
+#: importe negativo o no finito) o de `convocante_grafia` (un nivel con una
+#: marca de su clave). Criterio completo en `parsear`.
 INVARIANTE_VALOR_FUERA_DE_RANGO = "valor_fuera_de_rango"
 INVARIANTES = frozenset(
     {
@@ -108,6 +110,10 @@ _CAMPOS_TEXTO_NULABLES = (
     "codigoInvente",
     "urlBR",
 )
+
+#: Los tres niveles del convocante, que `clave_grafia` une con `SEPARADOR` y
+#: `AUSENTE`.
+_CAMPOS_NIVEL = ("nivel1", "nivel2", "nivel3")
 
 #: Los obligatorios `bigint`: sin `CHECK` de rango, pero tienen que ser `int`
 #: de verdad (si no, `INVARIANTE_TIPO`). Sin esa comprobación, una cadena
@@ -470,6 +476,18 @@ def _revisar_textos_nulables(registro: dict) -> RegistroEnCuarentena | None:
     return None
 
 
+def _revisar_marcas_de_clave(registro: dict) -> RegistroEnCuarentena | None:
+    """Ningún nivel lleva una de las dos marcas de `clave_grafia`.
+
+    `concesion` lo admitiría, pero `convocante_grafia` no, y su recomputo es de
+    toda la tabla: un registro así lo pararía en cada corrida."""
+    for campo in _CAMPOS_NIVEL:
+        valor = registro.get(campo) or ""
+        if SEPARADOR in valor or AUSENTE in valor:
+            return RegistroEnCuarentena(INVARIANTE_VALOR_FUERA_DE_RANGO, campo, None)
+    return None
+
+
 #: Las comprobaciones que no producen ningún valor: cada peldaño devuelve
 #: `None` (pasa) o el `RegistroEnCuarentena` que detiene el parseo. El orden
 #: importa: se devuelve el primer problema, así que intercambiar dos peldaños
@@ -483,6 +501,7 @@ _ESCALERA = (
     _revisar_enteros,
     _revisar_textos_obligatorios,
     _revisar_textos_nulables,
+    _revisar_marcas_de_clave,
 )
 
 
@@ -613,9 +632,10 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
       obligatoria vacía (o en blanco), importe negativo o no finito
       (`NaN`/`Infinity` son `Decimal` válidos, así que no es de tipo), un
       `beneficiario` con la máscara de BDNS en una posición que no es la
-      inicial (la inicial es persona física y lanza), un entero que excede
-      el límite de conversión `int` -> `str` de Python 3.12, o un campo con
-      un sustituto UTF-16 solitario. En estos dos últimos, `detalle` nombra
+      inicial (la inicial es persona física y lanza), un nivel con una marca
+      de `clave_grafia`, un entero que excede el límite de conversión `int` ->
+      `str` de Python 3.12, o un campo con un sustituto UTF-16 solitario. En
+      estos dos últimos, `detalle` nombra
       el campo si el problema está en el primer nivel de `registro`. Anidado,
       el entero lo atrapa el fondo de red de `_construir` con
       `detalle="registro"`, y el sustituto no aparta el registro.

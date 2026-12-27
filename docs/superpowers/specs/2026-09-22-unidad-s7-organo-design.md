@@ -338,7 +338,8 @@ Three notes, each on something a reader would otherwise propose:
   imported from `dominio/convocante.py` rather than re-declared; §6 R2 records that
   they have outgrown that module's name.
 - `organo_grafia` carries the control-character CHECK that `0012` gave only to
-  `convocante`'s normalised columns (see §4.5).
+  `convocante`'s normalised columns (see §4.5). *(Added 2026-12-27, PROGRESS.md §134: `0047`
+  narrows the four CHECKs to `\x1F` and `\x1E` and renames them `…_sin_marcas`.)*
 
 ### 3.3 `dominio_politica` is keyed on the departamento, not on the NIF
 
@@ -545,6 +546,11 @@ Why one file and not two, given that two looks tidier:
   fix is smaller than the header explaining why it is in a separate file.
 - A finding in its own file is a finding that can be deferred. It has been open since
   the S5 review; folding it into the migration this unit must ship anyway is what closes it.
+
+*(Added 2026-12-27, PROGRESS.md §134.)* The CHECK written here refused all of `\x00`-`\x1F`, wider
+than the finding, which is about the two marks. XML allows a tab and both line breaks inside a
+name, so a BOE announcement with one would have stopped the buyer dimension on every run. `0047`
+keeps the guard for the two marks and lets the rest in.
 
 `0012` is not edited, and must not be. The CHECK is added by `0013`.
 
