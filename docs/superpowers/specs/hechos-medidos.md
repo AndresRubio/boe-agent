@@ -303,6 +303,20 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## Amounts, stored pages and long texts in the demo's dump, measured 2026-12-27 (PROGRESS §133)
+
+Read from the dump of 2026-12-24 (`boe_demo-antes-de-132.dump` since §132) with `pg_restore -a` to a pipe and a Python
+script, with no database. The scripts were temporary and printed only counts and shapes.
+
+- BOE award amounts: 28,445 stored documents, 19,391 of them with an award amount, 23,850 amounts in all. With every run of
+  digits written as one 9 they have four shapes: `9.9,9 euros.` 19,053, `9.9.9,9 euros.` 2,970, `9,9 euros.` 1,821 and
+  `9.9.9.9,9 euros.` 6. The rule before §133 read all of them, and the one of §133 reads the same numbers.
+- BDNS pages: 3,688 rows of `l0_paginas`. None holds an escaped NUL, a bare `NaN` or `Infinity`, or half of a UTF-16
+  pair. `cuarentena` has 882 rows, open and closed.
+- Distinct texts over 100 characters, the cut of `/ficha`: 46,862 call titles, 11 second and 3 third levels of the
+  granting body, and 716 entity names. Masking before or after the cut gives the same page for every one. BOE body names
+  and CPV labels were not measured.
+
 ## The BDNS retry and load of 2026-12-27 (PROGRESS §132)
 
 - `cola.procesar`, one range at a time, newest first, 00:15:10 to 00:40:38 Madrid time: 2026-10-15..2026-10-31

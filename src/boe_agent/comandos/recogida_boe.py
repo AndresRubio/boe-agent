@@ -109,11 +109,12 @@ def recoger_dia(
 
     try:
         sumario = json.loads(texto)
-    except json.JSONDecodeError as exc:
+    except ValueError as exc:
         # Un sumario que no es JSON es una respuesta mal formada (diseño
         # 2026-11-11-unidad-t1-endurecimiento §2.5), igual que un cuerpo que no
-        # es UTF-8 en la puerta de texto. Sin esto, el `JSONDecodeError` (un
-        # `ValueError`) cruzaría `_observar_dia` sin anotarse y tumbaría el proceso.
+        # es UTF-8 en la puerta de texto. Sin esto, el `JSONDecodeError` (o el
+        # `ValueError` de un entero de más de 4.300 cifras) cruzaría
+        # `_observar_dia` sin anotarse y tumbaría el proceso.
         raise RespuestaInvalida(
             f"el sumario del BOE de {ventana} no es JSON: {exc}"
         ) from exc

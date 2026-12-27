@@ -1039,19 +1039,17 @@ def _main() -> None:
               "[AAAA-MM-DD]",
               file=sys.stderr)
         raise SystemExit(2)
-    if len(sys.argv) == 3:
-        desde = date.fromisoformat(sys.argv[1])
-        hasta = date.fromisoformat(sys.argv[2])
+    desde, *resto = (date.fromisoformat(fecha) for fecha in sys.argv[1:])
 
     conn = abrir()
     try:
         # Los dos caminos leen la cuarentena con la conexión viva y sólo después
         # imprimen y salen: el `finally` cierra, también en el camino del
         # `SystemExit`.
-        if len(sys.argv) == 2:
-            _main_una_ventana(conn, sys.argv[1])
+        if resto:
+            _main_un_rango(conn, desde, resto[0])
         else:
-            _main_un_rango(conn, desde, hasta)
+            _main_una_ventana(conn, desde.isoformat())
     finally:
         conn.close()
 

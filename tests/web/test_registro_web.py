@@ -1,13 +1,14 @@
 """Los eventos de la web (diseño 2026-10-20-registro): `web.peticion` por cada
 petición, `web.error` por cada página de error, `chat.rechazo` por cada pregunta
-que no llega al modelo. Sin base: la copia está muerta a propósito."""
+que no llega al modelo. Casi todo sin base: la copia está muerta a propósito."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from boe_agent.web import cupo as cupo_mod
 from boe_agent.web.app import LARGO_MAXIMO_PREGUNTA, Configuracion, crear_app
 from tests.apoyo.registro import capturado
-from tests.web.conftest import DNI
+from tests.web.conftest import DNI, lineas_de
 
 MUERTA = "postgresql://x:y@127.0.0.1:1/boe"
 
@@ -68,3 +69,22 @@ def test_las_preguntas_que_no_llegan_al_modelo_dicen_por_que():
     rechazos = [(e["motivo"], e["estado"]) for e in eventos.de("chat.rechazo")]
     assert rechazos == [("pregunta_larga", 200), ("ocupado", 503), ("sin_modelo", 200)]
     assert eventos.de("chat.pregunta") == [] and DNI not in eventos.texto
+
+
+@pytest.mark.parametrize("estropear, clase", (
+    ("REVOKE SELECT ON v_cobertura FROM boe_demo_paginas", "InsufficientPrivilege"),
+    ("ALTER TABLE organo RENAME COLUMN nif_organo TO otro", "UndefinedColumn"),
+))
+def test_un_permiso_o_una_columna_que_falta_tiene_su_pagina(demo, estropear, clase):
+    """Una copia a medio reconstruir: la página dice la clase y nada del mensaje
+    de psycopg, que nombra la relación o la columna."""
+    demo["admin"].execute(estropear)
+    demo["admin"].commit()
+    with capturado() as eventos:
+        respuesta = demo["cliente"].get("/cobertura")
+    assert respuesta.status_code == 503
+    assert lineas_de(respuesta.text) == [clase]
+    [error] = eventos.de("web.error")
+    assert error["excepcion"] == clase and error["ruta"] == "/cobertura"
+    for texto in (respuesta.text, eventos.texto):
+        assert "permission denied" not in texto and "nif_organo" not in texto

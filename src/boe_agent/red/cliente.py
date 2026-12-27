@@ -319,7 +319,14 @@ class Cliente:
         self._peticiones += 1
 
         sale = time.monotonic()
-        response = self._http.get(url, params=params)
+        try:
+            response = self._http.get(url, params=params)
+        except httpx.DecodingError as exc:
+            # Un cuerpo comprimido que llegó dañado es una respuesta mal
+            # formada. No es un `TransportError`: sin esto no se reintenta.
+            raise RespuestaInvalida(
+                f"el cuerpo de {url} no se pudo descomprimir: {exc}"
+            ) from exc
         contenido = response.content
         # Antes de la escalera, para anotar el hecho crudo también cuando un
         # peldaño lo rechaza. El tiempo es el de pedir y leer el cuerpo entero,
@@ -390,7 +397,9 @@ class Cliente:
         # 6. Los cuerpos de éxito son UTF-8; no se cae a latin-1 aquí.
         try:
             datos = json.loads(contenido.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except ValueError as exc:
+            # `UnicodeDecodeError`, `JSONDecodeError` y el `ValueError` a secas
+            # de un entero de más de 4.300 cifras.
             raise RespuestaInvalida(
                 f"el cuerpo de {url} no es JSON UTF-8 válido: {exc}"
             ) from exc

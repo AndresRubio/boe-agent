@@ -1601,6 +1601,27 @@ class TestElUsoDeLaLineaDeOrdenes:
             proyeccion_boe._main()
         assert excinfo.value.code == 2
 
+    @pytest.mark.parametrize("fechas", [["2025-13-45"], ["2025-01-01", "2025-13-45"]])
+    def test_una_fecha_imposible_no_llega_a_conectar(self, monkeypatch, fechas):
+        """`abrir` aplica las migraciones pendientes, y no se deshacen."""
+        def no_conectar():
+            raise AssertionError("no debería haber conectado")
+
+        monkeypatch.setattr(proyeccion_boe, "abrir", no_conectar)
+        monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", *fechas])
+        with pytest.raises(ValueError):
+            proyeccion_boe._main()
+
+    def test_un_dia_sin_guiones_es_la_misma_ventana(self, monkeypatch):
+        """`date.fromisoformat` admite `20250101`; la ventana de L0 lleva guiones."""
+        pedidas = []
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: _ConexionDePapel())
+        monkeypatch.setattr(proyeccion_boe, "_main_una_ventana",
+                            lambda conn, ventana: pedidas.append(ventana))
+        monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", "20250101"])
+        proyeccion_boe._main()
+        assert pedidas == ["2025-01-01"]
+
     def test_el_uso_nombra_las_dos_formas(self, monkeypatch, capsys):
         def no_conectar():
             raise AssertionError("no debería haber conectado")

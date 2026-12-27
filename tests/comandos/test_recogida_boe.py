@@ -427,8 +427,10 @@ class TestUnSumarioQueNoEsJson:
     que el barrido anota como `fallo` del día. Antes era un `JSONDecodeError`
     crudo que tumbaba el proceso."""
 
-    def test_es_una_respuesta_invalida_que_nombra_el_dia_y_no_se_guarda(self, conn):
-        with _cliente(_solo_sumario("<<<")) as c:
+    @pytest.mark.parametrize("cuerpo", ["<<<", '{"n": ' + "9" * 5000 + "}"],
+                             ids=["no es JSON", "un entero que Python no convierte"])
+    def test_es_una_respuesta_invalida_que_nombra_el_dia_y_no_se_guarda(self, conn, cuerpo):
+        with _cliente(_solo_sumario(cuerpo)) as c:
             with pytest.raises(RespuestaInvalida, match="2025-03-12"):
                 recogida_boe.recoger_dia(conn, c, MIERCOLES)
         assert _sumarios(conn) == []

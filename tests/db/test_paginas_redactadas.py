@@ -189,6 +189,14 @@ class EspiaSQL:
 
 @pytest.mark.db
 class TestGuardarPagina:
+    def test_un_registro_con_un_sustituto_solitario_no_impide_guardar_su_pagina(self, conn):
+        """Llega a L0 para que la proyección aparte sólo ese registro."""
+        roto = {**UNA_ORGANIZACION, "convocatoria": "TÍTULO \ud800 ROTO"}
+        assert _guardar(conn, [roto, OTRA_ORGANIZACION]) == "nueva"
+        assert _guardar(conn, [roto, OTRA_ORGANIZACION]) == "sin_cambios"
+        leidos = [r.registro for r in leer_ventana(conn, ventana=VENTANA)]
+        assert leidos == [roto, OTRA_ORGANIZACION]
+
     def test_guarda_una_pagina_con_su_linaje(self, conn):
         estado = _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=7)
 

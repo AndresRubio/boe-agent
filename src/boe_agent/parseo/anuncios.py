@@ -194,7 +194,9 @@ _PAR = re.compile(r"<dt>\s*([\d.]+)\)?\s*([^<]*?):?\s*</dt>\s*<dd>([^<]*)</dd>")
 #: mismo que en `_LINEA_CPV`.
 _REFERENCIA = re.compile(r"&(?:(amp|lt|gt|quot|apos)|#([0-9]+)|#x([0-9a-fA-F]+));")
 _ENTIDADES = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
-_IMPORTE = re.compile(r"([\d.]*\d,\d{2})\s*euros")
+#: El valor entero, y no la cifra que se encuentre dentro: buscándola, `4 526,60
+#: euros` se leería como 526,60 y `-4.526,60 euros`, en positivo.
+_IMPORTE = re.compile(r"\s*([\d.]*\d,\d{2})\s*euros\.?\s*")
 #: Una línea de `<materias_cpv>` legible: ocho cifras ASCII y un espacio al
 #: principio. `[0-9]` y no `\d`, que en Python admite cifras de otras
 #: escrituras.
@@ -390,10 +392,11 @@ def _segmentos(grupo: str) -> str:
 
 
 def _importe_del_contrato(
-    segmentos: str, importes: dict[str, Decimal]
+    segmentos: str, importes: dict[str, Decimal | None]
 ) -> tuple[Decimal | None, str | None]:
     """`(importe, segmentos del valor usado)` de un adjudicatario, o
-    `(None, None)` si su contrato no trae valor.
+    `(None, None)` si su contrato no trae valor. El importe es `None` también
+    cuando el valor está y no se lee.
 
     Primero el valor de su propio grupo (`L.C` con `L.C`, `L` con `L`, `""`
     con `""`). Si no lo hay y el adjudicatario está dentro de un contrato
@@ -424,7 +427,7 @@ def _importe_del_contrato(
 
 
 def _importe(valor: str) -> Decimal | None:
-    m = _IMPORTE.search(valor)
+    m = _IMPORTE.fullmatch(valor)
     if m is None:
         return None
     try:
@@ -515,13 +518,13 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
         )
     # Por grupo y no por lote: un lote de acuerdo marco trae un valor por
     # contrato, y por lote sólo quedaría el último.
-    importes: dict[str, Decimal] = {}
+    # Un valor que no se lee entra como `None`: el contrato lo trae, así que no
+    # le toca el del lote.
+    importes: dict[str, Decimal | None] = {}
     for clave, etiqueta, valor in _pares(valores[1]):
         if CAMPO_IMPORTE not in etiqueta.lower():
             continue
-        cantidad = _importe(valor)
-        if cantidad is not None:
-            importes[_segmentos(_grupo(clave))] = cantidad
+        importes[_segmentos(_grupo(clave))] = _importe(valor)
 
     comprador = _poder_adjudicador(texto)
     analisis = (
@@ -541,13 +544,14 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     contratos = []
     ordenados = sorted(nombres.items(), key=lambda gv: (gv[1][0] or "", gv[1][1]))
     for grupo, (lote, nombre, nif, es_pyme) in ordenados:
-        importe, _ = asignados[grupo]
+        importe, usado = asignados[grupo]
         if importe is None:
+            valor = (f"no trae un valor {CAMPO_IMPORTE!r}" if usado is None
+                     else f"trae un valor {CAMPO_IMPORTE!r} que no se lee")
             return ContratoEnCuarentena(
                 documento_id,
                 "sin_importe",
-                f"el lote {lote!r} no trae un valor {CAMPO_IMPORTE!r} para el "
-                f"contrato {grupo!r}",
+                f"el lote {lote!r} {valor} para el contrato {grupo!r}",
                 # Recuentos, nunca cifras: decisión 16.
                 {
                     "adjudicatarios": len(nombres),

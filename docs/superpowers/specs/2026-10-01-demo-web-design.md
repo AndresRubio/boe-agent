@@ -167,6 +167,7 @@ src/boe_agent/
     traductor.py    Traductor (protocol) + Ollama implementation over httpx
     instrucciones.py  the rules, the few-shot loader, the prompt, its huella (hash)
     guarda.py       the cheap pre-check of the SQL text
+    lexico.py       how PostgreSQL writes a string, a quoted name and a comment; `libros.py` and `revision.py` share it
     libros.py       which ledgers an answer read (§5.1 step 7)
     ejecucion.py    runs the SQL as the chat role, capped at 201 rows on the server
     flujo.py        one question end to end, under one time budget
@@ -550,6 +551,10 @@ Each question runs under one budget of 120 s (`flujo.py`): each model call gets
       by function);
    3. when layer 2 finds no relation, the base relations of `EXPLAIN (FORMAT JSON)`.
 
+   *(Added 2026-12-27, PROGRESS.md §133: the tokenizer also skips `E'…'`, where a backslash escapes the
+   quote, and `$tag$…$tag$`, and it reads a quoted name as one token whose text counts. The three
+   forms come from `pregunta/lexico.py`, which `revision.py` uses too.)*
+
    The ledgers are layer 1's values joined with layer 2's, or layer 3's when layer 2 is
    empty. `v_metrica_solapamiento` is both ledgers whatever its column says.
    Known cost: `v_metrica_composicion` is both ledgers and only `v_cobertura` has the
@@ -566,6 +571,9 @@ Each question runs under one budget of 120 s (`flujo.py`): each model call gets
    §4.2; natural persons' NIFs masked in the rows and the explanation, DW-16), the coverage block, the latency, the model name, and which attempt produced it. A cell
    is cut at 500 characters on screen, with `…`, and masked before and after the cut (cutting
    first could split a NIF so that the mask misses it; Task 11, amendment A14).
+   *(Added 2026-12-27, PROGRESS.md §133: `/ficha` follows the same order. `comandos/ficha.py` cuts each value at
+   100 characters, and the page gives `lineas_salida` the mask as `tapar`, which runs before the cut. The
+   terminal masks nothing, as before.)*
 
 ### 5.2 What the model sees
 
@@ -781,6 +789,7 @@ from it:
 |---|---|
 | a table or view missing on the copy | a 503 page naming it (`EsquemaIncompleto`) |
 | the copy is down, refuses the connection or a page query hits its timeout | a 503 page "la base de la demo no responde", naming only the error's class. True for the pages, and for the chat when the copy is down before the question is asked |
+| the copy answers with any other psycopg error, such as a permission, a column or a function that is missing while it is rebuilt | a 503 page "la base de la demo no puede contestar", naming only the error's class. *(Added 2026-12-27, PROGRESS.md §133.)* |
 | the copy is lost while a question is being answered | the chat page answers 200, not 503, with "la base de la demo no responde" as the error of the answer; the attempt is not retried |
 | a masked `/ficha` input | `MENSAJE_ENMASCARADO`, no query |
 | a natural person's NIF on `/ficha` | *la demo no muestra fichas de personas físicas* |
