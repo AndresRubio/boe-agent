@@ -1436,9 +1436,11 @@ def test_cada_relacion_sale_de_su_migracion():
     assert migraciones.MIGRACION_DE_RELACION == {
         **dict.fromkeys(VISTAS_DE_A5, "0035"), "v_retraso_convocante": "0038",
         **dict.fromkeys(("v_cpv_anuncio", "v_adjudicacion_pyme", "v_cobertura_paginas",
-                         "v_metrica_cpv", "v_metrica_pyme"), "0039")}
+                         "v_metrica_cpv", "v_metrica_pyme"), "0039"),
+        **dict.fromkeys(("mv_cobertura", "mv_cobertura_paginas",
+                         *("mv_" + v.removeprefix("v_") for v in metricas.VISTAS)), "0047")}
     ficheros = sorted(Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"))
     for relacion, numero in migraciones.MIGRACION_DE_RELACION.items():
         crean = [f.name[:4] for f in ficheros
-                 if re.search(rf"CREATE VIEW {relacion} (?:AS|\()", f.read_text(encoding="utf-8"))]
+                 if re.search(rf"CREATE (?:MATERIALIZED )?VIEW {relacion} (?:AS|\()", f.read_text(encoding="utf-8"))]
         assert crean == [numero], relacion

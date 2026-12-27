@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 import psycopg
 
+from boe_agent.db.cifras_guardadas import RELACIONES_GUARDADAS
 from boe_agent.dominio.errores import ErrorIngesta
 
 #: El directorio `migraciones/`, definido una sola vez.
@@ -65,6 +66,7 @@ MIGRACION_DE_RELACION = {
     "v_cobertura_paginas": "0039",
     "v_metrica_cpv": "0039",
     "v_metrica_pyme": "0039",
+    **dict.fromkeys(RELACIONES_GUARDADAS, "0047"),
 }
 
 
