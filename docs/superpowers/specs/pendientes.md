@@ -315,6 +315,28 @@ for the owner to rank:
   not started its query by then, the test never sees it and fails after 10 s. It failed once in a loaded full run on
   2026-12-22. A `rollback` between reads would fix it.
 
+### Left by the retrospectives of 2026-11-15 and 2026-11-19 (proposed, never built)
+
+RET-1 to RET-4 were kept only in Claude's own notes until 2026-12-27. RET-5 was written down in `PROGRESS.md`, in the
+section on the RDS demo, and had no row here.
+
+- RET-1. `hechos-medidos.md` says a `pg_advisory_lock` session lock "dies with the per-request connection". That holds
+  for an idle connection. When a client is killed in the middle of a statement, the server keeps running it and the lock
+  stays held until it ends, or for about 10 s with `client_connection_check_interval` at 10 s
+  (`tests/comandos/test_tuberia_cliente_muerto.py`). Say so there, and add the case to "Factual claims" in
+  `CODING_STANDARDS.md`.
+- RET-2. Which migrations are applied is stated in more than one place, and the copies drift: the migrations bullet of
+  `estado-actual.md` opens with `0001`–`0040` applied and frozen and says further down that `0001`–`0046` are frozen.
+  State it once there and point the other pages to it.
+- RET-3. `CODING_STANDARDS.md` has no rule for a test that waits on a thread, a child process or a fake program. Unit T2d
+  had three such races, and only a review caught them. The rule would be to wait on a `join`, on a file the fake writes,
+  or on a poll with a deadline. PRU-8 is another test of this kind.
+- RET-4. `CODING_STANDARDS.md` has no rule that what a unit leaves open gets a row on this page in the same diff. §117
+  kept seven open items only in its own text, and §118 had to register them.
+- RET-5. The RDS gap test (`tests/db/test_guarda_sin_revokes.py`) passes on any failure other than the revoked
+  permission, and only the test walker reads the watchdog's `Retry`. Closing the first needs a decision about what the
+  test should demand, and the second needs AWS.
+
 ## 4. Older open decisions
 
 | id | Question | Detail |
