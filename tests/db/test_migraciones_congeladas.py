@@ -38,6 +38,9 @@ La copia de la demo (5434) aún no las tiene: las recibe con el volcado de la tu
 2026-11-18, a la palabra del dueño, con `migraciones.aplicar` desde `main` en `b542d46`, tras
 una copia completa; sus dos huellas, iguales a las de la tabla en el 5433. La copia de la demo
 (5434) tampoco las tiene aún.
+47 filas, `0001`--`0047`, desde que Claude aplicó `0047` (O-29) el 2026-12-27, a la palabra del
+dueño, con `escritura.abrir` desde `main` en `98894ed`, tras una copia completa; su huella, igual
+a la de la tabla en el 5433. La copia de la demo (5434) aún no la tiene.
 
 **La política** (`pruebas.md`, «Frozen migrations are pinned, and rules go on the live definition»):
 
@@ -109,6 +112,7 @@ CONGELADAS = {
     "0044_merma_anclada.sql": "8e9c87877df50da7fe7b82b4ef6468b6ac1f707e653aa71cc73cec294efecf4c",
     "0045_ventanas_que_cuadran.sql": "70db965beadc8c63218fb1507da72fd6f5b916a63d5a6b351329590382c95d19",
     "0046_metricas_por_receptor.sql": "91cd332d9b86e3f3813fb39083ad06325fa061c69eb906ed5bfbc271cfaa994c",
+    "0047_marcas_de_grafia.sql": "2bbbc09627fb0dbaf6ef9aae405cad67f605de2d4ed63be87ad774ef8c946ced",
 }
 
 
