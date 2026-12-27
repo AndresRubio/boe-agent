@@ -2205,7 +2205,16 @@ corrected.
 
 The full offline suite passed (6,422: 3,350 with a database and 3,072 without), and so did `scripts/check.sh`.
 
-**Not applied.** `0047` is on no database but the tests' and the copy. Applying it on 5433 is O-29.
+**Applied on 5433, 2026-12-27**, at the owner's word (O-29). Claude merged the branch (`98894ed`) and pushed `main`. The
+backup went first, to `despliegue/datos/boe-5433-antes-de-0047.dump` (416,726,308 bytes, 198 entries, read whole). No row of
+`concesion` or `contrato` on 5433 has a control character in these names, current or not. `escritura.abrir` from `main`
+applied `0047` at 22:52 UTC. The four new CHECKs are validated, the four tables hold the same rows as before, by hash, and
+the hash in `migracion` is the file's, now in `CONGELADAS`.
+
+`boe-tuberia:fijada` is now the image of `98894ed`, so it also has §133's fixes. Its 160 files of `src/`, `migraciones/` and
+the roles script are the ones in `main`, and from inside it `migraciones.estado` finds nothing pending, extra or altered on
+5433. The pipeline itself was not run, since that sends requests to BDNS and BOE. The demo's web did not need a rebuild: no
+file of `web/`, `pregunta/`, `comandos/`, `db/` or `despliegue/` changed since its build (`96c7085`).
 
 ---
 
@@ -2288,7 +2297,7 @@ one entity's `/ficha/<NIF>` between 22.5 and 27.0 s in four requests. Some minut
 time, gave 17.0 s for `/cobertura` and 31.8 s for `/metricas`. This change touches no query of these pages, and the web's
 own process used 0.14 s of CPU in the 22.5 s of the last `/ficha`. The rest is the database.
 
-The pipeline's image is still the one of `a0aed09`, so the scheduled run gets the ingest and parser fixes when that image
+*(Since 2026-12-27 the image is the one of `98894ed`, §134.)* The pipeline's image is still the one of `a0aed09`, so the scheduled run gets the ingest and parser fixes when that image
 is rebuilt (`despliegue/LEEME.md`). A command run from the checkout has them now.
 
 ---
