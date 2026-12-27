@@ -67,9 +67,9 @@ updates this section together with its `PROGRESS.md` section.
   without an entity type is 1.575% with the curated `Q` list at 271 rows and 7 left out (§132). The database is
   2,667 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-27 from 5433 with §132's re-sweep, so
   they match 5433 (O-27, §132). The web runs on them as the compose container `boe-demo-web-1`, on port 8000 with
-  the model of §128, built from `main` at `849c840`, and passed `carga-de-meses.md` step 10: at load average 7 every
-  page answered 200, `/` in 0.6 s, `/buscar` in 1.9 s, the other pages in 18.8–38.9 s and `/metricas` in 53.4 and
-  61.8 s. 5433 was stopped while 5434's cache warmed, and no page answered 503 (§132). After the rebuild of
+  the model of §128, built from `main` at `96c7085` (§133). The build before it, of `849c840`, passed
+  `carga-de-meses.md` step 10 on this copy: at load average 7 every page answered 200, `/` in 0.6 s, `/buscar` in
+  1.9 s, the other pages in 18.8–38.9 s and `/metricas` in 53.4 and 61.8 s. 5433 was stopped while 5434's cache warmed, and no page answered 503 (§132). After the rebuild of
   2026-12-24, with the Mac busy and 5433 running, `/cobertura` answered 503 twice, `/metricas` and `/retrasos` once
   each, and one grants answer came without its quality lines (§131). `/cobertura`, `/metricas`, `/retrasos` and
   `/ficha` also answer 503 when the Mac runs out of memory, as when Ollama holds another model (§130).
