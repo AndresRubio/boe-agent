@@ -2221,9 +2221,20 @@ fetched tonight is on the list. All 35 are older than 180 days and wait for the 
 
 ### The demo copy
 
-Steps 9 and 10 of `carga-de-meses.md` are open. The copy on 5434 and `boe_demo.dump` hold 5433 as §131 left it
-(1,611,558 grants), and the web runs on them. Rebuilding the copy waits for the owner's word (O-27 in
-`pendientes.md`).
+**Rebuilt on 2026-12-27**, at the owner's word ("do it by yourself"). Claude merged this branch into `main`
+(`849c840`), pushed it, and ran steps 9 and 10 of `carga-de-meses.md` (O-27). The old dump stays as
+`despliegue/datos/boe_demo-antes-de-132.dump`. The new `boe_demo.dump` is 416,696,005 bytes with 194 non-comment
+entries, like the one before. Claude stopped 5433 right after the dump, so 5434's cache warmed alone, as §131
+suggested. After `down -v` and `up -d db`, 5434 was healthy after 271 s and holds 2,511 MB. It gives the same
+current rows by month as 5433 for both ledgers, and the same totals: 1,684,100 grants, 927 open quarantine rows
+and 23,820 contracts. The web, built from `849c840`, logged `web.listo` after 23.7 s.
+
+Every page answered 200 on the first pass, at load average 7: `/` 0.6 s, `/buscar?q=agricultura` 1.9 s,
+`/cobertura` 18.8 s, `/retrasos` 23.2 s, `/ficha?q=Q2866001G` 38.9 s and `/metricas` 53.4 s; a second pass gave
+`/cobertura` 22.2 s and `/metricas` 61.8 s. The chat counted 675 contracts published in December 2026 in 7.4 s
+and 864 current grants dated 2026-09-02 in 18.5 s, each card with its quality lines (`ventanas de L0 sin reflejo
+en L1` at 35/716 on the grants one). As the chat role, the grants coverage read took 19.1 s and then 14.6 s, under
+its 30 s limit; §131's second read also took 14.6 s, and no third read was taken. Contracts took 2.7 s.
 
 ### Evidence
 
