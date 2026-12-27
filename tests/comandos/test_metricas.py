@@ -37,6 +37,7 @@ from psycopg import sql
 
 from boe_agent.comandos import metricas
 from boe_agent.db import migraciones
+from boe_agent.db.cifras_guardadas import VISTAS_GUARDADAS
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.ficha import CONSULTA_PERIODO
@@ -44,6 +45,7 @@ from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
+from tests.apoyo.cifras_guardadas import quitar, recalcular
 from tests.apoyo.escaner_red import nombres_de_red_importados
 # `sembrada` es una fixture: importarla la registra en este módulo, con otro
 # nombre porque este módulo ya tiene la suya.
@@ -1143,6 +1145,75 @@ def dos_meses(conn):
     clasificar_rutas(conn)
     conn.commit()
     return conn
+
+
+class TestLasCifrasGuardadas:
+    """Con `guardadas` y sin periodo se leen las `mv_` de `0047`. La siembra es
+    la de `dos_meses`, que llega después de migrar: sin `recalcular`, las `mv_`
+    tienen las filas de una base vacía."""
+
+    @pytest.fixture
+    def recalculadas(self, dos_meses):
+        recalcular(dos_meses)
+        return dos_meses
+
+    @staticmethod
+    def _otra_de_enero(conn) -> None:
+        _sembrar_concesiones(conn, [_g(2, fecha_concesion="2025-01-20", fecha_alta="2025-03-05")])
+        conn.commit()
+
+    @staticmethod
+    def _de_enero(leida) -> int:
+        """Las concesiones de enero en `v_metrica_fin_de_mes`."""
+        return leida.filas["v_metrica_fin_de_mes"][0][2]
+
+    def test_leer_metricas_guardadas_da_lo_mismo_que_en_vivo(self, recalculadas):
+        guardada = metricas.leer_metricas(recalculadas, guardadas=True)
+        viva = metricas.leer_metricas(recalculadas)
+        assert guardada == viva
+        # Vacías las dos, serían iguales sin comparar nada.
+        assert viva.companeras and viva.del_periodo and viva.companeras_paginas
+        assert self._de_enero(viva) == 1
+        medidas = metricas.medidas()
+        informes = [
+            metricas.lineas_informe(
+                leida.filas, leida.companeras, medidas, del_periodo=leida.del_periodo,
+                companeras_paginas=leida.companeras_paginas)
+            for leida in (guardada, viva)
+        ]
+        assert informes[0] == informes[1]
+
+    def test_sin_guardadas_no_lee_las_guardadas(self, recalculadas):
+        antes = metricas.leer_metricas(recalculadas, guardadas=True)
+        self._otra_de_enero(recalculadas)
+        assert self._de_enero(metricas.leer_metricas(recalculadas)) == 2
+        assert metricas.leer_metricas(recalculadas, guardadas=True) == antes
+
+    def test_leer_metricas_con_periodo_lee_en_vivo_aunque_pida_guardadas(self, recalculadas):
+        self._otra_de_enero(recalculadas)
+        enero = metricas.leer_periodo(["2025-01"])
+        leida = metricas.leer_metricas(recalculadas, enero, guardadas=True)
+        assert leida == metricas.leer_metricas(recalculadas, enero)
+        assert self._de_enero(leida) == 2
+
+    def test_las_guardadas_no_leen_ninguna_vista_viva(self, recalculadas):
+        antes = metricas.leer_metricas(recalculadas)
+        # Con otro nombre, una lectura que aún pida una `v_` no la encuentra.
+        for vista in VISTAS_GUARDADAS:
+            recalculadas.execute(sql.SQL("ALTER VIEW {} RENAME TO {}").format(
+                sql.Identifier(vista), sql.Identifier(f"sin_{vista}")))
+        recalculadas.commit()
+        assert metricas.leer_metricas(recalculadas, guardadas=True) == antes
+
+    def test_leer_metricas_guardadas_sin_0047_nombra_0047(self, recalculadas):
+        quitar(recalculadas)
+        with pytest.raises(migraciones.EsquemaIncompleto,
+                           match=re.escape("mv_cobertura (migración 0047)")):
+            metricas.leer_metricas(recalculadas, guardadas=True)
+        # Las lecturas en vivo no piden `0047`.
+        assert self._de_enero(metricas.leer_metricas(recalculadas)) == 1
+        enero = metricas.leer_periodo(["2025-01"])
+        assert self._de_enero(metricas.leer_metricas(recalculadas, enero, guardadas=True)) == 1
 
 
 def _bloque(lineas: list[str], vista: str) -> list[str]:

@@ -19,6 +19,7 @@ Invariantes:
 - `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca sale como cero.
 - `v_metrica_ruta` sale como horquilla, con el error de cada mes debajo, sin sumar.
 - Sale con 0; con 2 si el esquema está a medias o falla un fichero de prueba, y nombra lo que falta o el fichero.
+- El comando lee las vistas vivas. Las `mv_` de `0047` sólo las lee quien pasa `guardadas` a `leer_metricas`.
 
 Spec: `docs/superpowers/specs/postproceso/04-metricas.md`; su sección «The
 `comandos/metricas.py` report» tiene la razón de cada invariante.
@@ -30,6 +31,7 @@ Spec: `docs/superpowers/specs/2026-09-24-unidad-p5-clasificador-design.md`
 Spec: `docs/superpowers/specs/2026-09-28-unidad-p5c-prueba-febrero-design.md`
 Spec: `docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md`
 Diseño A2b-A3b: `docs/superpowers/specs/2026-10-19-unidad-a2b-a3b-paginas-design.md`
+Spec: `docs/superpowers/specs/2026-12-27-cifras-guardadas-design.md`
 """
 
 import sys
@@ -40,9 +42,10 @@ from typing import NamedTuple
 # `lineas_periodo`, la marca de las compañeras que siguieron el periodo y su
 # comprobación.
 from boe_agent.comandos.cobertura import MARCA_DEL_PERIODO, exigir_el_periodo, lineas_periodo
+from boe_agent.db.cifras_guardadas import VISTAS_GUARDADAS, guardada
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
-from boe_agent.db.ficha import CONSULTA_PERIODO, FIGURAS_DE_PERIODO
+from boe_agent.db.ficha import FIGURAS_DE_PERIODO, consulta_periodo
 from boe_agent.db.lectura import leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
@@ -100,6 +103,10 @@ TABLAS_EXIGIDAS = VISTAS + (
     "v_ruta_convocatoria",
     "ruta_convocatoria",
 )
+
+#: Lo que pide la lectura de las cifras guardadas (`0047`).
+TABLAS_EXIGIDAS_GUARDADAS: tuple[str, ...] = tuple(
+    guardada(v) for v in (*VISTAS, "v_cobertura", "v_cobertura_paginas"))
 
 #: El libro (o libros) de cada vista, para la cabecera de una vista sin filas:
 #: una vista vacía sigue teniendo compañeras.
@@ -264,16 +271,18 @@ NO_COMPUTABLES = (
 #: nombra en una última línea.
 MAXIMO_FILAS = 20
 
-CONSULTA_COMPANERAS = (
-    "SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura"
-    " WHERE ventana IS NULL ORDER BY libro, figura"
-)
+
+def _consulta_companeras(relacion: str) -> str:
+    return (
+        f"SELECT libro, figura, numerador, denominador, poblacion FROM {relacion}"
+        " WHERE ventana IS NULL ORDER BY libro, figura"
+    )
+
+
+CONSULTA_COMPANERAS = _consulta_companeras("v_cobertura")
 
 #: Las compañeras de las páginas (`0039`).
-CONSULTA_COMPANERAS_PAGINAS = (
-    "SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura_paginas"
-    " WHERE ventana IS NULL ORDER BY libro, figura"
-)
+CONSULTA_COMPANERAS_PAGINAS = _consulta_companeras("v_cobertura_paginas")
 
 USO = (
     "uso: python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]"
@@ -305,9 +314,10 @@ class Lectura(NamedTuple):
     companeras_paginas: list[tuple]
 
 
-def _consulta(vista: str) -> str:
+def _consulta(vista: str, relacion: str) -> str:
+    """La consulta de `vista` sobre `relacion`: ella misma o la que la guarda."""
     columnas, orden = COLUMNAS[vista]
-    return f"SELECT libro, {', '.join(columnas)} FROM {vista} ORDER BY {orden}"
+    return f"SELECT libro, {', '.join(columnas)} FROM {relacion} ORDER BY {orden}"
 
 
 def _cuota(numerador, denominador) -> str:
@@ -689,7 +699,9 @@ _DEL_PERIODO = "periodo"
 _COMPANERAS_PAGINAS = "compañeras de las páginas"
 
 
-def leer_metricas(conn, periodo: Periodo | None = None) -> Lectura:
+def leer_metricas(
+    conn, periodo: Periodo | None = None, *, guardadas: bool = False
+) -> Lectura:
     """Las filas de cada vista de `VISTAS`, las compañeras sin ventana (de
     `v_cobertura` y de `v_cobertura_paginas`) y las filas del periodo de los
     datos, todas en una transacción de sólo lectura (`leer_varias`) que antes de
@@ -699,16 +711,25 @@ def leer_metricas(conn, periodo: Periodo | None = None) -> Lectura:
     sin `0036`, en la que ninguna compañera lleva la marca
     (`cobertura.exigir_el_periodo`). No cierra `conn`.
 
+    Con `guardadas` y sin periodo lee las `mv_` de `0047` y comprueba
+    `TABLAS_EXIGIDAS_GUARDADAS`. Con periodo lee siempre las vivas: las
+    guardadas no lo siguen.
+
     Transacción: la abre y la deshace.
 
     Por qué va todo en una y por qué basta con comprobar las tablas: spec,
     «Reading in one transaction»."""
-    consultas: dict = {vista: (_consulta(vista), None) for vista in VISTAS}
-    consultas[_COMPANERAS] = (CONSULTA_COMPANERAS, None)
-    consultas[_DEL_PERIODO] = (CONSULTA_PERIODO, {"figuras": list(FIGURAS_DE_PERIODO)})
-    consultas[_COMPANERAS_PAGINAS] = (CONSULTA_COMPANERAS_PAGINAS, None)
+    fijas = guardadas and periodo is None
+    # La relación de la que se lee cada vista.
+    de = {v: guardada(v) if fijas else v for v in VISTAS_GUARDADAS}
+    consultas: dict = {vista: (_consulta(vista, de[vista]), None) for vista in VISTAS}
+    consultas[_COMPANERAS] = (_consulta_companeras(de["v_cobertura"]), None)
+    consultas[_DEL_PERIODO] = (
+        consulta_periodo(de["v_cobertura"]), {"figuras": list(FIGURAS_DE_PERIODO)})
+    consultas[_COMPANERAS_PAGINAS] = (_consulta_companeras(de["v_cobertura_paginas"]), None)
     leidas = leer_varias(
-        conn, tablas=TABLAS_EXIGIDAS, consultas=consultas,
+        conn, tablas=TABLAS_EXIGIDAS_GUARDADAS if fijas else TABLAS_EXIGIDAS,
+        consultas=consultas,
         ajustes=None if periodo is None else periodo.ajustes(),
     )
     if periodo is not None:

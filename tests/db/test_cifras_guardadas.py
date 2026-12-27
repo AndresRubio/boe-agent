@@ -11,6 +11,7 @@ from boe_agent.db.cifras_guardadas import RELACIONES_GUARDADAS, VISTAS_GUARDADAS
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import MIGRACION_DE_RELACION
 from boe_agent.db.organos import proyectar_organos
+from tests.apoyo.cifras_guardadas import recalcular
 from tests.db.test_metricas import _g
 from tests.db.test_vistas import (
     _sembrar_concesiones, _sembrar_contratos, _sembrar_entidad, _sembrar_ventana_barrida,
@@ -77,8 +78,7 @@ def sembrada(conexion_migrada):
 
 @pytest.mark.db
 def test_cada_guardada_da_las_filas_de_su_vista(sembrada):
-    for relacion in RELACIONES_GUARDADAS:
-        sembrada.execute(sql.SQL("REFRESH MATERIALIZED VIEW {}").format(sql.Identifier(relacion)))
+    recalcular(sembrada)
     for vista in VISTAS_GUARDADAS:
         viva, fija = sql.Identifier(vista), sql.Identifier(guardada(vista))
         for una, otra in ((viva, fija), (fija, viva)):

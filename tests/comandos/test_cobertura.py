@@ -17,16 +17,20 @@ directos, mismo motivo que `tests/db/test_vistas.py` da: pasar por la
 proyección o por la ingesta mediría esas unidades, no este comando.
 """
 
+import re
 import shutil
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from psycopg import sql
 
 from boe_agent.comandos import cobertura
 from boe_agent.db import migraciones
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from tests.apoyo.cifras_guardadas import quitar, recalcular
 from tests.comandos.test_metricas import ConexionQueAnota
+from tests.db.test_metricas import _g
 from tests.db.test_periodo import _anunciar
 from tests.db.test_vistas import (
     _sembrar_concesiones,
@@ -349,6 +353,64 @@ class TestElPeriodo:
         # Enero tiene ventana barrida (2025-01-15) y día con sumario (el anuncio).
         lineas = _salida(capsys, ["2025-01"])
         assert not [linea for linea in lineas if cobertura.SIN_MIRAR in linea]
+
+
+class TestLasCifrasGuardadas:
+    """Con `guardadas` y sin periodo se lee `mv_cobertura` (`0047`). La siembra
+    es la de `dos_meses`, que llega después de migrar: sin `recalcular`,
+    `mv_cobertura` tiene las filas de una base vacía."""
+
+    @pytest.fixture
+    def recalculadas(self, dos_meses):
+        recalcular(dos_meses)
+        return dos_meses
+
+    @staticmethod
+    def _otra_de_enero_sin_nif(conn) -> None:
+        _sembrar_concesiones(conn, [_g(
+            2, fecha_concesion="2025-01-20", fecha_alta="2025-03-05", nif_beneficiario=None)])
+        conn.commit()
+
+    @staticmethod
+    def _no_atribuidos(filas) -> tuple[int, int]:
+        (par,) = [(f[3], f[4]) for f in filas if f[1] == "no atribuidos"]
+        return par
+
+    def test_leer_cobertura_guardadas_da_lo_mismo_que_en_vivo(self, recalculadas):
+        guardada = cobertura.leer_cobertura(recalculadas, guardadas=True)
+        viva = cobertura.leer_cobertura(recalculadas)
+        assert guardada == viva
+        assert self._no_atribuidos(viva) == (1, 2)
+
+    def test_sin_guardadas_no_lee_la_guardada(self, recalculadas):
+        antes = cobertura.leer_cobertura(recalculadas, guardadas=True)
+        self._otra_de_enero_sin_nif(recalculadas)
+        assert self._no_atribuidos(cobertura.leer_cobertura(recalculadas)) == (2, 3)
+        assert cobertura.leer_cobertura(recalculadas, guardadas=True) == antes
+
+    def test_leer_cobertura_con_periodo_lee_en_vivo_aunque_pida_guardadas(self, recalculadas):
+        self._otra_de_enero_sin_nif(recalculadas)
+        enero = cobertura.leer_periodo(["2025-01"])
+        filas = cobertura.leer_cobertura(recalculadas, enero, guardadas=True)
+        assert filas == cobertura.leer_cobertura(recalculadas, enero)
+        assert self._no_atribuidos(filas) == (2, 2)
+
+    def test_la_guardada_no_lee_la_vista_viva(self, recalculadas):
+        antes = cobertura.leer_cobertura(recalculadas)
+        recalculadas.execute(sql.SQL("ALTER VIEW v_cobertura RENAME TO sin_v_cobertura"))
+        recalculadas.commit()
+        assert cobertura.leer_cobertura(recalculadas, guardadas=True) == antes
+
+    def test_leer_cobertura_guardadas_sin_0047_nombra_0047(self, recalculadas):
+        quitar(recalculadas)
+        with pytest.raises(migraciones.EsquemaIncompleto,
+                           match=re.escape("mv_cobertura (migración 0047)")):
+            cobertura.leer_cobertura(recalculadas, guardadas=True)
+        # Las lecturas en vivo no piden `0047`.
+        assert self._no_atribuidos(cobertura.leer_cobertura(recalculadas)) == (1, 2)
+        enero = cobertura.leer_periodo(["2025-01"])
+        assert self._no_atribuidos(
+            cobertura.leer_cobertura(recalculadas, enero, guardadas=True)) == (1, 1)
 
 
 class TestSinLaMigracionDeA8b:
