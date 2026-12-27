@@ -540,54 +540,47 @@ def registrar_rechazo(motivo: str, estado: int) -> None:
     log.warning("chat.rechazo", extra={"campos": {"motivo": motivo, "estado": estado}})
 
 
-def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monotonic,
-              iniciar: Callable[[Callable[[], None]], None] = recarga.en_hilo) -> FastAPI:
-    """La app con sus rutas. No conecta hasta la primera petición.
+class _Sitio:
+    """Lo que comparten las rutas de una app: su configuración, lo recargable de la
+    copia y los órganos leídos de ella. Crearlo no conecta."""
 
-    `reloj` e `iniciar` son las costuras de la recarga (`web.recarga.Recarga`): las
-    pruebas dan un reloj que mueven ellas y un `iniciar` que corre la comprobación en
-    el acto; en producción son el reloj monótono y un hilo demonio.
-
-    Cada petición llama a `copia.tocar` (una dependencia global): la comprobación del
-    sello y la recarga corren en un hilo y la visita no espera. El chat y los órganos
-    leen lo que `copia.actual` sirve en ese momento."""
+    def __init__(self, config: Configuracion, *, reloj: Callable[[], float],
+                 iniciar: Callable[[Callable[[], None]], None]) -> None:
+        self.config = config
+        self._reloj = reloj
+        self.copia = recarga.Recarga(
+            config.cargado, leer_sello=self._leer_sello, leer=self._leer_todo,
+            reloj=reloj, iniciar=iniciar)
+        #: Los NIF de `organo` con el sello con que se leyeron (`sin_enlace`).
+        self._organos: tuple[corridas.Sello | None, frozenset[str]] | None = None
 
     @contextmanager
-    def conexion():
-        conn = conectar(config.dsn_paginas)
+    def conexion(self):
+        conn = conectar(self.config.dsn_paginas)
         try:
             yield conn
         finally:
             conn.close()
 
-    def leer_sello() -> corridas.Sello:
-        conn = conectar_para_recargar(config.dsn_paginas)
+    def _leer_sello(self) -> corridas.Sello:
+        conn = conectar_para_recargar(self.config.dsn_paginas)
         try:
             return corridas.sello(conn)
         finally:
             conn.close()
 
-    def leer_todo() -> tuple[recarga.Cargado, float]:
-        conn_paginas = conectar_para_recargar(config.dsn_paginas)
+    def _leer_todo(self) -> tuple[recarga.Cargado, float]:
+        conn_paginas = conectar_para_recargar(self.config.dsn_paginas)
         try:
-            conn_chat = conectar_para_recargar(config.dsn_chat)
+            conn_chat = conectar_para_recargar(self.config.dsn_chat)
             try:
-                return leer_cargado(conn_paginas, conn_chat, reloj=reloj)
+                return leer_cargado(conn_paginas, conn_chat, reloj=self._reloj)
             finally:
                 conn_chat.close()
         finally:
             conn_paginas.close()
 
-    copia = recarga.Recarga(
-        config.cargado,
-        leer_sello=leer_sello, leer=leer_todo, reloj=reloj, iniciar=iniciar)
-    app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None,
-                  dependencies=[Depends(copia.tocar)])
-    app.add_middleware(Cronometro)
-
-    organos_de_compra: dict[str, tuple[corridas.Sello | None, frozenset[str]]] = {}
-
-    def sin_enlace() -> frozenset[str]:
+    def sin_enlace(self) -> frozenset[str]:
         """Los NIF de `organo`, leídos con el rol de las páginas la primera vez
         que una página los pide y guardados mientras el sello que sirve la
         recarga (`copia.actual.sello`) sea el mismo con que se leyeron (si no
@@ -603,11 +596,11 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         La lectura es perezosa: crear la app no conecta, y los 503 han de poder
         pintarse con la copia caída. Si la lectura falla no se guarda nada, y
         el error sigue su camino por los manejadores de abajo."""
-        sello = copia.actual.sello
-        guardado = organos_de_compra.get("nifs")
+        sello = self.copia.actual.sello
+        guardado = self._organos
         if guardado is not None and guardado[0] == sello:
             return guardado[1]
-        with conexion() as conn:
+        with self.conexion() as conn:
             filas = leer(
                 conn, tablas=("organo",), consulta="SELECT nif_organo FROM organo")
         nifs = frozenset(fila[0].upper() for fila in filas if fila[0])
@@ -616,17 +609,17 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         # la app. Se vuelve a leer en la página siguiente.
         if not nifs:
             return nifs
-        organos_de_compra["nifs"] = (sello, nifs)
+        self._organos = (sello, nifs)
         return nifs
 
-    def pagina(request, titulo, lineas, *, clave, activo=None, formulario=None, valor="",
+    def pagina(self, request, titulo, lineas, *, clave, activo=None, formulario=None, valor="",
                estado=200, con_enlaces=True, linea_de_frescura=None):
         """`clave` elige la descripción fija y el reparto en tarjetas;
         `activo`, la entrada de la navegación resaltada (ninguna en las de
         error); `linea_de_frescura`, la de `/` y `/cobertura` (`web.frescura`)."""
         # Las páginas de error no leen la base para decidir qué se enlaza: la
         # copia puede ser justo lo que falla.
-        sin = sin_enlace() if lineas and con_enlaces else frozenset()
+        sin = self.sin_enlace() if lineas and con_enlaces else frozenset()
         return PLANTILLAS.TemplateResponse(
             request,
             "lineas.html",
@@ -636,17 +629,22 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
             status_code=estado,
         )
 
-    def _registrar_error(request: Request, exc: Exception) -> None:
-        # `web.error`: sólo la clase y la ruta de la plantilla, como la página.
-        ruta = request.scope.get("route")
-        log.error("web.error", extra={"campos": {
-            "ruta": getattr(ruta, "path", None) or "sin_ruta",
-            "excepcion": type(exc).__name__}})
+
+def _registrar_error(request: Request, exc: Exception) -> None:
+    # `web.error`: sólo la clase y la ruta de la plantilla, como la página.
+    ruta = request.scope.get("route")
+    log.error("web.error", extra={"campos": {
+        "ruta": getattr(ruta, "path", None) or "sin_ruta",
+        "excepcion": type(exc).__name__}})
+
+
+def _manejar_errores(app: FastAPI, sitio: _Sitio) -> None:
+    """Las páginas de error, que no leen la base (`con_enlaces=False`)."""
 
     @app.exception_handler(EsquemaIncompleto)
     def esquema_incompleto(request: Request, exc: EsquemaIncompleto):
         _registrar_error(request, exc)
-        return pagina(
+        return sitio.pagina(
             request, "a la copia le falta esquema", [str(exc)], clave="error", estado=503,
             con_enlaces=False)
 
@@ -656,7 +654,7 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         # Cubre la copia parada o inalcanzable y `QueryCanceled` (el
         # `statement_timeout` de 30 s de las páginas).
         _registrar_error(request, exc)
-        return pagina(
+        return sitio.pagina(
             request, "la base de la demo no responde", [type(exc).__name__], clave="error",
             estado=503, con_enlaces=False)
 
@@ -665,7 +663,7 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         # Lo que Postgres no acepta como texto (un NUL en `q`): culpa de la
         # entrada, no de la base. Sólo la clase, por lo mismo que arriba.
         _registrar_error(request, exc)
-        return pagina(
+        return sitio.pagina(
             request, "la entrada no es válida", [type(exc).__name__], clave="error",
             estado=400, con_enlaces=False)
 
@@ -678,145 +676,157 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
         # un escáner), no un fallo de la app, y `web.peticion` ya la registra
         # como `sin_ruta`.
         if exc.status_code == 404:
-            return pagina(request, "esa página no existe",
-                          ["404: ninguna página tiene esa dirección"], clave="error",
-                          estado=404, con_enlaces=False)
-        return pagina(request, "la petición no se puede atender", [str(exc.status_code)],
-                      clave="error", estado=exc.status_code, con_enlaces=False)
+            return sitio.pagina(request, "esa página no existe",
+                                ["404: ninguna página tiene esa dirección"], clave="error",
+                                estado=404, con_enlaces=False)
+        return sitio.pagina(request, "la petición no se puede atender", [str(exc.status_code)],
+                            clave="error", estado=exc.status_code, con_enlaces=False)
+
+
+def _servir_libros(app: FastAPI, sitio: _Sitio) -> None:
+    """Las páginas que resumen los dos libros: `/`, `/cobertura`, `/retrasos` y `/metricas`."""
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):
-        with conexion() as conn:
+        with sitio.conexion() as conn:
             filas = leer_filas_del_periodo(conn)
             ultima = corridas.ultima_corrida(conn)
-        return pagina(request, "qué hay cargado", cobertura.lineas(filas),
-                      clave="inicio", activo="inicio",
-                      linea_de_frescura=frescura.linea(ultima))
+        return sitio.pagina(request, "qué hay cargado", cobertura.lineas(filas),
+                            clave="inicio", activo="inicio",
+                            linea_de_frescura=frescura.linea(ultima))
 
     @app.get("/cobertura", response_class=HTMLResponse)
     def pagina_cobertura(request: Request, desde: str = "", hasta: str = ""):
         try:
             periodo = periodo_de_la_peticion(desde, hasta)
         except metricas.PeriodoNoValido as exc:
-            return pagina(request, "cobertura", [str(exc), forma_del_periodo("/cobertura")],
-                          clave="error", estado=400, con_enlaces=False)
-        with conexion() as conn:
+            return sitio.pagina(request, "cobertura", [str(exc), forma_del_periodo("/cobertura")],
+                                clave="error", estado=400, con_enlaces=False)
+        with sitio.conexion() as conn:
             filas = cobertura.leer_cobertura(conn, periodo)
             ultima = corridas.ultima_corrida(conn)
-        return pagina(request, "cobertura", cobertura.lineas_cobertura(filas, periodo),
-                      clave="cobertura", activo="cobertura",
-                      linea_de_frescura=frescura.linea(ultima))
+        return sitio.pagina(request, "cobertura", cobertura.lineas_cobertura(filas, periodo),
+                            clave="cobertura", activo="cobertura",
+                            linea_de_frescura=frescura.linea(ultima))
 
     @app.get("/retrasos", response_class=HTMLResponse)
     def pagina_retrasos(request: Request):
-        with conexion() as conn:
+        with sitio.conexion() as conn:
             filas = retrasos.leer_retrasos(conn)
-        return pagina(request, "retrasos de publicación", retrasos.lineas_retrasos(filas),
-                      clave="retrasos", activo="retrasos")
+        return sitio.pagina(request, "retrasos de publicación", retrasos.lineas_retrasos(filas),
+                            clave="retrasos", activo="retrasos")
 
     @app.get("/metricas", response_class=HTMLResponse)
     def pagina_metricas(request: Request, desde: str = "", hasta: str = ""):
         try:
             periodo = periodo_de_la_peticion(desde, hasta)
         except metricas.PeriodoNoValido as exc:
-            return pagina(request, "métricas", [str(exc), FORMA_DEL_PERIODO], clave="error",
-                          estado=400, con_enlaces=False)
+            return sitio.pagina(request, "métricas", [str(exc), FORMA_DEL_PERIODO], clave="error",
+                                estado=400, con_enlaces=False)
         try:
             medidas = metricas.medidas()
         except metricas.MedidaImposible as exc:
-            return pagina(request, "métricas", [str(exc)], clave="error", estado=503,
-                          con_enlaces=False)
-        with conexion() as conn:
+            return sitio.pagina(request, "métricas", [str(exc)], clave="error", estado=503,
+                                con_enlaces=False)
+        with sitio.conexion() as conn:
             leida = metricas.leer_metricas(conn, periodo)
         lineas = metricas.lineas_informe(leida.filas, leida.companeras, medidas,
                                          del_periodo=leida.del_periodo,
                                          companeras_paginas=leida.companeras_paginas,
                                          periodo=periodo)
-        return pagina(request, "métricas", lineas, clave="metricas", activo="metricas")
+        return sitio.pagina(request, "métricas", lineas, clave="metricas", activo="metricas")
+
+
+def lineas_de_ficha(sitio: _Sitio, texto: str) -> tuple[list[str], int]:
+    """Lo que `comandos.ficha` imprimiría para `texto` (con el siguiente
+    paso de la web, `en_la_web`) y el estado HTTP, salvo las dos negativas
+    de la demo: lo enmascarado (como el comando, antes de conectar) y un NIF
+    de persona física, tecleado, dentro del texto buscado
+    (`enlaces.es_busqueda_de_persona`, antes de conectar) o resuelto.
+
+    El estado es 404 cuando nada coincide (`Ninguna`), porque esa dirección
+    no nombra ningún recurso; 200 en el resto, también las candidatas y la
+    ficha vacía (páginas con contenido) y las dos negativas (una política
+    de la demo, no un recurso ausente).
+
+    `LANZAROTE` va como `Texto`: `clasificar` lo da por `Nif` (las formas
+    K, L y M aceptan cuerpos sin dígitos); sin dígito no es una persona ni
+    un NIF, y se busca como un nombre."""
+    entrada = clasificar(texto)
+    if isinstance(entrada, Enmascarado):
+        return [ficha.MENSAJE_ENMASCARADO], 200
+    if enlaces.es_busqueda_de_persona(texto):
+        return [MENSAJE_PERSONA], 200
+    if isinstance(entrada, Nif) and not enlaces.es_enlazable(entrada.valor):
+        entrada = Texto(texto)
+    with sitio.conexion() as conn:
+        resolucion = db_ficha.resolver(conn, entrada)
+        leida = None
+        if isinstance(resolucion, db_ficha.Unica):
+            if _es_de_persona(resolucion.clave):
+                return [MENSAJE_PERSONA], 200
+            leida = db_ficha.leer_ficha(
+                conn, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
+    lineas, _codigo = ficha.lineas_salida(texto, resolucion, leida, en_la_web=True)
+    return lineas, 404 if isinstance(resolucion, db_ficha.Ninguna) else 200
+
+
+def _servir_fichas(app: FastAPI, sitio: _Sitio) -> None:
+    """`/buscar` y `/ficha`, las páginas que leen lo que teclea el visitante."""
 
     @app.get("/buscar", response_class=HTMLResponse)
     def pagina_buscar(request: Request, q: str = ""):
         texto = q.strip()
         if not texto:
-            return pagina(request, "buscar", [], clave="buscar", formulario="buscar")
+            return sitio.pagina(request, "buscar", [], clave="buscar", formulario="buscar")
         # Antes de conectar, para que la cifra buena y la mala den lo mismo.
         if enlaces.es_busqueda_de_persona(texto):
-            return pagina(request, "buscar", [MENSAJE_BUSQUEDA_DE_PERSONA], clave="buscar",
-                          formulario="buscar", valor=texto)
-        with conexion() as conn:
+            return sitio.pagina(request, "buscar", [MENSAJE_BUSQUEDA_DE_PERSONA], clave="buscar",
+                                formulario="buscar", valor=texto)
+        with sitio.conexion() as conn:
             resultados = buscar.leer_busqueda(conn, texto)
-        return pagina(
+        return sitio.pagina(
             request, "buscar", buscar.lineas_busqueda(texto, resultados),
             clave="buscar", formulario="buscar", valor=texto)
 
-    def lineas_de_ficha(texto: str) -> tuple[list[str], int]:
-        """Lo que `comandos.ficha` imprimiría para `texto` (con el siguiente
-        paso de la web, `en_la_web`) y el estado HTTP, salvo las dos negativas
-        de la demo: lo enmascarado (como el comando, antes de conectar) y un NIF
-        de persona física, tecleado, dentro del texto buscado
-        (`enlaces.es_busqueda_de_persona`, antes de conectar) o resuelto.
-
-        El estado es 404 cuando nada coincide (`Ninguna`), porque esa dirección
-        no nombra ningún recurso; 200 en el resto, también las candidatas y la
-        ficha vacía (páginas con contenido) y las dos negativas (una política
-        de la demo, no un recurso ausente).
-
-        `LANZAROTE` va como `Texto`: `clasificar` lo da por `Nif` (las formas
-        K, L y M aceptan cuerpos sin dígitos); sin dígito no es una persona ni
-        un NIF, y se busca como un nombre."""
-        entrada = clasificar(texto)
-        if isinstance(entrada, Enmascarado):
-            return [ficha.MENSAJE_ENMASCARADO], 200
-        if enlaces.es_busqueda_de_persona(texto):
-            return [MENSAJE_PERSONA], 200
-        if isinstance(entrada, Nif) and not enlaces.es_enlazable(entrada.valor):
-            entrada = Texto(texto)
-        with conexion() as conn:
-            resolucion = db_ficha.resolver(conn, entrada)
-            leida = None
-            if isinstance(resolucion, db_ficha.Unica):
-                if _es_de_persona(resolucion.clave):
-                    return [MENSAJE_PERSONA], 200
-                leida = db_ficha.leer_ficha(
-                    conn, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
-        lineas, _codigo = ficha.lineas_salida(texto, resolucion, leida, en_la_web=True)
-        return lineas, 404 if isinstance(resolucion, db_ficha.Ninguna) else 200
+    def pagina_de_ficha(request: Request, tecleado: str):
+        texto = tecleado.strip()
+        if not texto:  # `clasificar` lanza con una entrada vacía
+            return sitio.pagina(request, "ficha", [], clave="ficha", activo="ficha",
+                                formulario="ficha")
+        lineas, estado = lineas_de_ficha(sitio, texto)
+        return sitio.pagina(
+            request, "ficha", lineas, clave="ficha", activo="ficha",
+            formulario="ficha", valor=texto, estado=estado)
 
     @app.get("/ficha/{nif}", response_class=HTMLResponse)
     def ficha_por_nif(request: Request, nif: str):
-        texto = nif.strip()
-        if not texto:  # `clasificar` lanza con una entrada vacía
-            return pagina(request, "ficha", [], clave="ficha", activo="ficha",
-                          formulario="ficha")
-        lineas, estado = lineas_de_ficha(texto)
-        return pagina(
-            request, "ficha", lineas, clave="ficha", activo="ficha",
-            formulario="ficha", valor=texto, estado=estado)
+        return pagina_de_ficha(request, nif)
 
     @app.get("/ficha", response_class=HTMLResponse)
     def ficha_por_texto(request: Request, q: str = ""):
-        texto = q.strip()
-        if not texto:
-            return pagina(request, "ficha", [], clave="ficha", activo="ficha",
-                          formulario="ficha")
-        lineas, estado = lineas_de_ficha(texto)
-        return pagina(
-            request, "ficha", lineas, clave="ficha", activo="ficha",
-            formulario="ficha", valor=texto, estado=estado)
+        return pagina_de_ficha(request, q)
 
-    el_cupo = config.cupo if config.cupo is not None else cupo.Cupo()
 
-    def direccion(request: Request) -> str:
+class _Chat:
+    """`/preguntar`: el cupo de una app y lo que hace con cada pregunta."""
+
+    def __init__(self, sitio: _Sitio) -> None:
+        self._sitio = sitio
+        self._config = sitio.config
+        self._cupo = self._config.cupo if self._config.cupo is not None else cupo.Cupo()
+
+    def _direccion(self, request: Request) -> str:
         """De dónde viene la pregunta, para el cupo: la cabecera configurada
         (su primer valor: tras un proxy, el cliente va primero) o la conexión."""
-        if config.cabecera_ip:
-            valor = request.headers.get(config.cabecera_ip, "")
+        if self._config.cabecera_ip:
+            valor = request.headers.get(self._config.cabecera_ip, "")
             if valor.strip():
                 return valor.split(",")[0].strip()
         return request.client.host if request.client else ""
 
-    def respuesta_del_chat(request, texto, r, *, cargado, sin=frozenset(), estado=200,
-                           espera=None):
+    def _responder(self, request, texto, r, *, cargado, sin=frozenset(), estado=200,
+                   espera=None):
         lineas = []
         # Sin cobertura (se pasó del límite) no hay compañeras: sólo la cabecera
         # vacía de cada libro, y el aviso de la respuesta ya dice por qué.
@@ -833,52 +843,79 @@ def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monoto
             contexto_del_chat(valor, r, lineas, sin_enlace=sin, periodo=cargado.periodo),
             status_code=estado, headers=cabeceras)
 
-    @app.get("/preguntar", response_class=HTMLResponse)
-    def pagina_preguntar(request: Request, q: str = ""):
+    def preguntar(self, request: Request, q: str):
         # Una sola lectura de lo recargable por petición: el periodo de la tarjeta y las
         # listas de la revisión salen del mismo `Cargado`, aunque una recarga lo sustituya.
-        cargado = copia.actual
+        cargado = self._sitio.copia.actual
         texto = q.strip()
         if len(texto) > LARGO_MAXIMO_PREGUNTA:
             # Ni modelo ni base: no hay nada que preguntar con eso.
             registrar_rechazo("pregunta_larga", 200)
-            return respuesta_del_chat(
+            return self._responder(
                 request, texto, flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA),
                 cargado=cargado)
         if not texto:
-            return respuesta_del_chat(request, texto, None, cargado=cargado)
-        if config.traductor is None:
+            return self._responder(request, texto, None, cargado=cargado)
+        if self._config.traductor is None:
             registrar_rechazo("sin_modelo", 200)
-            return respuesta_del_chat(
+            return self._responder(
                 request, texto, flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo"),
                 cargado=cargado)
         # La plaza y el cupo, antes de tocar el modelo: lo que no entra no
         # cuesta nada y lo sabe en el acto. La plaza primero: un 503, por plaza
         # ocupada o por la copia caída, no gasta el minuto ni el día.
-        with el_cupo.plaza() as libre:
+        with self._cupo.plaza() as libre:
             if not libre:
                 registrar_rechazo("ocupado", 503)
-                return respuesta_del_chat(
+                return self._responder(
                     request, texto, flujo.Respuesta("", "ocupado", error=MENSAJE_OCUPADO),
                     cargado=cargado, estado=503, espera=cupo.ESPERA_DE_LA_PLAZA)
             # Antes de gastar el cupo y el tiempo del modelo: si la copia no
             # responde, el 503 sale ya, y sólo cuenta lo que llegaría al modelo.
-            sin = sin_enlace()
-            rechazo = el_cupo.contar(direccion(request))
+            sin = self._sitio.sin_enlace()
+            rechazo = self._cupo.contar(self._direccion(request))
             if rechazo is not None:
                 mensaje = (MENSAJE_CUPO_MINUTO.format(segundos=rechazo.espera)
                            if rechazo.motivo == "minuto" else MENSAJE_CUPO_DIA)
                 registrar_rechazo(f"cupo_{rechazo.motivo}", 429)
-                return respuesta_del_chat(
+                return self._responder(
                     request, texto, flujo.Respuesta("", "cupo", error=mensaje),
                     cargado=cargado, estado=429, espera=rechazo.espera)
             r = flujo.preguntar(
-                texto, traductor=config.traductor,
-                conectar_chat=lambda: conectar(config.dsn_chat),
-                esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
-                presupuesto=config.presupuesto, coste_maximo=config.coste_maximo,
+                texto, traductor=self._config.traductor,
+                conectar_chat=lambda: conectar(self._config.dsn_chat),
+                esquema_texto=self._config.esquema_texto, ejemplos=self._config.ejemplos,
+                presupuesto=self._config.presupuesto, coste_maximo=self._config.coste_maximo,
                 listas_cerradas=cargado.listas_cerradas)
             registrar_pregunta(r)
-        return respuesta_del_chat(request, texto, r, cargado=cargado, sin=sin)
+        return self._responder(request, texto, r, cargado=cargado, sin=sin)
 
+
+def _servir_chat(app: FastAPI, sitio: _Sitio) -> None:
+    chat = _Chat(sitio)
+
+    @app.get("/preguntar", response_class=HTMLResponse)
+    def pagina_preguntar(request: Request, q: str = ""):
+        return chat.preguntar(request, q)
+
+
+def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monotonic,
+              iniciar: Callable[[Callable[[], None]], None] = recarga.en_hilo) -> FastAPI:
+    """La app con sus rutas. No conecta hasta la primera petición.
+
+    `reloj` e `iniciar` son las costuras de la recarga (`web.recarga.Recarga`): las
+    pruebas dan un reloj que mueven ellas y un `iniciar` que corre la comprobación en
+    el acto; en producción son el reloj monótono y un hilo demonio.
+
+    Cada petición llama a `copia.tocar` (una dependencia global): la comprobación del
+    sello y la recarga corren en un hilo y la visita no espera. El chat y los órganos
+    leen lo que `copia.actual` sirve en ese momento."""
+    sitio = _Sitio(config, reloj=reloj, iniciar=iniciar)
+    app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None,
+                  dependencies=[Depends(sitio.copia.tocar)])
+    app.add_middleware(Cronometro)
+    _manejar_errores(app, sitio)
+    _servir_libros(app, sitio)
+    _servir_fichas(app, sitio)
+    _servir_chat(app, sitio)
     return app

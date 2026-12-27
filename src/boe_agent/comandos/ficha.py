@@ -129,11 +129,6 @@ def lineas_cobertura(f: ficha.Ficha) -> list[str]:
     return salida
 
 
-def _cobertura(f: ficha.Ficha) -> None:
-    for linea in lineas_cobertura(f):
-        print(linea)
-
-
 def lineas_ficha(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> list[str]:
     """La ficha en el orden fijo del diseño 2026-09-23-unidad-f1-ficha §2.4. Si
     llega `aviso_sin_ficha`, va justo después de la cabecera (diseño

@@ -29,6 +29,7 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
+from boe_agent.db import cerrojo
 from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.dominio.tipo_entidad import SIN_CLASIFICAR, tipo_de
 
@@ -285,19 +286,6 @@ class _Entidad:
         la colación de PostgreSQL depende de la base, así que la misma tabla
         proyectada en dos bases daría dos nombres distintos."""
         return min(self.grafias.items(), key=lambda par: (-par[1], par[0]))[0]
-
-
-def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
-    """Lanza `ValueError` si `conn.autocommit` es `True`. Precondición de todo
-    lo que escribe aquí: sin `autocommit=False` no hay transacción que el
-    llamante controle, y la atomicidad "una proyección, un commit" dejaría de
-    existir sin que nada fallara."""
-    if conn.autocommit:
-        raise ValueError(
-            f"{funcion} exige conn.autocommit is False: la transacción es "
-            f"del llamante, y sin ella una proyección a medias quedaría "
-            f"escrita"
-        )
 
 
 # --- lectura ------------------------------------------------------------------
@@ -1264,8 +1252,9 @@ def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
     recuentos correctos sólo si se han proyectado todas las ventanas, en orden
     y sin repetir. Ésta no depende de eso, que es lo que hace comparable la
     cifra publicada."""
-    _exigir_transaccion(conn, "proyectar_entidades")
-    _tomar_el_candado(conn)
+    # Lo primero de todo: evita el interbloqueo entre dos pasadas que promuevan en distinto
+    # orden, y garantiza una transacción abierta cuando la criba abre su SAVEPOINT.
+    cerrojo.tomar_para_recomputo(conn, CLAVE_DE_CANDADO, "proyectar_entidades")
 
     agregado = _agregado_de_l1(conn)
     almacenadas = _entidades_almacenadas(conn)
@@ -1326,22 +1315,6 @@ def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
         cuota_sin_clasificar=cuota_de_sin_clasificar(conn),
         cuota_dinero_sin_clasificar=cuota_de_dinero_sin_clasificar(conn),
     )
-
-
-def _tomar_el_candado(conn: psycopg.Connection) -> None:
-    """Toma `pg_advisory_xact_lock(CLAVE_DE_CANDADO)`, que serializa las
-    proyecciones entre sí. Es un candado de transacción: se suelta solo en el
-    `COMMIT` o el `ROLLBACK` del llamante, también si la proyección lanza. Se
-    toma lo primero de todo, antes de leer nada.
-
-    Sin él, dos proyecciones concurrentes escriben las dos sin error y sin
-    bloqueo (bajo `READ COMMITTED` no hay fallo de serialización), y gana la
-    última con una lectura anterior a la escritura de la otra, sin que nadie
-    pueda saberlo. Tomarlo lo primero evita además el interbloqueo entre dos
-    pasadas que promuevan en distinto orden, y garantiza que hay transacción
-    abierta cuando la criba abre su SAVEPOINT."""
-    with conn.cursor() as cur:
-        cur.execute("SELECT pg_advisory_xact_lock(%s)", (CLAVE_DE_CANDADO,))
 
 
 @contextmanager

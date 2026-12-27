@@ -50,14 +50,14 @@ diseño 2026-10-25-unidad-chat-vacias-y-fallos §2):
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 import psycopg
 from psycopg import errors
 
 from boe_agent.pregunta import coste, ejecucion, guarda, instrucciones, libros, revision
-from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida
+from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida, Traduccion
 
 PRESUPUESTO = 120.0
 #: Lo mínimo que tiene que quedar para empezar el segundo intento: un modelo local
@@ -112,6 +112,125 @@ def _sin_hallazgo(filas) -> bool:
     return all(_nada(v) for fila in filas for v in fila)
 
 
+@dataclass(frozen=True)
+class _Intento:
+    """Cómo acabó un intento: la respuesta que se enseña si no hay otro y lo que se
+    añade al prompt para el segundo (vacío si reintentar no serviría)."""
+
+    respuesta: Respuesta
+    reintento: list[instrucciones.Mensaje] = field(default_factory=list)
+
+
+def _reintento_fallido(primera: Respuesta, causa: str) -> _Intento:
+    """El primer intento, tal cual, con la causa de que el segundo no diera consulta."""
+    return _Intento(replace(primera, aviso=MENSAJE_REINTENTO_FALLIDO.format(causa=causa)))
+
+
+def _traducir(traductor, mensajes, *, timeout: float, base: Respuesta,
+              primera: Respuesta | None) -> Traduccion | _Intento:
+    """Lo que el modelo contestó, siempre con `sql`, o cómo acabó el intento sin él."""
+    con_consulta = primera if primera is not None and primera.sql is not None else None
+    try:
+        t = traductor.traducir(mensajes, timeout=timeout)
+    except ModeloNoResponde as exc:
+        if primera is not None:
+            # Con un primer intento que enseñar, el fallo del modelo no lo tapa.
+            return _reintento_fallido(primera, f"{exc} ({exc.detalle})")
+        return _Intento(replace(base, resultado="modelo", error=str(exc)))
+    except SalidaNoValida as exc:
+        if con_consulta is not None:
+            return _reintento_fallido(con_consulta, "la salida no es el JSON pedido")
+        return _Intento(replace(base, resultado="salida_no_valida", error=exc.crudo),
+                        instrucciones.reintento(exc.crudo, "no es el JSON pedido"))
+    if t.sql is None:
+        if con_consulta is not None:
+            return _reintento_fallido(
+                con_consulta, f"el modelo declinó: {t.explicacion or 'sin explicación'}")
+        return _Intento(replace(base, resultado="sin_sql", explicacion=t.explicacion))
+    return t
+
+
+def _leer_cobertura(conn: psycopg.Connection,
+                    leidos: frozenset[str]) -> tuple[tuple[tuple, ...], str | None]:
+    """La cobertura de los libros leídos y el aviso de que no dio tiempo a leerla."""
+    try:
+        return (ejecucion.cobertura_de(conn, leidos) if leidos else ()), None
+    except errors.QueryCanceled:
+        # `QueryCanceled` es un `OperationalError`: sin este `except` la cobertura
+        # lenta se leería como base caída y tiraría las filas, que están bien.
+        return (), MENSAJE_COBERTURA_LENTA.format(limite=ejecucion.LIMITE_COBERTURA)
+
+
+def _ejecutar(sql: str, *, conectar_chat: Callable[[], psycopg.Connection], coste_maximo: float,
+              base: Respuesta, crudo: str, advertencias: tuple[str, ...]) -> _Intento:
+    """Cómo acabó `sql`, ya revisado, en su propia conexión, que se cierra al salir.
+    `base` lleva lo que toda salida enseña; `crudo`, lo que el modelo escribió."""
+    conn = None
+    try:
+        conn = conectar_chat()
+        # La puerta de coste: el plan antes del cursor. Un error de Postgres
+        # sale ya aquí, con el mismo reintento.
+        plan = ejecucion.plan(conn, sql)
+        coste.revisar(plan, coste_maximo)
+        r = ejecucion.ejecutar(conn, sql)
+        # El plan ya está leído: `libros` no vuelve a Postgres por él.
+        leidos = libros.libros_leidos(r.columnas, r.filas, sql, lambda: plan)
+        cobertura, aviso = _leer_cobertura(conn, leidos)
+        return _Intento(replace(
+            base, resultado="filas", columnas=r.columnas, filas=r.filas, hay_mas=r.hay_mas,
+            libros=leidos, cobertura=cobertura, aviso=aviso, vacia=_sin_hallazgo(r.filas),
+            advertencias=advertencias))
+    except coste.DemasiadoCara as exc:
+        return _Intento(replace(base, resultado="cara", error=str(exc)),
+                        instrucciones.reintento(crudo, f"{exc}; escribe una más barata"))
+    except coste.PlanIlegible as exc:
+        # No es cosa del modelo: otra llamada no lo arreglaría.
+        return _Intento(replace(base, resultado="error", error=str(exc)))
+    except ejecucion.ErrorDeConsulta as exc:
+        es_tiempo = exc.tipo == "tiempo"
+        pista = f"{exc.mensaje}; escribe una más barata" if es_tiempo else exc.mensaje
+        return _Intento(replace(base, resultado="tiempo" if es_tiempo else "error",
+                                error=exc.mensaje),
+                        instrucciones.reintento(crudo, pista))
+    except psycopg.OperationalError:
+        # La base no está: otra llamada al modelo no la arreglaría.
+        return _Intento(replace(base, resultado="error", error=MENSAJE_BASE_CAIDA))
+    except psycopg.Error as exc:
+        # Lo que queda fuera de `ejecucion` (la cobertura con la vista quitada o
+        # sin permiso mientras la app corre): sólo la clase, como en las páginas.
+        return _Intento(replace(base, resultado="error", error=type(exc).__name__))
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _intentar(mensajes, *, timeout: float, base: Respuesta, primera: Respuesta | None, traductor,
+              conectar_chat: Callable[[], psycopg.Connection], coste_maximo: float,
+              listas_cerradas: revision.Listas | None) -> _Intento:
+    """Un intento entero: el modelo, la comprobación previa, la revisión y la base.
+    `base` trae el número de intento y las revisiones de los anteriores; `primera`,
+    la respuesta del primero si éste es el segundo."""
+    t = _traducir(traductor, mensajes, timeout=timeout, base=base, primera=primera)
+    if isinstance(t, _Intento):
+        return t
+    assert t.sql is not None  # sin `sql`, `_traducir` devuelve un `_Intento`
+    base = replace(base, explicacion=t.explicacion, sql=t.sql)
+    try:
+        sql = guarda.comprobar(t.sql)
+    except guarda.Rechazo as exc:
+        return _Intento(replace(base, resultado="rechazada", error=exc.regla))
+    rev = revision.revisar(sql, pregunta=base.pregunta, listas=listas_cerradas)
+    base = replace(base, sql=rev.sql, revisiones=base.revisiones + tuple(
+        f"intento {base.intento}: {d}" for d in rev.disparadas))
+    if rev.problemas and primera is None:
+        pista = revision.pista(rev)
+        return _Intento(replace(base, resultado="revisada", error=pista),
+                        instrucciones.reintento(t.crudo, pista))
+    # En el segundo intento lo revisado corre tal cual, y la tarjeta lo dice.
+    return _ejecutar(rev.sql, conectar_chat=conectar_chat, coste_maximo=coste_maximo, base=base,
+                     crudo=t.crudo, advertencias=revision.advertencias(rev))
+
+
 def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.Connection],
               esquema_texto: str, ejemplos, presupuesto: float = PRESUPUESTO,
               coste_maximo: float = coste.COSTE_MAXIMO,
@@ -126,120 +245,29 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
     mensajes = instrucciones.mensajes(esquema_texto, ejemplos, pregunta)
     base = Respuesta(pregunta, "modelo", modelo=traductor.nombre)
     ultima = base
-    revisiones: tuple[str, ...] = ()
     aviso_sin_tiempo = MENSAJE_SIN_TIEMPO.format(segundos=presupuesto)
-
-    def reintento_fallido(causa: str) -> Respuesta:
-        """El primer intento, tal cual, con la causa de que el segundo no diera consulta."""
-        return replace(ultima, aviso=MENSAJE_REINTENTO_FALLIDO.format(causa=causa))
-
     for intento in (1, 2):
         restante = presupuesto - (reloj() - inicio)
         if intento == 1 and restante <= 0:
             # Ni el primer intento tuvo tiempo: no hay SQL que enseñar.
-            ultima = replace(base, resultado="modelo", error=aviso_sin_tiempo)
+            ultima = replace(base, error=aviso_sin_tiempo)
             break
         if intento == 2 and restante < MINIMO_REINTENTO:
             # Lo que se enseña es el primer intento, tal cual, con el aviso de por qué no
             # hubo segundo.
             ultima = replace(ultima, aviso=aviso_sin_tiempo)
             break
-        try:
-            t = traductor.traducir(mensajes, timeout=restante)
-        except ModeloNoResponde as exc:
-            if intento == 2:
-                # Con un primer intento que enseñar, el fallo del modelo no lo tapa.
-                ultima = reintento_fallido(f"{exc} ({exc.detalle})")
-            else:
-                ultima = replace(base, resultado="modelo", error=str(exc), intento=intento)
+        hecho = _intentar(
+            mensajes, timeout=restante,
+            base=replace(base, intento=intento, revisiones=ultima.revisiones),
+            primera=ultima if intento == 2 else None,
+            traductor=traductor, conectar_chat=conectar_chat, coste_maximo=coste_maximo,
+            listas_cerradas=listas_cerradas)
+        ultima = hecho.respuesta
+        if not hecho.reintento:
             break
-        except SalidaNoValida as exc:
-            if intento == 2 and ultima.sql is not None:
-                ultima = reintento_fallido("la salida no es el JSON pedido")
-                break
-            ultima = replace(base, resultado="salida_no_valida", error=exc.crudo, intento=intento)
-            mensajes = mensajes + instrucciones.reintento(exc.crudo, "no es el JSON pedido")
-            continue
-        if t.sql is None:
-            if intento == 2 and ultima.sql is not None:
-                ultima = reintento_fallido(f"el modelo declinó: {t.explicacion or 'sin explicación'}")
-            else:
-                ultima = replace(base, resultado="sin_sql", explicacion=t.explicacion, intento=intento)
-            break
-        try:
-            sql = guarda.comprobar(t.sql)
-        except guarda.Rechazo as exc:
-            ultima = replace(base, resultado="rechazada", explicacion=t.explicacion,
-                             sql=t.sql, error=exc.regla, intento=intento)
-            break
-        rev = revision.revisar(sql, pregunta=pregunta, listas=listas_cerradas)
-        sql = rev.sql
-        revisiones += tuple(f"intento {intento}: {d}" for d in rev.disparadas)
-        if rev.problemas and intento == 1:
-            pista = revision.pista(rev)
-            ultima = replace(base, resultado="revisada", explicacion=t.explicacion, sql=sql,
-                             error=pista, intento=intento)
-            mensajes = mensajes + instrucciones.reintento(t.crudo, pista)
-            continue
-        # En el segundo intento lo revisado corre tal cual, y la tarjeta lo dice.
-        advertencias = revision.advertencias(rev)
-        conn = None
-        try:
-            conn = conectar_chat()
-            # La puerta de coste: el plan antes del cursor. Un error de Postgres
-            # sale ya aquí, con el mismo reintento.
-            plan = ejecucion.plan(conn, sql)
-            try:
-                coste.revisar(plan, coste_maximo)
-            except coste.DemasiadoCara as exc:
-                ultima = replace(base, resultado="cara", explicacion=t.explicacion, sql=sql,
-                                 error=str(exc), intento=intento)
-                mensajes = mensajes + instrucciones.reintento(
-                    t.crudo, f"{exc}; escribe una más barata")
-                continue
-            except coste.PlanIlegible as exc:
-                # No es cosa del modelo: otra llamada no lo arreglaría.
-                ultima = replace(base, resultado="error", explicacion=t.explicacion, sql=sql,
-                                 error=str(exc), intento=intento)
-                break
-            r = ejecucion.ejecutar(conn, sql)
-            # El plan ya está leído: `libros` no vuelve a Postgres por él.
-            leidos = libros.libros_leidos(r.columnas, r.filas, sql, lambda: plan)  # noqa: B023 -- se llama aquí mismo
-            cobertura: tuple[tuple, ...] = ()
-            aviso = None
-            try:
-                cobertura = ejecucion.cobertura_de(conn, leidos) if leidos else ()
-            except errors.QueryCanceled:
-                # `QueryCanceled` es un `OperationalError`: sin este `except` la cobertura
-                # lenta se leería como base caída y tiraría las filas, que están bien.
-                aviso = MENSAJE_COBERTURA_LENTA.format(limite=ejecucion.LIMITE_COBERTURA)
-            ultima = replace(base, resultado="filas", explicacion=t.explicacion, sql=sql,
-                             columnas=r.columnas, filas=r.filas, hay_mas=r.hay_mas,
-                             libros=leidos, cobertura=cobertura, aviso=aviso, intento=intento,
-                             vacia=_sin_hallazgo(r.filas), advertencias=advertencias)
-            break
-        except ejecucion.ErrorDeConsulta as exc:
-            es_tiempo = exc.tipo == "tiempo"
-            ultima = replace(base, resultado="tiempo" if es_tiempo else "error",
-                             explicacion=t.explicacion, sql=sql, error=exc.mensaje,
-                             intento=intento)
-            pista = f"{exc.mensaje}; escribe una más barata" if es_tiempo else exc.mensaje
-            mensajes = mensajes + instrucciones.reintento(t.crudo, pista)
-        except psycopg.OperationalError:
-            # La base no está: otra llamada al modelo no la arreglaría.
-            ultima = replace(base, resultado="error", explicacion=t.explicacion, sql=sql,
-                             error=MENSAJE_BASE_CAIDA, intento=intento)
-            break
-        except psycopg.Error as exc:
-            # Lo que queda fuera de `ejecucion` (la cobertura con la vista quitada o
-            # sin permiso mientras la app corre): sólo la clase, como en las páginas.
-            ultima = replace(base, resultado="error", explicacion=t.explicacion, sql=sql,
-                             error=type(exc).__name__, intento=intento)
-            break
-        finally:
-            if conn is not None:
-                conn.close()
-    return replace(ultima, revisiones=revisiones, segundos=round(reloj() - inicio, 2))
+        mensajes = mensajes + hecho.reintento
+    return replace(ultima, segundos=round(reloj() - inicio, 2))
 
 
 def linea_de_registro(r: Respuesta) -> str:
