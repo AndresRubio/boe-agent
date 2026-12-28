@@ -72,7 +72,7 @@ def test_las_preguntas_que_no_llegan_al_modelo_dicen_por_que():
 
 
 @pytest.mark.parametrize("estropear, clase", (
-    ("REVOKE SELECT ON v_cobertura FROM boe_demo_paginas", "InsufficientPrivilege"),
+    ("REVOKE SELECT ON mv_cobertura FROM boe_demo_paginas", "InsufficientPrivilege"),
     ("ALTER TABLE organo RENAME COLUMN nif_organo TO otro", "UndefinedColumn"),
 ))
 def test_un_permiso_o_una_columna_que_falta_tiene_su_pagina(demo, estropear, clase):

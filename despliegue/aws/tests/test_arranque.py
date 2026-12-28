@@ -67,6 +67,14 @@ def test_la_base_esta_lista_antes_que_la_web_y_la_huella_va_al_final():
     assert orden == sorted(orden)
 
 
+def test_la_copia_con_vistas_sin_llenar_se_rechaza_antes_del_vacuum():
+    script = infra.renderizar_arranque(**VALORES)
+    orden = [script.index(paso) for paso in (
+        "pg_restore --exit-on-error", "FROM pg_matviews WHERE schemaname = 'public'"
+        " AND NOT ispopulated) THEN RAISE EXCEPTION", "-c 'VACUUM (ANALYZE)'")]
+    assert orden == sorted(orden)
+
+
 def test_compose_nunca_arranca_db():
     script = infra.renderizar_arranque(**VALORES)
     assert not re.search(r"\bup\b[^\n]*\bdb\b", script)

@@ -17,7 +17,10 @@ from boe_agent.web import app as web_app
 from boe_agent.web.app import MENSAJE_PERSONA
 from boe_agent.web.enlaces import enmascarar_personas
 from tests.comandos.test_metricas import ConexionQueAnota
-from tests.db.test_vistas import _sembrar_observacion_boe, _sembrar_ventana_barrida
+from tests.db.test_metricas import _g
+from tests.db.test_vistas import (
+    _sembrar_concesiones, _sembrar_observacion_boe, _sembrar_ventana_barrida,
+)
 from tests.web.conftest import DNI, lineas_de, partido
 
 pytestmark = pytest.mark.db
@@ -279,6 +282,25 @@ def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
     assert esperadas == [linea.replace(DNI, DNI_TAPADO) for linea in crudas]
     assert lineas_de(respuesta.text) == esperadas
     assert respuesta.text.count('class="ln') == len(esperadas)
+
+
+@pytest.mark.parametrize("ruta", ("/metricas", "/cobertura"))
+def test_sin_periodo_lee_las_guardadas_y_con_periodo_en_vivo(demo, ruta):
+    """Una concesión de enero sembrada sin recalcular: la lectura en vivo cambia
+    y la guardada no."""
+    admin = demo["admin"]
+
+    def pintadas(params=None):
+        return lineas_de(demo["cliente"].get(ruta, params=params).text)
+
+    periodo = {"desde": "2025-01", "hasta": "2025-12"}
+    antes, antes_del_periodo = pintadas(), pintadas(periodo)
+    _sembrar_concesiones(admin, [_g(3)])
+    admin.commit()
+    en_vivo = [enmascarar_personas(linea) for linea in partido(PAGINAS[ruta](admin))]
+    assert en_vivo != antes
+    assert pintadas() == antes
+    assert pintadas(periodo) != antes_del_periodo
 
 
 def test_inicio_pinta_los_dias_de_los_dos_libros_en_el_orden_de_cobertura(demo):

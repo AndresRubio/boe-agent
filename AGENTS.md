@@ -79,7 +79,8 @@ parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · cerrojo · escritura · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
                  observaciones_boe · concesiones_versionadas · entidades · convocantes · organos ·
-                 contratos · rutas · ficha · cola · corridas · volcados · mermas · lectura
+                 contratos · rutas · ficha · cola · corridas · volcados · mermas · lectura ·
+                 cifras_guardadas
 pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client; imports only db/ and dominio/
 web/             the demo's FastAPI app; only comandos/web.py imports it
 comandos/        the `python -m` entry points, one per unit. Nothing below them imports them; `web/` uses their readers and line-builders.
@@ -166,6 +167,9 @@ statutory duty). The tables kept their old names (`l0_paginas`, `l0_documentos`,
   and the `trazas` extra that only `comandos/trazas.py` uses. Ask before adding one. YAGNI is
   enforced in review: no ORM, no CLI framework, no async (FastAPI endpoints are plain `def`),
   no caching layer, no config system.
+  *(Exception, 2026-12-28, O-28: the `mv_` materialized views of `0048` are a cache of the figures of `/metricas`
+  and `/cobertura`. Only the migration and `pg_restore` fill them, never a command, so a copy's stored figures
+  cannot fall behind its own rows.)*
 - `tests/` mirrors `src/boe_agent/`, plus `apoyo/`, `bdd/`, `guardas/`, `fixtures/` and
   `despliegue/`. Tests marked `db` need Docker. The dev database is on port **5433** and
   `BOE_AGENT_DSN` is required: [`pruebas.md`](docs/superpowers/specs/pruebas.md).

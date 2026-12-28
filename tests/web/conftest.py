@@ -11,6 +11,7 @@ from boe_agent.db.organos import proyectar_organos
 from boe_agent.pregunta import esquema
 from boe_agent.web.app import Configuracion, crear_app
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
+from tests.apoyo.cifras_guardadas import recalcular
 from tests.db.test_metricas import _g
 from tests.db.test_vistas import (
     _sembrar_concesiones, _sembrar_contratos, _sembrar_entidad, _sembrar_ventana_barrida,
@@ -41,6 +42,8 @@ def demo(conexion_migrada, dsn_contenedor):
     # `/retrasos` no pinta ninguna fila por convocante (A6).
     proyectar_convocantes(conn)
     conn.commit()
+    # `/metricas` y `/cobertura` leen sin periodo las cifras guardadas de la siembra.
+    recalcular(conn)
     aplicar_roles(conn)
     base = conn.info.dbname
     dsn_paginas = dsn_de_rol(dsn_contenedor, base, esquema.ROL_PAGINAS)

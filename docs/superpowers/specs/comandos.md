@@ -48,6 +48,9 @@ BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.evaluar_preguntas gemm
 BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:latest > "$TMPDIR/Modelfile" && ollama create boe-demo-gemma4:<huella> -f "$TMPDIR/Modelfile"  # [read-only] bake the prompt into a model (DW-19)
 ```
 
+`cobertura` and `metricas` always read the live views. The web's `/cobertura` and `/metricas` without a
+period read the figures stored by `0048` ([`04-metricas.md`](postproceso/04-metricas.md)).
+
 ## Migrations and the run lock
 
 Every command applies pending migrations first, **except `--completitud`, `conciliacion`,

@@ -135,7 +135,7 @@ carry, and `roles_demo.sql` sets every grant on the copies (DT2-15).
 ### 1.8 The demo copy on 5434
 
 - Its first boot restores `/datos/boe_demo.dump` with `pg_restore --exit-on-error` as the admin
-  `boe`, runs `ANALYZE` *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, then `roles_demo.sh` (`despliegue/initdb/10-restaurar.sh`, `20-roles.sh`).
+  `boe`, runs `ANALYZE` *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, then `roles_demo.sh` (`despliegue/initdb/10-restaurar.sh`, `20-roles.sh`). *(Since 2026-12-28, PROGRESS.md §136, O-28: between the restore and the vacuum it fails if a materialized view of `0048` is left unfilled.)*
 - `roles_demo.sql` changes the database it runs in (`REVOKE CONNECT, TEMPORARY ... FROM PUBLIC`
   and the grants, by `current_database()`, lines 35 to 37; every `GRANT` and `REVOKE` on
   relations and functions) and the cluster (`CREATE ROLE`, `ALTER ROLE ... SET`, lines 90 to 105).
@@ -322,7 +322,7 @@ password on a command line (the DSN goes through the environment of the child pr
 - `comprobar_copia(conn_origen, conn_nueva, directorio_migraciones)`: `migraciones.estado` on
   `boe_nueva` returns three empty tuples, and a fixed list of counts matches the origin's (current
   grants, current contracts, `entidad`, `organo`, `convocante`, `cola_de_trabajo`, `corrida`,
-  `migracion`). Raises `CopiaDistinta` naming the first difference.
+  `migracion`). Raises `CopiaDistinta` naming the first difference. *(Since 2026-12-28, PROGRESS.md §136, O-28: before the counts, a materialized view left unfilled in `boe_nueva` raises it too.)*
 - `cambiar(dsn_admin)`: takes the run lock in `boe` (try, never wait), sets
   `ALLOW_CONNECTIONS false` on `boe`, closes the lock's connection, ends the sessions still in
   `boe`, renames `boe` to `boe_vieja` and `boe_nueva` to `boe`, checks that the new `boe` answers,

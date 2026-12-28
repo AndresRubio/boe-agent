@@ -86,12 +86,22 @@ MAXIMO_CANDIDATAS = 20
 #: Las dos figuras de `v_cobertura` que dicen qué días se miraron.
 FIGURAS_DE_PERIODO = ("ventanas del mes barridas", "completitud del sumario")
 
-#: Sus filas con ventana, por libro y ventana; el parámetro `figuras` es
-#: `list(FIGURAS_DE_PERIODO)`.
-CONSULTA_PERIODO = (
-    "SELECT libro, figura, ventana, numerador, denominador, poblacion FROM v_cobertura"
-    " WHERE ventana IS NOT NULL AND figura = ANY(%(figuras)s) ORDER BY libro, ventana"
-)
+
+def consulta_periodo(relacion: str) -> str:
+    """Devuelve la consulta de las filas con ventana de esas dos figuras.
+
+    `relacion` es `v_cobertura` o la vista materializada que la guarda, y va
+    en el texto: nunca sale de lo que escribe un usuario. El parámetro
+    `figuras` es `list(FIGURAS_DE_PERIODO)`.
+
+    Transacción: ninguna, no toca la base."""
+    return (
+        f"SELECT libro, figura, ventana, numerador, denominador, poblacion FROM {relacion}"
+        " WHERE ventana IS NOT NULL AND figura = ANY(%(figuras)s) ORDER BY libro, ventana"
+    )
+
+
+CONSULTA_PERIODO = consulta_periodo("v_cobertura")
 
 
 @dataclass(frozen=True)

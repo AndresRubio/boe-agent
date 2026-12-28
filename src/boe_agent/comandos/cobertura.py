@@ -26,13 +26,17 @@ Invariantes:
 - Sale siempre con 0, salvo cuando el esquema está a medias (sale con 2): una
   cobertura mala es una cifra publicada, pero una cobertura que no se ha
   podido leer no es ninguna cifra.
+- El comando lee la vista viva. `mv_cobertura` (`0048`) sólo la lee quien pasa
+  `guardadas` a `leer_cobertura`.
 
 Spec: `docs/superpowers/specs/2026-09-22-unidad-s8-vistas-design.md`; el
 periodo, `docs/superpowers/specs/2026-10-17-unidad-a8b-cobertura-periodo-design.md`.
+Spec: `docs/superpowers/specs/2026-12-27-cifras-guardadas-design.md`
 """
 
 from collections.abc import Iterable
 
+from boe_agent.db.cifras_guardadas import guardada
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.lectura import leer, leer_varias
@@ -66,7 +70,15 @@ TABLAS_EXIGIDAS = (
     # permisos del rol de las páginas, que hoy no lee `l0_documentos`.
 )
 
-CONSULTA = "SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST"
+#: Lo que pide la lectura de la cifra guardada (`0048`).
+TABLAS_EXIGIDAS_GUARDADAS: tuple[str, ...] = (guardada("v_cobertura"),)
+
+
+def _consulta(relacion: str) -> str:
+    return f"SELECT * FROM {relacion} ORDER BY libro, figura, ventana NULLS FIRST"
+
+
+CONSULTA = _consulta("v_cobertura")
 
 #: Lo que lleva detrás la `poblacion` de cada fila sin ventana que siguió el
 #: periodo (`0036`): `v_periodo.marca` con un periodo puesto, y `''` sin él.
@@ -99,10 +111,14 @@ def exigir_el_periodo(poblaciones: Iterable[str]) -> None:
         raise EsquemaIncompleto(SIN_EL_PERIODO)
 
 
-def leer_cobertura(conn, periodo: Periodo | None = None) -> list[tuple]:
+def leer_cobertura(
+    conn, periodo: Periodo | None = None, *, guardadas: bool = False
+) -> list[tuple]:
     """Las filas de `v_cobertura` en el orden del informe; con `periodo`, sus
     dos ajustes (`Periodo.ajustes`) puestos con `SET LOCAL` en la misma
     transacción `REPEATABLE READ, READ ONLY` que la lectura (`leer_varias`).
+    Con `guardadas` y sin periodo las filas salen de `mv_cobertura`. Con
+    periodo salen siempre de la vista viva: las guardadas no lo siguen.
 
     Lanza `EsquemaIncompleto` (sin envolverla) si falta una tabla, o si con
     `periodo` la base no tiene `0036` (`exigir_el_periodo`). Transacción: la
@@ -115,6 +131,9 @@ def leer_cobertura(conn, periodo: Periodo | None = None) -> list[tuple]:
     Es una función aparte porque la demo lee lo mismo que este comando, y dos
     copias de la consulta divergirían."""
     if periodo is None:
+        if guardadas:
+            return leer(conn, tablas=TABLAS_EXIGIDAS_GUARDADAS,
+                        consulta=_consulta(guardada("v_cobertura")))
         return leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA)
     filas = leer_varias(conn, tablas=TABLAS_EXIGIDAS, consultas={"cobertura": (CONSULTA, None)},
                         ajustes=periodo.ajustes())["cobertura"]

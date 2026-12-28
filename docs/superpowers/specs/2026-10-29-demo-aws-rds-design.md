@@ -46,7 +46,7 @@ Chosen with the owner, 2026-10-29:
 
 - The container restores the dump as the superuser `boe` into database `boe`
   (`despliegue/initdb/10-restaurar.sh`), runs `ANALYZE` (without it the coverage read takes
-  26.9 s instead of 7.0 s, same file) *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, then `roles_demo.sh`.
+  26.9 s instead of 7.0 s, same file) *(`VACUUM (ANALYZE)` since 2026-12-22, PROGRESS.md §127, CH-3.)*, then `roles_demo.sh`. *(Since 2026-12-28, PROGRESS.md §136, O-28: between the restore and the vacuum it fails if a materialized view of `0048` is left unfilled.)*
 - `roles_demo.sql` revokes from `PUBLIC` 40 signatures of `pg_catalog` functions under 29 names:
   `set_config`, `pg_terminate_backend`, `pg_cancel_backend`, the `*_to_xml*` family,
   `pg_logical_emit_message` and the advisory locks. Its own comments record why: one

@@ -11,7 +11,8 @@ parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · cerrojo · escritura · corridas · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
                  observaciones_boe · concesiones_versionadas · entidades · convocantes · organos ·
-                 contratos · rutas · ficha · cola · volcados · mermas · lectura
+                 contratos · rutas · ficha · cola · volcados · mermas · lectura ·
+                 cifras_guardadas
 comandos/        the `python -m` entry points. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```

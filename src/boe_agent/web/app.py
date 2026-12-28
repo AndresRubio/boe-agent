@@ -712,7 +712,7 @@ def _servir_libros(app: FastAPI, sitio: _Sitio) -> None:
             return sitio.pagina(request, "cobertura", [str(exc), forma_del_periodo("/cobertura")],
                                 clave="error", estado=400, con_enlaces=False)
         with sitio.conexion() as conn:
-            filas = cobertura.leer_cobertura(conn, periodo)
+            filas = cobertura.leer_cobertura(conn, periodo, guardadas=True)
             ultima = corridas.ultima_corrida(conn)
         return sitio.pagina(request, "cobertura", cobertura.lineas_cobertura(filas, periodo),
                             clave="cobertura", activo="cobertura",
@@ -738,7 +738,7 @@ def _servir_libros(app: FastAPI, sitio: _Sitio) -> None:
             return sitio.pagina(request, "métricas", [str(exc)], clave="error", estado=503,
                                 con_enlaces=False)
         with sitio.conexion() as conn:
-            leida = metricas.leer_metricas(conn, periodo)
+            leida = metricas.leer_metricas(conn, periodo, guardadas=True)
         lineas = metricas.lineas_informe(leida.filas, leida.companeras, medidas,
                                          del_periodo=leida.del_periodo,
                                          companeras_paginas=leida.companeras_paginas,

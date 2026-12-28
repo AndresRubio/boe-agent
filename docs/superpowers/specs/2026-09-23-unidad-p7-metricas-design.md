@@ -154,7 +154,7 @@ follows. `hhi` is the one derived number because it has no pair form.
   contracts, served as pairs; `hhi` on euros, ×10,000.
 - **DP7-3** recipients are keyed as `entidad` is (`nif:` / `idp:`).
 ### Reversible
-- **DP7-4** plain views; materialisation is a later measurement.
+- **DP7-4** plain views; materialisation is a later measurement. *(Measured and taken 2026-12-28 for the pages only: O-28, PROGRESS.md §136, `0048`.)*
 - **DP7-5** the fifteenth entry point, with no flags added to `cobertura`.
 - **DP7-6** month-end is "last 1 and last 3 calendar days".
 

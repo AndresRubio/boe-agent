@@ -44,7 +44,7 @@ import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, LiteralString
+from typing import IO, Any, LiteralString
 
 import psycopg
 from psycopg import sql
@@ -583,16 +583,20 @@ def _vaciar(dsn: str) -> None:
         conn.execute("VACUUM (ANALYZE)")
 
 
-def _contar(conn: psycopg.Connection, consulta: LiteralString) -> int:
-    """El `count(*)` de `consulta` en `conn`; si `conn` estaba ociosa, la deja ociosa."""
+def _leer(conn: psycopg.Connection, consulta: LiteralString) -> list[tuple[Any, ...]]:
+    """Las filas de `consulta` en `conn`; si `conn` estaba ociosa, la deja ociosa."""
     ociosa = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
     try:
-        fila = conn.execute(consulta).fetchone()
+        return conn.execute(consulta).fetchall()
     finally:
         if ociosa:
             conn.rollback()
-    assert fila is not None  # un count(*) devuelve siempre una fila
-    return int(fila[0])
+
+
+def _contar(conn: psycopg.Connection, consulta: LiteralString) -> int:
+    """El `count(*)` de `consulta` en `conn`; si `conn` estaba ociosa, la deja ociosa."""
+    ((cuenta,),) = _leer(conn, consulta)
+    return int(cuenta)
 
 
 def dsn_de_la_nueva(dsn_admin: str, *, base: str = BASE_SERVIDA) -> str:
@@ -607,12 +611,21 @@ def comprobar_copia(
     """Comprueba que la copia de `conn_nueva` es la de `conn_origen`; no escribe en ninguna.
 
     El esquema de la copia es el de `directorio_migraciones` (`migraciones.estado` da tres
-    tuplas vacías) y cada cuenta de `CUENTAS_DE_LA_COPIA` da lo mismo en las dos. Lanza
-    `CopiaDistinta` con la primera diferencia."""
+    tuplas vacías), ninguna vista materializada de la copia está sin llenar y cada cuenta de
+    `CUENTAS_DE_LA_COPIA` da lo mismo en las dos. Lanza `CopiaDistinta` con la primera
+    diferencia."""
     estado = migraciones.estado(conn_nueva, directorio_migraciones)
     for parte, versiones in estado._asdict().items():
         if versiones:
             raise CopiaDistinta(f"la copia tiene migraciones {parte}: {', '.join(versiones)}")
+    # Un volcado de vistas sin llenar se restaura sin error, y la web daría 503.
+    sin_llenar = _leer(
+        conn_nueva,
+        "SELECT matviewname FROM pg_matviews WHERE schemaname = 'public' AND NOT ispopulated",
+    )
+    if sin_llenar:
+        nombres = ", ".join(sorted(nombre for (nombre,) in sin_llenar))
+        raise CopiaDistinta(f"vistas materializadas sin llenar en la copia: {nombres}")
     for nombre, consulta in CUENTAS_DE_LA_COPIA:
         en_el_origen = _contar(conn_origen, consulta)
         en_la_copia = _contar(conn_nueva, consulta)
