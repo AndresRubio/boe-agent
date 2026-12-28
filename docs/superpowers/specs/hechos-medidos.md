@@ -994,3 +994,34 @@ baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). 
   every worker likely queue. A wrapper with a 1 s grace cut the fake `osascript` in `tests/despliegue/test_mac.py`
   before it recorded anything, so that start took longer than the grace; its length was never timed.
 - 40 runs of that test alone under 30 `yes` processes passed: CPU load alone did not reproduce it.
+
+## Stored figures for `/metricas` and `/cobertura`, measured 2026-12-28 (PROGRESS §136)
+
+All on throwaway containers. 5433 was only read, with `pg_dump`.
+
+- A clone of 5433 on `postgres:16` took `0048` in 35.9 s, at load average 8.5 to 11.3 and with no `VACUUM (ANALYZE)`
+  before. For each of the 16 relations, `EXCEPT ALL` against its live view gave 0 and 0.
+- Rows: `v_cobertura` 1,392; `v_cobertura_paginas` 2; and of the `v_metrica_*` views, `concentracion_convocante`
+  2,135, `dependencia_beneficiario` 399,925, `pares_repetidos` 659,030, `composicion` 22, `fin_de_mes` 24,
+  `concentracion_organo` 471, `concentracion_organo_top3` 471, `dependencia_adjudicatario` 5,913,
+  `pares_organo_adjudicatario` 11,583, `solapamiento` 2,441, `procedimiento` 5, `cpv` 56, `pyme` 471 and `ruta` 4.
+- Without a period, `lineas_informe` gave the same 632 lines live and stored, read in 26.1 s and 2.26 s.
+  `lineas_cobertura` gave the same 1,392 lines, read in 6.9 s and 0.01 s.
+- A dump of that clone (`--exclude-table=chunk --no-privileges`) is 417,240,757 bytes, took 36 s and lists 16
+  `MATERIALIZED VIEW DATA` entries. Restored with this branch's `initdb/` on `pgvector/pgvector:pg16` capped at 2 GiB,
+  the boot took 287 s: `pg_restore` with the 16 refreshes 3 min 40 s, the unfilled-view check and `VACUUM (ANALYZE)`
+  about 4 s, and `20-roles.sh` 76 s (63 s of it the existing `concesion_busqueda_tapada_idx`). 16 of 16 came out
+  populated.
+- Pages of that copy, in process (`TestClient`), load average about 3: `/metricas` 200 in 2.69 and 2.34 s (345,962
+  bytes), `/cobertura` 200 in 0.11 and 0.11 s (758,818 bytes). With `?desde=2025-01&hasta=2025-03`, which reads the
+  live views, `/metricas` took 12.03 s and `/cobertura` 4.51 s. Before, on a quiet machine, `/metricas` took 27.1 to
+  27.7 s (the section of 2026-12-27).
+- Stand-in for the AWS `db.t4g.micro` (1 GiB, no swap, 2 CPUs, disk reads and writes capped at 125 MB/s), one run
+  each at load average 4 to 5. With the stored views the boot took 494 s: `pg_restore` 410 s, check and `VACUUM` 7 s,
+  `20-roles.sh` 78 s. From the demo dump of 2026-12-27, without them (416,696,005 bytes), it took 318 s: `pg_restore`
+  219 s, check and `VACUUM` 21 s, `20-roles.sh` 79 s. The stored views add about 191 s to `pg_restore` and about
+  176 s (55%) to the boot.
+- On that stand-in, a `REFRESH` of all 16 after the `VACUUM` took about 126 s: `v_cobertura` 32.7 s,
+  `pares_repetidos` 28.1 s, five others 9.4 to 11.4 s each and the rest under 0.4 s.
+- Unmeasured: the real RDS (a restore over the network from EC2, gp3, burst credits) and a `db.t4g.micro` with its
+  burst spent (the 11 MB/s cap of `copia-lenta.md`). The time and disk the views take on 5433 are unmeasured too.

@@ -286,6 +286,13 @@ Checking the tables is enough. The three views of `0035` read `v_periodo` (`0033
 columns of `0029`, so a base that has them also has those two migrations. On a base that lacks
 them, the command names each view with its own migration (`migraciones.MIGRACION_DE_RELACION`).
 
+Since `0048` (O-28, [design](../2026-12-27-cifras-guardadas-design.md)) the web's `/metricas` and
+`/cobertura` read stored figures when the request gives no period: `leer_metricas` and `leer_cobertura`
+with `guardadas=True` take `mv_<x>` in place of `v_<x>`, companions and period read included. With a
+period they read the live views, since a stored copy cannot follow the two settings. The `metricas` and
+`cobertura` commands and the chat always read live. `pg_restore` refreshes the `mv_` views from the
+restored rows. On 5433 they keep the figures of the day `0048` is applied, and nothing reads them there.
+
 ### Each view's block
 
 Each view prints as a block `## <vista> [<libro>] (N filas)`, where N is the true row count.

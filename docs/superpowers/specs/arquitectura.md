@@ -10,7 +10,7 @@ fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bd
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · cerrojo · escritura · corridas · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
-                 concesiones_versionadas · entidades · contratos · volcados
+                 concesiones_versionadas · entidades · contratos · volcados · cifras_guardadas
 comandos/        the `python -m` entry points. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```

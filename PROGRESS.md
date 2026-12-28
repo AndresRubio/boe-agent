@@ -2148,6 +2148,46 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 136. `/metricas` and `/cobertura` read stored figures when no period is given. Built 2026-12-28, branch `claude/cifras-guardadas` (on `main` `94e7155`, then `main` `b8df11b` merged in)
+
+The demo's `/metricas` page recomputed every figure from the grants table on each load. On a quiet Mac it took 27 to
+28 s, and at load average 57 one statement passed the pages role's 30 s limit and the page answered 503
+(`hechos-medidos.md`, the `/metricas` section of 2026-12-27). `/cobertura` reads the same coverage view. The owner
+chose on 2026-12-27 to precompute (O-28, [design](docs/superpowers/specs/2026-12-27-cifras-guardadas-design.md)).
+
+**What changed**
+
+- `migraciones/0048_cifras_guardadas.sql` and `db/cifras_guardadas.py`: 16 materialized views `mv_*`, copies of the
+  views the two pages read without a period, and the one list of their names (`06af47a`).
+- `comandos/metricas.py` and `comandos/cobertura.py`: the two readers take the stored views when asked and no period is
+  given. The commands do not ask (`c72f0ca`).
+- `web/app.py`, `despliegue/roles_demo.sql` and `pregunta/esquema.py`: the web asks, and the pages role can read the
+  `mv_` views (`e9191d0`).
+- `10-restaurar.sh`, the AWS boot script and `volcados.comprobar_copia`: the three restore paths refuse a copy with an
+  unfilled materialized view (`1a830fc`).
+
+`pg_restore` recomputes the views from the rows it has just restored, so 5434, AWS and the pipeline's copy each carry
+the figures of their own data, with no new step in a load.
+
+The migration was written as `0047`. §134 merged its own `0047` into `main` first, so it is now `0048` (`a3cc988`).
+
+**Evidence.** On a clone of 5433 each of the 16 views gave the same rows as its live view, and the `metricas` and
+`cobertura` output was the same line for line. On a copy restored the way the demo restores, `/metricas` answered in
+2.69 and 2.34 s and `/cobertura` in 0.11 s. Mutations made on purpose turned tests red: eight in the readers, one in the
+web and roles step, seven in the restore checks and two more in the AWS template.
+
+**What it costs on AWS.** On the throttled stand-in for the `db.t4g.micro`, the boot that restores the dump went from
+318 to 494 s. Refreshing after the `VACUUM`, the design's fallback, would save about a minute. It was not taken:
+`demo.sh encender` waits up to 20 min for the web, a restore only runs on a boot whose dump changed, and the three
+restore paths would each need a new step. The real RDS is unmeasured. All figures are in `hechos-medidos.md`.
+
+**What waits for the owner** (O-30): merging, applying `0048` on 5433, rebuilding the pipeline image, the demo copy and
+the web, and the line in `CONGELADAS`. 5433 was only read, and 5434 and the web on port 8000 were not touched.
+
+Suite: FULL_SUITE_PENDING
+
+---
+
 ## 134. A tab or a line break in a public body's name no longer stops the pipeline. Built 2026-12-27, branch `claude/caracteres-de-control` (on `main` `8c9b44f`)
 
 The bug review of §133 found this one and left it open, because it needs a migration. `contrato` and `concesion` keep the

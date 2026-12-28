@@ -32,6 +32,9 @@ restauración falla. `down` sin `-v` quita el contenedor y guarda los datos.
 `healthy` llega cuando la restauración y los roles han terminado. Si no llega,
 `docker compose -f despliegue/docker-compose.demo.yml logs db` dice por qué.
 
+La restauración recalcula además las vistas materializadas `mv_` (`0048`) sobre las filas restauradas, que
+son las cifras que leen `/metricas` y `/cobertura` sin periodo. Si alguna queda sin llenar, el arranque falla.
+
 ## Rehacerla desde cero
 
 Hace falta tras un volcado nuevo o un cambio en `roles_demo.sql`: los scripts
@@ -44,6 +47,9 @@ docker compose -f despliegue/docker-compose.demo.yml up -d db
 
 `down -v` borra sólo el volumen de la demo (`boe-demo_boe_demo_pgdata`), nunca
 el de 5433.
+
+Si un script de `initdb/` falla, el volumen ya no está vacío y un `up` posterior no vuelve a correrlos, así que
+la copia puede salir `healthy` a medias. Hay que repetir `down -v`. (Visto en el código, sin probar.)
 
 ## Conexiones
 

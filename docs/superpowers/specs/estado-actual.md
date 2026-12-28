@@ -103,7 +103,9 @@ updates this section together with its `PROGRESS.md` section.
   `boe_demo.dump` were rebuilt the same day (§116) and hold `0001`–`0046` and the unescaped names. The launchd job `es.boe-agent.tuberia` is not installed on
   this Mac. Claude applied `0047` (a tab or a line break in a payer's name no longer stops its dimension, §134) on 5433
   on 2026-12-27 at the owner's word (O-29), after a full backup (`despliegue/datos/boe-5433-antes-de-0047.dump`). The
-  demo copy on 5434 does not have it and the web does not need it. The next migration is `0048`. Since §79 `db/conexion.conectar` starts every
+  demo copy on 5434 does not have it and the web does not need it. Migrations are written through `0048`
+  (stored figures for the demo's pages, O-28, §136): it is built on its branch and checked on clones, and it is
+  not merged or applied anywhere yet (O-30). `0047` is the last one applied on 5433. The next migration is `0049`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
