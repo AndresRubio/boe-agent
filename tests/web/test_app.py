@@ -33,9 +33,10 @@ def test_la_cobertura_con_periodo_en_una_base_sin_0036_es_un_503_que_la_nombra(
 ):
     # A8b (DA8b-6): sin `0036`, `v_cobertura` no lee el periodo, y sus cifras
     # saldrían de todo lo cargado bajo la cabecera de un mes. La página lo dice
-    # con el rol de las páginas; sin periodo, la de siempre. `/metricas` lo decía
-    # igual hasta A2b+A3b; una base sin `0036` tampoco tiene `0039`, y desde
-    # entonces su 503 nombra las relaciones de `0039` (DAb-5).
+    # con el rol de las páginas. `/metricas` lo decía igual hasta A2b+A3b; una
+    # base sin `0036` tampoco tiene `0039`, y desde entonces su 503 nombra las
+    # relaciones de `0039` (DAb-5). Sin periodo, las dos páginas piden las
+    # cifras guardadas, y su 503 nombra las de `0047`.
     anteriores = tmp_path / "migraciones"
     anteriores.mkdir()
     for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
@@ -51,19 +52,25 @@ def test_la_cobertura_con_periodo_en_una_base_sin_0036_es_un_503_que_la_nombra(
     assert respuesta.status_code == 503
     assert "a la copia le falta esquema" in respuesta.text
     assert lineas_de(respuesta.text)[-1].endswith(cobertura.SIN_EL_PERIODO)
-    assert cliente.get("/cobertura").status_code == 200
-    for params in ({"desde": "2025-01"}, {}):
-        respuesta = cliente.get("/metricas", params=params)
-        assert respuesta.status_code == 503, params
-        assert "a la copia le falta esquema" in respuesta.text, params
-        assert "v_metrica_cpv (migración 0039)" in respuesta.text, params
+    for ruta, params, falta in (
+        ("/cobertura", {}, "mv_cobertura (migración 0047)"),
+        ("/metricas", {"desde": "2025-01"}, "v_metrica_cpv (migración 0039)"),
+        ("/metricas", {}, "mv_metrica_cpv (migración 0047)"),
+    ):
+        respuesta = cliente.get(ruta, params=params)
+        assert respuesta.status_code == 503, (ruta, params)
+        assert "a la copia le falta esquema" in respuesta.text, (ruta, params)
+        assert falta in respuesta.text, (ruta, params)
 
 
 def test_la_lista_de_las_paginas_es_la_union_de_sus_comandos():
     union = set()
     for modulo in (cobertura, retrasos, buscar, metricas, ficha):
         union |= set(modulo.TABLAS_EXIGIDAS)
-    assert set(esquema.RELACIONES_PAGINAS) == union
+    for modulo in (cobertura, metricas):
+        union |= set(modulo.TABLAS_EXIGIDAS_GUARDADAS)
+    concedidas = set(esquema.RELACIONES_PAGINAS) | set(esquema.RELACIONES_PAGINAS_GUARDADAS)
+    assert concedidas == union
 
 
 def test_una_copia_que_no_responde_es_un_503_sin_traza():

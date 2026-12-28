@@ -23,6 +23,7 @@ from boe_agent.db.conexion import conectar
 from boe_agent.pregunta import esquema
 from tests.apoyo import ataques_demo as ataques
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol, roles_sin
+from tests.apoyo.cifras_guardadas import quitar
 from tests.db.test_periodo import _anunciar
 from tests.db.test_vistas import _sembrar_contratos
 
@@ -63,7 +64,8 @@ def _privilegios(admin, consulta: str, parametros) -> list:
 
 
 class TestLoPermitido:
-    @pytest.mark.parametrize("relacion", esquema.RELACIONES_PAGINAS)
+    @pytest.mark.parametrize(
+        "relacion", (*esquema.RELACIONES_PAGINAS, *esquema.RELACIONES_PAGINAS_GUARDADAS))
     def test_las_paginas_leen_su_lista(self, base, relacion):
         _como(base["paginas"], f"SELECT count(*) FROM (SELECT * FROM {relacion}) AS t")
 
@@ -396,12 +398,21 @@ class TestLaCorridaDeLaWeb:
         assert fila == (None,)
 
 
+def test_roles_demo_corre_en_una_copia_sin_0047(base):
+    admin = base["admin"]
+    quitar(admin)
+    aplicar_roles(admin)  # un GRANT incondicional a una `mv_` pararía aquí
+    (fila,) = _privilegios(admin, "SELECT to_regclass('public.mv_cobertura')", ())
+    assert fila == (None,)
+
+
 class TestNadaMasQueLasListas:
     """Las dos preguntas que cierran el resto: ningún rol ve una relación o
     una función que su lista no nombra."""
 
     @pytest.mark.parametrize("rol, permitidas", (
-        (esquema.ROL_PAGINAS, esquema.RELACIONES_PAGINAS),
+        (esquema.ROL_PAGINAS,
+         (*esquema.RELACIONES_PAGINAS, *esquema.RELACIONES_PAGINAS_GUARDADAS)),
         (esquema.ROL_CHAT, ()),
         (esquema.ROL_DEFINIDOR, (*esquema.RELACIONES_CHAT, "contrato")),     # G1 §2.5
     ))

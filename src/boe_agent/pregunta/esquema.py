@@ -18,7 +18,7 @@ from collections import defaultdict
 from psycopg import errors
 from psycopg.sql import SQL, Identifier, Literal
 
-from boe_agent.db import corridas
+from boe_agent.db import cifras_guardadas, corridas
 from boe_agent.db.migraciones import EsquemaIncompleto
 
 ROL_PAGINAS = "boe_demo_paginas"
@@ -107,7 +107,8 @@ COLUMNAS_FUERA_DEL_CHAT = {
 
 #: La unión de los `TABLAS_EXIGIDAS` de `cobertura`, `retrasos`, `buscar`,
 #: `metricas` y `ficha` (las páginas corren su código, nunca SQL del modelo).
-#: Un test de `tests/web/` exige que siga siéndolo. Las tres métricas de `0035`,
+#: Con `RELACIONES_PAGINAS_GUARDADAS` suma también los `TABLAS_EXIGIDAS_GUARDADAS`,
+#: y un test de `tests/web/` lo exige. Las tres métricas de `0035`,
 #: `v_retraso_convocante` (`0038`, la lee `/retrasos`) y `v_metrica_cpv`,
 #: `v_metrica_pyme` y `v_cobertura_paginas` (`0039`, las lee `/metricas`) están
 #: aquí y no en `VISTAS`: las páginas las leen, el chat no, y así su huella no
@@ -127,6 +128,10 @@ RELACIONES_PAGINAS = (
     "v_retraso_publicacion",
     "v_ruta_convocatoria", "v_ventanas_barridas",
 )
+
+#: Las `mv_` de `0047`, que las páginas leen sin periodo. Su `GRANT` es
+#: condicional: `roles_demo.sql` corre también sobre copias sin `0047`.
+RELACIONES_PAGINAS_GUARDADAS = cifras_guardadas.RELACIONES_GUARDADAS
 
 #: Las tablas de las que las páginas leen sólo unas columnas, con esas columnas.
 #: `corrida` guarda `avisos` y `cuentas`, que la web no enseña. El `GRANT` es
@@ -314,6 +319,10 @@ def bloque_de_permisos() -> str:
         f"DO $$ BEGIN IF to_regclass('public.{t}') IS NOT NULL THEN"
         f" GRANT SELECT ({', '.join(c)}) ON public.{t} TO {ROL_PAGINAS}; END IF; END $$;"
         for t, c in sorted(COLUMNAS_PAGINAS.items()))
+    lineas.extend(
+        f"DO $$ BEGIN IF to_regclass('public.{r}') IS NOT NULL THEN"
+        f" GRANT SELECT ON public.{r} TO {ROL_PAGINAS}; END IF; END $$;"
+        for r in sorted(RELACIONES_PAGINAS_GUARDADAS))
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_PAGINAS};"
                   for f in FUNCIONES)
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_CHAT};"
