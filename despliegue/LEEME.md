@@ -29,7 +29,8 @@ docker compose -f despliegue/docker-compose.demo.yml stop
 Antes del primer `up`, el volcado tiene que estar en `despliegue/datos/`: sin él la
 restauración falla. `down` sin `-v` quita el contenedor y guarda los datos.
 
-`healthy` llega cuando la restauración y los roles han terminado. Si no llega,
+`healthy` llega cuando la restauración y los roles han terminado. Los fallos del chequeo durante los primeros
+10 minutos (`start_period`) no cuentan, porque la restauración con `0048` tardó unos 350 s. Si no llega,
 `docker compose -f despliegue/docker-compose.demo.yml logs db` dice por qué.
 
 La restauración recalcula además las vistas materializadas `mv_` (`0048`) sobre las filas restauradas, que
