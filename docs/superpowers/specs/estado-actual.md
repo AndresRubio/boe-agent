@@ -65,9 +65,12 @@ updates this section together with its `PROGRESS.md` section.
   sin reflejo en L1` reads 35/716: every cut reconciles, and each window holds the old copy of one to four grants
   BDNS re-dated into a later day. All 35 are older than 180 days and wait for the weekly deep pass (§132). Money
   without an entity type is 1.575% with the curated `Q` list at 271 rows and 7 left out (§132). The database is
-  2,667 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-27 from 5433 with §132's re-sweep, so
-  they match 5433 (O-27, §132). The web runs on them as the compose container `boe-demo-web-1`, on port 8000 with
-  the model of §128, built from `main` at `96c7085` (§133). The build before it, of `849c840`, passed
+  2,667 MB (before `0048`; unmeasured since, as 5433 is stopped). On 5434, freshly restored, the database is
+  2,613 MB and the 16 stored views take 102 MB (§136). The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-28 from 5433 with `0048` applied, so
+  they match 5433 (O-30, §136). The web runs on them as the compose container `boe-demo-web-1`, on port 8000 with
+  the model of §128, built from `main` at `1b9adf8` (§136). On that copy, at load average 4 to 34, every page answered
+  200, `/metricas` in 2.4 to 3.0 s and `/cobertura` in 0.13 to 0.20 s without a period, and both chat questions
+  answered with rows (§136). Before, the web was built from `main` at `96c7085` (§133). The build before it, of `849c840`, passed
   `carga-de-meses.md` step 10 on this copy: at load average 7 every page answered 200, `/` in 0.6 s, `/buscar` in
   1.9 s, the other pages in 18.8–38.9 s and `/metricas` in 53.4 and 61.8 s. 5433 was stopped while 5434's cache warmed, and no page answered 503 (§132). After the rebuild of
   2026-12-24, with the Mac busy and 5433 running, `/cobertura` answered 503 twice, `/metricas` and `/retrasos` once
@@ -88,7 +91,7 @@ updates this section together with its `PROGRESS.md` section.
   `migraciones.aplicar`. Claude applied `0041` (the seven grants metric views with the two-arm
   period predicate, and `v_metrica_ruta` reading the rollup once, unit metricas-paralelas, §83)
   on 5433 and 5434 on 2026-10-28 at the owner's word, the same way (O-10): `/metricas` on the
-  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0047` are frozen. Claude applied `0042` (the runs table, unit T2a), `0043` (unit B6:
+  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0048` are frozen. Claude applied `0042` (the runs table, unit T2a), `0043` (unit B6:
   `v_cobertura` reads the same L0 cut as the code) and `0044` (unit B6: the last projected cut of each window and a
   person's acceptances) on 5433 on 2026-11-14 at the owner's word, with `migraciones.aplicar` from `main` at
   `7474829` after a full backup (O-18), and the three are pinned in `tests/db/test_migraciones_congeladas.py`. The
@@ -97,15 +100,15 @@ updates this section together with its `PROGRESS.md` section.
   (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
   on 5433 on 2026-11-18 at the owner's word (O-20, §114), with `migraciones.aplicar` from `main` at `b542d46` after a
   full backup (`despliegue/datos/boe-5433-antes-de-0045-0046.dump`), and the two are pinned in
-  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` was `b542d46` until 2026-12-22, `a0aed09` until 2026-12-27 (§128) and is `98894ed` since (§134). The same day Claude
+  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` was `b542d46` until 2026-12-22, `a0aed09` until 2026-12-27 (§128), `98894ed` until 2026-12-28 (§134) and is `1b9adf8` since (§136). The same day Claude
   re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
   `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and
   `boe_demo.dump` were rebuilt the same day (§116) and hold `0001`–`0046` and the unescaped names. The launchd job `es.boe-agent.tuberia` is not installed on
   this Mac. Claude applied `0047` (a tab or a line break in a payer's name no longer stops its dimension, §134) on 5433
-  on 2026-12-27 at the owner's word (O-29), after a full backup (`despliegue/datos/boe-5433-antes-de-0047.dump`). The
-  demo copy on 5434 does not have it and the web does not need it. Migrations are written through `0048`
-  (stored figures for the demo's pages, O-28, §136): it is built on its branch and checked on clones, and it is
-  not merged or applied anywhere yet (O-30). `0047` is the last one applied on 5433. The next migration is `0049`. Since §79 `db/conexion.conectar` starts every
+  on 2026-12-27 at the owner's word (O-29), after a full backup (`despliegue/datos/boe-5433-antes-de-0047.dump`). Claude
+  applied `0048` (stored figures for the demo's pages, O-28, §136) on 5433 on 2026-12-28 at the owner's word (O-30),
+  from `main` at `1b9adf8` after a full backup (`despliegue/datos/boe-5433-antes-de-0048.dump`), and the demo copy on
+  5434 got `0047` and `0048` with that day's rebuild. `0048` is the last one applied on 5433. The next migration is `0049`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
@@ -116,7 +119,8 @@ updates this section together with its `PROGRESS.md` section.
   names no period; the answer card prints the loaded months from data, and the baked model is
   `boe-demo-gemma4:a4e4116658fd` since 2026-12-22 (§128, which took `content_hash` and `fila_hash` out of the
   chat's `concesion`; `27f0f04ff1fd` before, §63). The copy on 5434 has those roles since the same day.
-- The demo's copy on 5434 was last rebuilt on 2026-12-27 from a 417 MB dump of 5433 holding BDNS and BOE through
+- The demo's copy on 5434 was last rebuilt on 2026-12-28 from a 417 MB dump of 5433 with `0048` (§136), restored in
+  about 350 s. Before that it was rebuilt on 2026-12-27 from a 417 MB dump of 5433 holding BDNS and BOE through
   2026-12-20 with §132's re-sweep, and its chat coverage read took 19.1 s and then 14.6 s for grants. Before that it
   was rebuilt on 2026-12-24 from a 392 MB dump (§131), when that read took 24.0, 14.6 and 8.4 s as the cache warmed.
   Before that it was rebuilt on 2026-12-22 from a 374 MB dump holding

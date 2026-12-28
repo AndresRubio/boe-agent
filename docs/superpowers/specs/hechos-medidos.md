@@ -1024,4 +1024,8 @@ All on throwaway containers. 5433 was only read, with `pg_dump`.
 - On that stand-in, a `REFRESH` of all 16 after the `VACUUM` took about 126 s: `v_cobertura` 32.7 s,
   `pares_repetidos` 28.1 s, five others 9.4 to 11.4 s each and the rest under 0.4 s.
 - Unmeasured: the real RDS (a restore over the network from EC2, gp3, burst credits) and a `db.t4g.micro` with its
-  burst spent (the 11 MB/s cap of `copia-lenta.md`). The time and disk the views take on 5433 are unmeasured too.
+  burst spent (the 11 MB/s cap of `copia-lenta.md`). The time and disk the views take on 5433 are unmeasured too. *(The time was measured later the same day, below; the disk on 5433 is still unmeasured.)*
+- *(Later the same day, on the real databases, O-30.)* `escritura.abrir` applied `0048` on 5433 in 30.1 s, 16 of 16
+  populated. The demo dump of 5433 is 416,708,121 bytes with 16 `MATERIALIZED VIEW DATA` entries. Its restore on 5434
+  (`down -v`, `up -d db`, 5433 stopped) took about 350 s to `healthy`, and the healthcheck (5 s × 60, no
+  `start_period`) said `unhealthy` from about 305 s to 350 s. On 5434 the 16 views take 102 MB of a 2,613 MB database.

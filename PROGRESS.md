@@ -2181,8 +2181,28 @@ web and roles step, seven in the restore checks and two more in the AWS template
 `demo.sh encender` waits up to 20 min for the web, a restore only runs on a boot whose dump changed, and the three
 restore paths would each need a new step. The real RDS is unmeasured. All figures are in `hechos-medidos.md`.
 
-**What waits for the owner** (O-30): merging, applying `0048` on 5433, rebuilding the pipeline image, the demo copy and
-the web, and the line in `CONGELADAS`. 5433 was only read, and 5434 and the web on port 8000 were not touched.
+During the build 5433 was only read, and 5434 and the web on port 8000 were not touched.
+
+**Applied on 5433 and rebuilt, 2026-12-28**, at the owner's word (O-30). The branch was merged as `1b9adf8` and `main`
+pushed; CI passed on it (run 52336190401). The backup went first, to `despliegue/datos/boe-5433-antes-de-0048.dump`
+(416,726,327 bytes, 198 entries, read whole). Before the apply `migraciones.estado` found only `0048` pending, and
+`escritura.abrir` from `main` at `1b9adf8` applied it at 16:34 UTC in 30.1 s. The hash in `migracion` is the file's,
+now in `CONGELADAS`, and all 16 `mv_` views on 5433 are filled. `boe-tuberia:fijada` is now the image of `1b9adf8`, and
+from inside it `migraciones.estado` finds nothing pending, extra or altered on 5433. The pipeline was not run, and the
+launchd job is not installed on this Mac.
+
+The demo copy was rebuilt from a new dump of 5433 (`boe_demo.dump`, 416,708,121 bytes, with the 16 refresh entries;
+the old one kept as `boe_demo-2026-12-27.dump`), with 5433 stopped, `down -v` and `up -d db` at 16:36:56 UTC. The
+restore took about 350 s. The healthcheck marked the database `unhealthy` at 16:42:01, about 305 s in, and `healthy` at
+16:42:46: the case left for the owner in *The review* below did happen, and a `docker compose up` run inside those 45 s would have
+refused to start the web (inferred from `depends_on: service_healthy`, not tried). On 5434 the 16 views are filled, `migracion` holds `0001`–`0048`, and there are 1,684,100
+current grants and 23,820 current contracts, from a dump of 5433 with nothing written between. The web was rebuilt from
+`main` at `1b9adf8` (`up -d --build web`) and came up at 16:44 UTC with `boe-demo-gemma4:a4e4116658fd`, whose prompt
+fingerprint did not change. A scout agent then checked it over HTTP at load average 4 to 34: every page answered 200
+(`/` 0.3 s, `/buscar` 13.6 s, `/ficha` 18.9 to 43.9 s, `/retrasos` 13.9 s). Without a period `/metricas` took 2.4 to
+3.0 s and `/cobertura` 0.13 to 0.20 s. With `?desde=2026-01&hasta=2026-03`, which reads the live views, they took 12.7 s
+and 5.1 s. One grants question and one contracts question each answered with rows, and the web's log holds no error. With `0048` pinned in `CONGELADAS`, the full offline suite passed (6461, `uv run pytest -n auto`), and so did
+`scripts/check.sh`. One agent reviewed the records diff and found no blocker; its seven fixes are in.
 
 **The review** (one agent, on the whole diff) found no blocker. Fixed after it: dated notes in the five older designs that describe the restore, the copy check or plain views; `test_cada_relacion_sale_de_su_migracion` now takes the first file that creates a relation, so a later migration can recreate an `mv_` copy, and `pruebas.md` says how; the constant `CONSULTA_COMPANERAS_PAGINAS` and a `ValueError` branch of `guardada` that nothing reached are gone; `carga-de-meses.md` gives the 287 s boot. Left for the owner: the demo database's healthcheck gives up after 300 s (5 s × 60, no `start_period`), and a restore with the stored figures took 287 s here and 305 s in O-26 before them.
 
