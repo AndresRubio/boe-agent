@@ -62,7 +62,8 @@ markers = [
 addopts = "-m 'not red and not modelo and not imagen'"
 
 # `uv run ruff check` y `uv run mypy`. Sin formateador: ruff sólo busca
-# defectos, no impone estilo (ni E501 ni el orden de los imports).
+# defectos y funciones demasiado complejas, no impone estilo (ni E501 ni el
+# orden de los imports).
 [tool.ruff]
 target-version = "py312"
 src = ["src", "tests"]
@@ -71,7 +72,8 @@ extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 # RUF100: un `noqa` que no suprime nada (código sin activar, o sin aviso que callar) es un error.
-select = ["E4", "E7", "E9", "F", "W", "B", "RUF100"]
+# C901, PLR0912 y PLR0915: complejidad, ramas y sentencias por función, con los umbrales de ruff.
+select = ["E4", "E7", "E9", "F", "W", "B", "RUF100", "C901", "PLR0912", "PLR0915"]
 ignore = [
     "E741",  # `l` por línea es idiomático aquí
     "B905",  # zip(strict=...): añadirlo cambia el comportamiento; se decide caso a caso
@@ -80,6 +82,21 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Una fixture importada se redefine como parámetro del test que la usa.
 "tests/**" = ["F811"]
+# Deuda de la auditoría del 2026-12-27: ya pasaban de los umbrales. Al partir una función
+# se borra su línea, y aquí no entran ficheros nuevos.
+"src/boe_agent/comandos/barrido_boe.py" = ["C901"]
+"src/boe_agent/comandos/evaluar_preguntas.py" = ["C901", "PLR0912", "PLR0915"]
+"src/boe_agent/comandos/proyeccion_boe.py" = ["C901", "PLR0912", "PLR0915"]
+"src/boe_agent/comandos/web.py" = ["C901", "PLR0915"]
+"src/boe_agent/db/concesiones_versionadas.py" = ["C901"]
+"src/boe_agent/dominio/ruta_concesion.py" = ["C901", "PLR0912"]
+"src/boe_agent/fuentes/bdns.py" = ["C901", "PLR0915"]
+"src/boe_agent/fuentes/boe.py" = ["C901"]
+"src/boe_agent/parseo/anuncios.py" = ["C901", "PLR0912"]
+"src/boe_agent/pregunta/revision.py" = ["C901"]
+"tests/apoyo/migracion_texto.py" = ["C901"]
+"tests/apoyo/seleccion.py" = ["C901"]
+"tests/fixtures/capturar_unidad_5.py" = ["C901"]
 
 [tool.mypy]
 python_version = "3.12"

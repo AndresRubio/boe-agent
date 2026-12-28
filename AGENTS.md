@@ -44,7 +44,7 @@ uv run pytest -n auto                                                           
 uv run pytest -n auto -m "not db and not red and not modelo and not imagen"      # the smoke layer: the offline tests that need no Docker
 uv run pytest -m red                                                             # [live] the live-API tests
 uv --directory despliegue/aws run pytest                                         # the AWS deploy suite, its own uv project (Pulumi); its boot tests need Docker and ubuntu:latest
-uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
+uv run ruff check                                                                # lint: defects (E4/E7/E9, F, W, B) and complexity (C901, PLR0912, PLR0915), no style rules
 uv run mypy                                                                      # type check over src/ and tests/
 git config core.hooksPath .githooks                                              # runs ruff and mypy before each commit; once per clone
 scripts/check.sh                                                                 # every offline check: ruff, mypy and the smoke layer, all steps run, failed ones listed; a passed tree is remembered, `--force` reruns
@@ -78,8 +78,9 @@ fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bd
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · cerrojo · escritura · taxonomias ·
                  paginas_redactadas · documentos_integros · conteos ·
-                 observaciones_boe · concesiones_versionadas · entidades · contratos · corridas · volcados ·
-                 mermas · cifras_guardadas
+                 observaciones_boe · concesiones_versionadas · entidades · convocantes · organos ·
+                 contratos · rutas · ficha · cola · corridas · volcados · mermas · lectura ·
+                 cifras_guardadas
 pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client; imports only db/ and dominio/
 web/             the demo's FastAPI app; only comandos/web.py imports it
 comandos/        the `python -m` entry points, one per unit. Nothing below them imports them; `web/` uses their readers and line-builders.

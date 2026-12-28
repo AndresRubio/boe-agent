@@ -2184,7 +2184,37 @@ restore paths would each need a new step. The real RDS is unmeasured. All figure
 **What waits for the owner** (O-30): merging, applying `0048` on 5433, rebuilding the pipeline image, the demo copy and
 the web, and the line in `CONGELADAS`. 5433 was only read, and 5434 and the web on port 8000 were not touched.
 
-Suite: FULL_SUITE_PENDING
+**Suite**: 6461 passed with `uv run pytest -n auto`, `db` tests included, on the merge of `main` `b8df11b`. `ruff check` (with §135's complexity limits) and `mypy` pass.
+
+---
+
+## 135. ruff now limits function complexity, and the three longest functions are split. Built 2026-12-27, branch `factory/audit-fixes` (on `main` `94e7155`)
+
+An audit of the repository on 2026-12-27 found that nothing stopped a function from growing: `ruff` checked defects
+only, and `crear_app`, `formar` and `preguntar` had each grown past what one reading holds.
+
+**What changed**
+
+- `pyproject.toml`: `ruff` selects `C901`, `PLR0912` and `PLR0915` with ruff's own thresholds. The 25 findings that
+  were already there sit in 13 files, each listed under `per-file-ignores` with the rules it breaks. A file leaves the
+  list when its function is split, and no new file goes in.
+- `web/app.py`: `crear_app` is split. `_Sitio` holds what the routes share (`pagina`, `conexion`), and
+  `lineas_de_ficha` is a module-level function that takes it.
+- `web/forma.py` (`formar`) and `pregunta/flujo.py` (`preguntar`) are split into steps. `flujo.py` no longer needs its
+  `noqa: B023`, so the positive control of `tests/guardas/test_supresiones.py` names `comandos/conciliacion.py`.
+- `db/cerrojo.py` holds the lock helpers that `db/convocantes.py`, `db/entidades.py` and `db/organos.py` each repeated.
+  The lock keys are the same.
+- `comandos/ficha.py`: `_cobertura` is gone, since nothing called it.
+
+No behaviour changes. A review compared the old and the new code on the same inputs before `main` was merged in:
+460,000 inputs to `formar`, 7,260 cases of `preguntar` and 3,120 web requests gave the same output.
+
+Merging `main` (§133 and §134) into the branch needed one fix that git did not flag: the `base_a_medias` handler that
+§133 added to `crear_app` called `pagina`, which on this branch is `sitio.pagina`.
+
+**Left open**: the 13 files in the list. `db/concesiones_versionadas.py` also keeps its own `_exigir_transaccion`.
+
+**Suite**: 6421 passed with `uv run pytest -n auto`, `db` tests included. `scripts/check.sh` passes.
 
 ---
 

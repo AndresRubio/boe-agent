@@ -33,6 +33,8 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
+from boe_agent.db import cerrojo
+from boe_agent.db.entidades import Cuota
 from boe_agent.dominio.convocante import AUSENTE, SEPARADOR
 from boe_agent.dominio.dominio_politica import DOMINIO_SIN_MAPEAR, dominio_de
 from boe_agent.dominio.errores import ParadaDura
@@ -96,27 +98,6 @@ class DimensionMenguada(ParadaDura):
     compradores no está vacía pero pone el resto a cero."""
 
 
-class Cuota(NamedTuple):
-    """Una cifra publicada, con su denominador y el nombre de su población
-    pegados al valor, para que no se pueda publicar un porcentaje suelto.
-
-    `numerador` y `denominador` son `int` para recuentos y `Decimal` para
-    dinero, nunca `float`, que para importes perdería exactitud."""
-
-    numerador: int | Decimal
-    denominador: int | Decimal
-    poblacion: str
-
-    @property
-    def porcentaje(self) -> float | None:
-        """`None` cuando el denominador es cero, no `0.0`: una cuota sobre una
-        población vacía no es "0 %", es una cuota sin denominador. Devolver
-        cero publicaría una cifra tranquilizadora donde no hay nada medido."""
-        if not self.denominador:
-            return None
-        return float(self.numerador) * 100 / float(self.denominador)
-
-
 class ResultadoOrganos(NamedTuple):
     """El reparto de una pasada, con sus nueve cuotas (los campos `cuota_*`)
     y dos listas: `organos_con_varios_departamentos` (los que cuenta
@@ -171,33 +152,6 @@ class _Organo:
         self.importe = Decimal(0)
         self.codigos: set[str] = set()
         self.grafias: dict[_Grafia, int] = {}
-
-
-def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
-    """Lanza `ValueError` si `conn.autocommit` es `True`.
-
-    Sin `autocommit=False` no hay transacción que el llamante controle, y la
-    atomicidad "una proyección, un commit" dejaría de existir sin que nada
-    fallara."""
-    if conn.autocommit:
-        raise ValueError(
-            f"{funcion} exige conn.autocommit is False: la transacción es "
-            f"del llamante, y sin ella una proyección a medias quedaría "
-            f"escrita"
-        )
-
-
-def _tomar_el_candado(conn: psycopg.Connection) -> None:
-    """Toma `pg_advisory_xact_lock(CLAVE_DE_CANDADO)`, que serializa las
-    proyecciones entre sí. Es un candado de transacción: lo suelta el
-    `COMMIT` o el `ROLLBACK` del llamante, también cuando esto lanza.
-
-    Sin él dos pasadas concurrentes escriben las dos sin error y sin bloqueo
-    (bajo `READ COMMITTED` no hay fallo de serialización), y gana la última,
-    con una lectura anterior a la escritura de la otra, sin que nadie pueda
-    saberlo."""
-    with conn.cursor() as cur:
-        cur.execute("SELECT pg_advisory_xact_lock(%s)", (CLAVE_DE_CANDADO,))
 
 
 def _clave_de_grafia(grafia: _Grafia) -> str:
@@ -535,8 +489,7 @@ def proyectar_organos(conn: psycopg.Connection) -> ResultadoOrganos:
     tendría que releerla entera igual, y una incremental daría cifras
     correctas sólo si se han proyectado todas las ventanas, en orden y sin
     repetir."""
-    _exigir_transaccion(conn, "proyectar_organos")
-    _tomar_el_candado(conn)
+    cerrojo.tomar_para_recomputo(conn, CLAVE_DE_CANDADO, "proyectar_organos")
 
     agregado = _agregado_de_l1(conn)
     contratos_totales, contratos_con_organo = _contratos_vigentes(conn)

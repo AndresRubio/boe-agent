@@ -7,7 +7,8 @@ su conexión y se suelta al cerrarla (manual de PostgreSQL, Advisory Locks;
 `tests/db/test_cerrojo.py` fija las dos mitades). Nadie lo suelta a mano.
 
 Los tres recómputos de dimensiones siguen tomando además su cerrojo de
-transacción (`50_008_0001`, `50_012_0001`, `50_013_0001`): protegen a quien
+transacción (`tomar_para_recomputo`, con `50_008_0001`, `50_012_0001` y
+`50_013_0001`): protegen a quien
 llama a la librería sin pasar por aquí, como una prueba.
 
 Es de cada base: un clon en el mismo servidor no compite con la base de la que
@@ -48,3 +49,25 @@ def tomar(conn: psycopg.Connection) -> None:
             f"(pg_try_advisory_lock {CLAVE_DE_CORRIDA}): hay otro comando "
             f"escribiendo. Espera a que acabe; no se ha escrito nada"
         )
+
+
+def tomar_para_recomputo(conn: psycopg.Connection, clave: int, funcion: str) -> None:
+    """Toma `pg_advisory_xact_lock(clave)`, que serializa las pasadas de un
+    recómputo de dimensión, y espera si otra lo tiene. Lanza `ValueError`, con
+    el nombre de `funcion`, si `conn.autocommit` es `True`.
+
+    Transacción: del llamante. Su `COMMIT` o su `ROLLBACK` suelta el cerrojo.
+
+    Sin él, dos pasadas concurrentes escriben las dos sin error y sin bloqueo
+    (bajo `READ COMMITTED` no hay fallo de serialización), y gana la última,
+    con una lectura anterior a la escritura de la otra, sin que nadie pueda
+    saberlo. Y con `autocommit` no habría transacción que lo retuviera: la
+    atomicidad "una proyección, un commit" dejaría de existir en silencio."""
+    if conn.autocommit:
+        raise ValueError(
+            f"{funcion} exige conn.autocommit is False: la transacción es "
+            f"del llamante, y sin ella una proyección a medias quedaría "
+            f"escrita"
+        )
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (clave,))
