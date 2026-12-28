@@ -230,6 +230,35 @@ class TestLoQueNoSeEntiendeSeCuarentena:
         assert isinstance(salida, ContratoEnCuarentena)
         assert salida.invariante == "xml_ilegible"
 
+    COMPRADOR = "<dd>Dirección Adjunta de Medios Personales"
+
+    def _con_comprador(self, prefijo: str, *, en_cdata: bool) -> str:
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count(self.COMPRADOR) == texto.count("<texto>") == 1
+        texto = texto.replace(self.COMPRADOR, self.COMPRADOR.replace("<dd>", f"<dd>{prefijo}"))
+        if en_cdata:
+            texto = texto.replace("<texto>", "<texto><![CDATA[").replace("</texto>", "]]></texto>")
+        return texto
+
+    @pytest.mark.parametrize("en_cdata", [False, True], ids=["texto", "cdata"])
+    @pytest.mark.parametrize(
+        "ilegal", ["\x1e", "\x1f", "&#30;", "&#x1F;", "&#0;", "&#xD800;", "&#x110000;"]
+    )
+    def test_un_caracter_que_xml_no_admite_no_llega_a_ningun_contrato(self, ilegal, en_cdata):
+        # `organo_grafia` rechaza U+001E y U+001F, y `text` no admite los demás.
+        # En CDATA una referencia es texto para expat, pero `_desescapar` la
+        # resuelve.
+        texto = self._con_comprador(ilegal, en_cdata=en_cdata)
+        salida = parsear(texto, "BOE-B-2025-8960")
+        assert isinstance(salida, ContratoEnCuarentena)
+        assert salida.invariante == "xml_ilegible"
+
+    def test_una_referencia_legal_en_cdata_no_aparta_el_anuncio(self):
+        salida = parsear(self._con_comprador("&#65; ", en_cdata=True), "BOE-B-2025-8960")
+        assert isinstance(salida, list), salida
+        assert salida[0].organo_raw is not None
+        assert salida[0].organo_raw.startswith("A Dirección Adjunta")
+
 
 class TestNoInventaNada:
     def test_el_numero_de_contratos_es_el_de_adjudicatarios_declarados(self):
@@ -1258,3 +1287,66 @@ class TestLosNombresSalenSinLosEscapesDelXml:
         (con_amp,) = self._con(self.ADJUDICATARIO, "<dd>A &amp; B, S.L.</dd>")
         (con_num,) = self._con(self.ADJUDICATARIO, "<dd>A &#38; B, S.L.</dd>")
         assert con_amp == con_num
+
+
+class TestUnImporteQueNoEsUnaCifraEntera:
+    """El valor del BOE es una cifra con puntos de millar, dos decimales y
+    `euros`. Los 23.850 de la copia de la demo del 2026-12-24 tienen esa forma."""
+
+    IDENTIFICADOR = "BOE-B-2025-8960"
+
+    def _con(self, valor: str):
+        texto = _anuncio(self.IDENTIFICADOR)
+        (publicado,) = re.findall(r"seleccionada: </dt>\s*<dd>([^<]*)</dd>", texto)
+        return parsear(texto.replace(f"<dd>{publicado}</dd>", f"<dd>{valor}</dd>"),
+                       self.IDENTIFICADOR)
+
+    @pytest.mark.parametrize("valor", [
+        "4 526,60 euros.",
+        "4\u00a0526,60 euros.",
+        "-4.526,60 euros.",
+        "Entre 1,00 y 4.526,60 euros.",
+        "4.526,60 euros. IVA no incluido",
+        "4.526,60 euros por unidad",
+        "4.526,60 dólares",
+        "",
+    ])
+    def test_va_a_cuarentena_y_no_a_otra_cifra(self, valor):
+        salida = self._con(valor)
+        assert isinstance(salida, ContratoEnCuarentena), salida
+        assert salida.invariante == "sin_importe"
+
+    @pytest.mark.parametrize("valor", [
+        "4.526,60 euros.", "4.526,60 euros", "\n  4.526,60  euros. \n", "4526,60 euros.",
+    ])
+    def test_la_forma_del_boe_se_lee(self, valor):
+        (contrato,) = self._con(valor)
+        assert contrato.importe_adjudicacion == Decimal("4526.60")
+
+    def test_el_detalle_dice_si_el_valor_falta_o_no_se_lee(self):
+        ilegible = self._con("4 526,60 euros.")
+        assert isinstance(ilegible, ContratoEnCuarentena)
+        assert ilegible.detalle == (
+            "el lote None trae un valor 'seleccionada' que no se lee para el contrato '12'")
+        texto, veces = re.subn(r"<dt>[^<]*seleccionada: </dt>\s*<dd>[^<]*</dd>", "",
+                               _anuncio(self.IDENTIFICADOR))
+        assert veces == 1
+        falta = parsear(texto, self.IDENTIFICADOR)
+        assert isinstance(falta, ContratoEnCuarentena)
+        assert falta.detalle == (
+            "el lote None no trae un valor 'seleccionada' para el contrato '12'")
+
+    def test_un_valor_de_contrato_ilegible_no_hereda_el_del_lote(self):
+        """El contrato trae su valor, aunque no se lea: darle el del lote es
+        inventarle un importe."""
+        texto = _anuncio("BOE-B-2025-1075")
+        ancla = "<dt>13.1.1) Contrato"
+        assert texto.count(ancla) == 1
+        texto = texto.replace(
+            ancla, "<dt>13.1.9) Valor de la oferta seleccionada: </dt><dd>1,00 euros.</dd>" + ancla)
+        roto, veces = re.subn(
+            r"(<dt>13\.1\.[0-9]\.1\) Valor de la oferta seleccionada: </dt>\s*<dd>)", r"\1-", texto)
+        assert veces == 2
+        salida = parsear(roto, "BOE-B-2025-1075")
+        assert isinstance(salida, ContratoEnCuarentena), salida
+        assert salida.invariante == "sin_importe"

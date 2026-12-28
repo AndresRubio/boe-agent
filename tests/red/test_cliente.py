@@ -4,6 +4,7 @@ Ver docs/superpowers/specs/ingestion/06-validation.md
 """
 
 from contextlib import contextmanager
+import gzip
 import json
 
 import httpx
@@ -345,6 +346,41 @@ class TestReintentos:
         with cliente_con(handler, reintentos=2, espera_base=0) as c:
             assert c.get_json("https://example.test/api") == [{"id": 1}]
         assert intentos["n"] == 2
+
+    @pytest.mark.parametrize("pedir", ["get_json", "get_texto"])
+    def test_un_cuerpo_comprimido_danado_se_reintenta(self, pedir):
+        """`httpx.DecodingError` no es un `TransportError`: sin traducirlo no
+        lo atrapan ni los reintentos ni el barrido día a día."""
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            cuerpo = gzip.compress(b"[1]")
+            if intentos["n"] < 2:
+                cuerpo = b"\x00\x00" + cuerpo[2:]
+            return httpx.Response(200, headers={"Content-Encoding": "gzip"},
+                                  stream=httpx.ByteStream(cuerpo))
+
+        with cliente_con(handler, reintentos=2, espera_base=0) as c:
+            assert getattr(c, pedir)("https://example.test/api") in ([1], "[1]")
+        assert intentos["n"] == 2
+
+    def test_un_cuerpo_danado_siempre_acaba_en_respuesta_invalida(self):
+        def handler(request):
+            return httpx.Response(200, headers={"Content-Encoding": "gzip"},
+                                  stream=httpx.ByteStream(b"esto no es gzip"))
+
+        with cliente_con(handler, reintentos=2, espera_base=0) as c:
+            with pytest.raises(RespuestaInvalida, match="example.test/api"):
+                c.get_json("https://example.test/api")
+            assert c.peticiones == 2
+
+    def test_un_entero_que_python_no_convierte_es_respuesta_invalida(self):
+        """Más de 4.300 cifras: `json.loads` lanza un `ValueError` que no es
+        `JSONDecodeError`."""
+        with cliente_con(lambda _: httpx.Response(200, content=b"[" + b"9" * 5000 + b"]")) as c:
+            with pytest.raises(RespuestaInvalida, match="no es JSON"):
+                c.get_json("https://example.test/api")
 
     def test_espera_base_cero_no_duerme(self, monkeypatch):
         """La suite de tests no puede dormir de verdad: espera_base=0

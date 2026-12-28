@@ -128,6 +128,10 @@ FROM paginas, jsonb_array_elements(contenido::jsonb) r
 WHERE r->>'beneficiario' LIKE '%*%';
 ```
 
+*(Added 2026-12-27, PROGRESS.md §133.)* The query fails if any page in the range holds something that `jsonb` refuses: an
+escaped NUL, a bare `NaN` or half of a UTF-16 pair. In that case select `p.id` and `p.contenido` alone and read each page
+with Python's `json.loads`, which accepts all three.
+
 ### 4. Recompute the BDNS dimensions
 
 ```bash

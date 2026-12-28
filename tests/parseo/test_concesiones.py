@@ -25,6 +25,7 @@ import pytest
 
 from tests.apoyo.migracion_texto import sin_comentarios
 
+from boe_agent.dominio.convocante import AUSENTE as NIVEL_AUSENTE, SEPARADOR
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import es_persona_fisica, id_de_concesion
 from boe_agent.parseo.concesiones import (
@@ -973,9 +974,14 @@ class TestElPrimerDefectoGana:
                 id="textos obligatorios antes que los nulables",
             ),
             pytest.param(
-                {"nivel2": 5, "importe": "hola"},
-                INVARIANTE_TIPO, "nivel2",
-                id="textos nulables antes que importe",
+                {"codigoInvente": 5, "nivel1": f"A{SEPARADOR}B"},
+                INVARIANTE_TIPO, "codigoInvente",
+                id="textos nulables antes que las marcas de la clave",
+            ),
+            pytest.param(
+                {"nivel2": f"A{SEPARADOR}B", "importe": "hola"},
+                INVARIANTE_VALOR_FUERA_DE_RANGO, "nivel2",
+                id="marcas de la clave antes que importe",
             ),
             pytest.param(
                 {"importe": "hola", "ayudaEquivalente": "hola"},
@@ -1030,8 +1036,8 @@ class TestElPrimerDefectoGana:
         # `startswith` y no un `split("=")` en los dos lados: partiendo
         # también el esperado, el caso del instrumento comparaba
         # `"instrumento"` contra `"instrumento"` y no miraba nunca el texto
-        # que viene detrás del `=`. Así dice lo mismo en once casos y algo
-        # más en el duodécimo.
+        # que viene detrás del `=`. Así dice lo mismo en los demás casos y algo
+        # más en ése.
         assert resultado.invariante == invariante
         assert resultado.detalle.startswith(detalle)
 
@@ -1911,13 +1917,10 @@ class TestSustitutoUtf16Solitario:
     perfectamente legal -- `json.loads` no lo rechaza, así que llega de
     punta a punta desde la fuente si BDNS lo manda como escape `\\uXXXX`
     huérfano -- pero no es un carácter Unicode válido:
-    `str.encode('utf-8')` lo rechaza con `UnicodeEncodeError`.
-    `canonico.serializar_canonico` (`json.dumps`) no lo nota; `canonico.
-    hash_canonico`, que sí codifica a UTF-8, es donde revienta. Antes de
-    este arreglo, revienta dentro de `parsear` -- reproducido y
-    confirmado en rojo antes de arreglarlo --, rompiendo el contrato "no
-    lanza nada salvo `PersonaFisicaEnL1`" y abortando la ventana entera:
-    la misma familia que el `NaN`/`Infinity` de la ronda 2.
+    `str.encode('utf-8')` lo rechaza con `UnicodeEncodeError`. L0 lo guarda
+    escapado (`canonico.serializar_canonico`), pero el driver no puede
+    escribirlo en una columna `text`, y sin apartar el registro caería la
+    ventana entera: la misma familia que el `NaN`/`Infinity` de la ronda 2.
     `INVARIANTE_VALOR_FUERA_DE_RANGO`, por el mismo criterio: el tipo
     (`str`) es correcto, es el VALOR el que no se puede serializar."""
 
@@ -1933,10 +1936,9 @@ class TestSustitutoUtf16Solitario:
         assert "beneficiario" in resultado.detalle
 
     def test_sustituto_solitario_en_un_campo_de_texto_cualquiera_tambien_se_detecta(self):
-        # El sustituto no tiene por qué venir en beneficiario -- content_hash
-        # hashea el registro CRUDO entero, así que cualquier campo de texto
-        # (incluidos los que el parser nunca valida por sí mismo, como
-        # descripcionCooficial) puede reventar la serialización igual.
+        # El sustituto no tiene por qué venir en beneficiario: tampoco cabe en
+        # la columna de un campo que el parser nunca valida por sí mismo, como
+        # descripcionCooficial.
         instrumentos = _instrumentos()
         registro = _plantilla()
         registro["descripcionCooficial"] = "DESCRIPCIÓN CON \udcff SUSTITUTO"
@@ -1961,17 +1963,46 @@ class TestSustitutoUtf16Solitario:
             parsear(registro, instrumentos=instrumentos)
 
 
+class TestUnNivelConUnaMarcaDeLaClave:
+    """`convocante_grafia` compone su clave con estas dos marcas y rechaza un
+    nivel que las lleve. Dejar pasar el registro pararía la dimensión entera en
+    cada corrida."""
+
+    @pytest.mark.parametrize("campo", ["nivel1", "nivel2", "nivel3"])
+    @pytest.mark.parametrize("marca", [SEPARADOR, NIVEL_AUSENTE])
+    def test_va_a_cuarentena_nombrando_el_campo(self, campo, marca):
+        registro = {**_plantilla(), campo: f"MINISTERIO{marca}X"}
+
+        resultado = parsear(registro, instrumentos=_instrumentos())
+
+        assert resultado == RegistroEnCuarentena(
+            INVARIANTE_VALOR_FUERA_DE_RANGO, campo, None
+        )
+
+    @pytest.mark.parametrize("campo", ["nivel1", "nivel2", "nivel3"])
+    @pytest.mark.parametrize("caracter", ["\t", "\n", "\r", "\x01"])
+    def test_otro_caracter_de_control_se_guarda_tal_cual(self, campo, caracter):
+        registro = {**_plantilla(), campo: f"MINISTERIO{caracter}X"}
+
+        resultado = parsear(registro, instrumentos=_instrumentos())
+
+        assert isinstance(resultado, Concesion)
+        assert getattr(resultado, campo) == f"MINISTERIO{caracter}X"
+
+    def test_una_marca_en_otro_campo_no_aparta_el_registro(self):
+        registro = {**_plantilla(), "convocatoria": f"AYUDAS{SEPARADOR}2025"}
+
+        assert isinstance(parsear(registro, instrumentos=_instrumentos()), Concesion)
+
+
 class TestValoresAnidadosNoEnumerablesPorElEscaneo:
     """Segunda ronda de revisión: la propia auditoría "toda conversión
     cubierta" era incompleta, y se demostró en vivo, no se supuso.
     `_primer_campo_no_serializable` sólo mira los valores de PRIMER NIVEL
     de `registro` -- no recorre listas ni diccionarios anidados. Un campo
-    del crudo que sea una lista con un entero gigante dentro, o un
-    diccionario con un sustituto UTF-16 anidado, pasa el escaneo sin que
-    nada lo note, y `parsear` revenía sin capturar -- `ValueError` o
-    `UnicodeEncodeError` -- exactamente en las dos llamadas de hash que
-    esa comprobación existía para proteger. Reproducido y confirmado en
-    rojo antes de arreglarlo (ver el report para la salida exacta).
+    del crudo que sea una lista con un entero gigante dentro pasa el escaneo
+    sin que nada lo note, y `parsear` lanzaría un `ValueError` en las dos
+    llamadas de hash que esa comprobación existe para proteger.
 
     La causa raíz, y por qué el arreglo no es "recorrer también las
     listas": `_primer_campo_no_serializable` PREDICE por adelantado qué
@@ -1983,10 +2014,9 @@ class TestValoresAnidadosNoEnumerablesPorElEscaneo:
     diagnóstico, para lo que sí se puede enumerar -- y un fondo de red
     por debajo que atrapa la CLASE entera (`except DataError`) para lo
     que ninguna lista puede prever. Aquí es igual: el escaneo por campo
-    se queda (da el nombre del campo cuando puede), y debajo se añade un
-    `except (ValueError, UnicodeEncodeError)` acotado a las dos llamadas
-    de hash -- no un `except` general, que seguiría dejando subir un bug
-    de programación real."""
+    se queda (da el nombre del campo cuando puede), y debajo hay un
+    `except ValueError` acotado a las dos llamadas de hash -- no un `except`
+    general, que taparía un bug de programación real."""
 
     def test_una_lista_con_un_entero_gigante_dentro_va_a_cuarentena_no_lanza(self):
         instrumentos = _instrumentos()
@@ -1998,15 +2028,19 @@ class TestValoresAnidadosNoEnumerablesPorElEscaneo:
         assert isinstance(resultado, RegistroEnCuarentena)
         assert resultado.invariante == INVARIANTE_VALOR_FUERA_DE_RANGO
 
-    def test_un_diccionario_con_un_sustituto_solitario_dentro_va_a_cuarentena_no_lanza(self):
+    def test_un_diccionario_con_un_sustituto_solitario_dentro_no_aparta_el_registro(self):
+        """El valor anidado no va a ninguna columna y se hashea escapado. El
+        hash lo sigue viendo: dos registros que sólo difieren en él son dos."""
         instrumentos = _instrumentos()
         registro = _plantilla()
+        sano = parsear(registro, instrumentos=instrumentos)
         registro["campoNoEscalar"] = {"x": "foo\udcffbar"}
 
         resultado = parsear(registro, instrumentos=instrumentos)
 
-        assert isinstance(resultado, RegistroEnCuarentena)
-        assert resultado.invariante == INVARIANTE_VALOR_FUERA_DE_RANGO
+        assert isinstance(sano, Concesion) and isinstance(resultado, Concesion)
+        assert resultado.fila_hash == sano.fila_hash
+        assert resultado.content_hash != sano.content_hash
 
 
 class TestNoLanzaSalvoPersonaFisica:

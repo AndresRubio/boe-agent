@@ -16,6 +16,12 @@ of where it is caught: every rung of `http.py` passes it except `exige_advertenc
 `RespuestaInvalida` is retryable. A sweep that does not **count** these leaves exactly
 the gap the failed-count invariant below exists to close.
 
+*(Added 2026-12-27, PROGRESS.md §133.)* Two more bodies are a `RespuestaInvalida`: one that
+cannot be decompressed (`httpx.DecodingError`, which is not a `TransportError`), and JSON with an integer of more
+than 4,300 digits, which Python refuses to convert. The client retries both, except in the BOE summary's JSON, which
+is read after the client returns; there the day fails and the queue tries it again. A gzip body cut short is not
+one of them: `httpx` returns the part that arrived. Whether BDNS or BOE has ever sent any of these is unmeasured.
+
 ## Invariants
 
 Violation means **quarantine**, never best-effort admission.
@@ -32,6 +38,7 @@ Violation means **quarantine**, never best-effort admission.
 | **a failed count is never folded into a sum**; it is an explicit error state, not a zero | both |
 | **a suspiciously empty result is an error state, not data**; an empty batch is never applied | both (BDNS grants have one exception since 2026-11-14, unit B6: see the note under *Guard at both layers*) |
 | `finalidad` coverage on ingested concesiones is 100% | BDNS |
+| no level of the granting body carries `U+001F` or `U+001E`, the marks of the payer dimension's key (added 2026-12-27, PROGRESS.md §134; see [`01-model.md`](../storage/01-model.md)) | BDNS |
 
 ## Differential filter tests in CI
 

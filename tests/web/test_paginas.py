@@ -579,3 +579,29 @@ def test_una_ficha_que_no_coincide_es_un_404_con_sus_lineas(demo):
     respuesta = demo["cliente"].get("/ficha", params={"q": "nadie de nada"})
     assert respuesta.status_code == 404
     assert "ninguna entidad ni adjudicatario coincide" in respuesta.text
+
+
+#: Un título de más de `ficha.ANCHO_TEXTO` caracteres con el DNI a caballo del corte.
+TITULO_CON_UN_DNI_EN_EL_CORTE = "A" * 91 + f" {DNI} Y MÁS TEXTO DETRÁS"
+
+
+def test_un_dni_a_caballo_del_corte_de_un_titulo_sale_tapado(demo):
+    """El corte cae dentro del DNI (columnas 92 a 100): cortado antes de tapar,
+    lo que queda no parece un NIF y sus cifras salen en claro."""
+    admin = demo["admin"]
+    admin.execute("UPDATE concesion SET convocatoria = %s", (TITULO_CON_UN_DNI_EN_EL_CORTE,))
+    admin.commit()
+    html = demo["cliente"].get("/ficha", params={"q": "Q2866001G"}).text
+    assert "A" * 91 + " " + DNI_TAPADO[:7] + "…" in html
+    assert DNI[:7] not in html
+
+
+def test_un_nombre_de_candidata_se_tapa_antes_de_cortarlo():
+    """Lo mismo en la lista de candidatas, que corta el nombre por su cuenta."""
+    candidatas = db_ficha.Candidatas(
+        filas=(("Q2866001G", TITULO_CON_UN_DNI_EN_EL_CORTE, 1, 1, None, None),), total=1,
+        sin_ficha=0)
+    lineas, _ = ficha.lineas_salida("a", candidatas, None, en_la_web=True,
+                                    tapar=enmascarar_personas)
+    assert not any(DNI[:7] in linea for linea in lineas)
+    assert any(DNI_TAPADO[:7] + "…" in linea for linea in lineas)

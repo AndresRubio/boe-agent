@@ -1,7 +1,7 @@
 """Parser puro de concesiones BDNS: de registro crudo (L0) a fila de L1.
 
-Sólo usa la librería estándar y `boe_agent.dominio` (`canonico`, `mascara`,
-`nif`, `errores`); no hace ninguna llamada de red. `parsear` devuelve una
+Sólo usa la librería estándar y `boe_agent.dominio` (`canonico`, `convocante`,
+`mascara`, `nif`, `errores`); no hace ninguna llamada de red. `parsear` devuelve una
 `Concesion` o un `RegistroEnCuarentena`, nunca los dos ni ninguno.
 
 Invariantes:
@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from boe_agent.dominio import canonico
+from boe_agent.dominio.convocante import AUSENTE, SEPARADOR
 from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.dominio.mascara import MASCARA, contiene_mascara, es_mascara_inicial
 from boe_agent.dominio.nif import extraer_nif as _extraer_nif
@@ -43,8 +44,9 @@ INVARIANTE_TIPO = "tipo_invalido"
 INVARIANTE_FECHA = "fecha_invalida"
 #: El quinto invariante (`migraciones/0007_l1_concesiones.sql`,
 #: `cuarentena_invariante_valido`): el campo está, tiene el tipo correcto y su
-#: valor es uno que una CHECK de `concesion` rechaza (cadena obligatoria
-#: vacía, importe negativo o no finito). Criterio completo en `parsear`.
+#: valor es uno que una CHECK rechaza: de `concesion` (cadena obligatoria vacía,
+#: importe negativo o no finito) o de `convocante_grafia` (un nivel con una
+#: marca de su clave). Criterio completo en `parsear`.
 INVARIANTE_VALOR_FUERA_DE_RANGO = "valor_fuera_de_rango"
 INVARIANTES = frozenset(
     {
@@ -108,6 +110,10 @@ _CAMPOS_TEXTO_NULABLES = (
     "codigoInvente",
     "urlBR",
 )
+
+#: Los tres niveles del convocante, que `clave_grafia` une con `SEPARADOR` y
+#: `AUSENTE`.
+_CAMPOS_NIVEL = ("nivel1", "nivel2", "nivel3")
 
 #: Los obligatorios `bigint`: sin `CHECK` de rango, pero tienen que ser `int`
 #: de verdad (si no, `INVARIANTE_TIPO`). Sin esa comprobación, una cadena
@@ -352,26 +358,21 @@ def _tiene_sustituto_solitario(valor: str) -> bool:
 
     Python lo admite dentro de un `str` y `json.loads` no lo rechaza, así que
     llega hasta aquí si BDNS lo manda como un escape `\\uXXXX` huérfano. No es
-    un carácter Unicode válido: `str.encode('utf-8')` lo rechaza con
-    `UnicodeEncodeError`, justo lo que hace `hash_canonico`.
-    `serializar_canonico` (`json.dumps`) no lo nota, así que el fallo no
-    aparece hasta ahí."""
+    un carácter Unicode válido: L0 lo guarda escapado (`serializar_canonico`),
+    pero una columna `text` de `concesion` no lo admite."""
     return any(0xD800 <= ord(caracter) <= 0xDFFF for caracter in valor)
 
 
 def _primer_campo_no_serializable(datos: dict) -> str | None:
     """El nombre del primer campo de `datos`, en orden de iteración, cuyo valor
-    rompería `canonico.serializar_canonico`/`hash_canonico`, o `None` si
-    ninguno.
+    no se puede escribir como texto UTF-8, o `None` si ninguno.
 
-    Dos motivos, ambos de las funciones que ese módulo llama por debajo
-    (`json.dumps`, `str.encode`). El esquema de Postgres (un NUL en una
-    columna `text`, un entero que desborda su `bigint`) es cosa de
+    Dos motivos. El resto del esquema de Postgres (un NUL en una columna
+    `text`, un entero que desborda su `bigint`) es cosa de
     `db/concesiones_versionadas.py`.
 
     - Un `str` con un sustituto UTF-16 solitario
-      (`_tiene_sustituto_solitario`): `json.dumps` no lo rechaza,
-      `str.encode('utf-8')` sí.
+      (`_tiene_sustituto_solitario`): el driver no lo puede codificar.
     - Un `int` de más dígitos de los que Python 3.12 admite convertir a texto
       (`_entero_excede_la_conversion_a_texto`): `json.dumps` y
       `Decimal(str(valor))` lo rechazan con el mismo `ValueError`. Cubre los
@@ -475,6 +476,18 @@ def _revisar_textos_nulables(registro: dict) -> RegistroEnCuarentena | None:
     return None
 
 
+def _revisar_marcas_de_clave(registro: dict) -> RegistroEnCuarentena | None:
+    """Ningún nivel lleva una de las dos marcas de `clave_grafia`.
+
+    `concesion` lo admitiría, pero `convocante_grafia` no, y su recomputo es de
+    toda la tabla: un registro así lo pararía en cada corrida."""
+    for campo in _CAMPOS_NIVEL:
+        valor = registro.get(campo) or ""
+        if SEPARADOR in valor or AUSENTE in valor:
+            return RegistroEnCuarentena(INVARIANTE_VALOR_FUERA_DE_RANGO, campo, None)
+    return None
+
+
 #: Las comprobaciones que no producen ningún valor: cada peldaño devuelve
 #: `None` (pasa) o el `RegistroEnCuarentena` que detiene el parseo. El orden
 #: importa: se devuelve el primer problema, así que intercambiar dos peldaños
@@ -488,6 +501,7 @@ _ESCALERA = (
     _revisar_enteros,
     _revisar_textos_obligatorios,
     _revisar_textos_nulables,
+    _revisar_marcas_de_clave,
 )
 
 
@@ -572,9 +586,10 @@ def _construir(
         "tiene_proyecto": tiene_proyecto,
     }
 
-    # Un sustituto UTF-16 solitario o un entero gigante en un campo de primer
-    # nivel del crudo revienta `content_hash`, que hashea `registro` entero:
-    # esto nombra el campo antes. No hace falta repetirlo sobre `valores`:
+    # Un sustituto UTF-16 solitario en un campo de primer nivel no cabe en su
+    # columna, y un entero gigante revienta `content_hash`, que hashea
+    # `registro` entero: esto nombra el campo antes. No hace falta repetirlo
+    # sobre `valores`:
     # cada campo de ahí es copia verbatim de uno del crudo ya comprobado, o
     # extracción de patrón estricto, que no puede producir el problema.
     campo_roto = _primer_campo_no_serializable(registro)
@@ -582,16 +597,17 @@ def _construir(
         return RegistroEnCuarentena(INVARIANTE_VALOR_FUERA_DE_RANGO, campo_roto, None)
 
     # Fondo de red: `_primer_campo_no_serializable` sólo mira el primer nivel,
-    # y un valor problemático anidado en una lista o un diccionario pasa sin
-    # que nada lo note. Se atrapa con un `except` acotado a la operación
-    # (`campo="registro"`: no se sabe cuál anidado falló). Es
-    # `(ValueError, UnicodeEncodeError)` y no `except Exception`: eso
-    # convertiría un futuro bug de programación en cuarentena silenciosa.
+    # y un entero gigante anidado en una lista o un diccionario pasa sin que
+    # nada lo note. Se atrapa con un `except` acotado a la operación
+    # (`campo="registro"`: no se sabe cuál anidado falló). Es `ValueError` y no
+    # `except Exception`: eso convertiría un futuro bug de programación en
+    # cuarentena silenciosa. Un sustituto anidado no aparta el registro: se
+    # hashea escapado y no va a ninguna columna.
     try:
         content_hash = canonico.hash_canonico(canonico.serializar_canonico([registro]))
         valores_hasheables = {clave: _valor_hasheable(valor) for clave, valor in valores.items()}
         fila_hash = canonico.hash_canonico(canonico.serializar_canonico([valores_hasheables]))
-    except (ValueError, UnicodeEncodeError):
+    except ValueError:
         return RegistroEnCuarentena(INVARIANTE_VALOR_FUERA_DE_RANGO, "registro", None)
 
     return Concesion(**valores, content_hash=content_hash, fila_hash=fila_hash)
@@ -616,12 +632,13 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
       obligatoria vacía (o en blanco), importe negativo o no finito
       (`NaN`/`Infinity` son `Decimal` válidos, así que no es de tipo), un
       `beneficiario` con la máscara de BDNS en una posición que no es la
-      inicial (la inicial es persona física y lanza), un entero que excede
-      el límite de conversión `int` -> `str` de Python 3.12, o un campo con
-      un sustituto UTF-16 solitario. En estos dos últimos, `detalle` nombra
-      el campo si el problema está en el primer nivel de `registro`; si va
-      anidado, el fondo de red de `_construir` lo atrapa con
-      `detalle="registro"`.
+      inicial (la inicial es persona física y lanza), un nivel con una marca
+      de `clave_grafia`, un entero que excede el límite de conversión `int` ->
+      `str` de Python 3.12, o un campo con un sustituto UTF-16 solitario. En
+      estos dos últimos, `detalle` nombra
+      el campo si el problema está en el primer nivel de `registro`. Anidado,
+      el entero lo atrapa el fondo de red de `_construir` con
+      `detalle="registro"`, y el sustituto no aparta el registro.
     - `INVARIANTE_TIPO`: el valor no es del tipo que toca y no se puede
       convertir (`tieneProyecto` como cadena, un importe como texto, un id
       que no es `int`, un campo de texto que llega como `int`/`float`/`list`/

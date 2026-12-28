@@ -9,9 +9,11 @@ incluidos -- lo comprueba contra Postgres
 `tests/db/test_paginas_redactadas.py::TestGuardarPagina::test_el_texto_guardado_son_exactamente_los_bytes_hasheados`.
 """
 
+import json
+
 from tests.apoyo import servidor_concesiones
 
-from boe_agent.dominio.canonico import serializar_canonico
+from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
 
 UNA_ORGANIZACION = {"id": 1, "beneficiario": "A28000000 ORG UNO", "importe": 10.5}
 OTRA_ORGANIZACION = {"id": 2, "beneficiario": "B28000001 ORG DOS", "importe": 20.0}
@@ -60,3 +62,13 @@ class TestSerializarCanonico:
         canonico = serializar_canonico([{"descripcion": "ES - ESPAÑA "}])
         assert "ESPAÑA" in canonico
         assert "\\u" not in canonico
+
+    def test_un_sustituto_solitario_se_escribe_escapado_y_vuelve(self):
+        """`json.loads` admite medio par UTF-16 y UTF-8 no: sin escaparlo, la
+        página que lo trae no se puede hashear ni guardar. Un carácter de fuera
+        del plano básico es un par entero y se queda como está."""
+        registros = [{"titulo": "UNO \ud800 DOS \udfff TRES \\\udc00 ESPAÑA 😀"}]
+        canonico = serializar_canonico(registros)
+        assert "\\ud800 DOS \\udfff TRES \\\\\\udc00 ESPAÑA 😀" in canonico
+        assert json.loads(canonico) == registros
+        assert len(hash_canonico(canonico)) == 64

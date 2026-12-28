@@ -1,5 +1,7 @@
 """Qué libros leyó una respuesta, en tres capas (diseño §5.1, 7)."""
 
+import pytest
+
 from boe_agent.comandos import metricas
 from boe_agent.pregunta import esquema
 from boe_agent.pregunta.libros import (
@@ -149,6 +151,58 @@ def test_los_nombres_ignoran_literales():
 def test_los_nombres_ignoran_comentarios():
     # ni en un comentario
     assert por_nombres("SELECT 1 -- concesion") is None
+
+
+@pytest.mark.parametrize("nota", [
+    r"E'it\'s'",             # la barra escapa la comilla
+    r"e'it\'s'",
+    r"E'\\'",                # y una barra escapada no escapa la que cierra
+    r"E'a''b\'c'",           # una comilla doblada tampoco la cierra
+    r"'x' LIKE'\'",          # la `E` de `LIKE` no es la de `E'…'`
+    "$$it's$$",
+    "$nota$aquí $$ it's$nota$",
+    "$A$aquí $a$ it's$A$",   # la etiqueta distingue mayúsculas
+    "1 /* it's */",
+    "1 -- it's\n",
+    "1 -- it's\r",           # un retorno de carro también acaba el comentario
+    '\'x\' AS "it\'s"',      # una comilla dentro de un identificador
+    '\'x\' AS "a--b"',
+])
+def test_una_cadena_no_esconde_las_relaciones_que_la_siguen(nota):
+    sql = (f"SELECT {nota}, (SELECT sum(ayuda_equivalente) FROM concesion)"
+           " + (SELECT sum(importe_propio) FROM v_adjudicacion) AS total, 'fin' AS f")
+    assert por_nombres(sql) == AMBOS
+
+
+@pytest.mark.parametrize("literal", [r"E'it\'s concesion'", "$$concesion$$", "$t$concesion$t$"])
+def test_lo_que_una_cadena_dice_no_es_una_relacion(literal):
+    assert por_nombres(f"SELECT {literal} AS t FROM v_adjudicacion") == {CONTRATOS}
+
+
+def test_un_dolar_dentro_de_un_nombre_no_abre_una_cadena():
+    sql = ("SELECT 1 AS a$b$, (SELECT sum(ayuda_equivalente) FROM concesion) AS c$b$"
+           " FROM v_adjudicacion")
+    assert por_nombres(sql) == AMBOS
+
+
+def test_una_relacion_entre_comillas_cuenta():
+    assert por_nombres('SELECT * FROM "concesion"') == {CONCESIONES}
+
+
+def test_un_filtro_dentro_de_un_identificador_no_filtra():
+    sql = """SELECT figura AS "libro = 'contratos'" FROM v_cobertura"""
+    assert por_nombres(sql) == AMBOS
+
+
+def test_el_filtro_de_libro_vale_en_mayusculas():
+    assert por_nombres("SELECT * FROM V_COBERTURA WHERE LIBRO = 'contratos'") == {CONTRATOS}
+    # el valor no: `'CONTRATOS'` no es ningún libro y no filtra a uno
+    assert por_nombres("SELECT * FROM v_cobertura WHERE libro = 'CONTRATOS'") == AMBOS
+
+
+def test_una_negacion_en_mayusculas_anula_el_filtro():
+    sql = "SELECT * FROM v_cobertura WHERE NOT libro = 'contratos'"
+    assert por_nombres(sql) == AMBOS
 
 
 def test_cobertura_con_operadores_desiguales():

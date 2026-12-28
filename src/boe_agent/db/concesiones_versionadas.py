@@ -19,6 +19,7 @@ función y sus razones.
 Diseño B6: `docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md`.
 """
 
+import json
 from collections.abc import Callable, Collection, Mapping
 from datetime import date, datetime
 from decimal import Decimal
@@ -1864,9 +1865,8 @@ def retencion_de_cuarentena(
             f"""
             SELECT c.ventana,
                    c.invariante,
-                   r.registro ->> 'beneficiario',
-                   r.registro ->> 'idPersona',
-                   r.registro ->> 'ayudaEquivalente',
+                   l.id,
+                   c.posicion,
                    vig.nif_beneficiario,
                    vig.id_persona
               FROM (SELECT DISTINCT ON (q.ventana, {_CLAVE_DE_REGISTRO_EN_CUARENTENA}) q.*
@@ -1883,9 +1883,6 @@ def retencion_de_cuarentena(
                 AND l.page_size  = c.page_size
                 AND l.pagina     = c.pagina
                 AND l.fetched_at = c.fetched_at
-             CROSS JOIN LATERAL (
-                   SELECT (l.contenido::jsonb -> c.posicion) AS registro
-             ) r
               LEFT JOIN LATERAL (
                    SELECT v.nif_beneficiario, v.id_persona
                      FROM {TABLA} v
@@ -1900,19 +1897,48 @@ def retencion_de_cuarentena(
             (desde, hasta, date.fromisoformat(desde), date.fromisoformat(hasta)),
         )
         filas = cur.fetchall()
+        posiciones: dict[int, set[int]] = {}
+        for _, _, id_l0, posicion, _, _ in filas:
+            posiciones.setdefault(id_l0, set()).add(posicion)
+        registros = _registros_de_l0(cur, posiciones)
 
     celdas = []
-    for ventana, invariante, beneficiario, id_persona, ayuda, nif_vig, idp_vig in filas:
+    for ventana, invariante, id_l0, posicion, nif_vig, idp_vig in filas:
+        registro = registros.get((id_l0, posicion), {})
+        beneficiario = registro.get("beneficiario")
         celda = CeldaRetenida(
             ventana=ventana,
             invariante=invariante,
             nif=extraer_nif(beneficiario) if isinstance(beneficiario, str) else None,
-            id_persona=_entero(id_persona),
-            ayuda_equivalente=_euros_o_nada(ayuda),
+            id_persona=_entero(registro.get("idPersona")),
+            ayuda_equivalente=_euros_o_nada(registro.get("ayudaEquivalente")),
         )
         if not _en_la_celda_de_su_vigente(celda, nif_vig, idp_vig):
             celdas.append(celda)
     return RetencionCuarentena(ejercicio=ejercicio, celdas=tuple(celdas))
+
+
+def _registros_de_l0(
+    cur: psycopg.Cursor, posiciones: dict[int, set[int]]
+) -> dict[tuple[int, int], dict]:
+    """El registro crudo de cada `(id de l0_paginas, posición)` pedido, con sus
+    números como el texto que guarda L0. Una posición fuera de su página no
+    aparece.
+
+    Abre cada página una vez y en Python: `contenido` es `text`, y un `::jsonb`
+    rechaza páginas que L0 guarda (un NUL, un `NaN`, medio par UTF-16).
+
+    Transacción: del llamante."""
+    registros = {}
+    for id_l0, pedidas in posiciones.items():
+        cur.execute(f"SELECT contenido FROM {TABLA_L0} WHERE id = %s", (id_l0,))
+        fila = cur.fetchone()
+        assert fila is not None  # `id_l0` sale de un JOIN con esta tabla, y nada se borra
+        pagina = json.loads(fila[0], parse_float=str, parse_int=str)
+        for posicion in pedidas:
+            if posicion < len(pagina):
+                registros[id_l0, posicion] = pagina[posicion]
+    return registros
 
 
 def _en_la_celda_de_su_vigente(
@@ -1931,9 +1957,10 @@ def _en_la_celda_de_su_vigente(
 
 
 def _entero(valor: object) -> int | None:
+    """El entero que `valor` escribe como texto, o `None`."""
     try:
-        return int(valor)  # type: ignore[call-overload]  # `int` no tipa un `object`; lo que no convierte lanza y se atrapa abajo
-    except (TypeError, ValueError):
+        return int(valor) if isinstance(valor, str) else None
+    except ValueError:
         return None
 
 
@@ -1942,12 +1969,14 @@ def _euros_o_nada(valor: object) -> Decimal | None:
     es lo normal en una tabla de registros que no se pudieron normalizar, y se
     cuenta en `cuota_con_importe_legible` en vez de abortar el parte entero.
     Donde sí es un error es en el agregado, y allí `_euros` lo sigue siendo."""
-    if valor is None:
+    if not isinstance(valor, str):
         return None
     try:
-        return Decimal(str(valor))
+        euros = Decimal(valor)
     except ArithmeticError:
         return None
+    # Un `NaN` sumado dejaría en `NaN` los euros de todo el ejercicio.
+    return euros if euros.is_finite() else None
 
 
 # --------------------------------------------- la conciliación completa

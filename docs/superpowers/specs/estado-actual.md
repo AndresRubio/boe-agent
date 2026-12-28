@@ -67,12 +67,13 @@ updates this section together with its `PROGRESS.md` section.
   without an entity type is 1.575% with the curated `Q` list at 271 rows and 7 left out (§132). The database is
   2,667 MB. The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-27 from 5433 with §132's re-sweep, so
   they match 5433 (O-27, §132). The web runs on them as the compose container `boe-demo-web-1`, on port 8000 with
-  the model of §128, built from `main` at `849c840`, and passed `carga-de-meses.md` step 10: at load average 7 every
-  page answered 200, `/` in 0.6 s, `/buscar` in 1.9 s, the other pages in 18.8–38.9 s and `/metricas` in 53.4 and
-  61.8 s. 5433 was stopped while 5434's cache warmed, and no page answered 503 (§132). After the rebuild of
+  the model of §128, built from `main` at `96c7085` (§133). The build before it, of `849c840`, passed
+  `carga-de-meses.md` step 10 on this copy: at load average 7 every page answered 200, `/` in 0.6 s, `/buscar` in
+  1.9 s, the other pages in 18.8–38.9 s and `/metricas` in 53.4 and 61.8 s. 5433 was stopped while 5434's cache warmed, and no page answered 503 (§132). After the rebuild of
   2026-12-24, with the Mac busy and 5433 running, `/cobertura` answered 503 twice, `/metricas` and `/retrasos` once
   each, and one grants answer came without its quality lines (§131). `/cobertura`, `/metricas`, `/retrasos` and
-  `/ficha` also answer 503 when the Mac runs out of memory, as when Ollama holds another model (§130).
+  `/ficha` also answer 503 when the Mac runs out of memory, as when Ollama holds another model (§130). On 2026-12-27
+  `/metricas` took 27 to 28 s on a quiet machine and answered 503 at load average 57 (O-28).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -87,7 +88,7 @@ updates this section together with its `PROGRESS.md` section.
   `migraciones.aplicar`. Claude applied `0041` (the seven grants metric views with the two-arm
   period predicate, and `v_metrica_ruta` reading the rollup once, unit metricas-paralelas, §83)
   on 5433 and 5434 on 2026-10-28 at the owner's word, the same way (O-10): `/metricas` on the
-  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0046` are frozen. Claude applied `0042` (the runs table, unit T2a), `0043` (unit B6:
+  demo copy went from 49-57 s to 27.3 s warm. `0001`–`0047` are frozen. Claude applied `0042` (the runs table, unit T2a), `0043` (unit B6:
   `v_cobertura` reads the same L0 cut as the code) and `0044` (unit B6: the last projected cut of each window and a
   person's acceptances) on 5433 on 2026-11-14 at the owner's word, with `migraciones.aplicar` from `main` at
   `7474829` after a full backup (O-18), and the three are pinned in `tests/db/test_migraciones_congeladas.py`. The
@@ -96,11 +97,13 @@ updates this section together with its `PROGRESS.md` section.
   (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
   on 5433 on 2026-11-18 at the owner's word (O-20, §114), with `migraciones.aplicar` from `main` at `b542d46` after a
   full backup (`despliegue/datos/boe-5433-antes-de-0045-0046.dump`), and the two are pinned in
-  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` was `b542d46` until 2026-12-22 and is `a0aed09` since (§128). The same day Claude
+  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` was `b542d46` until 2026-12-22, `a0aed09` until 2026-12-27 (§128) and is `98894ed` since (§134). The same day Claude
   re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
   `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and
   `boe_demo.dump` were rebuilt the same day (§116) and hold `0001`–`0046` and the unescaped names. The launchd job `es.boe-agent.tuberia` is not installed on
-  this Mac. The next migration is `0047`. Since §79 `db/conexion.conectar` starts every
+  this Mac. Claude applied `0047` (a tab or a line break in a payer's name no longer stops its dimension, §134) on 5433
+  on 2026-12-27 at the owner's word (O-29), after a full backup (`despliegue/datos/boe-5433-antes-de-0047.dump`). The
+  demo copy on 5434 does not have it and the web does not need it. The next migration is `0048`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,

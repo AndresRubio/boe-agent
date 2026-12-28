@@ -2148,6 +2148,160 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 134. A tab or a line break in a public body's name no longer stops the pipeline. Built 2026-12-27, branch `claude/caracteres-de-control` (on `main` `8c9b44f`)
+
+The bug review of §133 found this one and left it open, because it needs a migration. `contrato` and `concesion` keep the
+text the source publishes. Four CHECKs of `0012` and `0013` refused every control character in the payer dimensions, so
+one tab in a buyer's or granting body's name made `organos` or `convocantes` fail with `CheckViolation`. Both rewrite
+their whole dimension, so the failure came back on every run, and a run with a failed step publishes nothing.
+
+**The owner's decision, 2026-12-27**: relax the rule and keep each name as published. Storing a cleaned name was the
+other way. It drops money from the totals by granting body, since `v_concesion_rollup` joins the grant's own text to
+the stored spelling.
+Tried on a test database, the grant with the tab was left without a granting body.
+
+**What changed**
+
+- `migraciones/0047_marcas_de_grafia.sql`: the four CHECKs refuse only `U+001F` and `U+001E`, the two marks that the
+  generated keys are built with. Their names go from `…_sin_control` to `…_sin_marcas`, as `0028` did when a guard
+  changed meaning.
+- `parseo/concesiones.py`: a grant with one of the two marks in `nivel1`, `nivel2` or `nivel3` goes to quarantine as
+  `valor_fuera_de_rango`.
+- `parseo/anuncios.py`: XML 1.0 forbids both marks, and `ET.fromstring` already sent such an announcement to quarantine as
+  `xml_ilegible`, except when the reference (`&#31;`) sits in a CDATA section or a comment. There it is plain text to the
+  XML parser, and `_desescapar` resolved it afterwards. Now every numeric reference is checked, which also stops a
+  U+0000 that `text` cannot store.
+
+`PARSER_VERSION` stays in both: no stored grant has a control character in its levels, and none of the 28,445 stored
+announcements has a CDATA section, a comment or a numeric reference, so no stored record gives another result.
+
+**Evidence.** The tests came first. 41 cases failed on what the code did and 22 on the new names of the CHECKs. 45 breaks
+made on purpose in the migration and the parsers each turned a test red (`mutar`). Two had passed unnoticed at first: a mark
+next to an absent level, where a CHECK without its `coalesce` gives NULL and lets the row in. The tests now leave the other
+fields absent.
+
+On a throwaway copy of the demo database without its L0 pages, a tab went into the name of the buyer with the most
+contracts (1,781 rows) and a line break into one grant's third level. `main` failed both recomputes, on
+`organo_grafia_sin_control` and `convocante_grafia_sin_control`. This branch applied `0047` and finished both, with no
+contract without its buyer row and no grant without its granting body. With the two characters taken out again, the four
+tables hold the same rows as the demo's.
+
+The final code then ran from L0 on a second clone with one day of each source, 2025-01-15 of BDNS and 2025-03-12 of BOE.
+In it one grant and one announcement had a tab in the body's name, another grant had `U+001F`, and another announcement
+had `&#31;` inside a CDATA section. `main` stored all four and failed `convocantes` and `organos`. This branch quarantined
+the two with a mark, stored the two with a tab and finished both, with no grant or contract left without its body. Over the
+28,445 stored announcements, the old and the new BOE parser give the same result: 19,391 with contracts, 644 in quarantine
+and 8,410 that award nothing.
+
+No stored name has the problem today (`hechos-medidos.md`). A very long name still stops its dimension, for a buyer or a
+granting body, because the index on the key has a size limit. That one is older and stays open (DIM-1 in
+`pendientes.md`).
+
+**The review** (one agent, on the diff) found no blocker. It found the CDATA case, which the first version of this section
+said could not happen, and it is fixed above. It also showed that the parser rule protects new rows only: when a grant
+stored with a mark is projected again, the record goes to quarantine and the old row stays current, so `convocantes` would
+still fail. The demo copy has no such row, and O-29 now looks for one on 5433 before applying. Two figures in the notes were
+corrected.
+
+The full offline suite passed (6,422: 3,350 with a database and 3,072 without), and so did `scripts/check.sh`.
+
+**Applied on 5433, 2026-12-27**, at the owner's word (O-29). Claude merged the branch (`98894ed`) and pushed `main`. The
+backup went first, to `despliegue/datos/boe-5433-antes-de-0047.dump` (416,726,308 bytes, 198 entries, read whole). No row of
+`concesion` or `contrato` on 5433 has a control character in these names, current or not. `escritura.abrir` from `main`
+applied `0047` at 22:52 UTC. The four new CHECKs are validated, the four tables hold the same rows as before, by hash, and
+the hash in `migracion` is the file's, now in `CONGELADAS`.
+
+`boe-tuberia:fijada` is now the image of `98894ed`, so it also has §133's fixes. Its 160 files of `src/`, `migraciones/` and
+the roles script are the ones in `main`, and from inside it `migraciones.estado` finds nothing pending, extra or altered on
+5433. The pipeline itself was not run, since that sends requests to BDNS and BOE. The demo's web did not need a rebuild: no
+file of `web/`, `pregunta/`, `comandos/`, `db/` or `despliegue/` changed since its build (`96c7085`).
+
+---
+
+## 133. Eight cases the code did not expect, in the ingest, the parsers and the demo. Built 2026-12-27, branch `claude/code-review-report-6a0e46` (on `main` `06d7f2a`)
+
+The owner asked for these eight fixes. Each one is an input or a state that no test covered. The ones that can be looked
+for in the stored data are not in it (below). No migration and no change to the prompt.
+
+**In the ingest**
+
+- `red/cliente.py`: a body that cannot be decompressed is a `RespuestaInvalida`, so it is retried and recorded against its
+  day. The same holds for JSON with an integer of more than 4,300 digits. In the BOE summary (`comandos/recogida_boe.py`),
+  which is read after the client returns, that integer fails the day and the queue tries it again.
+- `dominio/canonico.py`: half of a UTF-16 pair is written back as its JSON escape, so the page that carries one is hashed
+  and stored. The projection sets aside only the record that has it in a top-level field. No stored hash changes.
+- `comandos/proyeccion_boe.py`: both forms read their dates before connecting, since connecting applies the pending
+  migrations.
+
+**In the parsers and the reconciliation**
+
+- `parseo/anuncios.py`: an amount is read only when the whole value is one. Anything else goes to quarantine as
+  `sin_importe`, and a contract whose own value cannot be read does not take its lot's. This closes the `_IMPORTE` lead
+  of the [local review](docs/superpowers/specs/2026-11-13-revision-local.md).
+- `db/concesiones_versionadas.py`: `retencion_de_cuarentena` reads each quarantined record from its L0 page in Python. L0
+  is `text` and accepts pages that a cast to `jsonb` refuses. An amount that is not a finite number is unreadable.
+
+**In the demo**
+
+- `comandos/ficha.py`: `lineas_salida` takes `tapar`, what to do to a value before cutting it at 100 characters. The web
+  passes its mask, and the terminal nothing. The chat's cells already worked in that order (A14).
+- `pregunta/lexico.py`, new: how PostgreSQL writes a string, a quoted name and a comment. `libros.py` and `revision.py`
+  had one version each, and only the second knew `E'…'` and `$tag$…$tag$`.
+- `web/app.py`: a psycopg error that had no page, such as a missing permission or column while the copy is rebuilt, has a
+  503 page with the error's class.
+
+`PARSER_VERSION` stays in both parsers. The BOE one rises when `fila_hash` is computed differently, and no stored
+announcement gives another result. A new version would write a second quarantine row for every announcement that is still
+broken.
+
+**Evidence.** Each fix had its test first: 37 cases failed before the code changed, and the 631 older ones in those files
+passed. The demo's dump of 2026-12-24 (`boe_demo-antes-de-132.dump` since §132), read without a database, says three
+things (`hechos-medidos.md`):
+
+- the 23,850 amounts have four shapes, and the new rule reads all of them as before;
+- none of its 3,688 BDNS pages holds an escaped NUL, a bare `NaN` or `Infinity`, or half of a UTF-16 pair;
+- no call title, body name or entity name over 100 characters changes on the page.
+
+The old and the new SQL readers agree, in ledgers and in mask, on the 78 distinct queries that the repository's CSV and
+JSON files hold. None of those uses `E'…'`, `$…$` or a quoted name, so the new forms rest on their tests.
+
+On a throwaway PostgreSQL with that dump's `concesion`, `cuarentena` and `l0_paginas`, the old and the new
+`retencion_de_cuarentena` give the same cells, field by field: 577 for 2025 and 185 for 2026, the 762 open rows. How long
+each takes is unmeasured, since that copy had no index on `concesion`. The web of this branch, served over HTTP on another
+throwaway database with the tests' seed, answered 200 on the seven addresses asked for, painted a person's NIF at the cut as
+`****567…`, and answered 503 with `InsufficientPrivilege` alone after a `REVOKE` on `v_cobertura`.
+
+57 breaks made on purpose in the new code each turned a test red (`mutar`). Eleven had passed unnoticed at first. Seven of
+them got a test, and four pointed at code that was not needed, which is gone: the doubled quote of a quoted name, an option
+of `json.loads`, and the capitals of the value in `libro = '…'`, since `'CONTRATOS'` names no ledger.
+
+**The review** (one agent, on the diff) found no blocker. It tried 300,000 generated SQL texts against the new reader and
+200,000 strings against the canonical text, with no wrong result. Two things needed a fix: the quarantine `detalle` of an
+unreadable amount said that the value was missing, and the query of step 3 in `carga-de-meses.md` did not say which pages
+make it fail. Of its six minor notes, five are fixed: how the specs describe a damaged body and its retries, a comment
+ended by a carriage return, the two SQL forms the reader does not follow, and two comments. The sixth stays as it is: when
+one group carries a readable and an unreadable award amount, the order decides between reading it and quarantine. None of the
+23,850 amounts is unreadable.
+
+The full offline suite passed on this `main` (`uv run pytest -n 4`, 6,350 in 6 min 36 s), and so did `scripts/check.sh`.
+
+**On the demo, 2026-12-27**, at the owner's word. Claude merged the branch (`96c7085`), pushed `main` and rebuilt
+`boe-demo-web-1` from it with `docker compose -f despliegue/docker-compose.demo.yml up -d --build --no-deps web`. It logged
+`web.listo` after 15.7 s, and its 98 Python files are the ones in `main`. No page answered 503 and the log has no
+`web.error`. The chat answered one question per ledger with rows, in 13.2 s for grants and 6.4 s for contracts. Inside the
+container, `por_nombres` finds both ledgers after an `E'…'` string, and an invented DNI at the cut comes out as `****567…`.
+
+The pages were timed at load average 9 to 17, with another program's tests running on the Mac. While `/metricas` loaded
+in 55.6 s, `/` took 0.7 s, `/buscar` 0.2 s, `/cobertura` 12.3 s and `/retrasos` 30.7 s. `/metricas` alone took 41.0 s, and
+one entity's `/ficha/<NIF>` between 22.5 and 27.0 s in four requests. Some minutes earlier the old build, one page at a
+time, gave 17.0 s for `/cobertura` and 31.8 s for `/metricas`. This change touches no query of these pages, and the web's
+own process used 0.14 s of CPU in the 22.5 s of the last `/ficha`. The rest is the database.
+
+*(Since 2026-12-27 the image is the one of `98894ed`, §134.)* The pipeline's image is still the one of `a0aed09`, so the scheduled run gets the ingest and parser fixes when that image
+is rebuilt (`despliegue/LEEME.md`). A command run from the checkout has them now.
+
+---
+
 ## 132. A fifth BDNS retry got all 113 queued days with no block, and they are loaded. Run 2026-12-27, branch `claude/carga-o23-c` (on `main` `9c0ae5d`)
 
 On 2026-12-27 the owner wrote "try now" again (O-23), three days after §131's block. No migration. Claude
@@ -2183,8 +2337,9 @@ By month, June 2026 (27th to 30th) gave 1,082 new and 187 corrected, July 7,342 
 `CoberturaIrreconciliable`, now reconciles and projected. The first pass's counts conserved fell 507 short for
 entities and 1,229 for payers. The 949 tombstones and the 5,380 corrections are where a shortfall can come from (a
 correction can move a grant to another payer, which is why the payers' gap can pass the tombstones), and the split
-between them is unmeasured. The empty days per the source went from 4 to 3 and the failed ones from 2 to 0; which
-day left the empty count is unmeasured. All 927 open quarantine rows are
+between them is unmeasured. The empty days per the source went from 4 to 3 and the failed ones from 2 to 0. The day
+that left the empty count is 2026-10-24: BDNS declared 0 records for it on 2026-10-27 and 5 on this run, which makes
+it the one day ingested for the first time (read afterwards in `conteos_dia`). All 927 open quarantine rows are
 `valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9: 762 before, plus 291 new, minus 126 older rows
 resolved as substituted. 23,820 contracts and 35 quarantined announcements are unchanged, and the database is
 2,667 MB.
@@ -2245,7 +2400,8 @@ conservation gaps had no sentence, as §131's had; O-27 named stopping 5433 as i
 and `Q0700676J`'s note gave no legal basis. Claude fixed all three. For the third it read Decret 46/2021 in the
 BOIB, whose article 1 gives IRFAP's form, so the note now cites it. It also fixed four nits: the backup's entry
 count against §131's, the launchd line, "tonight" in `hechos-medidos.md`, and three long lines in
-`estado-actual.md`. The change from 4 to 3 empty days, which the reviewer also raised, is marked unmeasured.
+`estado-actual.md`. The reviewer also asked which day left the empty count; a later read-only query named it
+(2026-10-24, above).
 Before the fixes `scripts/check.sh` passed, `seleccion` passed (4,351) and the full offline suite passed
 (`uv run pytest -n auto`, 6,283 in 5 min 51 s, the same count as §131 because only pins were added). After them
 `tests/dominio/test_tipo_entidad.py` and the doc guards passed (286).

@@ -8,6 +8,7 @@ Criterios P3b-C8, C9, C11 y C12 (lo impreso) del diseño de P3b en
 """
 
 import shutil
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -690,6 +691,28 @@ class TestLasLineasEnLaWeb:
             "alcornoque", self.CANDIDATAS, None, en_la_web=True)
         assert codigo == 1
         assert not any("python -m" in linea for linea in lineas)
+
+    def test_cada_tabla_tapa_sus_valores_antes_de_cortarlos(self):
+        """El mismo texto largo en cada columna de las siete tablas, con lo que hay
+        que tapar a caballo del corte."""
+        largo = "A" * 91 + " SECRETO123 Y MÁS TEXTO"
+        f = _ficha_sintetica(por_cpv=((largo, largo, 1, 1),), con_marca_pyme=1,
+                             marca_por_adjudicacion=((largo, largo, True),))
+        assert isinstance(f.contratos, db_ficha.BloqueContratos)
+        f = replace(
+            f,
+            concesiones=replace(f.concesiones, n=1,
+                                por_convocante=((largo, largo, largo, 1, Decimal(1)),),
+                                por_convocatoria=((1, largo, 1, Decimal(1)),)),
+            contratos=replace(f.contratos,
+                              por_organo=((largo, largo, 1, Decimal(1)),),
+                              por_anuncio=((largo, largo, Decimal(1)),),
+                              compartidos=((largo, largo, 2, Decimal(1)),)))
+        salida = "\n".join(comando.lineas_ficha(
+            f, tapar=lambda texto: texto.replace("SECRETO123", "**********")))
+        assert "SECRE" not in salida
+        assert salida.count("A" * 91 + " *******…") == 14
+        assert "\n".join(comando.lineas_ficha(f)).count("A" * 91 + " SECRETO…") == 14
 
     def test_sin_el_parametro_el_comando_imprime_lo_de_siempre(self):
         assert 'python -m boe_agent.comandos.buscar "alcornoque"' in comando.linea_sin_ficha(

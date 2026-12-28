@@ -667,6 +667,15 @@ def _manejar_errores(app: FastAPI, sitio: _Sitio) -> None:
             request, "la entrada no es válida", [type(exc).__name__], clave="error",
             estado=400, con_enlaces=False)
 
+    @app.exception_handler(psycopg.Error)
+    def base_a_medias(request: Request, exc: psycopg.Error):
+        # Lo que no cubren los dos de arriba: un permiso, una columna o una
+        # función que faltan en la copia. Sólo la clase, por lo mismo.
+        _registrar_error(request, exc)
+        return sitio.pagina(
+            request, "la base de la demo no puede contestar", [type(exc).__name__],
+            clave="error", estado=503, con_enlaces=False)
+
     @app.exception_handler(StarletteHTTPException)
     def ruta_desconocida(request: Request, exc: StarletteHTTPException):
         # Sin esto, una URL desconocida contesta el JSON de FastAPI
@@ -767,7 +776,8 @@ def lineas_de_ficha(sitio: _Sitio, texto: str) -> tuple[list[str], int]:
                 return [MENSAJE_PERSONA], 200
             leida = db_ficha.leer_ficha(
                 conn, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
-    lineas, _codigo = ficha.lineas_salida(texto, resolucion, leida, en_la_web=True)
+    lineas, _codigo = ficha.lineas_salida(
+        texto, resolucion, leida, en_la_web=True, tapar=enlaces.enmascarar_personas)
     return lineas, 404 if isinstance(resolucion, db_ficha.Ninguna) else 200
 
 

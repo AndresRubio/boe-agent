@@ -1006,6 +1006,59 @@ class TestLaRetencionSeLeeDeL0PorLasCoordenadasDeCuarentena:
         assert retencion.cuota_con_importe_legible.numerador == 1
         assert retencion.cuota_con_importe_legible.denominador == 2
 
+    @pytest.mark.parametrize("campo, valor", [
+        ("convocatoria", "UN TÍTULO CON UN NUL \x00 DENTRO"),
+        ("convocatoria", "UN TÍTULO CON UN SUSTITUTO \ud800 DENTRO"),
+        ("importe", float("nan")),
+        ("importe", float("-inf")),
+    ])
+    def test_una_pagina_que_jsonb_no_admite_se_lee(self, bd, campo, valor):
+        """`contenido` es `text`: L0 guarda páginas que un `::jsonb` rechaza.
+        El valor va en otro registro de la página, porque el cast la lee entera."""
+        vecino = {**_registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002), campo: valor}
+        _sembrar_l0(bd, [vecino, _registro_l0("G11111111 ENTIDAD FABRICADA", 195.64, 700001)])
+        _cuarentenar(bd, posicion=0)
+        _cuarentenar(bd, posicion=1)
+        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
+            "A22222222": Decimal("20.0"), "G11111111": Decimal("195.64"),
+        }
+
+    @pytest.mark.parametrize("ayuda", [float("nan"), "NaN", "-Infinity", True, "mucho", [1.0]])
+    def test_una_ayuda_que_no_es_una_cifra_es_ilegible(self, bd, ayuda):
+        """Un `NaN` sumado dejaría en `NaN` los euros de todo el ejercicio."""
+        _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", ayuda, 700001),
+                         _registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002)])
+        _cuarentenar(bd, posicion=0)
+        _cuarentenar(bd, posicion=1)
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+        assert retencion.dinero == Decimal("20.0")
+        assert retencion.cuota_con_importe_legible.numerador == 1
+        assert retencion.filas == 2
+
+    @pytest.mark.parametrize("id_persona", [None, True, 7.5, [700001], "siete"])
+    def test_un_id_persona_que_no_es_un_entero_no_es_ninguno(self, bd, id_persona):
+        registro = {**_registro_l0("ENTIDAD SIN NIF", 20.0, 700001), "idPersona": id_persona}
+        _sembrar_l0(bd, [registro])
+        _cuarentenar(bd, posicion=0)
+        (celda,) = retencion_de_cuarentena(bd, ejercicio=2025).celdas
+        assert celda.id_persona is None and celda.ayuda_equivalente == Decimal("20.0")
+
+    def test_dos_paginas_dan_cada_una_lo_suyo(self, bd):
+        """El mismo índice en dos páginas son dos registros."""
+        for ventana, nif, ayuda in (("2025-11-03", "G11111111", 1.0), ("2025-11-04", "A22222222", 2.0)):
+            _sembrar_l0(bd, [_registro_l0(f"{nif} ENTIDAD FABRICADA", ayuda, 700001)], ventana=ventana)
+            _cuarentenar(bd, posicion=0, ventana=ventana)
+        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
+            "G11111111": Decimal("1.0"), "A22222222": Decimal("2.0"),
+        }
+
+    def test_una_posicion_fuera_de_su_pagina_cuenta_y_no_se_imputa(self, bd):
+        _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", 1.0, 700001)])
+        _cuarentenar(bd, posicion=1)
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+        (celda,) = retencion.celdas
+        assert (celda.nif, celda.id_persona, celda.ayuda_equivalente) == (None, None, None)
+
     def test_la_transaccion_es_del_llamante(self, bd):
         with pytest.raises(RuntimeError):
             bd.autocommit = True

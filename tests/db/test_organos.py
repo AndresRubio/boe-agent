@@ -287,6 +287,46 @@ class TestElNifSinNombreSeProyecta:
         assert _uno(conn, "SELECT organo_raw FROM organo_grafia") is None
 
 
+class TestUnCaracterDeControlNoParaLaDimension:
+    """El XML admite el tabulador y los dos saltos de línea dentro de un texto,
+    y `contrato` guarda lo publicado. Ningún comprador los trae en la copia de
+    la demo (`hechos-medidos.md`), así que estos son sintéticos."""
+
+    @pytest.mark.parametrize("campo", range(5), ids=["nif", "nombre", "nuts", "codigo", "departamento"])
+    @pytest.mark.parametrize("caracter", ["\t", "\n", "\r"], ids=["tab", "lf", "cr"])
+    def test_se_escribe_tal_cual_y_su_contrato_encuentra_su_organo(
+        self, conn, campo, caracter
+    ):
+        comprador = ["Q2801660H", "ADIF", "ES300", DEPARTAMENTO_SIN_MAPEAR, "Adif"]
+        comprador[campo] = f"{comprador[campo][:2]}{caracter}{comprador[campo][2:]}"
+        _sembrar_contratos(conn, [tuple(comprador)])
+
+        resultado = proyectar_organos(conn)
+
+        assert _todo(
+            conn,
+            "SELECT nif_organo, organo_raw, nuts_raw, departamento_codigo_raw, "
+            "departamento_raw FROM organo_grafia",
+        ) == [tuple(comprador)]
+        assert resultado.cuota_cobertura.porcentaje == 100
+        assert _uno(
+            conn,
+            "SELECT count(*) FROM v_adjudicacion WHERE dominio_politica IS NULL",
+        ) == 0
+
+    def test_dos_nombres_que_solo_difieren_en_el_blanco_son_dos_grafias(self, conn):
+        _sembrar_contratos(
+            conn,
+            [
+                ("Q2801660H", "ADIF\tPresidencia", "ES300", None, None),
+                ("Q2801660H", "ADIF Presidencia", "ES300", None, None),
+            ],
+        )
+        proyectar_organos(conn)
+        assert _uno(conn, "SELECT grafias FROM organo") == 2
+        assert _uno(conn, "SELECT count(*) FROM organo_grafia") == 2
+
+
 class TestElDepartamentoNoSeArbitra:
     def test_un_comprador_de_dos_dominios_se_escribe_sin_mapear_y_los_demas_con_el_suyo(
         self, conn

@@ -47,7 +47,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from boe_agent.dominio.nif import CIF, DNI, NIE
-from boe_agent.pregunta import libros
+from boe_agent.pregunta import lexico, libros
 from boe_agent.pregunta.instrucciones import COMO_SE_BUSCA, SUMA_DE_LOTES
 
 QUITADO = "group by quitado"
@@ -93,11 +93,9 @@ _AGREGADOS = (
 _LLAMADA_AGREGADA = re.compile(rf"\b(?:{'|'.join(_AGREGADOS)})\s*\(", re.I)
 _SUBCONSULTA_O_VENTANA = re.compile(r"\b(?:select|over)\b", re.I)
 
-#: Lo que no es SQL: una cadena E'…' (con `\'` dentro), una entre dólares (`$$…$$`,
-#: `$q$…$q$`), un literal, un identificador entre comillas y un comentario.
+#: Lo que no es SQL.
 _MASCARA = re.compile(
-    r"(?<![\w$])[eE]'(?:[^'\\]|\\.|'')*'|\$((?:[^\W\d]\w*)?)\$.*?\$\1\$"
-    r"|'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/", re.S)
+    f"{lexico.CADENA}|{lexico.ENTRE_COMILLAS}|{lexico.COMENTARIO}", re.S)
 _SELECT = re.compile(r"\bselect\b", re.I)
 _SELECT_CABEZA = re.compile(r"\s*(?:distinct\s+on\s*\(|distinct\b|all\b)?", re.I)
 _FROM = re.compile(r"\bfrom\b", re.I)

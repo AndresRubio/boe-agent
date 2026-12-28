@@ -32,6 +32,7 @@ Spec: `docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design
 """
 
 import sys
+from collections.abc import Callable
 
 from boe_agent.comandos import cobertura
 from boe_agent.db import ficha
@@ -91,18 +92,23 @@ ANCHO_TEXTO = 100
 TABLAS_EXIGIDAS = tuple(dict.fromkeys(ficha.TABLAS_EXIGIDAS + cobertura.TABLAS_EXIGIDAS))
 
 
-def _valor(v) -> str:
+#: Lo que se le hace a un texto antes de cortarlo. Tapar va antes: un corte en
+#: medio de un NIF deja cifras que ya no lo parecen, y nadie las tapa después.
+Tapar = Callable[[str], str]
+
+
+def _valor(v, tapar: Tapar = str) -> str:
     if v is None:
         return "-"
-    texto = str(v)
+    texto = tapar(str(v))
     return texto if len(texto) <= ANCHO_TEXTO else texto[: ANCHO_TEXTO - 1] + "…"
 
 
 def _lineas_agrupacion(
-    titulo: str, columnas: tuple[str, ...], filas: tuple[tuple, ...]
+    titulo: str, columnas: tuple[str, ...], filas: tuple[tuple, ...], tapar: Tapar
 ) -> list[str]:
     salida = [f"   {titulo} ({len(filas)} filas)", "   " + " · ".join(columnas)]
-    salida.extend("   " + " · ".join(_valor(v) for v in fila) for fila in filas[:MAXIMO_FILAS])
+    salida.extend("   " + " · ".join(_valor(v, tapar) for v in fila) for fila in filas[:MAXIMO_FILAS])
     if len(filas) > MAXIMO_FILAS:
         salida.append(f"   … y {len(filas) - MAXIMO_FILAS} filas más")
     return salida
@@ -129,7 +135,9 @@ def lineas_cobertura(f: ficha.Ficha) -> list[str]:
     return salida
 
 
-def lineas_ficha(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> list[str]:
+def lineas_ficha(
+    f: ficha.Ficha, *, aviso_sin_ficha: str | None = None, tapar: Tapar = str
+) -> list[str]:
     """La ficha en el orden fijo del diseño 2026-09-23-unidad-f1-ficha §2.4. Si
     llega `aviso_sin_ficha`, va justo después de la cabecera (diseño
     2026-09-24-unidad-p3b-adjudicatarios §2.4).
@@ -156,11 +164,11 @@ def lineas_ficha(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> list[
         salida.extend(_lineas_agrupacion(
             "por convocante",
             ("nivel1", "nivel2", "nivel3", "concesiones", "ayuda_equivalente"),
-            c.por_convocante))
+            c.por_convocante, tapar))
         salida.extend(_lineas_agrupacion(
             "por convocatoria",
             ("id_convocatoria", "convocatoria", "concesiones", "ayuda_equivalente"),
-            c.por_convocatoria))
+            c.por_convocatoria, tapar))
 
     k = f.contratos
     if isinstance(k, ficha.NoAplica):
@@ -173,23 +181,23 @@ def lineas_ficha(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> list[
                       f" · {k.importe_propio} importe_propio · {k.anuncios} anuncios")
         salida.extend(_lineas_agrupacion(
             "por órgano", ("nif_organo", "organo", "contratos", "importe_propio"),
-            k.por_organo))
+            k.por_organo, tapar))
         salida.extend(_lineas_agrupacion(
-            "por anuncio", ("documento_id", "lote", "importe_propio"), k.por_anuncio))
+            "por anuncio", ("documento_id", "lote", "importe_propio"), k.por_anuncio, tapar))
         if k.compartidos:
             salida.extend(_lineas_agrupacion(
                 "compartidos", ("documento_id", "lote", "adjudicatarios", "importe_lote"),
-                k.compartidos))
+                k.compartidos, tapar))
             salida.append(
                 "   importe_lote es el del lote entero, no suyo; no se suma a importe_propio")
-        salida.extend(_lineas_cpv_y_pyme(k))
+        salida.extend(_lineas_cpv_y_pyme(k, tapar))
 
     salida.extend(lineas_cobertura(f))
     salida.append(AVISO)
     return salida
 
 
-def _lineas_cpv_y_pyme(k: ficha.BloqueContratos) -> list[str]:
+def _lineas_cpv_y_pyme(k: ficha.BloqueContratos, tapar: Tapar) -> list[str]:
     """Las líneas del bloque de contratos sobre qué se compró, por código CPV
     del anuncio, y la marca PYME de las adjudicaciones. Con los valores por
     defecto de `BloqueContratos`, ninguna.
@@ -200,7 +208,7 @@ def _lineas_cpv_y_pyme(k: ficha.BloqueContratos) -> list[str]:
     if k.por_cpv:
         salida.extend(_lineas_agrupacion(
             "qué se compró, por código CPV del anuncio",
-            ("cpv_codigo", "cpv_etiquetas", "anuncios", "lotes"), k.por_cpv))
+            ("cpv_codigo", "cpv_etiquetas", "anuncios", "lotes"), k.por_cpv, tapar))
         salida.append(f"   {NOTA_CPV}")
     if k.con_marca_pyme is not None:
         cuota = Cuota(k.con_marca_pyme, k.n, "sus contratos vigentes")
@@ -215,7 +223,7 @@ def _lineas_cpv_y_pyme(k: ficha.BloqueContratos) -> list[str]:
             salida.extend(_lineas_agrupacion(
                 "marca PYME por adjudicación", ("documento_id", "lote", "marca_pyme"),
                 tuple((documento_id, lote, "sí" if es_pyme else "sin marca")
-                      for documento_id, lote, es_pyme in k.marca_por_adjudicacion)))
+                      for documento_id, lote, es_pyme in k.marca_por_adjudicacion), tapar))
     return salida
 
 
@@ -225,9 +233,9 @@ def informar(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> None:
         print(linea)
 
 
-def _candidata(fila: tuple) -> str:
+def _candidata(fila: tuple, tapar: Tapar) -> str:
     clave, nombre, grafias_c, veces_c, grafias_k, adjudicaciones = fila
-    partes = [clave, _valor(nombre)]
+    partes = [clave, _valor(nombre, tapar)]
     if veces_c is not None:
         partes.append(f"concesiones {grafias_c} grafías, {veces_c} veces")
     if adjudicaciones is not None:
@@ -235,12 +243,14 @@ def _candidata(fila: tuple) -> str:
     return "   " + " · ".join(partes)
 
 
-def lineas_candidatas(texto: str, r: ficha.Candidatas, *, en_la_web: bool = False) -> list[str]:
+def lineas_candidatas(
+    texto: str, r: ficha.Candidatas, *, en_la_web: bool = False, tapar: Tapar = str
+) -> list[str]:
     """Las claves que casan, con su cuenta total, y cómo repetir con una sola.
     Con `en_la_web`, el paso es pulsar un NIF, no teclear un comando: en la
     página los de la lista ya salen enlazados a su ficha."""
     salida = [f'"{texto}": {r.total} claves coinciden; la ficha necesita una.']
-    salida.extend(_candidata(fila) for fila in r.filas)
+    salida.extend(_candidata(fila, tapar) for fila in r.filas)
     if r.total > len(r.filas):
         salida.append(f"   … y {r.total - len(r.filas)} más")
     salida.append(
@@ -256,7 +266,9 @@ def _candidatas(texto: str, r: ficha.Candidatas) -> None:
         print(linea)
 
 
-def lineas_salida(buscado: str, resolucion, leida, *, en_la_web: bool = False) -> tuple[list[str], int]:
+def lineas_salida(
+    buscado: str, resolucion, leida, *, en_la_web: bool = False, tapar: Tapar = str
+) -> tuple[list[str], int]:
     """Lo que `_main` imprime por stdout tras leer, y su código de salida: 0
     con una ficha con filas, 1 con ninguna coincidencia, con candidatas o
     con una ficha vacía. `leida` es `None` salvo con `Unica`.
@@ -265,7 +277,7 @@ def lineas_salida(buscado: str, resolucion, leida, *, en_la_web: bool = False) -
     caso escrita una sola vez, la página no puede olvidar la línea de los
     contratos sin ficha ni la cobertura de una ficha vacía. `en_la_web` sólo
     cambia el siguiente paso de las dos líneas que en el terminal es un
-    comando."""
+    comando, y `tapar` se aplica a cada valor antes de cortarlo."""
     sin_ficha = (
         linea_sin_ficha(buscado, resolucion.sin_ficha, en_la_web=en_la_web)
         if resolucion.sin_ficha
@@ -275,11 +287,12 @@ def lineas_salida(buscado: str, resolucion, leida, *, en_la_web: bool = False) -
     if isinstance(resolucion, ficha.Ninguna):
         return [f'"{buscado}": ninguna entidad ni adjudicatario coincide', *extra], 1
     if isinstance(resolucion, ficha.Candidatas):
-        return [*lineas_candidatas(buscado, resolucion, en_la_web=en_la_web), *extra], 1
+        return [*lineas_candidatas(buscado, resolucion, en_la_web=en_la_web, tapar=tapar),
+                *extra], 1
     if leida.vacia:
         return [f"ningún libro tiene filas para {leida.cabecera.clave}", *extra,
                 *lineas_cobertura(leida)], 1
-    return lineas_ficha(leida, aviso_sin_ficha=sin_ficha), 0
+    return lineas_ficha(leida, aviso_sin_ficha=sin_ficha, tapar=tapar), 0
 
 
 def _main() -> None:

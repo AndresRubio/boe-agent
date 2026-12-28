@@ -230,7 +230,8 @@ These are places to read, not defects. Their line numbers are from `490b4f9` and
 - `pregunta/ejecucion.py:85-94`: 200 rows of 1 MB passed and grew the web process by about 375 MB, against the AWS
   web container's 1g limit. Not reproduced as an out-of-memory kill.
 - `parseo/anuncios.py:169` (`_IMPORTE`): `26 174 725,00 euros` with space or no-break-space thousands parses as
-  725.00, reproduced offline; no fixture uses that form.
+  725.00, reproduced offline; no fixture uses that form. *(Closed 2026-12-27, PROGRESS.md §133: the whole value
+  must be the amount, and any other form goes to quarantine as `sin_importe`.)*
 - `fuentes/boe.py:194-203` and `comandos/recogida_boe.py:124`: neither the summary's `fecha_publicacion` nor an
   announcement's identifier is compared with what was requested.
 - `dominio/mascara.py:40`: `str.strip()` keeps a leading U+FEFF or U+200B, so such a masked name would pass the

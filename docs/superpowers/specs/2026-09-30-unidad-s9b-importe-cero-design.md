@@ -112,6 +112,8 @@ contracts figure.
 
 - No parser change: `_importe` already returns `Decimal('0.00')` and quarantines only a
   missing amount.
+  *(Added 2026-12-27, PROGRESS.md §133: since then the whole value must be the amount, so one with anything
+  else in it is quarantined as well.)*
 - No new `sin_importe` meaning: 0,00 is an amount, not a missing one.
 - No split of framework agreements from concessions: the BOE text distinguishes them only in
   prose. A later unit could, from `tipo_contrato` and the *acuerdo marco* marker.
