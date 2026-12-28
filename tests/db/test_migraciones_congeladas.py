@@ -41,6 +41,9 @@ una copia completa; sus dos huellas, iguales a las de la tabla en el 5433. La co
 47 filas, `0001`--`0047`, desde que Claude aplicó `0047` (O-29) el 2026-12-27, a la palabra del
 dueño, con `escritura.abrir` desde `main` en `98894ed`, tras una copia completa; su huella, igual
 a la de la tabla en el 5433. La copia de la demo (5434) aún no la tiene.
+48 filas, `0001`--`0048`, desde que Claude aplicó `0048` (O-30) el 2026-12-28, a la palabra del
+dueño, con `escritura.abrir` desde `main` en `1b9adf8`, tras una copia completa; su huella, igual
+a la de la tabla en el 5433. La copia de la demo (5434) recibió `0047` y `0048` con el volcado de ese día.
 
 **La política** (`pruebas.md`, «Frozen migrations are pinned, and rules go on the live definition»):
 
@@ -113,6 +116,7 @@ CONGELADAS = {
     "0045_ventanas_que_cuadran.sql": "70db965beadc8c63218fb1507da72fd6f5b916a63d5a6b351329590382c95d19",
     "0046_metricas_por_receptor.sql": "91cd332d9b86e3f3813fb39083ad06325fa061c69eb906ed5bfbc271cfaa994c",
     "0047_marcas_de_grafia.sql": "2bbbc09627fb0dbaf6ef9aae405cad67f605de2d4ed63be87ad774ef8c946ced",
+    "0048_cifras_guardadas.sql": "50a92929ec6c6efb4761a63b6718fa6a9d3ac3bf8d91977d57595d798386ee2a",
 }
 
 
