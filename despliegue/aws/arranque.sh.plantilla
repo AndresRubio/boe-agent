@@ -138,6 +138,8 @@ if [ "$GUARDADA" != "$HUELLA" ]; then
   psql -d postgres -v ON_ERROR_STOP=1 \
     -c 'DROP DATABASE IF EXISTS boe WITH (FORCE)' -c 'CREATE DATABASE boe'
   pg_restore --exit-on-error -d boe "$VOLCADO"
+  # Un volcado de vistas sin llenar se restaura sin error, y la web daría 503.
+  psql -d boe -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF EXISTS (SELECT FROM pg_matviews WHERE schemaname = 'public' AND NOT ispopulated) THEN RAISE EXCEPTION 'vistas materializadas sin llenar tras la restauración'; END IF; END \$\$"
   # pg_restore no deja estadísticas ni mapa de visibilidad, y sin ellos la cobertura va
   # lenta (despliegue/initdb/10-restaurar.sh): VACUUM (ANALYZE) deja las dos cosas. Sin
   # trabajadores paralelos, como allí, aunque RDS no tiene ese /dev/shm; su tiempo aquí no está medido.

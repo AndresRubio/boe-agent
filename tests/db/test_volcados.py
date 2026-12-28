@@ -16,7 +16,7 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from boe_agent.db import cerrojo, volcados
+from boe_agent.db import cerrojo, cifras_guardadas, volcados
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO
 from boe_agent.db.volcados import Herramientas, VolcadoIlegible
@@ -745,6 +745,54 @@ def test_una_copia_con_una_migracion_pendiente_es_copia_distinta(dsn_contenedor,
 
     assert "pendientes" in str(error.value)
     assert ultima in str(error.value)
+
+
+def test_comprobar_copia_rechaza_una_vista_materializada_sin_llenar(
+    dsn_contenedor, lista, origen
+):
+    # En este orden, para que el catálogo no las dé ya ordenadas.
+    _en_la_base(
+        dsn_contenedor, _nueva(lista),
+        "REFRESH MATERIALIZED VIEW mv_metrica_solapamiento WITH NO DATA",
+        "REFRESH MATERIALIZED VIEW mv_metrica_pyme WITH NO DATA",
+    )
+
+    with pytest.raises(volcados.CopiaDistinta) as error:
+        _comprobar(dsn_contenedor, origen, _nueva(lista))
+
+    assert str(error.value) == (
+        "vistas materializadas sin llenar en la copia:"
+        " mv_metrica_pyme, mv_metrica_solapamiento"
+    )
+
+
+def _sin_diferencias(conn: psycopg.Connection, vista: str) -> bool:
+    """Si la vista materializada de `vista` tiene las mismas filas que ella."""
+    viva = sql.Identifier(vista)
+    guardada = sql.Identifier(cifras_guardadas.guardada(vista))
+    consulta = sql.SQL(
+        "SELECT NOT EXISTS (SELECT * FROM {0} EXCEPT ALL SELECT * FROM {1})"
+        " AND NOT EXISTS (SELECT * FROM {1} EXCEPT ALL SELECT * FROM {0})"
+    ).format(viva, guardada)
+    fila = conn.execute(consulta).fetchone()
+    assert fila is not None
+    return bool(fila[0])
+
+
+def test_restaurar_un_volcado_recalcula_las_vistas_materializadas(
+    dsn_contenedor, origen, volcado_del_origen, herramientas, base_destino
+):
+    """El origen se sembró después de migrar, así que allí las `mv_` están atrasadas."""
+    destino = dsn_de_la_base(dsn_contenedor, base_destino)
+
+    hecho = _restaurar(volcado_del_origen, destino, herramientas)
+
+    assert hecho.returncode == 0, hecho.stderr
+    with conectar(dsn_de_la_base(dsn_contenedor, origen)) as conn:
+        assert not _sin_diferencias(conn, "v_cobertura")
+    with conectar(destino) as conn:
+        for vista in cifras_guardadas.VISTAS_GUARDADAS:
+            assert _sin_diferencias(conn, vista), vista
 
 
 def test_comprobar_copia_no_deja_transacciones_abiertas(dsn_contenedor, lista, origen):

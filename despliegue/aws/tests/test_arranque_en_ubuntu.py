@@ -282,7 +282,8 @@ def test_correrlo_otra_vez_no_baja_ni_clona_lo_que_ya_tiene(tmp_path):
 
 #: Los pasos de una restauración, en el orden en que tienen que ocurrir.
 PASOS = ("DROP DATABASE IF EXISTS boe WITH (FORCE)", "pg_restore --exit-on-error -d boe",
-         "VACUUM (ANALYZE)", "roles_demo.sh boe boe base-prueba.x verify-full",
+         "vistas materializadas sin llenar", "VACUUM (ANALYZE)",
+         "roles_demo.sh boe boe base-prueba.x verify-full",
          "COMMENT ON DATABASE boe IS", "run --rm --no-deps -T web")
 
 
