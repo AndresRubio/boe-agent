@@ -16,11 +16,7 @@ PREFIJO = "mv_"
 def guardada(vista: str) -> str:
     """Devuelve el nombre de la vista materializada que guarda las filas de `vista`.
 
-    Lanza `ValueError` si `vista` no empieza por `v_`.
-
     Transacción: ninguna, no toca la base."""
-    if not vista.startswith("v_"):
-        raise ValueError(f"{vista!r} no es una vista: su nombre no empieza por v_")
     return PREFIJO + vista.removeprefix("v_")
 
 

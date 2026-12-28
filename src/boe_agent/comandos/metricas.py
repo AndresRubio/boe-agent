@@ -281,9 +281,6 @@ def _consulta_companeras(relacion: str) -> str:
 
 CONSULTA_COMPANERAS = _consulta_companeras("v_cobertura")
 
-#: Las compañeras de las páginas (`0039`).
-CONSULTA_COMPANERAS_PAGINAS = _consulta_companeras("v_cobertura_paginas")
-
 USO = (
     "uso: python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]"
     "   (sin meses: todo lo cargado; uno: ese mes; dos: de uno a otro, los dos incluidos)"

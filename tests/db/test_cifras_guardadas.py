@@ -20,8 +20,6 @@ from tests.db.test_vistas import (
 
 def test_guardada_quita_v_y_pone_mv():
     assert guardada("v_metrica_pyme") == "mv_metrica_pyme"
-    with pytest.raises(ValueError):
-        guardada("concesion")
 
 
 def test_vistas_guardadas_son_las_de_metricas_y_las_dos_de_cobertura():

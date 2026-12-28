@@ -91,6 +91,12 @@ test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `00
   "the body is the previous one plus X", "`0029` is the last that defines…": once the file is
   applied to 5433 only a forbidden edit could break them. Its line goes into `CONGELADAS` in
   the same change that deletes its text checks.
+- **A migration that changes the columns of a `v_` view with an `mv_` copy (`0048`, O-28)
+  recreates that copy** (`DROP MATERIALIZED VIEW`, then `CREATE MATERIALIZED VIEW ... AS SELECT *
+  FROM v_...`), since PostgreSQL has no `CREATE OR REPLACE MATERIALIZED VIEW`, and it must drop the
+  copy before it can drop the view. `test_cada_relacion_sale_de_su_migracion` takes the first file
+  that creates a relation, so a later one may create it again. A change to the body alone needs no
+  `REFRESH`: every copy that is served comes from a `pg_restore`, which recomputes it.
 - **A rule about the current schema goes on the live definition of the object**, never on
   one numbered file: **`tests/db/test_definiciones_vigentes.py`** applies every migration to a
   test database and reads its catalog (`pg_get_viewdef`, `pg_get_functiondef`, the

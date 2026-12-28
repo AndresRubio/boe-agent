@@ -426,6 +426,8 @@ its outcome vocabulary stay in Python.
 
 ## 5. Plain views, not materialised — measured
 
+*(2026-12-28, PROGRESS.md §136, O-28: the views stay plain, and `0048` adds materialized copies of the sixteen that `/metricas` and `/cobertura` read without a period. `pg_restore` fills them.)*
+
 `EXPLAIN (ANALYZE, BUFFERS)` against population A, 2026-09-22:
 
 | query | plan | time |

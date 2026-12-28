@@ -2184,6 +2184,8 @@ restore paths would each need a new step. The real RDS is unmeasured. All figure
 **What waits for the owner** (O-30): merging, applying `0048` on 5433, rebuilding the pipeline image, the demo copy and
 the web, and the line in `CONGELADAS`. 5433 was only read, and 5434 and the web on port 8000 were not touched.
 
+**The review** (one agent, on the whole diff) found no blocker. Fixed after it: dated notes in the five older designs that describe the restore, the copy check or plain views; `test_cada_relacion_sale_de_su_migracion` now takes the first file that creates a relation, so a later migration can recreate an `mv_` copy, and `pruebas.md` says how; the constant `CONSULTA_COMPANERAS_PAGINAS` and a `ValueError` branch of `guardada` that nothing reached are gone; `carga-de-meses.md` gives the 287 s boot. Left for the owner: the demo database's healthcheck gives up after 300 s (5 s × 60, no `start_period`), and a restore with the stored figures took 287 s here and 305 s in O-26 before them.
+
 **Suite**: 6461 passed with `uv run pytest -n auto`, `db` tests included, on the merge of `main` `b8df11b`. `ruff check` (with §135's complexity limits) and `mypy` pass.
 
 ---

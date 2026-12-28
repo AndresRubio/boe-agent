@@ -1111,7 +1111,7 @@ class TestUnaSolaTransaccion:
             "SET LOCAL \"boe\".\"periodo_hasta\" = '2025-03-01'",
         ]
         lecturas = [*(f"FROM {vista} ORDER BY" for vista in metricas.VISTAS),
-                    metricas.CONSULTA_COMPANERAS, metricas.CONSULTA_COMPANERAS_PAGINAS,
+                    metricas.CONSULTA_COMPANERAS, metricas._consulta_companeras("v_cobertura_paginas"),
                     CONSULTA_PERIODO]
         for lectura in lecturas:
             assert sum(lectura in c for c in datos[3:]) == 1, lectura
@@ -1499,9 +1499,9 @@ class TestLosBloquesDelCpvYLasPyme:
 
 
 def test_cada_relacion_sale_de_su_migracion():
-    # Cada relación de `MIGRACION_DE_RELACION` la crea el fichero de su número, y
-    # ninguno anterior: si el número estuviera mal, el mensaje mandaría a
-    # aplicar una migración que no la trae.
+    # Cada relación de `MIGRACION_DE_RELACION` la crea primero el fichero de su número: si
+    # el número estuviera mal, el mensaje mandaría a aplicar una migración que no la trae.
+    # Uno posterior puede volver a crearla: una `mv_` no admite `CREATE OR REPLACE`.
     # A6: `v_retraso_convocante` (`0038`) se crea con su lista de columnas, y
     # A2b+A3b (`0039`) las cinco de las páginas, con o sin ella.
     assert migraciones.MIGRACION_DE_RELACION == {
@@ -1514,4 +1514,4 @@ def test_cada_relacion_sale_de_su_migracion():
     for relacion, numero in migraciones.MIGRACION_DE_RELACION.items():
         crean = [f.name[:4] for f in ficheros
                  if re.search(rf"CREATE (?:MATERIALIZED )?VIEW {relacion} (?:AS|\()", f.read_text(encoding="utf-8"))]
-        assert crean == [numero], relacion
+        assert crean[:1] == [numero], relacion
