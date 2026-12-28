@@ -330,6 +330,177 @@ class _Tabla:
         }))
 
 
+class _Lector:
+    """El recorrido de `formar`: los bloques ya cerrados y el que sigue abierto, que
+    es como mucho uno: una tabla, una lista o un aviso.
+
+    Cada regla (`_REGLAS`) devuelve `True` si reconoce la línea y la ha puesto en su
+    bloque, y `False`, sin tocar nada, si no es suya."""
+
+    def __init__(self) -> None:
+        self.bloques: list[Bloque] = []
+        self._tabla: _Tabla | None = None
+        self._lista: list[Linea] | None = None
+        self._aviso: list[Linea] | None = None
+        self._espera_cabecera = False
+
+    def leer(self, texto: str) -> None:
+        if not any(regla(self, texto) for regla in self._REGLAS):
+            self._solo("texto", _linea(texto, _partes_texto(texto)))
+
+    def cerrar(self) -> None:
+        if self._tabla is not None:
+            self.bloques.append(self._tabla.bloque())
+        if self._lista is not None:
+            self.bloques.append(Bloque("lista", tuple(self._lista)))
+        if self._aviso is not None:
+            self.bloques.append(Bloque("aviso", tuple(self._aviso)))
+        self._tabla = self._lista = self._aviso = None
+
+    def _solo(self, tipo: str, linea: Linea, extra: dict | None = None) -> None:
+        """Un bloque de una sola línea. Sólo una `seccion` deja esperando cabecera."""
+        self.cerrar()
+        self.bloques.append(Bloque(tipo, (linea,), MappingProxyType(extra or {})))
+        self._espera_cabecera = tipo == "seccion"
+
+    def _abrir_tabla(self, texto: str) -> _Tabla:
+        self.cerrar()
+        self._tabla = _Tabla(_nivel(texto))
+        return self._tabla
+
+    def _en_blanco(self, texto: str) -> bool:
+        if texto.strip(" "):
+            return False
+        self._solo("vacio", _linea(texto, _con_sangria(texto)[0]))
+        return True
+
+    def _titulo(self, texto: str) -> bool:
+        if not texto.startswith("# "):
+            return False
+        self._solo("titulo", _linea(texto, _partes_titulo(texto)))
+        return True
+
+    def _seccion(self, texto: str) -> bool:
+        if not texto.startswith("## "):
+            return False
+        self._solo("seccion", _linea(texto, _partes_seccion(texto)))
+        return True
+
+    def _de_medida(self, texto: str) -> bool:
+        medida = _medida(texto)
+        if medida is None:
+            return False
+        self._solo("medida", _linea(texto, medida[0]), medida[1])
+        return True
+
+    def _sin_filas(self, texto: str) -> bool:
+        m = _SIN_FILAS.match(texto)
+        if m is None:
+            return False
+        self.cerrar()
+        vacia = _Tabla(_nivel(texto))
+        vacia.lineas.append(_linea(texto, [Parte(m["sangria"], "sangria"),
+                                           Parte(m["nota"], "nota")]))
+        self.bloques.append(vacia.bloque(vacia=True))
+        self._espera_cabecera = False
+        return True
+
+    def _leyenda(self, texto: str) -> bool:
+        m = _LEYENDA.match(texto)
+        if m is None or _SEP_TABLA in texto:
+            return False
+        tabla = self._abrir_tabla(texto)
+        tabla.leyenda = _linea(texto, [Parte(m["sangria"], "sangria"),
+                                       Parte(m["titulo"], "titulo"),
+                                       Parte(m["cuenta"], "cuenta")])
+        tabla.lineas.append(tabla.leyenda)
+        self._espera_cabecera = True
+        return True
+
+    def _pie(self, texto: str) -> bool:
+        m = _PIE.match(texto)
+        if m is None or self._tabla is None:
+            return False
+        self._tabla.pie = _linea(texto, [Parte(m["sangria"], "sangria"), Parte(m["nota"], "nota")])
+        self._tabla.lineas.append(self._tabla.pie)
+        self.cerrar()
+        self._espera_cabecera = False
+        return True
+
+    def _linea_de_tabla(self, texto: str) -> bool:
+        if not _es_linea_de_tabla(texto):
+            return False
+        abierta = self._tabla
+        if abierta is not None and abierta.nivel != _nivel(texto):
+            abierta = None
+        cabe_cabecera = (self._espera_cabecera if abierta is None
+                         else abierta.cabecera is None and not abierta.filas)
+        if cabe_cabecera and _es_cabecera(texto):
+            tabla = abierta or self._abrir_tabla(texto)
+            tabla.cabecera = _linea(texto, _celdas(texto, "columna"))
+            tabla.lineas.append(tabla.cabecera)
+        elif abierta is not None or not _empieza_por_etiqueta(texto):
+            tabla = abierta or self._abrir_tabla(texto)
+            fila = _linea(texto, _celdas(texto, "celda"))
+            tabla.filas.append(fila)
+            tabla.lineas.append(fila)
+        else:
+            return False
+        self._espera_cabecera = False
+        return True
+
+    def _grupo(self, texto: str) -> bool:
+        m = _GRUPO.match(texto)
+        if m is None:
+            return False
+        self._solo("grupo", _linea(texto, _partes_grupo(m)), {"vacio": m["ninguna"] is not None})
+        return True
+
+    def _de_lista(self, texto: str) -> bool:
+        if not _LISTA.match(texto):
+            return False
+        if self._lista is None:
+            self.cerrar()
+            self._lista = []
+        self._lista.append(_linea(texto, _partes_lista(texto)))
+        self._espera_cabecera = False
+        return True
+
+    def _resumen(self, texto: str) -> bool:
+        m = _RESUMEN.match(texto)
+        if m is None:
+            return False
+        self._solo("resumen", _linea(texto, _partes_resumen(m)))
+        return True
+
+    def _abre_aviso(self, texto: str) -> bool:
+        m = _AVISO.match(texto)
+        if m is None:
+            return False
+        # El aviso no cambia `_espera_cabecera`: en métricas va entre la
+        # sección de `v_metrica_composicion` y la cabecera de su tabla.
+        self.cerrar()
+        self._aviso = [_linea(texto, [Parte(m["marca"], "etiqueta"), Parte(m["resto"], "texto")])]
+        return True
+
+    def _fila(self, texto: str) -> bool:
+        m = _FILA.match(texto)
+        if m is None:
+            return False
+        self._solo("fila", _linea(texto, _partes_fila(m)))
+        return True
+
+    def _sigue_aviso(self, texto: str) -> bool:
+        if self._aviso is None or _nivel(texto) != 0:
+            return False
+        self._aviso.append(_linea(texto, _partes_texto(texto)))
+        return True
+
+    #: En el orden de `formar`: la primera que reconoce la línea gana.
+    _REGLAS = (_en_blanco, _titulo, _seccion, _de_medida, _sin_filas, _leyenda, _pie,
+               _linea_de_tabla, _grupo, _de_lista, _resumen, _abre_aviso, _fila, _sigue_aviso)
+
+
 def partir(lineas: Iterable[str]) -> list[str]:
     """Cada elemento partido por `"\\n"`: un aviso de varias líneas es un
     solo elemento (un solo `print`) y sale como varias."""
@@ -358,137 +529,11 @@ def formar(lineas: Iterable[str]) -> list[Bloque]:
        ninguna regla anterior reconoce;
     10. `aaaa-mm: … · p50 … · …` → `fila`;
     11. lo demás → `texto`, con su nivel."""
-    bloques: list[Bloque] = []
-    tabla: _Tabla | None = None
-    lista: list[Linea] | None = None
-    aviso: list[Linea] | None = None
-    espera_cabecera = False
-
-    def cerrar() -> None:
-        nonlocal tabla, lista, aviso
-        if tabla is not None:
-            bloques.append(tabla.bloque())
-        if lista is not None:
-            bloques.append(Bloque("lista", tuple(lista)))
-        if aviso is not None:
-            bloques.append(Bloque("aviso", tuple(aviso)))
-        tabla = lista = aviso = None
-
-    def solo(tipo: str, linea: Linea, extra: dict | None = None) -> None:
-        cerrar()
-        bloques.append(Bloque(tipo, (linea,), MappingProxyType(extra or {})))
-
+    lector = _Lector()
     for texto in partir(lineas):
-        if not texto.strip(" "):
-            solo("vacio", _linea(texto, _con_sangria(texto)[0]))
-            espera_cabecera = False
-            continue
-        if texto.startswith("# "):
-            solo("titulo", _linea(texto, _partes_titulo(texto)))
-            espera_cabecera = False
-            continue
-        if texto.startswith("## "):
-            solo("seccion", _linea(texto, _partes_seccion(texto)))
-            espera_cabecera = True
-            continue
-        medida = _medida(texto)
-        if medida is not None:
-            solo("medida", _linea(texto, medida[0]), medida[1])
-            espera_cabecera = False
-            continue
-
-        # 5. tablas
-        m = _SIN_FILAS.match(texto)
-        if m is not None:
-            cerrar()
-            vacia = _Tabla(_nivel(texto))
-            vacia.lineas.append(_linea(texto, [Parte(m["sangria"], "sangria"),
-                                               Parte(m["nota"], "nota")]))
-            bloques.append(vacia.bloque(vacia=True))
-            espera_cabecera = False
-            continue
-        m = _LEYENDA.match(texto)
-        if m is not None and _SEP_TABLA not in texto:
-            cerrar()
-            tabla = _Tabla(_nivel(texto))
-            tabla.leyenda = _linea(texto, [Parte(m["sangria"], "sangria"),
-                                           Parte(m["titulo"], "titulo"),
-                                           Parte(m["cuenta"], "cuenta")])
-            tabla.lineas.append(tabla.leyenda)
-            espera_cabecera = True
-            continue
-        m = _PIE.match(texto)
-        if m is not None and tabla is not None and tabla.pie is None:
-            tabla.pie = _linea(texto, [Parte(m["sangria"], "sangria"), Parte(m["nota"], "nota")])
-            tabla.lineas.append(tabla.pie)
-            cerrar()
-            espera_cabecera = False
-            continue
-        if _es_linea_de_tabla(texto):
-            abierta = tabla is not None and tabla.nivel == _nivel(texto) and tabla.pie is None
-            vacia_aun = abierta and tabla is not None and tabla.cabecera is None and not tabla.filas
-            if (vacia_aun or (not abierta and espera_cabecera)) and _es_cabecera(texto):
-                if not abierta:
-                    cerrar()
-                    tabla = _Tabla(_nivel(texto))
-                assert tabla is not None  # `abierta` exige una tabla, y si no lo estaba se acaba de abrir
-                tabla.cabecera = _linea(texto, _celdas(texto, "columna"))
-                tabla.lineas.append(tabla.cabecera)
-                espera_cabecera = False
-                continue
-            if abierta:
-                assert tabla is not None  # `abierta` exige una tabla
-                fila = _linea(texto, _celdas(texto, "celda"))
-                tabla.filas.append(fila)
-                tabla.lineas.append(fila)
-                espera_cabecera = False
-                continue
-            if not _empieza_por_etiqueta(texto):
-                cerrar()
-                tabla = _Tabla(_nivel(texto))
-                fila = _linea(texto, _celdas(texto, "celda"))
-                tabla.filas.append(fila)
-                tabla.lineas.append(fila)
-                espera_cabecera = False
-                continue
-
-        m = _GRUPO.match(texto)
-        if m is not None:
-            solo("grupo", _linea(texto, _partes_grupo(m)), {"vacio": m["ninguna"] is not None})
-            espera_cabecera = False
-            continue
-        if _LISTA.match(texto):
-            if lista is None:
-                cerrar()
-                lista = []
-            lista.append(_linea(texto, _partes_lista(texto)))
-            espera_cabecera = False
-            continue
-        m = _RESUMEN.match(texto)
-        if m is not None:
-            solo("resumen", _linea(texto, _partes_resumen(m)))
-            espera_cabecera = False
-            continue
-        m = _AVISO.match(texto)
-        if m is not None:
-            # El aviso no cambia `espera_cabecera`: en métricas va entre la
-            # sección de `v_metrica_composicion` y la cabecera de su tabla.
-            cerrar()
-            aviso = [_linea(texto, [Parte(m["marca"], "etiqueta"), Parte(m["resto"], "texto")])]
-            continue
-        m = _FILA.match(texto)
-        if m is not None:
-            solo("fila", _linea(texto, _partes_fila(m)))
-            espera_cabecera = False
-            continue
-        if aviso is not None and _nivel(texto) == 0:
-            aviso.append(_linea(texto, _partes_texto(texto)))
-            continue
-        solo("texto", _linea(texto, _partes_texto(texto)))
-        espera_cabecera = False
-
-    cerrar()
-    return bloques
+        lector.leer(texto)
+    lector.cerrar()
+    return lector.bloques
 
 
 def todas_las_lineas(bloques: Iterable[Bloque]) -> list[str]:

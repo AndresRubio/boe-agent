@@ -2148,6 +2148,36 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 135. ruff now limits function complexity, and the three longest functions are split. Built 2026-12-27, branch `factory/audit-fixes` (on `main` `94e7155`)
+
+An audit of the repository on 2026-12-27 found that nothing stopped a function from growing: `ruff` checked defects
+only, and `crear_app`, `formar` and `preguntar` had each grown past what one reading holds.
+
+**What changed**
+
+- `pyproject.toml`: `ruff` selects `C901`, `PLR0912` and `PLR0915` with ruff's own thresholds. The 25 findings that
+  were already there sit in 13 files, each listed under `per-file-ignores` with the rules it breaks. A file leaves the
+  list when its function is split, and no new file goes in.
+- `web/app.py`: `crear_app` is split. `_Sitio` holds what the routes share (`pagina`, `conexion`), and
+  `lineas_de_ficha` is a module-level function that takes it.
+- `web/forma.py` (`formar`) and `pregunta/flujo.py` (`preguntar`) are split into steps. `flujo.py` no longer needs its
+  `noqa: B023`, so the positive control of `tests/guardas/test_supresiones.py` names `comandos/conciliacion.py`.
+- `db/cerrojo.py` holds the lock helpers that `db/convocantes.py`, `db/entidades.py` and `db/organos.py` each repeated.
+  The lock keys are the same.
+- `comandos/ficha.py`: `_cobertura` is gone, since nothing called it.
+
+No behaviour changes. A review compared the old and the new code on the same inputs before `main` was merged in:
+460,000 inputs to `formar`, 7,260 cases of `preguntar` and 3,120 web requests gave the same output.
+
+Merging `main` (§133 and §134) into the branch needed one fix that git did not flag: the `base_a_medias` handler that
+§133 added to `crear_app` called `pagina`, which on this branch is `sitio.pagina`.
+
+**Left open**: the 13 files in the list. `db/concesiones_versionadas.py` also keeps its own `_exigir_transaccion`.
+
+**Suite**: 6421 passed with `uv run pytest -n auto`, `db` tests included. `scripts/check.sh` passes.
+
+---
+
 ## 134. A tab or a line break in a public body's name no longer stops the pipeline. Built 2026-12-27, branch `claude/caracteres-de-control` (on `main` `8c9b44f`)
 
 The bug review of §133 found this one and left it open, because it needs a migration. `contrato` and `concesion` keep the

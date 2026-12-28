@@ -135,11 +135,6 @@ def lineas_cobertura(f: ficha.Ficha) -> list[str]:
     return salida
 
 
-def _cobertura(f: ficha.Ficha) -> None:
-    for linea in lineas_cobertura(f):
-        print(linea)
-
-
 def lineas_ficha(
     f: ficha.Ficha, *, aviso_sin_ficha: str | None = None, tapar: Tapar = str
 ) -> list[str]:
