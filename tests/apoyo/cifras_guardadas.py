@@ -1,4 +1,4 @@
-"""Las vistas materializadas de `0047` en una base de test."""
+"""Las vistas materializadas de `0048` en una base de test."""
 
 from psycopg import sql
 
@@ -15,10 +15,10 @@ def recalcular(conn) -> None:
     """Recalcula las vistas materializadas y confirma.
 
     Un test que siembra después de migrar la necesita: si no, lee las filas
-    de cuando corrió `0047`."""
+    de cuando corrió `0048`."""
     _en_cada_guardada(conn, "REFRESH MATERIALIZED VIEW {}")
 
 
 def quitar(conn) -> None:
-    """Las borra y confirma: la base queda como una copia sin `0047`."""
+    """Las borra y confirma: la base queda como una copia sin `0048`."""
     _en_cada_guardada(conn, "DROP MATERIALIZED VIEW {}")

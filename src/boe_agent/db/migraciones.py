@@ -66,7 +66,7 @@ MIGRACION_DE_RELACION = {
     "v_cobertura_paginas": "0039",
     "v_metrica_cpv": "0039",
     "v_metrica_pyme": "0039",
-    **dict.fromkeys(RELACIONES_GUARDADAS, "0047"),
+    **dict.fromkeys(RELACIONES_GUARDADAS, "0048"),
 }
 
 

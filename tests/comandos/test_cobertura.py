@@ -356,7 +356,7 @@ class TestElPeriodo:
 
 
 class TestLasCifrasGuardadas:
-    """Con `guardadas` y sin periodo se lee `mv_cobertura` (`0047`). La siembra
+    """Con `guardadas` y sin periodo se lee `mv_cobertura` (`0048`). La siembra
     es la de `dos_meses`, que llega después de migrar: sin `recalcular`,
     `mv_cobertura` tiene las filas de una base vacía."""
 
@@ -401,12 +401,12 @@ class TestLasCifrasGuardadas:
         recalculadas.commit()
         assert cobertura.leer_cobertura(recalculadas, guardadas=True) == antes
 
-    def test_leer_cobertura_guardadas_sin_0047_nombra_0047(self, recalculadas):
+    def test_leer_cobertura_guardadas_sin_0048_nombra_0048(self, recalculadas):
         quitar(recalculadas)
         with pytest.raises(migraciones.EsquemaIncompleto,
-                           match=re.escape("mv_cobertura (migración 0047)")):
+                           match=re.escape("mv_cobertura (migración 0048)")):
             cobertura.leer_cobertura(recalculadas, guardadas=True)
-        # Las lecturas en vivo no piden `0047`.
+        # Las lecturas en vivo no piden `0048`.
         assert self._no_atribuidos(cobertura.leer_cobertura(recalculadas)) == (1, 2)
         enero = cobertura.leer_periodo(["2025-01"])
         assert self._no_atribuidos(

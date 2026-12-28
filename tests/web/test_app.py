@@ -36,7 +36,7 @@ def test_la_cobertura_con_periodo_en_una_base_sin_0036_es_un_503_que_la_nombra(
     # con el rol de las páginas. `/metricas` lo decía igual hasta A2b+A3b; una
     # base sin `0036` tampoco tiene `0039`, y desde entonces su 503 nombra las
     # relaciones de `0039` (DAb-5). Sin periodo, las dos páginas piden las
-    # cifras guardadas, y su 503 nombra las de `0047`.
+    # cifras guardadas, y su 503 nombra las de `0048`.
     anteriores = tmp_path / "migraciones"
     anteriores.mkdir()
     for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
@@ -53,9 +53,9 @@ def test_la_cobertura_con_periodo_en_una_base_sin_0036_es_un_503_que_la_nombra(
     assert "a la copia le falta esquema" in respuesta.text
     assert lineas_de(respuesta.text)[-1].endswith(cobertura.SIN_EL_PERIODO)
     for ruta, params, falta in (
-        ("/cobertura", {}, "mv_cobertura (migración 0047)"),
+        ("/cobertura", {}, "mv_cobertura (migración 0048)"),
         ("/metricas", {"desde": "2025-01"}, "v_metrica_cpv (migración 0039)"),
-        ("/metricas", {}, "mv_metrica_cpv (migración 0047)"),
+        ("/metricas", {}, "mv_metrica_cpv (migración 0048)"),
     ):
         respuesta = cliente.get(ruta, params=params)
         assert respuesta.status_code == 503, (ruta, params)

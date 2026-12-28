@@ -1148,7 +1148,7 @@ def dos_meses(conn):
 
 
 class TestLasCifrasGuardadas:
-    """Con `guardadas` y sin periodo se leen las `mv_` de `0047`. La siembra es
+    """Con `guardadas` y sin periodo se leen las `mv_` de `0048`. La siembra es
     la de `dos_meses`, que llega después de migrar: sin `recalcular`, las `mv_`
     tienen las filas de una base vacía."""
 
@@ -1205,12 +1205,12 @@ class TestLasCifrasGuardadas:
         recalculadas.commit()
         assert metricas.leer_metricas(recalculadas, guardadas=True) == antes
 
-    def test_leer_metricas_guardadas_sin_0047_nombra_0047(self, recalculadas):
+    def test_leer_metricas_guardadas_sin_0048_nombra_0048(self, recalculadas):
         quitar(recalculadas)
         with pytest.raises(migraciones.EsquemaIncompleto,
-                           match=re.escape("mv_cobertura (migración 0047)")):
+                           match=re.escape("mv_cobertura (migración 0048)")):
             metricas.leer_metricas(recalculadas, guardadas=True)
-        # Las lecturas en vivo no piden `0047`.
+        # Las lecturas en vivo no piden `0048`.
         assert self._de_enero(metricas.leer_metricas(recalculadas)) == 1
         enero = metricas.leer_periodo(["2025-01"])
         assert self._de_enero(metricas.leer_metricas(recalculadas, enero, guardadas=True)) == 1
@@ -1509,7 +1509,7 @@ def test_cada_relacion_sale_de_su_migracion():
         **dict.fromkeys(("v_cpv_anuncio", "v_adjudicacion_pyme", "v_cobertura_paginas",
                          "v_metrica_cpv", "v_metrica_pyme"), "0039"),
         **dict.fromkeys(("mv_cobertura", "mv_cobertura_paginas",
-                         *("mv_" + v.removeprefix("v_") for v in metricas.VISTAS)), "0047")}
+                         *("mv_" + v.removeprefix("v_") for v in metricas.VISTAS)), "0048")}
     ficheros = sorted(Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"))
     for relacion, numero in migraciones.MIGRACION_DE_RELACION.items():
         crean = [f.name[:4] for f in ficheros

@@ -26,7 +26,7 @@ Invariantes:
 - Sale siempre con 0, salvo cuando el esquema está a medias (sale con 2): una
   cobertura mala es una cifra publicada, pero una cobertura que no se ha
   podido leer no es ninguna cifra.
-- El comando lee la vista viva. `mv_cobertura` (`0047`) sólo la lee quien pasa
+- El comando lee la vista viva. `mv_cobertura` (`0048`) sólo la lee quien pasa
   `guardadas` a `leer_cobertura`.
 
 Spec: `docs/superpowers/specs/2026-09-22-unidad-s8-vistas-design.md`; el
@@ -70,7 +70,7 @@ TABLAS_EXIGIDAS = (
     # permisos del rol de las páginas, que hoy no lee `l0_documentos`.
 )
 
-#: Lo que pide la lectura de la cifra guardada (`0047`).
+#: Lo que pide la lectura de la cifra guardada (`0048`).
 TABLAS_EXIGIDAS_GUARDADAS: tuple[str, ...] = (guardada("v_cobertura"),)
 
 

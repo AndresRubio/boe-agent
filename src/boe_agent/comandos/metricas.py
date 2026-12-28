@@ -19,7 +19,7 @@ Invariantes:
 - `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca sale como cero.
 - `v_metrica_ruta` sale como horquilla, con el error de cada mes debajo, sin sumar.
 - Sale con 0; con 2 si el esquema está a medias o falla un fichero de prueba, y nombra lo que falta o el fichero.
-- El comando lee las vistas vivas. Las `mv_` de `0047` sólo las lee quien pasa `guardadas` a `leer_metricas`.
+- El comando lee las vistas vivas. Las `mv_` de `0048` sólo las lee quien pasa `guardadas` a `leer_metricas`.
 
 Spec: `docs/superpowers/specs/postproceso/04-metricas.md`; su sección «The
 `comandos/metricas.py` report» tiene la razón de cada invariante.
@@ -104,7 +104,7 @@ TABLAS_EXIGIDAS = VISTAS + (
     "ruta_convocatoria",
 )
 
-#: Lo que pide la lectura de las cifras guardadas (`0047`).
+#: Lo que pide la lectura de las cifras guardadas (`0048`).
 TABLAS_EXIGIDAS_GUARDADAS: tuple[str, ...] = tuple(
     guardada(v) for v in (*VISTAS, "v_cobertura", "v_cobertura_paginas"))
 
@@ -711,7 +711,7 @@ def leer_metricas(
     sin `0036`, en la que ninguna compañera lleva la marca
     (`cobertura.exigir_el_periodo`). No cierra `conn`.
 
-    Con `guardadas` y sin periodo lee las `mv_` de `0047` y comprueba
+    Con `guardadas` y sin periodo lee las `mv_` de `0048` y comprueba
     `TABLAS_EXIGIDAS_GUARDADAS`. Con periodo lee siempre las vivas: las
     guardadas no lo siguen.
 

@@ -398,7 +398,7 @@ class TestLaCorridaDeLaWeb:
         assert fila == (None,)
 
 
-def test_roles_demo_corre_en_una_copia_sin_0047(base):
+def test_roles_demo_corre_en_una_copia_sin_0048(base):
     admin = base["admin"]
     quitar(admin)
     aplicar_roles(admin)  # un GRANT incondicional a una `mv_` pararía aquí

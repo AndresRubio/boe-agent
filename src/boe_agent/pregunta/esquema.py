@@ -129,8 +129,8 @@ RELACIONES_PAGINAS = (
     "v_ruta_convocatoria", "v_ventanas_barridas",
 )
 
-#: Las `mv_` de `0047`, que las páginas leen sin periodo. Su `GRANT` es
-#: condicional: `roles_demo.sql` corre también sobre copias sin `0047`.
+#: Las `mv_` de `0048`, que las páginas leen sin periodo. Su `GRANT` es
+#: condicional: `roles_demo.sql` corre también sobre copias sin `0048`.
 RELACIONES_PAGINAS_GUARDADAS = cifras_guardadas.RELACIONES_GUARDADAS
 
 #: Las tablas de las que las páginas leen sólo unas columnas, con esas columnas.

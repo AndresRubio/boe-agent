@@ -1,4 +1,4 @@
-"""Los nombres de las vistas materializadas de `0047`, que guardan las cifras de
+"""Los nombres de las vistas materializadas de `0048`, que guardan las cifras de
 las páginas sin periodo.
 
 Invariantes:

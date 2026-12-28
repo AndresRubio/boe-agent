@@ -1,4 +1,4 @@
-"""Las vistas materializadas de `0047` y el módulo que las nombra
+"""Las vistas materializadas de `0048` y el módulo que las nombra
 (`docs/superpowers/specs/2026-12-27-cifras-guardadas-design.md`)."""
 
 from decimal import Decimal
@@ -28,9 +28,9 @@ def test_vistas_guardadas_son_las_de_metricas_y_las_dos_de_cobertura():
     assert VISTAS_GUARDADAS == ("v_cobertura", "v_cobertura_paginas", *metricas.VISTAS)
 
 
-def test_migracion_de_relacion_nombra_0047():
+def test_migracion_de_relacion_nombra_0048():
     assert {r: MIGRACION_DE_RELACION.get(r) for r in RELACIONES_GUARDADAS} == dict.fromkeys(
-        RELACIONES_GUARDADAS, "0047")
+        RELACIONES_GUARDADAS, "0048")
 
 
 @pytest.mark.db

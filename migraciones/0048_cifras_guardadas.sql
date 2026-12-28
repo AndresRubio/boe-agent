@@ -1,4 +1,4 @@
--- 0047_cifras_guardadas.sql
+-- 0048_cifras_guardadas.sql
 --
 -- Una vista materializada por cada relación que `/metricas` y `/cobertura`
 -- leen sin periodo: `mv_<x>` guarda las filas de `v_<x>` (O-28). El 2026-12-27

@@ -68,7 +68,9 @@ still grows with the table, and it rewrites the bodies of frozen views for a gai
 
 ## The design
 
-### Migration `0047_cifras_guardadas.sql`
+### Migration `0048_cifras_guardadas.sql`
+
+(Designed as `0047`. It became `0048` on 2026-12-28, when PROGRESS §134 merged its own `0047` into `main`.)
 
 One materialized view per relation that the no-period `/metricas` and `/cobertura` read:
 
@@ -95,8 +97,8 @@ empty and the stored rows are those of everything loaded, the same as the no-per
 - `metricas.leer_metricas(conn, periodo, *, guardadas=False)`. With `guardadas` and no period, it
   reads `mv_<x>` in place of `v_<x>` for every view, the two companion reads and the period read.
   With a period it reads the live views whatever `guardadas` says. `TABLAS_EXIGIDAS` names the
-  relations actually read, so a copy without `0047` gets the existing schema refusal and its 503,
-  naming `0047` through `migraciones.MIGRACION_DE_RELACION`.
+  relations actually read, so a copy without `0048` gets the existing schema refusal and its 503,
+  naming `0048` through `migraciones.MIGRACION_DE_RELACION`.
 - `cobertura.leer_cobertura(conn, periodo, *, guardadas=False)`, the same rule.
 - The web passes `guardadas=True` from `/metricas` and `/cobertura`. The two commands keep the
   default, so 5433 always reads live.
@@ -114,7 +116,7 @@ empty and the stored rows are those of everything loaded, the same as the no-per
   `despliegue/roles_demo.sql`. `esquema.RELACIONES_PAGINAS` gives plain grants, and a plain grant
   on a relation that does not exist stops the file, so the sixteen go in a list of their own in
   `esquema.py` whose grants are wrapped in the `to_regclass` check that `COLUMNAS_PAGINAS` already
-  uses (`bloque_de_permisos`). `roles_demo.sql` then still runs on a copy without `0047`. Two tests
+  uses (`bloque_de_permisos`). `roles_demo.sql` then still runs on a copy without `0048`. Two tests
   pin the pages role's relations and change with it: `tests/web/test_app.py` (the list equals the
   union of the readers' `TABLAS_EXIGIDAS`) and `tests/db/test_roles_demo.py` (every relation the
   role can read is listed).
@@ -163,19 +165,19 @@ disk) the refresh is unmeasured; the build measures the restore on the throttled
 [`copia-lenta.md`](../../../.claude/skills/verify/copia-lenta.md), and if it is far slower, moving
 the refresh after the vacuum is the fallback.
 
-Applying `0047` on 5433 computes the views once there, unmeasured, of the order of the 28 s above.
+Applying `0048` on 5433 computes the views once there, unmeasured, of the order of the 28 s above.
 Disk: about 1.08 million rows in all, unmeasured.
 
 ## What the build must prove
 
-- On a clone of 5433 with `0047`: every `mv_<x>` gives the same rows as `v_<x>` (an `EXCEPT` both
+- On a clone of 5433 with `0048`: every `mv_<x>` gives the same rows as `v_<x>` (an `EXCEPT` both
   ways, per relation), and `metricas` printed from the stored relations is byte for byte the live
   `metricas`.
 - A restore of a dump taken after more rows went in gives figures of the new rows (the scratch check
   above, repeated on the real dump with the demo compose).
 - `/metricas` and `/cobertura` without a period answer 200 on the rebuilt demo copy, with timings;
   with a period, unchanged.
-- The web, a copy without `0047`: the existing 503 naming `0047`.
+- The web, a copy without `0048`: the existing 503 naming `0048`.
 - Tests that load rows and then read `/metricas` or `/cobertura` refresh the `mv_` views first, through
   one helper in `tests/apoyo/`, or they would read the rows of when the migration ran.
 
@@ -188,7 +190,7 @@ Disk: about 1.08 million rows in all, unmeasured.
 
 ## Owner actions this unit creates
 
-Applying `0047` on 5433 freezes it there, so it waits for the owner. The steps, in this order, as
+Applying `0048` on 5433 freezes it there, so it waits for the owner. The steps, in this order, as
 O-20 did for `0045` and `0046`:
 
 1. A full backup of 5433 (`pg_dump -Fc`).
@@ -201,5 +203,5 @@ O-20 did for `0045` and `0046`:
 4. Rebuild the demo copy (`carga-de-meses.md` steps 9 and 10), which computes the stored figures on
    5434.
 5. Rebuild the web container. Before step 4, the web of this unit pointed at today's 5434 answers
-   503 on `/metricas` and `/cobertura` naming `0047`.
-6. `0047`'s line in `CONGELADAS`.
+   503 on `/metricas` and `/cobertura` naming `0048`.
+6. `0048`'s line in `CONGELADAS`.
