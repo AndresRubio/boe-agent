@@ -271,7 +271,7 @@ def _merge(
     for key, name, spellings, occurrences in in_grants:
         by_key[key] = [key, name, spellings, occurrences, None, None]
     without_dossier = 0
-    for key, _nif, name, spellings, awards, with_dossier, _doc, _batch in in_contracts:
+    for key, _nif, name, spellings, awards, with_dossier, _doc, _lot in in_contracts:
         if not with_dossier:
             without_dossier += 1
             continue

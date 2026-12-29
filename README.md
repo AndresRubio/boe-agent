@@ -15,7 +15,7 @@ The two ledgers cover different money, so no figure ever adds one to the other.
 - Keeps the raw answer and a normalised table, both with history. BDNS does not say when it changes a record, so a content hash is the only way to notice.
 - Groups records into grant recipients, granting bodies and contracting bodies.
 - Answers with coverage reports, concentration and dependency metrics, publication delays, full-text search and one-page dossiers.
-- Serves all of that in a local web demo, with a chat that turns a question in Spanish into SQL using a local model.
+- Serves all of that in a local web demo, with a chat that turns a question in English or Spanish into SQL using a local model.
 
 ## Why the figures can be checked
 

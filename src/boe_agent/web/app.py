@@ -38,7 +38,7 @@ from boe_agent.domain.dossier_input import Masked, Nif, Text, classify
 from boe_agent.chat import cost, schema, flow, sql_review
 from boe_agent.web import quota, links, freshness, layout, reload
 from boe_agent.web.quota import Quota
-from boe_agent.web.shape import parse
+from boe_agent.web.shape import LEDGERS, parse
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -725,7 +725,7 @@ class _Chat:
         # Without coverage (the limit passed) there are no companion figures, not even headers:
         # the response's warning says why.
         if r is not None and r.coverage:
-            for ledger in sorted(r.ledgers):
+            for ledger in (known for known in LEDGERS if known in r.ledgers):
                 lines.extend(metrics.companion_lines(ledger, r.coverage))
         headers = {"Retry-After": str(wait)} if wait is not None else None
         # The question goes back masked: a typed DNI is not repeated on screen.

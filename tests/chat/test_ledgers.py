@@ -44,6 +44,13 @@ def test_a_non_text_value_is_not_a_ledger_and_does_not_crash(rows):
     ("SELECT 1 -- grants", None),
     ("SELECT * FROM v_award WHERE subject_matter = '--' AND 1 = 1 -- grants", {CONTRACTS}),
     ("SELECT '/*', * FROM grants -- */ v_award", {GRANTS}),
+    # An output column named like a table is not a table, in the list or in ORDER BY.
+    ("SELECT count(*) AS entities FROM v_award ORDER BY entities DESC", {CONTRACTS}),
+    ('SELECT count(*) AS "entities" FROM v_award', {CONTRACTS}),
+    # A table that shares its name with a column still counts.
+    ("SELECT count(*) AS entities FROM entities", {GRANTS}),
+    ("SELECT 1 FROM v_award ORDER BY (SELECT count(*) FROM entities)", BOTH),
+    ("WITH x AS (SELECT * FROM entities ORDER BY nif) SELECT * FROM x, v_award", BOTH),
 ])
 def test_the_names(sql, ledgers):
     assert by_names(sql) == ledgers

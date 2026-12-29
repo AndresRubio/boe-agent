@@ -71,6 +71,9 @@ _CHUNKS = re.compile(
     rf"|(?P<name>{lexicon.BETWEEN_QUOTES})|{lexicon.STRING}|{lexicon.COMMENT_PATTERN}",
     re.S,
 )
+# Where a name is an output column: after `AS`, and in an `ORDER BY` up to its first parenthesis.
+# Neither can hold a relation, since a subquery needs the parenthesis.
+_OUTPUT_COLUMN = re.compile(r'\bas\s+"?[a-z_][a-z0-9_]*|\border\s+by\b[^()]*')
 # What stops a `ledger = '…'` from filtering to one ledger.
 _NEGATION = re.compile(r"<>|!=|\bnot\b|\bor\b")
 
@@ -88,13 +91,13 @@ def by_column(columns, rows) -> frozenset[str] | None:
 
 
 def _names(sql: str) -> set[str]:
-    """The identifiers of `sql`, in lower case, without literals or comments."""
+    """The identifiers of `sql`, in lower case, without literals, comments or output columns."""
     clean = _CHUNKS.sub(lambda m: m[0] if m["filter_"] or m["name"] else " ", sql)
-    return set(_IDENTIFIER.findall(clean.lower()))
+    return set(_IDENTIFIER.findall(_OUTPUT_COLUMN.sub(" ", clean.lower())))
 
 
 def by_names(sql: str) -> frozenset[str] | None:
-    """The ledgers of the relations and functions the text names; a CTE or alias named like a
+    """The ledgers of the relations and functions the text names; a CTE named like a
     table counts, so it errs towards more. `v_coverage` counts as one ledger only if the text
     filters it with `ledger = '…'` for one and has no `<>`, `!=`, `not` or `or`."""
     cited = {m["ledger"] for m in _CHUNKS.finditer(sql) if m["filter_"]}

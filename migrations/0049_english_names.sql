@@ -1,8 +1,9 @@
 -- 0049_english_names.sql
 --
--- Renames every table, column, constraint and index to English, turns the stored status words into
--- English, and creates the views and functions again under their new names. No row is added or removed,
--- and no amount, date or hash changes.
+-- Renames every table, column, constraint and index to English, turns the stored status words, error
+-- names and alert keys into English, and creates the views and functions again under their new names.
+-- Free text stays in Spanish: the rest of an error, the notes in `detail`, the step names in
+-- `runs.tallies`. No row is added or removed, and no amount, date or hash changes.
 --
 -- Hashes stay valid because the code computes them over the names used before this file
 -- (`parsing/grants.py`, `HASHED_AS`). Rights granted on views and functions are lost when they are
@@ -613,6 +614,126 @@ UPDATE call_routes SET route_class = CASE route_class
     ELSE route_class END;
 UPDATE call_routes SET rule = 'none' WHERE rule = 'ninguna';
 UPDATE contract_quarantine SET endpoint = 'notice' WHERE endpoint = 'anuncio';
+
+-- Stored errors begin with the name of the program's error class, and an alert key is made of words, a class
+-- and data between colons. The code compares both, so they change with it.
+CREATE TEMP TABLE renamed_class (old text PRIMARY KEY, new text NOT NULL) ON COMMIT DROP;
+INSERT INTO renamed_class VALUES
+    ('AceptacionInvalida', 'InvalidAcceptance'),
+    ('AusenciaEsperada', 'ExpectedAbsence'),
+    ('BeneficiarioAusente', 'MissingBeneficiary'),
+    ('BloqueoWAF', 'WAFBlock'),
+    ('CeldaIncoherente', 'InconsistentCell'),
+    ('ClienteParado', 'StoppedClient'),
+    ('CoberturaIrreconciliable', 'IrreconcilableCoverage'),
+    ('ConfiguracionIncompleta', 'IncompleteSettings'),
+    ('ConjuntoSinEtiquetar', 'UnlabelledSet'),
+    ('ContenidoAlterado', 'AlteredContent'),
+    ('ContratoIncoherente', 'InconsistentContract'),
+    ('CopiaDistinta', 'DifferentCopy'),
+    ('CorridaEnCurso', 'RunInProgress'),
+    ('CorridaInterrumpida', 'RunInterrupted'),
+    ('CuarentenaExcesiva', 'ExcessiveQuarantine'),
+    ('CuotaDeCuarentenaDeRangoExcedida', 'RangeQuarantineShareExceeded'),
+    ('DiaAjenoIlegible', 'UnreadableForeignDay'),
+    ('DiaEnteroEnCuarentena', 'WholeDayQuarantined'),
+    ('DimensionIncoherente', 'InconsistentDimension'),
+    ('DimensionMenguada', 'ShrunkDimension'),
+    ('DimensionVacia', 'EmptyDimension'),
+    ('DocumentoIncoherente', 'InconsistentDocument'),
+    ('DocumentoInesperado', 'UnexpectedDocument'),
+    ('DsnAusente', 'MissingDsn'),
+    ('EntidadSinGrafiaRetenible', 'EntityWithoutRetainableSpelling'),
+    ('ErrorFuente', 'SourceError'),
+    ('ErrorIngesta', 'IngestError'),
+    ('EsquemaIncompleto', 'IncompleteSchema'),
+    ('FilaIncoherente', 'InconsistentRow'),
+    ('FiltroDeFechaIgnorado', 'DateFilterIgnored'),
+    ('FiltroDeNifIgnorado', 'NifFilterIgnored'),
+    ('IdPersonaNoPositivo', 'NonPositivePersonId'),
+    ('IdRepetido', 'DuplicateId'),
+    ('JerarquiaRota', 'BrokenHierarchy'),
+    ('LoteConIdDuplicado', 'BatchWithDuplicateId'),
+    ('LoteMenguado', 'ShrunkBatch'),
+    ('LoteVacio', 'EmptyBatch'),
+    ('MedidaImposible', 'ImpossibleMeasure'),
+    ('MigracionAlterada', 'AlteredMigration'),
+    ('NoEsUnaFormalizacion', 'NotAFormalization'),
+    ('ObservacionIncoherente', 'InconsistentObservation'),
+    ('PaginaIncoherente', 'InconsistentPage'),
+    ('PaginacionIncompleta', 'IncompletePagination'),
+    ('ParadaDelRango', 'RangeStop'),
+    ('ParadaDura', 'HardStop'),
+    ('PersonaFisicaEnL0', 'NaturalPersonInL0'),
+    ('PersonaFisicaEnL1', 'NaturalPersonInL1'),
+    ('PoblacionVacia', 'EmptyPopulation'),
+    ('RespuestaInvalida', 'InvalidResponse'),
+    ('SinSeccion5A', 'NoSection5A'),
+    ('SumarioIlegible', 'UnreadableSummary'),
+    ('TaxonomiaInstrumentosVacia', 'EmptyInstrumentTaxonomy'),
+    ('TransicionInvalida', 'InvalidTransition'),
+    ('VentanaAjena', 'ForeignWindow'),
+    ('VentanaMenguada', 'ShrunkWindow'),
+    ('VentanaSinDocumentos', 'WindowWithoutDocuments'),
+    ('VentanaVacia', 'EmptyWindow'),
+    ('VentanaVaciaPorLaFuente', 'SourceEmptiedWindow'),
+    ('VolcadoIlegible', 'UnreadableDump');
+UPDATE work_queue SET last_error = new || substr(last_error, length(old) + 1)
+    FROM renamed_class WHERE substring(last_error FROM '^[A-Za-z0-9]+') = old;
+UPDATE daily_counts SET error = new || substr(error, length(old) + 1)
+    FROM renamed_class WHERE substring(error FROM '^[A-Za-z0-9]+') = old;
+UPDATE daily_counts SET error_action = new || substr(error_action, length(old) + 1)
+    FROM renamed_class WHERE substring(error_action FROM '^[A-Za-z0-9]+') = old;
+UPDATE boe_observations SET error = new || substr(error, length(old) + 1)
+    FROM renamed_class WHERE substring(error FROM '^[A-Za-z0-9]+') = old;
+UPDATE run_sources SET hard_stop = new FROM renamed_class WHERE hard_stop = old;
+
+CREATE TEMP TABLE renamed_key_word (old text PRIMARY KEY, new text NOT NULL) ON COMMIT DROP;
+INSERT INTO renamed_key_word SELECT old, new FROM renamed_class;
+INSERT INTO renamed_key_word VALUES
+    ('cuarentena', 'quarantine'),
+    ('organo_incoherente', 'inconsistent_buyer'),
+    ('convocante_incoherente', 'inconsistent_grantor'),
+    ('q_sin_clasificar', 'unclassified_q'),
+    ('parada_repetida', 'repeated_stop'),
+    ('fallos_en_serie', 'serial_failures'),
+    ('sin_proyectar', 'unprojected'),
+    ('parada_dura', 'hard_stop'),
+    ('paso_fallido', 'failed_step'),
+    ('menguada', 'shrunk'),
+    ('taxonomias', 'taxonomies'),
+    ('copia', 'backup'),
+    ('reparacion', 'repair'),
+    ('copia_local_parada', 'local_copy_stopped'),
+    ('publicacion', 'publish'),
+    ('concesiones', 'grants'),
+    ('contratos', 'contracts'),
+    ('volcado', 'dump'),
+    ('copia_local', 'local_copy'),
+    ('llenado', 'filling'),
+    ('huerfanas', 'orphans'),
+    ('reapertura', 'reopening'),
+    ('profunda', 'deep'),
+    ('proyeccion', 'projection'),
+    ('entidades', 'entities'),
+    ('convocantes', 'grantors'),
+    ('rutas', 'routes'),
+    ('organos', 'buyers'),
+    ('instrumento_desconocido', 'unknown_instrument'),
+    ('campo_obligatorio_ausente', 'missing_required_field'),
+    ('tipo_invalido', 'invalid_type'),
+    ('fecha_invalida', 'invalid_date'),
+    ('valor_fuera_de_rango', 'value_out_of_range'),
+    ('xml_ilegible', 'unreadable_xml'),
+    ('sin_adjudicatarios', 'no_awardees'),
+    ('sin_importe', 'no_amount'),
+    ('contrato_incoherente', 'inconsistent_contract');
+UPDATE runs SET alerts = ARRAY(
+    SELECT (SELECT string_agg(coalesce(w.new, piece), ':' ORDER BY n)
+            FROM unnest(string_to_array(alert, ':')) WITH ORDINALITY AS p(piece, n)
+            LEFT JOIN renamed_key_word w ON w.old = piece)
+    FROM unnest(alerts) WITH ORDINALITY AS a(alert, position) ORDER BY position)
+    WHERE alerts <> '{}';
 
 ALTER TABLE work_queue ALTER COLUMN state SET DEFAULT 'pending';
 ALTER TABLE entities ALTER COLUMN entity_kind SET DEFAULT 'unclassified';

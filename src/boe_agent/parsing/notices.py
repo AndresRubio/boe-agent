@@ -223,7 +223,7 @@ def _cpv(root: ET.Element) -> tuple[tuple[str, ...] | None, str | None]:
     return tuple(m.group(1) for m in readable if m is not None), text
 
 
-def _batch_of(key: str) -> str | None:
+def _lot_of(key: str) -> str | None:
     """The lot of a key, or `None`: `12.1` is a field index, `12.1.1` is lot `"1"`."""
     fragments = key.split(".")
     return fragments[1] if len(fragments) >= 3 else None
@@ -233,7 +233,7 @@ def _lot_of_each_contract(root: str, block: str) -> dict[str, str]:
     """`{N: lot}` for a block without lots, where `root.N) Contrato <id>` entries with the same `<id>` share the lowest `N`.
 
     Otherwise one contract with two awardees would count twice. An empty `<id>` groups nothing. Returns `{}` when
-    there are no second-level headers or any says `Lote`: then the lot comes from the key (`_batch_of`).
+    there are no second-level headers or any says `Lote`: then the lot comes from the key (`_lot_of`).
     Grouping is by identifier and not by amount, because two contracts can print the same figure."""
     headers = [
         (m.group(2), m.group(3), m.group(4).strip().removesuffix(":").strip())
@@ -336,7 +336,7 @@ def _awardees(root: str, block: str) -> dict[str, _Awardee]:
     for key, label, value in _pairs(block):
         label, value = label.strip(), value.strip()
         group_key = _group(key)
-        lot = _batch_of(key)
+        lot = _lot_of(key)
         if lot is not None:
             lot = contract_lot.get(lot, lot)
         previous = entries.get(group_key, _Awardee(lot))
