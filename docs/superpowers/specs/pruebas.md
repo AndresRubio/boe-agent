@@ -133,7 +133,8 @@ see `AGENTS.md` and [`comandos.md`](comandos.md). There is no formatter.
 
 Database tests start a real Postgres via testcontainers (`postgres:16-alpine`,
 overridable with `BOE_AGENT_TEST_IMAGE`); they skip cleanly if Docker is
-unavailable. That container starts with `fsync`, `synchronous_commit` and
+unavailable. A test whose fixtures reach the container gets the `db` mark when pytest collects it, so
+the smoke layer never needs Docker (`tests/apoyo/test_sin_docker.py`). That container starts with `fsync`, `synchronous_commit` and
 `full_page_writes` off: its databases are thrown away, so durability buys nothing.
 
 Each test gets its own database, one of two kinds (`tests/conftest.py`):
@@ -183,6 +184,9 @@ So a test that races a fake program against a short timeout can lose on a loaded
 the wall-clock time of a run fails under load. Bound the wrapper's own steps instead: the Mac wrapper's tests count
 the fake `sleep`'s arguments (`Montaje.contar_pasos` and `Montaje.esperas` in `tests/despliegue/test_mac.py`), and
 write a fake that every test shares once per process, not once per test.
+
+Do not start pytest with `&` from a script: the shell makes a background job ignore Ctrl-C, its children inherit
+that, and the two tests that send `SIGINT` (`test_check_sh.py` and `test_mac.py`) wait until they time out (seen 2026-12-29).
 
 `BOE_AGENT_DSN` selects the target database and is **required**: a command run without it
 stops with `DsnAusente`. Set it explicitly before running the loader.
