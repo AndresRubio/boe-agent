@@ -52,7 +52,7 @@ updates this section together with its `PROGRESS.md` section.
 - Eight small faults found by the review of 2026-12-29 are fixed (§138), before the repository is shown to anyone. A
   line break in a search can no longer draw an invented figure on `/buscar` or `/ficha`, `--help` works on every
   command without touching a database, the client asks once for a request the source refuses, and the suite skips
-  its database tests when there is no Docker. The demo's web and the pipeline image still run the code from before
+  its database tests when there is no Docker. The demo's web and the pipeline image run it since 2026-12-29
   (O-31). What comes next is the [plan](../plans/2026-12-29-repo-para-ensenar.md).
 - 5433 holds BOE for the whole of 2025 and for 2026-01-01..2026-12-20, and BDNS for the whole of 2025 and for
   2026-01-01..2026-12-20 (1,684,100 current grants, 23,820 contracts, 927 grants and 35 announcements quarantined).
@@ -73,7 +73,7 @@ updates this section together with its `PROGRESS.md` section.
   2,667 MB (before `0048`; unmeasured since, as 5433 is stopped). On 5434, freshly restored, the database is
   2,613 MB and the 16 stored views take 102 MB (§136). The demo copy on 5434 and `boe_demo.dump` were rebuilt on 2026-12-28 from 5433 with `0048` applied, so
   they match 5433 (O-30, §136). The web runs on them as the compose container `boe-demo-web-1`, on port 8000 with
-  the model of §128, built from `main` at `1b9adf8` (§136). On that copy, at load average 4 to 34, every page answered
+  the model of §128, built from `main` at `45ea4e7` since 2026-12-29 (§138) and at `1b9adf8` the day before (§136). On that copy, at load average 4 to 34, every page answered
   200, `/metricas` in 2.4 to 3.0 s and `/cobertura` in 0.13 to 0.20 s without a period, and both chat questions
   answered with rows (§136). Before, the web was built from `main` at `96c7085` (§133). The build before it, of `849c840`, passed
   `carga-de-meses.md` step 10 on this copy: at load average 7 every page answered 200, `/` in 0.6 s, `/buscar` in
@@ -105,7 +105,7 @@ updates this section together with its `PROGRESS.md` section.
   (the grant metrics key a recipient as `entidad` does, and the overlap needs a current grant, ALM-2 and ALM-3)
   on 5433 on 2026-11-18 at the owner's word (O-20, §114), with `migraciones.aplicar` from `main` at `b542d46` after a
   full backup (`despliegue/datos/boe-5433-antes-de-0045-0046.dump`), and the two are pinned in
-  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` was `b542d46` until 2026-12-22, `a0aed09` until 2026-12-27 (§128), `98894ed` until 2026-12-28 (§134) and is `1b9adf8` since (§136). The same day Claude
+  `tests/db/test_migraciones_congeladas.py`. The pipeline image `boe-tuberia:fijada` was `b542d46` until 2026-12-22, `a0aed09` until 2026-12-27 (§128), `98894ed` until 2026-12-28 (§134), `1b9adf8` until 2026-12-29 (§136) and is `45ea4e7` since (§138). The same day Claude
   re-projected the BOE days that hold an escaped name (O-19, ING-2): 0 current contracts keep `&amp;` in
   `adjudicatario_raw`. 52 name-only awardees changed key, and no award was withdrawn. The demo copy on 5434 and
   `boe_demo.dump` were rebuilt the same day (§116) and hold `0001`–`0046` and the unescaped names. The launchd job `es.boe-agent.tuberia` is not installed on

@@ -2189,6 +2189,14 @@ event log started, so such a run left no `comando.fin`. It does now. The other f
 **Not done.** The parser's three doubtful readings, the GitHub page and everything from stage 2 on wait in `pendientes.md`
 (O-31, O-32, PUB-1 to PUB-5). Nothing ran against 5433, BDNS or BOE, and nothing was written to 5434.
 
+**Merged and rebuilt, 2026-12-29**, at the owner's word (O-31). Pull request 33 was merged as `45ea4e7`, and CI passed on
+`main`. `boe-tuberia:fijada` and the demo's web are images of that commit, built with `git archive`. The web was replaced
+with `docker compose up -d --no-deps --no-build web`: without `--no-deps`, compose would also have recreated the
+database's container, because §137 changed its healthcheck after it was created. The web answered again after about 23 s.
+Every page answered 200, `/metricas` in 5.7 s and `/retrasos` in 14.6 to 20.1 s, at load average 5.7. The crafted link
+drew no measure, and one grants question and one contracts question each answered with rows. The pipeline was not run.
+The web image of `1b9adf8` stays under its own tag.
+
 ---
 
 ## 137. The demo database's healthcheck waits 10 minutes before a failure counts. Built 2026-12-28, branch `claude/healthcheck-demo` (on `main` `e7bf720`)
