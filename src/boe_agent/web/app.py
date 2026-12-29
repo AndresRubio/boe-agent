@@ -781,12 +781,22 @@ def lineas_de_ficha(sitio: _Sitio, texto: str) -> tuple[list[str], int]:
     return lineas, 404 if isinstance(resolucion, db_ficha.Ninguna) else 200
 
 
+def _en_una_linea(tecleado: str) -> str:
+    """Lo tecleado con cada tramo de espacios y saltos de línea en un espacio.
+
+    Las páginas repiten la búsqueda dentro de una línea del informe, y
+    `forma.formar` parte el informe por saltos de línea: uno tecleado abriría
+    una línea que el comando no imprime, con la cifra que quisiera el autor
+    del enlace."""
+    return " ".join(tecleado.split())
+
+
 def _servir_fichas(app: FastAPI, sitio: _Sitio) -> None:
     """`/buscar` y `/ficha`, las páginas que leen lo que teclea el visitante."""
 
     @app.get("/buscar", response_class=HTMLResponse)
     def pagina_buscar(request: Request, q: str = ""):
-        texto = q.strip()
+        texto = _en_una_linea(q)
         if not texto:
             return sitio.pagina(request, "buscar", [], clave="buscar", formulario="buscar")
         # Antes de conectar, para que la cifra buena y la mala den lo mismo.
@@ -800,7 +810,7 @@ def _servir_fichas(app: FastAPI, sitio: _Sitio) -> None:
             clave="buscar", formulario="buscar", valor=texto)
 
     def pagina_de_ficha(request: Request, tecleado: str):
-        texto = tecleado.strip()
+        texto = _en_una_linea(tecleado)
         if not texto:  # `clasificar` lanza con una entrada vacía
             return sitio.pagina(request, "ficha", [], clave="ficha", activo="ficha",
                                 formulario="ficha")
