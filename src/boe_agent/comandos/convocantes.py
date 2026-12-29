@@ -12,6 +12,12 @@ Spec: `docs/superpowers/specs/storage/01-model.md`.
 from boe_agent.db.convocantes import ResultadoConvocantes, proyectar_convocantes
 from boe_agent.db.escritura import abrir
 
+USO = (
+    "uso: python -m boe_agent.comandos.convocantes\n"
+    "  (sin argumentos; aplica las migraciones pendientes y recalcula los convocantes en la base "
+    "de BOE_AGENT_DSN)"
+)
+
 
 def _informar(resultado: ResultadoConvocantes) -> None:
     """Imprime el reparto y las cinco cuotas del resultado, cada una con su
@@ -74,4 +80,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("convocantes", _main)
+    registro.correr("convocantes", _main, uso=USO, sin_argumentos=True)

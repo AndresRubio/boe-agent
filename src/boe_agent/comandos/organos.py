@@ -12,6 +12,12 @@ Spec: `docs/superpowers/specs/2026-09-22-unidad-s7-organo-design.md`.
 from boe_agent.db.escritura import abrir
 from boe_agent.db.organos import ResultadoOrganos, proyectar_organos
 
+USO = (
+    "uso: python -m boe_agent.comandos.organos\n"
+    "  (sin argumentos; aplica las migraciones pendientes y recalcula los órganos en la base "
+    "de BOE_AGENT_DSN)"
+)
+
 
 def _informar(resultado: ResultadoOrganos) -> None:
     """Imprime el reparto y las nueve cuotas del resultado, cada una con su
@@ -85,4 +91,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("organos", _main)
+    registro.correr("organos", _main, uso=USO, sin_argumentos=True)

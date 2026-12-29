@@ -1884,7 +1884,7 @@ def test_main_con_el_cerrojo_tomado_sale_con_3(conexion_bd, dsn_contenedor, monk
     with capturado() as eventos, monkeypatch.context() as parche:
         parche.setattr(registro, "configurar", lambda componente: "prueba")
         with pytest.raises(SystemExit) as salida:
-            registro.correr("tuberia", tuberia._main, argumentos=[])
+            registro.correr("tuberia", tuberia._main, uso=None, argumentos=[])
 
     assert salida.value.code == registro.SALIDA_CORRIDA_EN_CURSO
     assert eventos.de("comando.fin")[0]["salida"] == registro.SALIDA_CORRIDA_EN_CURSO

@@ -59,12 +59,12 @@ the ones that take dates, source names and flags do.
 
 | Evento | Level | Emitted by | Fields |
 |---|---|---|---|
-| `comando.inicio` | INFO | every entry point | `pid`, `argumentos` (dated commands only) |
+| `comando.inicio` | INFO | every entry point *(2026-12-29, §138: a run that only prints its help with `--help` emits no event, except `web`)* | `pid`, `argumentos` (dated commands only) |
 | `comando.fin` | INFO on 0; WARNING on 143 (SIGTERM), 3 (another run holds the lock, unit T1b) or `interrumpido` (Ctrl-C); ERROR otherwise | every entry point | `salida` (exit code, or `interrumpido`), `segundos` |
 | `comando.excepcion` | ERROR | every entry point | `excepcion` (class only) |
 | `http.respuesta` | INFO | `red/cliente.py`, every request that got an answer *(2026-12-27, §133: except one whose body cannot be decompressed, whose status `httpx` does not give; it shows as `http.reintento` or `http.agotado`)* | `host`, `ruta` (path, no query), `estado`, `bytes`, `ms`, `espera_ritmo_ms` |
 | `http.reintento` | WARNING | `red/cliente.py` | `motivo` (`RespuestaInvalida`, `ConnectError`…; a `BloqueoWAF` is no longer retried since unit T1a), `intento`, `reintentos`, `espera_s` |
-| `http.agotado` | ERROR | `red/cliente.py` | `motivo`, `intento`, `reintentos` |
+| `http.agotado` | ERROR | `red/cliente.py` *(2026-12-29, §138: also at the first attempt, when the source refuses the request or asks for a wait of more than 60 s)* | `motivo`, `intento`, `reintentos` |
 | `http.parada` | ERROR on `bloqueo`; WARNING on `tope` | `red/cliente.py`, once per client, when it stops | `motivo` (`bloqueo`: a WAF block page; `tope`: the request cap the caller set), `host`, `ruta` (path, no query), `peticiones` (requests sent, retries included). Every later request of that client raises `ClienteParado` and sends nothing (unit T1a) |
 | `barrido.dia` | INFO; WARNING on `fallo` (BOE: also `incompleto`) | `barrido`, `barrido_boe`, `cola procesar` | `fuente`, `ventana`, the ledger row (`accion` or `desenlace`, counts, `error`), `segundos` |
 | `barrido.rango` | INFO; WARNING if not complete | same | `fuente`, the summary and its `completitud` re-read from the ledger and L0 |

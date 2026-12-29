@@ -83,6 +83,12 @@ COLUMNAS_POR_CONVOCANTE = (
     "retraso_p90", "retraso_max", "p90_censurado",
 )
 
+USO = (
+    "uso: python -m boe_agent.comandos.retrasos\n"
+    "  (sin argumentos; sólo lee la base de BOE_AGENT_DSN, y "
+    "no aplica migraciones)"
+)
+
 
 class Lectura(NamedTuple):
     """Lo que el informe lee, de una misma instantánea: las filas de
@@ -228,4 +234,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("retrasos", _main)
+    registro.correr("retrasos", _main, uso=USO)

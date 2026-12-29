@@ -18,6 +18,7 @@ import sys
 
 import psycopg
 
+from boe_agent.comandos.argumentos import leer_dia
 from boe_agent.db import paginas_redactadas
 from boe_agent.db.escritura import abrir
 from boe_agent.fuentes import bdns
@@ -115,16 +116,17 @@ def ingerir_dia(
     return {**resumen, **contadores}
 
 
+USO = "uso: python -m boe_agent.comandos.ingesta_de_un_dia AAAA-MM-DD"
+
+
 def _main() -> None:
     """Aplica las migraciones pendientes e ingiere un día en L0, contra la base
     de `BOE_AGENT_DSN`. Antes de aplicar toma el cerrojo de corrida; si otra
     corrida lo tiene, el comando sale con 3 (`registro.correr`).
     """
     if len(sys.argv) != 2:
-        raise SystemExit(
-            "uso: python -m boe_agent.comandos.ingesta_de_un_dia AAAA-MM-DD"
-        )
-    dia = date.fromisoformat(sys.argv[1])
+        raise SystemExit(USO)
+    dia = leer_dia(sys.argv[1], USO)
 
     conn = abrir()
     try:
@@ -147,4 +149,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("ingesta_de_un_dia", _main, argumentos=sys.argv[1:])
+    registro.correr("ingesta_de_un_dia", _main, uso=USO, argumentos=sys.argv[1:])

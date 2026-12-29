@@ -1060,9 +1060,8 @@ class TestCLI:
         ]
 
     def test_una_bandera_mal_escrita_ensena_el_uso(self, correr):
-        """`date.fromisoformat` sobre `--reobservar` levantaría un `ValueError`
-        crudo, y sobre todo una bandera mal escrita no puede caer en silencio
-        en el camino que gasta menos."""
+        """Una bandera mal escrita no puede caer en silencio en el camino que
+        gasta menos."""
         codigo, _ = correr(None, "--reobservar", "2025-01-01", "2025-01-05")
         assert "--re-observar" in str(codigo)
 

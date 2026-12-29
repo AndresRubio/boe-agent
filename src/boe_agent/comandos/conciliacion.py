@@ -643,6 +643,9 @@ def conciliar_ejercicio(
     )
 
 
+USO = "uso: python -m boe_agent.comandos.conciliacion <ejercicio>   (un año, p. ej. 2025)"
+
+
 def _main() -> None:
     """Concilia un ejercicio (`uv run python -m boe_agent.comandos.conciliacion
     2025`) contra la base de `BOE_AGENT_DSN` e imprime el parte.
@@ -665,8 +668,8 @@ def _main() -> None:
     from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
     from boe_agent.red.cliente import Cliente
 
-    if len(sys.argv) != 2:
-        raise SystemExit("uso: python -m boe_agent.comandos.conciliacion <ejercicio>")
+    if len(sys.argv) != 2 or not (sys.argv[1].isascii() and sys.argv[1].isdigit()):
+        raise SystemExit(USO)
     ejercicio = int(sys.argv[1])
 
     with conectar() as conn:
@@ -693,4 +696,4 @@ if __name__ == "__main__":
 
     from boe_agent.comandos import registro
 
-    registro.correr("conciliacion", _main, argumentos=sys.argv[1:])
+    registro.correr("conciliacion", _main, uso=USO, argumentos=sys.argv[1:])

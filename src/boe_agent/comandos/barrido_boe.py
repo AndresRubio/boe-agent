@@ -35,6 +35,7 @@ import psycopg
 # un comando importe a un hermano; lo que prohíbe es que alguien de debajo
 # importe `comandos/`.
 from boe_agent.comandos import recogida_boe
+from boe_agent.comandos.argumentos import leer_rango
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.db.conexion import conectar
@@ -578,6 +579,20 @@ def _informar_completitud(completitud: dict) -> None:
     print(f"  {COBERTURA}: {completitud['completo']}")
 
 
+USO = (
+    "uso: python -m boe_agent.comandos.barrido_boe AAAA-MM-DD AAAA-MM-DD\n"
+    "     python -m boe_agent.comandos.barrido_boe --re-observar "
+    "AAAA-MM-DD AAAA-MM-DD\n"
+    "     python -m boe_agent.comandos.barrido_boe --completitud "
+    "AAAA-MM-DD AAAA-MM-DD\n"
+    "  (--re-observar vuelve a pedirle al BOE los anuncios que ya"
+    " están en disco; --completitud no barre nada, no aplica"
+    " migraciones y cuesta cero peticiones;"
+    " exporta BOE_AGENT_DSN: no hay valor por defecto, y la"
+    " base de desarrollo escucha en 5433)"
+)
+
+
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes y barre un rango
     de días del BOE contra la base configurada en `BOE_AGENT_DSN`. Antes de
@@ -601,20 +616,8 @@ def _main() -> None:
     modo_completitud = len(sys.argv) == 4 and sys.argv[1] == "--completitud"
     re_observar = len(sys.argv) == 4 and sys.argv[1] == "--re-observar"
     if not (modo_completitud or re_observar) and len(sys.argv) != 3:
-        raise SystemExit(
-            "uso: python -m boe_agent.comandos.barrido_boe AAAA-MM-DD AAAA-MM-DD\n"
-            "     python -m boe_agent.comandos.barrido_boe --re-observar "
-            "AAAA-MM-DD AAAA-MM-DD\n"
-            "     python -m boe_agent.comandos.barrido_boe --completitud "
-            "AAAA-MM-DD AAAA-MM-DD\n"
-            "  (--re-observar vuelve a pedirle al BOE los anuncios que ya"
-            " están en disco; --completitud no barre nada, no aplica"
-            " migraciones y cuesta cero peticiones;"
-            " exporta BOE_AGENT_DSN: no hay valor por defecto, y la"
-            " base de desarrollo escucha en 5433)"
-        )
-    desde = date.fromisoformat(sys.argv[-2])
-    hasta = date.fromisoformat(sys.argv[-1])
+        raise SystemExit(USO)
+    desde, hasta = leer_rango(sys.argv[-2], sys.argv[-1], USO)
 
     conn = conectar() if modo_completitud else abrir()
     try:
@@ -660,4 +663,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("barrido_boe", _main, argumentos=sys.argv[1:])
+    registro.correr("barrido_boe", _main, uso=USO, argumentos=sys.argv[1:])

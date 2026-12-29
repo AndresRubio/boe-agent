@@ -38,6 +38,7 @@ from psycopg import sql
 # importar `comandos/` desde debajo. `cobertura` aporta el formato de una fila
 # de `v_cobertura`, para que haya uno solo.
 from boe_agent.comandos import barrido, barrido_boe, cobertura
+from boe_agent.comandos.argumentos import leer_rango
 from boe_agent.db import cola, conteos
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.db.conexion import conectar
@@ -262,7 +263,9 @@ def _con_sus_subclases(clase: type) -> set[type]:
 
 
 #: Las causas que un reintento puede cambiar, por nombre de clase (diseño T1
-#: §2.3): una respuesta mal formada y cualquier fallo de transporte. Se
+#: §2.3): una respuesta mal formada y cualquier fallo de transporte. Una
+#: petición rechazada (un 400, un 403) entra también, porque sólo se guarda el
+#: nombre de la clase y es el mismo, `RespuestaInvalida`. Se
 #: calculan al importar, para que una subclase nueva de httpx entre sola. No
 #: están `BloqueoWAF` (un bloqueo ya no llega a `fallar`, se devuelve) ni
 #: `AusenciaEsperada` (un 404 entre semana espera a una persona). Vive aquí
@@ -690,10 +693,7 @@ def _argumentos(argv: list[str]) -> tuple[str, str, dict]:
         raise SystemExit(_USO)
     subcomando, fuente, resto = argv[0], argv[1], argv[2:]
     if subcomando in ("encolar", "estado", "reabrir", "rebarrer") and len(resto) == 2:
-        try:
-            desde, hasta = (date.fromisoformat(v) for v in resto)
-        except ValueError as exc:
-            raise SystemExit(f"{exc}\n{_USO}") from exc
+        desde, hasta = leer_rango(resto[0], resto[1], _USO)
         return subcomando, fuente, {"desde": desde, "hasta": hasta}
     if subcomando == "procesar" and not resto:
         return subcomando, fuente, {"maximo": None}
@@ -755,4 +755,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("cola", _main, argumentos=sys.argv[1:])
+    registro.correr("cola", _main, uso=_USO, argumentos=sys.argv[1:])

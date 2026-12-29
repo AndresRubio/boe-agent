@@ -309,4 +309,4 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("evaluar_preguntas", _main, argumentos=sys.argv[1:])
+    registro.correr("evaluar_preguntas", _main, uso=USO, argumentos=sys.argv[1:])
