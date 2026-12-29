@@ -341,9 +341,11 @@ section on the RDS demo, and had no row here.
 ### Left by §135 (the complexity limits of `ruff`)
 
 - CPL-1. Thirteen files are exempt from `C901`, `PLR0912` or `PLR0915` under `per-file-ignores` in `pyproject.toml`,
-  because their functions were over the limits when the rules went on. Splitting a function removes its line there.
+  because their functions were over the limits when the rules went on. A file's line goes when its last function over
+  the limits is split: `comandos/evaluar_preguntas.py` has three and `fuentes/bdns.py` has two.
 - CPL-2. `db/concesiones_versionadas.py` keeps its own `_exigir_transaccion`, while `db/convocantes.py`,
-  `db/entidades.py` and `db/organos.py` share the helpers of `db/cerrojo.py`.
+  `db/entidades.py` and `db/organos.py` call `cerrojo.tomar_para_recomputo`. That helper also takes an advisory lock,
+  so the file cannot simply switch to it.
 
 ## 4. Older open decisions
 

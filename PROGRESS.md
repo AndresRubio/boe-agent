@@ -2244,8 +2244,8 @@ ruff's complexity and statement counts. By lines `crear_app` was the longest and
   `noqa: B023`, so the positive control of `tests/guardas/test_supresiones.py` names `comandos/conciliacion.py`.
 - `db/cerrojo.py` holds the lock helpers that `db/convocantes.py`, `db/entidades.py` and `db/organos.py` each repeated.
   The lock keys are the same.
-- `db/entidades.py` holds the one `Cuota`. `db/convocantes.py` and `db/organos.py` each had an identical copy and now
-  import it, so `tests/db/test_cuotas.py` tests one class where it had a case for each of two.
+- `db/entidades.py` holds the one `Cuota`. `db/convocantes.py` and `db/organos.py` each had a copy with the same code
+  and now import it, so `tests/db/test_cuotas.py` tests one class where it had a case for each of two.
 - `comandos/ficha.py`: `_cobertura` is gone, since nothing called it.
 
 No behaviour changes. A review compared the old and the new code on the same inputs before `main` was merged in:
