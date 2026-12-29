@@ -9,7 +9,6 @@ importes son distintos entre sí para que una suma equivocada no cuadre por azar
 """
 
 import re
-import shutil
 from decimal import Decimal
 
 import psycopg
@@ -17,7 +16,6 @@ import pytest
 from psycopg import sql
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from tests.apoyo.base_demo import (
     RELACIONES_DE_0039,
@@ -26,8 +24,11 @@ from tests.apoyo.base_demo import (
     dsn_de_rol,
     roles_sin,
 )
-from tests.db.test_periodo import ENERO, FEBRERO, _anunciar, _leer
+from tests.db.test_periodo import ENERO, FEBRERO, _anunciar
 from tests.db.test_vistas import ORGANO_DOS, ORGANO_UNO, _sembrar_contratos
+from tests.apoyo.periodo import leer_con_periodo
+from tests.apoyo.migraciones_previas import aplicar_anteriores_a, aplicar_una
+from tests.apoyo.base_demo import texto_del_esquema_del_chat
 
 pytestmark = pytest.mark.db
 
@@ -129,7 +130,7 @@ class TestElCpvDelAnuncio:
     def test_las_filas_son_exactas(self, sembrada):
         # 9304 una vez pese al repetido, con la etiqueta de su primera línea;
         # 9306 (lista ilegible) y 9399 (cerrada) no están.
-        assert _leer(sembrada, "SELECT * FROM v_cpv_anuncio ORDER BY documento_id, cpv_codigo") == [
+        assert leer_con_periodo(sembrada, "SELECT * FROM v_cpv_anuncio ORDER BY documento_id, cpv_codigo") == [
             ("BOE-B-2025-9301", "45000000", "Trabajos de construcción"),
             ("BOE-B-2025-9302", "45000000", "Trabajos de construcción"),
             ("BOE-B-2025-9302", "71000000",
@@ -146,10 +147,10 @@ class TestLaMarcaPorAdjudicacion:
     def test_una_fila_por_fila_de_v_adjudicacion(self, sembrada):
         columnas = "documento_id, coalesce(lote, '-'), adjudicatario_raw"
         orden = f"ORDER BY {columnas}"
-        adjudicaciones = _leer(sembrada, f"SELECT {columnas} FROM v_adjudicacion {orden}")
+        adjudicaciones = leer_con_periodo(sembrada, f"SELECT {columnas} FROM v_adjudicacion {orden}")
         marca = {(f[0], f[1] or "-", f[3]): f[9] for f in FILAS}
         assert len(adjudicaciones) == 11
-        assert _leer(
+        assert leer_con_periodo(
             sembrada, f"SELECT {columnas}, es_pyme FROM v_adjudicacion_pyme {orden}"
         ) == [(*fila, marca[fila]) for fila in adjudicaciones]
 
@@ -158,7 +159,7 @@ class TestLasCompaneras:
     CONSULTA = "SELECT * FROM v_cobertura_paginas ORDER BY figura"
 
     def test_sin_periodo(self, sembrada):
-        assert _leer(sembrada, self.CONSULTA) == [
+        assert leer_con_periodo(sembrada, self.CONSULTA) == [
             # 9306 G suma una fila marcada: 4 de 11 (eran 10).
             ("contratos", "adjudicatario sin marca PYME", None, Decimal("4"), Decimal("11"),
              "contratos vigentes"),
@@ -168,13 +169,13 @@ class TestLasCompaneras:
 
     def test_con_periodo(self, sembrada):
         consulta = "SELECT figura, numerador, denominador, poblacion FROM v_cobertura_paginas"
-        assert sorted(_leer(sembrada, consulta, ENERO)) == [
+        assert sorted(leer_con_periodo(sembrada, consulta, ENERO)) == [
             ("adjudicatario sin marca PYME", Decimal("2"), Decimal("5"),
              "contratos vigentes, del periodo"),
             ("lote sin CPV legible", Decimal("0"), Decimal("5"), "lotes vigentes, del periodo"),
         ]
         # Febrero: 9304/1 A y B, 9305/1 C y G, 9306 H y G; sin marca B y H.
-        assert sorted(_leer(sembrada, consulta, FEBRERO)) == [
+        assert sorted(leer_con_periodo(sembrada, consulta, FEBRERO)) == [
             ("adjudicatario sin marca PYME", Decimal("2"), Decimal("6"),
              "contratos vigentes, del periodo"),
             ("lote sin CPV legible", Decimal("1"), Decimal("3"), "lotes vigentes, del periodo"),
@@ -196,7 +197,7 @@ class TestLaMetricaCpv:
     def test_sin_periodo(self, sembrada):
         # 45: 9301, 9302, 9305 y 9307, 100 + 200 + 600 + 33; 71: 9302 y 9304,
         # 200 + 1.000; la fila NULL es 9306.
-        assert _leer(sembrada, self.CONSULTA) == [
+        assert leer_con_periodo(sembrada, self.CONSULTA) == [
             ("contratos", "45000000", "Trabajos de construcción", 4, 4, Decimal("933.00")),
             ("contratos", "50700000",
              "Servicios de reparación y mantenimiento de equipos de edificios",
@@ -209,7 +210,7 @@ class TestLaMetricaCpv:
         ]
 
     def test_con_periodo(self, sembrada):
-        assert _leer(sembrada, self.CONSULTA, ENERO) == [
+        assert leer_con_periodo(sembrada, self.CONSULTA, ENERO) == [
             ("contratos", "45000000", "Trabajos de construcción", 3, 3, Decimal("333.00")),
             ("contratos", "50700000",
              "Servicios de reparación y mantenimiento de equipos de edificios",
@@ -218,7 +219,7 @@ class TestLaMetricaCpv:
              "Servicios de arquitectura, construcción, ingeniería e inspección",
              1, 1, Decimal("200.00")),
         ]
-        assert _leer(sembrada, self.CONSULTA, FEBRERO) == [
+        assert leer_con_periodo(sembrada, self.CONSULTA, FEBRERO) == [
             ("contratos", "45000000", "Trabajos de construcción", 1, 1, Decimal("600.00")),
             ("contratos", "71000000", "Servicios de ingeniería", 1, 1, Decimal("1000.00")),
             ("contratos", None, None, 1, 1, Decimal("50.00")),
@@ -226,9 +227,9 @@ class TestLaMetricaCpv:
 
     def test_no_se_suma_entre_codigos(self, sembrada):
         # 9302 cuenta bajo dos códigos: 9 lotes donde hay 8, y sus 200 dos veces.
-        assert _leer(sembrada, "SELECT sum(lotes), sum(euros) FROM v_metrica_cpv") == [
+        assert leer_con_periodo(sembrada, "SELECT sum(lotes), sum(euros) FROM v_metrica_cpv") == [
             (9, Decimal("2883.00"))]
-        assert _leer(sembrada, "SELECT sum(lotes), sum(euros) FROM v_metrica_procedimiento") == [
+        assert leer_con_periodo(sembrada, "SELECT sum(lotes), sum(euros) FROM v_metrica_procedimiento") == [
             (8, Decimal("2683.00"))]
 
 
@@ -240,7 +241,7 @@ class TestLaMetricaPyme:
         # mixto. DOS: 9305/1 todo marcado (C y G), 9306 mixto (G marcado, H
         # no): 4 adjudicaciones, 3 marcadas, 600 todo marcado y 50 mixto. 9307
         # no tiene comprador y no está.
-        assert _leer(sembrada, self.CONSULTA) == [
+        assert leer_con_periodo(sembrada, self.CONSULTA) == [
             ("contratos", UNO, 6, 3, 5, 2, Decimal("2000.00"), Decimal("400.00"),
              Decimal("1000.00")),
             ("contratos", DOS, 4, 3, 2, 1, Decimal("650.00"), Decimal("600.00"),
@@ -248,8 +249,8 @@ class TestLaMetricaPyme:
         ]
 
     def test_con_periodo_y_suma_por_meses(self, sembrada):
-        enero = _leer(sembrada, self.CONSULTA, ENERO)
-        febrero = _leer(sembrada, self.CONSULTA, FEBRERO)
+        enero = leer_con_periodo(sembrada, self.CONSULTA, ENERO)
+        febrero = leer_con_periodo(sembrada, self.CONSULTA, FEBRERO)
         assert enero == [
             ("contratos", UNO, 4, 2, 4, 2, Decimal("1000.00"), Decimal("400.00"), Decimal("0")),
         ]
@@ -265,7 +266,7 @@ class TestLaMetricaPyme:
             previa = suma.setdefault(fila[1], [0] * 7)
             suma[fila[1]] = [x + y for x, y in zip(previa, fila[2:])]
         assert [("contratos", organo, *cifras) for organo, cifras in sorted(suma.items())] == (
-            _leer(sembrada, self.CONSULTA))
+            leer_con_periodo(sembrada, self.CONSULTA))
 
 
 class TestElChatNoVeLoQueAnade0039:
@@ -277,14 +278,6 @@ class TestElChatNoVeLoQueAnade0039:
     Antes es una base con las migraciones anteriores a `0039` y los roles sin los
     `GRANT` de sus relaciones (`base_demo.roles_sin`), que en ella no existen;
     después, la misma base con `0039` y los roles enteros, como al desplegar."""
-
-    def _texto_del_chat(self, conexion_bd, dsn_contenedor, sin: tuple[str, ...]) -> str:
-        aplicar_roles(conexion_bd, sin=sin)
-        conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
-        try:
-            return esquema.texto_del_esquema(conn)
-        finally:
-            conn.close()
 
     def test_el_texto_del_esquema_del_chat_no_cambia(self, conexion_bd, dsn_contenedor, tmp_path):
         # Ninguna está en la lista del chat (y así ni en su `SET` del bloque generado).
@@ -300,19 +293,15 @@ class TestElChatNoVeLoQueAnade0039:
         nombre = re.compile(r"\b(?:" + "|".join(RELACIONES_DE_0039) + r")\b")
         assert [l for l in lineas if nombre.search(l)] == concesiones
 
-        antes_de_0039 = tmp_path / "migraciones"
-        antes_de_0039.mkdir()
-        for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
-            if fichero.name < "0039":
-                shutil.copy(fichero, antes_de_0039 / fichero.name)
-        aplicar(conexion_bd, antes_de_0039)
-        conexion_bd.commit()
-        antes = self._texto_del_chat(conexion_bd, dsn_contenedor, RELACIONES_DE_0039)
+        antes_de_0039 = aplicar_anteriores_a(conexion_bd, tmp_path, "0039")
+        antes = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=RELACIONES_DE_0039
+        )
 
-        shutil.copy(DIRECTORIO_POR_DEFECTO / "0039_cpv_pyme_paginas.sql", antes_de_0039)
-        assert aplicar(conexion_bd, antes_de_0039) == ["0039_cpv_pyme_paginas"]
-        conexion_bd.commit()
-        despues = self._texto_del_chat(conexion_bd, dsn_contenedor, ())
+        aplicar_una(conexion_bd, antes_de_0039, "0039_cpv_pyme_paginas.sql")
+        despues = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor
+        )
 
         assert despues == antes
         assert "cpv" not in despues.lower()

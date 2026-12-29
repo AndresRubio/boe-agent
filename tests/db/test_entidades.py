@@ -53,8 +53,6 @@ que `nif_beneficiario` es el que extrae el código de producción y no uno
 escrito a mano en el test.
 """
 
-import copy
-import json
 import random
 import socket
 import re
@@ -69,93 +67,23 @@ import psycopg
 import pytest
 
 from tests.apoyo.conexiones import abrir_sin_cerrojo
+from tests.apoyo.concesiones import COLUMNAS, F_CRUZ_ROJA, F_DIA_SIN_NIF, F_UTE, cargar, concesiones_de, enterrar, sembrar
 
-from boe_agent.db import entidades
+from boe_agent.db import dimension, entidades
 from boe_agent.comandos import entidades as comando_entidades
+from boe_agent.comandos import recomputo
 from boe_agent.dominio import tipo_entidad as dominio_tipo_entidad
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
     Concesion,
-    indice_de_instrumentos,
-    parsear,
 )
 
 pytestmark = pytest.mark.db
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
-#: Los tres ficheros de la tarea 3, por su nombre, para que una fixtura
-#: renombrada rompa aquí y no desaparezca en silencio.
-F_CRUZ_ROJA = "concesiones_nif_Q2866001G.json"
-F_UTE = "concesiones_nif_U02560001.json"
-F_DIA_SIN_NIF = "organizaciones_2025-11-20.json"
-
 SOURCE_URL = "https://fixture/entidades"
-
-
-def _cargar(nombre: str) -> dict:
-    return json.loads((FIXTURES / nombre).read_text(encoding="utf-8"))
-
-
-def _indice_instrumentos() -> dict[str, int]:
-    return indice_de_instrumentos(
-        [(t["id"], t["descripcion"]) for t in _cargar("instrumentos.json")]
-    )
-
-
-INSTRUMENTOS = _indice_instrumentos()
-
-
-def _concesiones(nombre: str) -> list[Concesion]:
-    """Las `Concesion` de una fixtura, por el parser real.
-
-    Se afirma que **todas** parsean: si alguna cayera en cuarentena, la
-    población del test sería más pequeña que la declarada en la cabecera
-    del fichero y las cifras de aceptación dejarían de cuadrar sin que
-    nada lo dijera."""
-    registros = copy.deepcopy(_cargar(nombre)["registros"])
-    concesiones = []
-    for registro in registros:
-        resultado = parsear(registro, instrumentos=INSTRUMENTOS)
-        assert isinstance(resultado, Concesion), resultado
-        concesiones.append(resultado)
-    return concesiones
-
-
-_COLUMNAS = list(Concesion._fields) + ["source_url", "parser_version"]
-
-
-def _sembrar(conn, concesiones: list[Concesion]) -> None:
-    """Escribe versiones vigentes de `concesion` directamente. Ver la
-    cabecera del módulo para por qué no pasa por `concesiones_versionadas.guardar_concesiones`."""
-    marcadores = ", ".join(f"%({c})s" for c in _COLUMNAS)
-    with conn.cursor() as cur:
-        cur.executemany(
-            f"INSERT INTO concesion ({', '.join(_COLUMNAS)}) VALUES ({marcadores})",
-            [
-                {
-                    **c._asdict(),
-                    "source_url": SOURCE_URL,
-                    "parser_version": PARSER_VERSION,
-                }
-                for c in concesiones
-            ],
-        )
-
-
-def _enterrar(conn, ids) -> int:
-    """Pone lápida a las versiones vigentes de esos `id`. Es lo que hace el
-    paso de lápidas de `concesiones_versionadas` cuando la fuente deja de
-    publicar un registro,
-    y lo que hizo de más en el incidente de la unidad 4 (289 de 291)."""
-    with conn.cursor() as cur:
-        cur.execute(
-            "UPDATE concesion SET valid_to = now() "
-            "WHERE valid_to IS NULL AND id = ANY(%s)",
-            (list(ids),),
-        )
-        return cur.rowcount
 
 
 def _lastre(conn, cuantas: int = 6) -> None:
@@ -167,8 +95,8 @@ def _lastre(conn, cuantas: int = 6) -> None:
     perder 1 de 2 grafías es perder el 50 %, y entonces lo que salta es la
     guarda y no el comportamiento bajo prueba. Es lastre declarado, no una
     población: ningún test afirma ninguna cifra sobre él."""
-    base = _concesiones(F_UTE)[0]
-    _sembrar(
+    base = concesiones_de(F_UTE)[0]
+    sembrar(
         conn,
         [
             base._replace(
@@ -192,7 +120,7 @@ def _pasada_que_recorre_los_cuatro_caminos(conn):
     primera pasada en una base recién migrada, donde tres de los cuatro
     salen por su `return` temprano, así que un `DELETE` metido en cualquiera
     de esos tres dejaba la tanda entera en verde."""
-    base = _concesiones(F_UTE)[0]
+    base = concesiones_de(F_UTE)[0]
     p1 = base.id_persona + 41_000_000
     p2 = base.id_persona + 42_000_000
     p3 = base.id_persona + 43_000_000
@@ -209,10 +137,10 @@ def _pasada_que_recorre_los_cuatro_caminos(conn):
         base, 43, nif_beneficiario="B00000003",
         beneficiario_raw="B00000003 LA QUE DESAPARECE", id_persona=p3,
     )
-    _sembrar(conn, [con_nif, sin_nif, efimera])
+    sembrar(conn, [con_nif, sin_nif, efimera])
     entidades.proyectar_entidades(conn)
 
-    _sembrar(
+    sembrar(
         conn,
         [
             # Un NIF menor reclama el mismo id_persona -> hay que soltárselo
@@ -229,7 +157,7 @@ def _pasada_que_recorre_los_cuatro_caminos(conn):
         ],
     )
     # Y una grafía que se queda sin filas vigentes -> retención a cero.
-    assert _enterrar(conn, [efimera.id]) == 1
+    assert enterrar(conn, [efimera.id]) == 1
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -270,13 +198,13 @@ def conn(conexion_migrada):
 
 @pytest.fixture
 def cruz_roja(conn):
-    _sembrar(conn, _concesiones(F_CRUZ_ROJA))
+    sembrar(conn, concesiones_de(F_CRUZ_ROJA))
     return conn
 
 
 @pytest.fixture
 def dia_sin_nif(conn):
-    _sembrar(conn, _concesiones(F_DIA_SIN_NIF))
+    sembrar(conn, concesiones_de(F_DIA_SIN_NIF))
     return conn
 
 
@@ -321,7 +249,7 @@ class TestCuotaDeNoAtribuidos:
         describe para los instrumentos de GARANTÍA (`importe` sobrestima
         hasta 16,7x). Sin ella no he encontrado ninguna en las tres
         fixturas."""
-        concesiones = _concesiones(F_UTE)
+        concesiones = concesiones_de(F_UTE)
         base = concesiones[0]
         divergente = _fila(
             base,
@@ -333,7 +261,7 @@ class TestCuotaDeNoAtribuidos:
             ayuda_equivalente=Decimal("100.00"),
             ayuda_supera_importe=False,
         )
-        _sembrar(conn, [*concesiones, divergente])
+        sembrar(conn, [*concesiones, divergente])
         cuota = entidades.cuota_de_dinero_no_atribuido(conn)
         assert cuota.numerador == divergente.ayuda_equivalente
         assert cuota.numerador != divergente.importe
@@ -378,7 +306,7 @@ class TestLaPoblacionDeO1_3:
     """
 
     def _con_un_nif_de_persona_fisica(self, conn):
-        concesiones = _concesiones(F_UTE)
+        concesiones = concesiones_de(F_UTE)
         plantilla = concesiones[0]
         sintetica = plantilla._replace(
             id=plantilla.id + 10_000_000,
@@ -387,7 +315,7 @@ class TestLaPoblacionDeO1_3:
             beneficiario_raw="K2866001G PERSONA FISICA DE PRUEBA (REGISTRO SINTETICO)",
             id_persona=plantilla.id_persona + 10_000_000,
         )
-        _sembrar(conn, [*concesiones, sintetica])
+        sembrar(conn, [*concesiones, sintetica])
         return conn
 
     def test_se_cuenta_y_no_aborta(self, conn):
@@ -408,7 +336,7 @@ class TestLaPoblacionDeO1_3:
         """El control negativo: sobre la población real de la fixtura la
         cuota es cero, así que el test de arriba mide la fila sintética y
         no una constante."""
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         resultado = entidades.proyectar_entidades(conn)
         assert resultado.cuota_nif_sin_forma_juridica.numerador == 0
 
@@ -475,7 +403,7 @@ class TestNombrePreferido:
         de las cadenas -- no del orden en que la base las devuelve -- y por
         eso se comprueba contra la regla documentada, no contra «alguna de
         las dos»."""
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         empatadas = []
         for i, nombre in enumerate(
             ["U02560001 ZZZ NOMBRE TARDIO", "U02560001 AAA NOMBRE TEMPRANO"]
@@ -487,7 +415,7 @@ class TestNombrePreferido:
                     beneficiario_raw=nombre,
                 )
             )
-        _sembrar(conn, empatadas)
+        sembrar(conn, empatadas)
         entidades.proyectar_entidades(conn)
         (entidad,) = _entidades(conn).values()
         grafias = _grafias(conn)
@@ -526,13 +454,13 @@ class TestNombrePreferido:
         cadenas que sólo se diferencian en acentos y mayúsculas son **dos
         grafías**, no una. Normalizar aquí borraría exactamente la
         evidencia que `entidad_nombre` existe para conservar."""
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         variantes = [
             "U02560001 CONSTRUCCION SA",
             "U02560001 CONSTRUCCIÓN SA",
             "U02560001 Construccion SA",
         ]
-        _sembrar(
+        sembrar(
             conn,
             [
                 base._replace(
@@ -562,8 +490,8 @@ class TestNadaSeBorraNunca:
         # con dos grafías, enterrar una es perder el 50 % y lo que saltaría
         # sería la guarda de merma, que es otro test. Aquí se prueba la
         # retención, así que la pérdida tiene que ser pequeña.
-        concesiones = _concesiones(F_CRUZ_ROJA)
-        _sembrar(conn, concesiones)
+        concesiones = concesiones_de(F_CRUZ_ROJA)
+        sembrar(conn, concesiones)
         entidades.proyectar_entidades(conn)
         antes = _grafias(conn)
         # Se entierra una grafía entera: todas las concesiones vigentes que
@@ -573,7 +501,7 @@ class TestNadaSeBorraNunca:
         for c in concesiones:
             por_nombre.setdefault(c.beneficiario_raw, []).append(c.id)
         nombre_a_enterrar = min(por_nombre, key=lambda n: len(por_nombre[n]))
-        enterrados = _enterrar(conn, por_nombre[nombre_a_enterrar])
+        enterrados = enterrar(conn, por_nombre[nombre_a_enterrar])
         assert enterrados > 0
 
         entidades.proyectar_entidades(conn)
@@ -589,15 +517,15 @@ class TestNadaSeBorraNunca:
         La UTE se entierra **entera** y la otra entidad se queda entera, de
         modo que la guarda de merma no tiene nada que decir: lo que se
         prueba aquí es la retención, no la guarda."""
-        ute = _concesiones(F_UTE)
-        _sembrar(conn, ute)
-        _sembrar(conn, _concesiones(F_CRUZ_ROJA))
+        ute = concesiones_de(F_UTE)
+        sembrar(conn, ute)
+        sembrar(conn, concesiones_de(F_CRUZ_ROJA))
         entidades.proyectar_entidades(conn)
         antes = _entidades(conn)
         clave_ute = "nif:U02560001"
         assert clave_ute in antes
 
-        assert _enterrar(conn, [c.id for c in ute]) == len(ute)
+        assert enterrar(conn, [c.id for c in ute]) == len(ute)
         resultado = entidades.proyectar_entidades(conn)
 
         assert clave_ute in _entidades(conn), "la entidad desapareció"
@@ -659,11 +587,11 @@ class TestVecesCuentaFilasVigentes:
     veces pesaría tres veces aquí y una sola en el importe."""
 
     def test_una_version_enterrada_no_cuenta(self, conn):
-        concesiones = _concesiones(F_UTE)
-        _sembrar(conn, concesiones)
+        concesiones = concesiones_de(F_UTE)
+        sembrar(conn, concesiones)
         entidades.proyectar_entidades(conn)
         antes = sum(_grafias(conn).values())
-        enterrados = _enterrar(conn, [c.id for c in concesiones[:10]])
+        enterrados = enterrar(conn, [c.id for c in concesiones[:10]])
         assert enterrados == 10
         entidades.proyectar_entidades(conn)
         assert sum(_grafias(conn).values()) == antes - 10
@@ -690,14 +618,14 @@ class TestDimensionVacia:
         assert _entidades(conn) == {}
 
     def test_enterrarlo_todo_no_vacia_la_dimension(self, conn):
-        concesiones = _concesiones(F_UTE)
-        _sembrar(conn, concesiones)
+        concesiones = concesiones_de(F_UTE)
+        sembrar(conn, concesiones)
         entidades.proyectar_entidades(conn)
         antes = _grafias(conn)
         assert any(v > 0 for v in antes.values())
 
-        _enterrar(conn, [c.id for c in concesiones])
-        with pytest.raises(entidades.DimensionVacia) as excinfo:
+        enterrar(conn, [c.id for c in concesiones])
+        with pytest.raises(dimension.DimensionVacia) as excinfo:
             entidades.proyectar_entidades(conn)
         # El mensaje dice **cuántos** recuentos se habrían puesto a cero:
         # un rechazo sin esa cifra no le dice a un operador qué se salvó.
@@ -715,12 +643,12 @@ class TestDimensionVacia:
         consulta la haga alcanzable, y una rama que ningún test toca es
         indistinguible de una rama que no funciona -- que es justo el
         defecto que esta unidad ha encontrado cinco veces."""
-        with pytest.raises(entidades.DimensionVacia) as excinfo:
+        with pytest.raises(dimension.DimensionVacia) as excinfo:
             entidades._verificar_no_vacia(5, {}, 0)
         assert "5 concesiones vigentes" in str(excinfo.value)
 
     def test_es_un_error_de_ingesta(self):
-        assert issubclass(entidades.DimensionVacia, ErrorIngesta)
+        assert issubclass(dimension.DimensionVacia, ErrorIngesta)
 
 
 class TestDimensionMenguada:
@@ -742,9 +670,9 @@ class TestDimensionMenguada:
         # que sólo esta guarda puede pararlo.
         superviviente = filas[0][1]
         a_enterrar = [i for i, nombre in filas if nombre != superviviente]
-        assert _enterrar(cruz_roja, a_enterrar) > 0
+        assert enterrar(cruz_roja, a_enterrar) > 0
 
-        with pytest.raises(entidades.DimensionMenguada) as excinfo:
+        with pytest.raises(dimension.DimensionMenguada) as excinfo:
             entidades.proyectar_entidades(cruz_roja)
         mensaje = str(excinfo.value)
         # El mensaje nombra la magnitud protegida -- recuentos vigentes --
@@ -768,7 +696,7 @@ class TestDimensionMenguada:
                 (grafias[0],),
             )
             ids = [f[0] for f in cur.fetchall()]
-        assert _enterrar(cruz_roja, ids) > 0
+        assert enterrar(cruz_roja, ids) > 0
         resultado = entidades.proyectar_entidades(cruz_roja)
         assert resultado.grafias_retenidas_a_cero == 1
 
@@ -784,10 +712,10 @@ class TestDimensionMenguada:
         with cruz_roja.cursor() as cur:
             cur.execute("SELECT id FROM concesion WHERE valid_to IS NULL")
             ids = [f[0] for f in cur.fetchall()]
-        assert _enterrar(cruz_roja, ids) == len(ids)
+        assert enterrar(cruz_roja, ids) == len(ids)
 
-        base = _concesiones(F_UTE)[0]
-        _sembrar(
+        base = concesiones_de(F_UTE)[0]
+        sembrar(
             cruz_roja,
             [
                 base._replace(
@@ -800,7 +728,7 @@ class TestDimensionMenguada:
                 for i in range(len(antes))
             ],
         )
-        with pytest.raises(entidades.DimensionMenguada) as excinfo:
+        with pytest.raises(dimension.DimensionMenguada) as excinfo:
             entidades.proyectar_entidades(cruz_roja)
         assert "conserva 0 de los" in str(excinfo.value)
         assert _grafias(cruz_roja) == antes
@@ -809,7 +737,7 @@ class TestDimensionMenguada:
         assert entidades.UMBRAL_MERMA == 0.8
 
     def test_es_un_error_de_ingesta(self):
-        assert issubclass(entidades.DimensionMenguada, ErrorIngesta)
+        assert issubclass(dimension.DimensionMenguada, ErrorIngesta)
 
 
 # --- claves: promoción, no duplicación ----------------------------------------
@@ -824,7 +752,7 @@ class TestUnaEntidadQueAdquiereUnNif:
     entidad ni que se pierdan sus grafías."""
 
     def _sin_nif_luego_con_nif(self, conn):
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         sin_nif = base._replace(
             id=base.id + 40_000_000,
             cod_concesion=f"{base.cod_concesion}-SN",
@@ -836,7 +764,7 @@ class TestUnaEntidadQueAdquiereUnNif:
 
     def test_la_entidad_se_promueve_y_conserva_sus_grafias(self, conn):
         base, sin_nif = self._sin_nif_luego_con_nif(conn)
-        _sembrar(conn, [sin_nif])
+        sembrar(conn, [sin_nif])
         entidades.proyectar_entidades(conn)
         assert set(_entidades(conn)) == {f"idp:{sin_nif.id_persona}"}
         grafias_antes = {n for _, n, _ in _grafias(conn)}
@@ -847,7 +775,7 @@ class TestUnaEntidadQueAdquiereUnNif:
             nif_beneficiario="U02560001",
             beneficiario_raw="U02560001 ORGANIZACION EXTRANJERA DE PRUEBA",
         )
-        _sembrar(conn, [con_nif])
+        sembrar(conn, [con_nif])
         resultado = entidades.proyectar_entidades(conn)
 
         assert set(_entidades(conn)) == {"nif:U02560001"}
@@ -866,14 +794,14 @@ class TestUnaEntidadQueAdquiereUnNif:
             nif_beneficiario="U02560001",
             beneficiario_raw="U02560001 ORGANIZACION EXTRANJERA DE PRUEBA",
         )
-        _sembrar(conn, [con_nif])
+        sembrar(conn, [con_nif])
         entidades.proyectar_entidades(conn)
         idp = f"idp:{sin_nif.id_persona}"
         assert "nif:U02560001" in _entidades(conn)
         assert idp not in _entidades(conn)
 
-        _enterrar(conn, [con_nif.id])
-        _sembrar(conn, [sin_nif._replace(id=sin_nif.id + 2)])
+        enterrar(conn, [con_nif.id])
+        sembrar(conn, [sin_nif._replace(id=sin_nif.id + 2)])
         entidades.proyectar_entidades(conn)
         claves = _entidades(conn)
         assert "nif:U02560001" in claves
@@ -901,7 +829,7 @@ class TestElRepartoCuentaAltasYActualizaciones:
     `trios_previos`) -> el tercer test en rojo."""
 
     def test_la_primera_pasada_es_toda_altas(self, conn):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         resultado = entidades.proyectar_entidades(conn)
 
         assert resultado.entidades_nuevas == len(_entidades(conn)) > 0
@@ -910,7 +838,7 @@ class TestElRepartoCuentaAltasYActualizaciones:
         assert resultado.grafias_actualizadas == 0
 
     def test_la_segunda_pasada_es_toda_actualizaciones(self, conn):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         resultado = entidades.proyectar_entidades(conn)
 
@@ -920,7 +848,7 @@ class TestElRepartoCuentaAltasYActualizaciones:
         assert resultado.grafias_actualizadas == len(_grafias(conn)) > 0
 
     def test_una_promocion_es_una_actualizacion_y_no_un_alta(self, conn):
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         sin_nif = base._replace(
             id=base.id + 40_000_000,
             cod_concesion=f"{base.cod_concesion}-SN",
@@ -928,7 +856,7 @@ class TestElRepartoCuentaAltasYActualizaciones:
             beneficiario_raw="000001045470 ORGANIZACION EXTRANJERA DE PRUEBA",
             id_persona=base.id_persona + 40_000_000,
         )
-        _sembrar(conn, [sin_nif])
+        sembrar(conn, [sin_nif])
         entidades.proyectar_entidades(conn)
 
         con_nif = sin_nif._replace(
@@ -937,7 +865,7 @@ class TestElRepartoCuentaAltasYActualizaciones:
             nif_beneficiario="U02560001",
             beneficiario_raw="U02560001 ORGANIZACION EXTRANJERA DE PRUEBA",
         )
-        _sembrar(conn, [con_nif])
+        sembrar(conn, [con_nif])
         resultado = entidades.proyectar_entidades(conn)
 
         assert resultado.entidades_promovidas == 1
@@ -1050,7 +978,7 @@ class TestDerivaEntreNifEIdPersona:
     entera."""
 
     def _dos_nifs_un_id_persona(self, conn):
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         gemelas = [
             base._replace(
                 id=base.id + 50_000_000 + i,
@@ -1061,7 +989,7 @@ class TestDerivaEntreNifEIdPersona:
             )
             for i, nif in enumerate(["B00000001", "B00000002"])
         ]
-        _sembrar(conn, gemelas)
+        sembrar(conn, gemelas)
 
     def test_avisa_y_no_aborta(self, conn):
         self._dos_nifs_un_id_persona(conn)
@@ -1085,7 +1013,7 @@ class TestDerivaEntreNifEIdPersona:
         soltar nada, que es la forma de defecto que esta unidad ya ha
         encontrado cinco veces (una rama alimentada por una lista siempre
         vacía)."""
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         id_persona = base.id_persona + 60_000_000
 
         def fila(i, nif):
@@ -1097,11 +1025,11 @@ class TestDerivaEntreNifEIdPersona:
                 id_persona=id_persona,
             )
 
-        _sembrar(conn, [fila(0, "B00000002")])
+        sembrar(conn, [fila(0, "B00000002")])
         entidades.proyectar_entidades(conn)
         assert _entidades(conn)["nif:B00000002"]["id_persona"] == id_persona
 
-        _sembrar(conn, [fila(1, "B00000001")])
+        sembrar(conn, [fila(1, "B00000001")])
         with pytest.warns(entidades.DerivaNifIdPersona):
             entidades.proyectar_entidades(conn)
         filas = _entidades(conn)
@@ -1114,7 +1042,7 @@ class TestDerivaEntreNifEIdPersona:
     def test_sin_deriva_no_hay_aviso(self, conn):
         """Control positivo: el aviso no puede ser incondicional, o dejaría
         de significar nada."""
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         with warnings.catch_warnings():
             warnings.simplefilter("error", entidades.DerivaNifIdPersona)
             entidades.proyectar_entidades(conn)
@@ -1199,7 +1127,7 @@ class TestLaTransaccionEsDelLlamante:
         assert "autocommit" in str(excinfo.value)
 
     def test_no_comitea_ni_deshace_por_dentro(self, conn, monkeypatch):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         llamadas: list[str] = []
         monkeypatch.setattr(
             psycopg.Connection,
@@ -1301,16 +1229,16 @@ class TestCLI:
     ):
         """El CLI es el llamante, así que es quien confirma. Si la guarda
         lanza, no puede quedar nada escrito ni confirmado."""
-        concesiones = _concesiones(F_UTE)
-        _sembrar(conn, concesiones)
+        concesiones = concesiones_de(F_UTE)
+        sembrar(conn, concesiones)
         conn.commit()
-        monkeypatch.setattr(comando_entidades, "abrir", abrir_sin_cerrojo(conn))
+        monkeypatch.setattr(recomputo, "abrir", abrir_sin_cerrojo(conn))
         comando_entidades._main()
         antes = _grafias(conn)
 
-        _enterrar(conn, [c.id for c in concesiones])
+        enterrar(conn, [c.id for c in concesiones])
         conn.commit()
-        with pytest.raises(entidades.DimensionVacia):
+        with pytest.raises(dimension.DimensionVacia):
             comando_entidades._main()
         assert _grafias(conn) == antes
 
@@ -1344,7 +1272,7 @@ class TestLaRestriccionDiferidaSeFuerzaEnSitio:
         entidad antes que su grafía -- que es el orden natural, y el que
         `entidad_nombre_entidad_fk` obliga a seguir -- dejaría de ser
         posible en la misma transacción."""
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         conn.execute(
             "INSERT INTO entidad "
@@ -1413,7 +1341,7 @@ class TestLaMermaVigilaRecuentosYNoCadenas:
                 "  SELECT min(id) FROM concesion o "
                 "  WHERE o.valid_to IS NULL AND o.beneficiario_raw = c.beneficiario_raw)"
             )
-            return _enterrar(conn, [f[0] for f in cur.fetchall()])
+            return enterrar(conn, [f[0] for f in cur.fetchall()])
 
     def test_destruir_los_recuentos_sin_perder_una_grafia_se_rechaza(self, cruz_roja):
         entidades.proyectar_entidades(cruz_roja)
@@ -1422,7 +1350,7 @@ class TestLaMermaVigilaRecuentosYNoCadenas:
         enterradas = self._una_fila_viva_por_grafia(cruz_roja)
         assert enterradas > 0
 
-        with pytest.raises(entidades.DimensionMenguada) as excinfo:
+        with pytest.raises(dimension.DimensionMenguada) as excinfo:
             entidades.proyectar_entidades(cruz_roja)
 
         # El mensaje habla de recuentos, no de cadenas: un operador que lea
@@ -1443,7 +1371,7 @@ class TestLaMermaVigilaRecuentosYNoCadenas:
         self._una_fila_viva_por_grafia(cruz_roja)
         vivas = _beneficiarios_vigentes(cruz_roja)
         assert vivas == nombres_antes
-        with pytest.raises(entidades.DimensionMenguada):
+        with pytest.raises(dimension.DimensionMenguada):
             entidades.proyectar_entidades(cruz_roja)
 
     def test_la_proyeccion_publica_los_recuentos_conservados(self, cruz_roja):
@@ -1473,7 +1401,7 @@ class TestUnHundimientoDeUnaSolaEntidadNoEsInvisible:
     recuentos."""
 
     def _entidad_pequena_que_se_hunde(self, conn):
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         filas = [
             _fila(
                 base,
@@ -1484,13 +1412,13 @@ class TestUnHundimientoDeUnaSolaEntidadNoEsInvisible:
             )
             for i in range(10)
         ]
-        _sembrar(conn, filas)
+        sembrar(conn, filas)
         return filas
 
     def test_se_avisa_se_cuenta_y_se_publica(self, cruz_roja):
         filas = self._entidad_pequena_que_se_hunde(cruz_roja)
         entidades.proyectar_entidades(cruz_roja)
-        assert _enterrar(cruz_roja, [f.id for f in filas[:9]]) == 9
+        assert enterrar(cruz_roja, [f.id for f in filas[:9]]) == 9
 
         with pytest.warns(entidades.EntidadHundida) as avisos:
             resultado = entidades.proyectar_entidades(cruz_roja)
@@ -1516,7 +1444,7 @@ class TestUnHundimientoDeUnaSolaEntidadNoEsInvisible:
         filas = self._entidad_pequena_que_se_hunde(cruz_roja)
         entidades.proyectar_entidades(cruz_roja)
         suma_antes = _suma_veces(cruz_roja)
-        _enterrar(cruz_roja, [f.id for f in filas[:9]])
+        enterrar(cruz_roja, [f.id for f in filas[:9]])
         resultado = entidades.proyectar_entidades(cruz_roja)
         conservados = resultado.cuota_recuentos_conservados
         assert conservados.porcentaje > 80.0
@@ -1542,7 +1470,7 @@ class TestUnaPromocionContraUnaClaveOcupada:
     justificación que D1 da para que `entidad` no esté versionada."""
 
     def _dos_filas_que_convergen(self, conn):
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         con_nif = _fila(
             base,
             1,
@@ -1562,14 +1490,14 @@ class TestUnaPromocionContraUnaClaveOcupada:
     def test_no_aborta_y_la_dimension_sigue_siendo_recomputable(self, conn):
         _lastre(conn)
         base, con_nif, sin_nif = self._dos_filas_que_convergen(conn)
-        _sembrar(conn, [con_nif, sin_nif])
+        sembrar(conn, [con_nif, sin_nif])
         entidades.proyectar_entidades(conn)
         assert {"nif:U02560001", f"idp:{sin_nif.id_persona}"} <= set(_entidades(conn))
 
         # BDNS deja de publicar la fila vieja y publica el mismo NIF bajo el
         # idPersona que hasta ahora vivía en el cubo sin NIF.
-        _enterrar(conn, [con_nif.id])
-        _sembrar(
+        enterrar(conn, [con_nif.id])
+        sembrar(
             conn,
             [
                 _fila(
@@ -1595,11 +1523,11 @@ class TestUnaPromocionContraUnaClaveOcupada:
     def test_ninguna_grafia_se_pierde_en_el_choque(self, conn):
         _lastre(conn)
         base, con_nif, sin_nif = self._dos_filas_que_convergen(conn)
-        _sembrar(conn, [con_nif, sin_nif])
+        sembrar(conn, [con_nif, sin_nif])
         entidades.proyectar_entidades(conn)
         antes = {n for _, n, _ in _grafias(conn)}
-        _enterrar(conn, [con_nif.id])
-        _sembrar(
+        enterrar(conn, [con_nif.id])
+        sembrar(
             conn,
             [
                 _fila(
@@ -1625,7 +1553,7 @@ class TestNiUnaLlamadaDeRed:
     conducta."""
 
     def test_la_proyeccion_no_abre_ninguna_conexion(self, conn, monkeypatch):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         intentos: list[str] = []
 
         def prohibido(nombre):
@@ -1660,7 +1588,7 @@ class TestNoSeTocaElOtroLibro:
         )
 
     def test_las_grafias_de_boe_no_se_ponen_a_cero(self, conn):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         self._con_una_grafia_de_boe(conn, cuantas=5)
         antes = {t: v for t, v in _grafias(conn).items() if t[2] == "boe"}
@@ -1683,14 +1611,14 @@ class TestNoSeTocaElOtroLibro:
         quedaría por encima del umbral aunque se contara. Medido durante la
         mutación R4: con `veces=9` este test pasaba con el filtro de
         `fuente` quitado, así que no vigilaba nada."""
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         propios = _suma_veces(conn)
         self._con_una_grafia_de_boe(conn, cuantas=5, veces=propios)
         entidades.proyectar_entidades(conn)
 
     def test_toda_grafia_que_escribe_esta_proyeccion_es_de_su_libro(self, conn):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         assert {f for _, _, f in _grafias(conn)} == {"bdns"}
 
@@ -1708,7 +1636,7 @@ class TestUnaGrafiaQueNoCabeEnElIndice:
     esa fila, no sobre la ventana*. Se cuenta, se publica y se avisa."""
 
     def _con_un_nombre_largo(self, conn, nombre: str):
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         fila = _fila(
             base,
             7,
@@ -1723,11 +1651,11 @@ class TestUnaGrafiaQueNoCabeEnElIndice:
             beneficiario_raw="B77777777 NOMBRE CORTO",
             id_persona=base.id_persona + 77_000_000,
         )
-        _sembrar(conn, [fila, corta])
+        sembrar(conn, [fila, corta])
         return fila, corta
 
     def test_una_grafia_inretenible_no_tumba_la_dimension(self, conn):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         largo, corta = self._con_un_nombre_largo(conn, "B77777777 " + _ruido(6000))
 
         with pytest.warns(entidades.GrafiaInretenible):
@@ -1747,7 +1675,7 @@ class TestUnaGrafiaQueNoCabeEnElIndice:
         comprime antes de medir la tupla -- y 6.000 de ruido no. Un tope
         estático habría tirado esta grafía, y perder una grafía que la base
         sí puede guardar es lo único que esta tabla no puede permitirse."""
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         largo, _corta = self._con_un_nombre_largo(conn, "B77777777 " + "A" * 4000)
         with warnings.catch_warnings():
             warnings.simplefilter("error", entidades.GrafiaInretenible)
@@ -1756,11 +1684,11 @@ class TestUnaGrafiaQueNoCabeEnElIndice:
         assert largo.beneficiario_raw in _grafia_de(conn, "nif:B77777777")
 
     def test_una_entidad_sin_ninguna_grafia_retenible_es_error_de_ingesta(self, conn):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         antes = _grafias(conn)
-        base = _concesiones(F_UTE)[0]
-        _sembrar(
+        base = concesiones_de(F_UTE)[0]
+        sembrar(
             conn,
             [
                 _fila(
@@ -1788,7 +1716,7 @@ class TestUnaGrafiaQueNoCabeEnElIndice:
         """Control positivo: la criba sólo mira las grafías que **pueden**
         no caber, así que una población normal no paga nada por ella. El
         `beneficiario_raw` más largo de las tres fixturas son 136 bytes."""
-        _sembrar(conn, _concesiones(F_DIA_SIN_NIF))
+        sembrar(conn, concesiones_de(F_DIA_SIN_NIF))
         with warnings.catch_warnings():
             warnings.simplefilter("error", entidades.GrafiaInretenible)
             resultado = entidades.proyectar_entidades(conn)
@@ -1862,7 +1790,7 @@ class TestLaCuotaDeUtes:
     def test_la_cuota_cuenta_las_utes_sobre_las_entidades_con_nif(self, dia_sin_nif):
         entidades.proyectar_entidades(dia_sin_nif)
         cuota = entidades.cuota_de_utes(dia_sin_nif)
-        assert cuota.numerador == _cargar(F_DIA_SIN_NIF)["utes"]
+        assert cuota.numerador == cargar(F_DIA_SIN_NIF)["utes"]
         assert cuota.numerador > 0
         assert cuota.denominador == sum(
             1 for e in _entidades(dia_sin_nif).values() if e["nif"] is not None
@@ -1872,8 +1800,8 @@ class TestLaCuotaDeUtes:
         """El caso de m-6, declarado sintético: se cuenta como UTE porque
         no hay manera de saber que no lo es, y la cuota es lo que hace
         visible esa incertidumbre."""
-        base = _concesiones(F_UTE)[0]
-        _sembrar(
+        base = concesiones_de(F_UTE)[0]
+        sembrar(
             conn,
             [
                 _fila(
@@ -1897,7 +1825,7 @@ class TestElCuboSePegaAlNifMenor:
     dinero de una fila sin NIF cuando su `idPersona` tiene varios."""
 
     def test_la_fila_sin_nif_se_cuelga_del_nif_menor(self, conn):
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         id_persona = base.id_persona + 33_000_000
         filas = [
             _fila(
@@ -1918,7 +1846,7 @@ class TestElCuboSePegaAlNifMenor:
                 id_persona=id_persona,
             )
         )
-        _sembrar(conn, filas)
+        sembrar(conn, filas)
         with pytest.warns(entidades.DerivaNifIdPersona):
             entidades.proyectar_entidades(conn)
         assert "000001045470 LA MISMA SIN NIF" in _grafia_de(conn, "nif:B00000001")
@@ -1969,7 +1897,7 @@ class TestLoQueLosControlesPositivosEncontraron:
             return original(cur, query, params, **kwargs)
 
         monkeypatch.setattr(psycopg.Cursor, "execute", espiar)
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         creaciones = [s for s in sentencias if s.lstrip().upper().startswith("CREATE")]
         assert creaciones == []
@@ -1987,7 +1915,7 @@ class TestLoQueLosControlesPositivosEncontraron:
                 "SELECT id FROM concesion WHERE valid_to IS NULL LIMIT 100"
             )
             ids = [f[0] for f in cur.fetchall()]
-        assert _enterrar(cruz_roja, ids) == 100
+        assert enterrar(cruz_roja, ids) == 100
 
         resultado = entidades.proyectar_entidades(cruz_roja)
         cuota = resultado.cuota_recuentos_conservados
@@ -2045,8 +1973,8 @@ class TestUnIdPersonaNoPositivo:
     """
 
     def test_la_dimension_lo_rechaza_con_nombre_y_sin_escribir(self, conn):
-        concesiones = _concesiones(F_UTE)
-        _sembrar(conn, concesiones)
+        concesiones = concesiones_de(F_UTE)
+        sembrar(conn, concesiones)
         entidades.proyectar_entidades(conn)
         antes = _entidades(conn)
         # Se escribe saltándose el espejo, que es la única forma de simular
@@ -2055,7 +1983,7 @@ class TestUnIdPersonaNoPositivo:
             "ALTER TABLE concesion DROP CONSTRAINT concesion_id_persona_positivo"
         )
         base = concesiones[0]
-        _sembrar(conn, [_fila(base, 80, id_persona=0)])
+        sembrar(conn, [_fila(base, 80, id_persona=0)])
 
         with pytest.raises(entidades.IdPersonaNoPositivo) as excinfo:
             entidades.proyectar_entidades(conn)
@@ -2070,9 +1998,9 @@ class TestUnIdPersonaNoPositivo:
     @pytest.mark.parametrize("valor", [0, -1])
     def test_el_esquema_de_l1_tambien_lo_rechaza(self, conn, valor):
         """La capa 1. Sin ella las otras dos serían convención."""
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _sembrar(conn, [_fila(base, 81, id_persona=valor)])
+            sembrar(conn, [_fila(base, 81, id_persona=valor)])
         assert excinfo.value.diag.constraint_name == "concesion_id_persona_positivo"
         conn.rollback()
 
@@ -2179,7 +2107,7 @@ class TestNingunIdPersonaSeReclamaDosVeces:
     def test_la_deriva_cruzada_no_aborta_y_sigue_siendo_recomputable(self, conn):
         """El escenario de la revisión, de punta a punta."""
         _lastre(conn)
-        base = _concesiones(F_UTE)[0]
+        base = concesiones_de(F_UTE)[0]
         p1, p2 = base.id_persona + 81_000_000, base.id_persona + 82_000_000
         primero = _fila(
             base, 90, nif_beneficiario="B00000001",
@@ -2189,11 +2117,11 @@ class TestNingunIdPersonaSeReclamaDosVeces:
             base, 91, nif_beneficiario=None,
             beneficiario_raw="000001045470 EL CUBO", id_persona=p2,
         )
-        _sembrar(conn, [primero, cubo])
+        sembrar(conn, [primero, cubo])
         entidades.proyectar_entidades(conn)
 
-        _enterrar(conn, [primero.id, cubo.id])
-        _sembrar(
+        enterrar(conn, [primero.id, cubo.id])
+        sembrar(
             conn,
             [
                 _fila(base, 92, nif_beneficiario="B00000001",
@@ -2225,7 +2153,7 @@ class TestElRepartoDescribeUnSoloInstante:
     def test_una_escritura_concurrente_no_parte_el_reparto(
         self, conn, dsn_contenedor, monkeypatch
     ):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         conn.commit()
         otra = _otra_conexion(conn, dsn_contenedor)
         original = entidades._agregado_de_l1
@@ -2234,11 +2162,11 @@ class TestElRepartoDescribeUnSoloInstante:
             filas = original(c)
             # Exactamente la carrera: otra conexión confirma DESPUÉS de que
             # la proyección haya leído su agregado.
-            base = _concesiones(F_UTE)[0]
-            marcadores = ", ".join(f"%({col})s" for col in _COLUMNAS)
+            base = concesiones_de(F_UTE)[0]
+            marcadores = ", ".join(f"%({col})s" for col in COLUMNAS)
             with otra.cursor() as cur:
                 cur.executemany(
-                    f"INSERT INTO concesion ({', '.join(_COLUMNAS)}) "
+                    f"INSERT INTO concesion ({', '.join(COLUMNAS)}) "
                     f"VALUES ({marcadores})",
                     [
                         {
@@ -2290,7 +2218,7 @@ class TestDosProyeccionesNoSePisan:
     def test_la_proyeccion_toma_un_candado_de_transaccion(
         self, conn, dsn_contenedor
     ):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         otra = _otra_conexion(conn, dsn_contenedor)
         try:
@@ -2309,7 +2237,7 @@ class TestDosProyeccionesNoSePisan:
         """Control positivo: un candado que no se soltara sería peor que no
         tenerlo. Es de transacción, así que el `rollback` del llamante lo
         libera -- incluido el camino en el que la proyección lanza."""
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         conn.rollback()
         otra = _otra_conexion(conn, dsn_contenedor)
@@ -2341,7 +2269,7 @@ class TestLaFronteraDeErrores:
     def test_un_fallo_al_escribir_llega_como_error_de_ingesta(
         self, conn, monkeypatch
     ):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         # La entidad se escribe y sus grafías no: `nombre_preferido` deja de
         # ser una grafía observada, que es exactamente el camino que
         # `_forzar_la_restriccion_diferida` existe para adelantar.
@@ -2371,7 +2299,7 @@ class TestLaDimensionSePuedeDatar:
         assert len(self._marcas(dia_sin_nif)) == 1
 
     def test_la_marca_se_mueve_en_cada_recomputacion(self, conn):
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         conn.commit()
         (primera,) = self._marcas(conn)
@@ -2390,7 +2318,7 @@ class TestCosturasMenores:
         sólo existen en BOE y cada proyección de BDNS las contaba como
         retenidas. Ahora «retenida» se mide sobre las entidades que **este
         libro** conocía."""
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         entidades.proyectar_entidades(conn)
         conn.execute(
             "INSERT INTO entidad (nif, id_persona, nombre_preferido, "
@@ -2454,7 +2382,7 @@ class TestLoQueLosControlesPositivosDeCosturasEncontraron:
         def revienta(*_args, **_kwargs):
             raise RuntimeError("un bug del tramo de escritura")
 
-        _sembrar(conn, _concesiones(F_UTE))
+        sembrar(conn, concesiones_de(F_UTE))
         monkeypatch.setattr(entidades, "_upsert_grafias", revienta)
         with pytest.raises(RuntimeError, match="bug del tramo"):
             entidades.proyectar_entidades(conn)
@@ -2473,8 +2401,8 @@ _NIF_HUERFANO = "B00000099"
 
 
 def _con_un_b_y_un_n(conn):
-    base = _concesiones(F_UTE)[0]
-    _sembrar(
+    base = concesiones_de(F_UTE)[0]
+    sembrar(
         conn,
         [
             _fila(
@@ -2618,8 +2546,8 @@ class TestCuotaDeSinClasificar:
         fila para todo NIF que ve. Sin él, un `LEFT JOIN` daría lo mismo."""
         _con_un_b_y_un_n(conn)
         entidades.proyectar_entidades(conn)
-        base = _concesiones(F_UTE)[0]
-        _sembrar(
+        base = concesiones_de(F_UTE)[0]
+        sembrar(
             conn,
             [
                 _fila(
@@ -2686,7 +2614,7 @@ _Q_TIPADO = "Q2866001G"
 
 
 def _con_tres_q(conn):
-    base = _concesiones(F_UTE)[0]
+    base = concesiones_de(F_UTE)[0]
 
     def q(i, nif, nombre, importe, fecha, idp):
         return _fila(
@@ -2701,7 +2629,7 @@ def _con_tres_q(conn):
             fecha_concesion=fecha,
         )
 
-    _sembrar(
+    sembrar(
         conn,
         [
             # El millón exacto, en dos filas: la suma es lo que se compara.

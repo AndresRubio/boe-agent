@@ -29,10 +29,8 @@ from __future__ import annotations
 
 import functools
 import re
-import shutil
 import sys
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 
 import httpx
 import psycopg
@@ -52,11 +50,11 @@ from tests.comandos.test_barrido import (
     registros,
 )
 from tests.comandos.test_barrido_boe import EL_2, EL_3, BoeFalso
+from tests.apoyo.migraciones_previas import aplicar_anteriores_a
 
 from boe_agent.comandos import barrido, cola
 from boe_agent.db import cola as db_cola
 from boe_agent.db import paginas_redactadas
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.calendario import hoy_en_madrid
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import PARADA_POR_BLOQUEO, Cliente
@@ -1167,12 +1165,7 @@ class TestEstado:
     def test_sobre_una_base_sin_0021_sale_con_2_nombra_la_tabla_y_no_la_crea(
         self, correr, conexion_bd, tmp_path
     ):
-        hasta_0020 = tmp_path / "migraciones"
-        hasta_0020.mkdir()
-        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if fichero.name < "0021":
-                shutil.copy(fichero, hasta_0020 / fichero.name)
-        aplicar(conexion_bd, hasta_0020)
+        aplicar_anteriores_a(conexion_bd, tmp_path, "0021")
 
         codigo, _, err, clientes = correr(None, "estado", "bdns", "2025-01-01", "2025-01-31")
 

@@ -34,9 +34,6 @@ supervivientes porque tenía dos anclas de la misma propiedad tapándose la
 una a la otra.
 """
 
-import copy
-import json
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -49,34 +46,30 @@ from boe_agent.comandos.conciliacion import (
     SIN_CONTRAPARTIDA,
     Celda,
     CeldaIncoherente,
-    CeldaRetenida,
     PoblacionVacia,
     ResultadoConciliacion,
+    conciliar,
+    nombre_de_la_poblacion,
+)
+from boe_agent.db.totales_anuales import (
+    CeldaRetenida,
     RetencionCuarentena,
     TotalesL1,
     TotalL1,
-    conciliar,
-    nombre_de_la_poblacion,
     nombre_de_la_poblacion_retenida,
     retencion_de_cuarentena,
     totales_de_l1,
 )
-from boe_agent.db.entidades import Cuota
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
-from boe_agent.dominio.nif import extraer_nif
-from boe_agent.parseo.concesiones import (
-    PARSER_VERSION,
-    Concesion,
-    indice_de_instrumentos,
-    parsear,
-)
+from boe_agent.dominio.cuota import Cuota
+
+from tests.apoyo.concesiones import F_CRUZ_ROJA, F_UTE, cargar, concesiones_de, sembrar
+from tests.apoyo.conexiones import ConexionQueNoSeCierra
+from tests.apoyo.retencion import cuarentenar_posicion, registro_l0, sembrar_l0
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 F_GB = "grandesbeneficiarios_2026-09-13.json"
-F_UTE = "concesiones_nif_U02560001.json"
-F_CRUZ_ROJA = "concesiones_nif_Q2866001G.json"
-
 #: Las cuatro entidades del fichero de agregado, por el papel que juegan.
 #: Escritas aquí **además** de en la cabecera del fichero: si sólo
 #: vivieran allí, quien estropeara la fixtura podría ajustar la cabecera y
@@ -85,12 +78,6 @@ NIF_CASA = "U02560001"
 NIF_DISCREPA = "Q2866001G"
 NIF_SIN_L1 = ("A85309219", "Q2818002D")
 GB_FILAS = 18
-
-SOURCE_URL = "https://fixture/conciliacion"
-
-
-def _cargar(nombre: str) -> dict:
-    return json.loads((FIXTURES / nombre).read_text(encoding="utf-8"))
 
 
 # ------------------------------------------------ filas fabricadas de gb
@@ -698,10 +685,10 @@ class TestLaGuardaSobreLaFixturaNueva:
     def test_los_tres_cortes_no_senalan_ninguna_fila(self):
         from tests.fixtures import guarda_persona_fisica
 
-        assert guarda_persona_fisica.revisar(_cargar(F_GB)["registros"]) == []
+        assert guarda_persona_fisica.revisar(cargar(F_GB)["registros"]) == []
 
     def test_la_fixtura_declara_lo_que_trae(self):
-        doc = _cargar(F_GB)
+        doc = cargar(F_GB)
         assert len(doc["registros"]) == GB_FILAS
         assert doc["registros_verbatim"] == GB_FILAS
         assert doc["registros_sinteticos"] == 0
@@ -715,506 +702,9 @@ class TestLaGuardaSobreLaFixturaNueva:
         assert (FIXTURES.parent.parent / doc["reconstruible_con"]).resolve().exists()
 
 
-# ---------------------------------------------------------------- con BD
-
-INSTRUMENTOS = indice_de_instrumentos(
-    [(t["id"], t["descripcion"]) for t in _cargar("instrumentos.json")]
-)
-_COLUMNAS = list(Concesion._fields) + ["source_url", "parser_version"]
-
-
-def _concesiones(nombre: str) -> list[Concesion]:
-    concesiones = []
-    for registro in copy.deepcopy(_cargar(nombre)["registros"]):
-        resultado = parsear(registro, instrumentos=INSTRUMENTOS)
-        assert isinstance(resultado, Concesion), resultado
-        concesiones.append(resultado)
-    return concesiones
-
-
-def _sembrar(conn, concesiones: list[Concesion]) -> None:
-    """Escribe versiones vigentes de `concesion` directamente, igual que
-    `tests/db/test_entidades.py`: pasar por `concesiones_versionadas.guardar_concesiones`
-    obligaría a trocear cada fixtura en ventanas de un día y mediría la
-    conducción de la unidad 4, no esto."""
-    marcadores = ", ".join(f"%({c})s" for c in _COLUMNAS)
-    with conn.cursor() as cur:
-        cur.executemany(
-            f"INSERT INTO concesion ({', '.join(_COLUMNAS)}) VALUES ({marcadores})",
-            [
-                {
-                    **c._asdict(),
-                    "source_url": SOURCE_URL,
-                    "parser_version": PARSER_VERSION,
-                }
-                for c in concesiones
-            ],
-        )
-
-
 @pytest.fixture
 def bd(conexion_migrada):
     return conexion_migrada
-
-
-class ConexionQueNoSeCierra:
-    """La conexión que ve `_main`: la usa como gestor de contexto, que al
-    salir la cerraría, y el test necesita seguir leyendo la base después."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_exc):
-        return False
-
-    def close(self):
-        pass
-
-
-@pytest.mark.db
-class TestTotalesDeL1:
-    def test_suma_ayuda_equivalente_y_no_importe(self, bd):
-        """**La decisión que el criterio nombra.** `ayudaETotal` casa al
-        céntimo con la suma de `ayudaEquivalente` en 19 de 19 celdas
-        medidas, y con la de `importe` sólo en 17 de 19. Las dos fixturas
-        de concesiones tienen `importe == ayudaEquivalente` en todos sus
-        años, así que aquí se separan a mano: sin separarlas, sumar la
-        columna equivocada pasaría en verde."""
-        base = _concesiones(F_UTE)[0]
-        conc = base._replace(
-            importe=Decimal("999.99"), ayuda_equivalente=Decimal("100.00")
-        )
-        _sembrar(bd, [conc])
-        totales = totales_de_l1(bd, ejercicio=conc.fecha_concesion.year)
-        assert totales.por_nif[conc.nif_beneficiario].ayuda_equivalente == Decimal(
-            "100.00"
-        )
-
-    def test_una_lapida_no_suma(self, bd):
-        """`concesion` es versionada y el estado vigente es
-        `valid_to IS NULL`. Sumar las versiones cerradas contaría el mismo
-        euro dos veces por cada corrección de la fuente."""
-        base = _concesiones(F_UTE)[0]
-        vieja = base._replace(ayuda_equivalente=Decimal("1000.00"))
-        _sembrar(bd, [vieja])
-        with bd.cursor() as cur:
-            cur.execute("UPDATE concesion SET valid_to = now()")
-        nueva = base._replace(ayuda_equivalente=Decimal("7.00"))
-        _sembrar(bd, [nueva])
-        totales = totales_de_l1(bd, ejercicio=base.fecha_concesion.year)
-        assert totales.por_nif[base.nif_beneficiario].ayuda_equivalente == Decimal(
-            "7.00"
-        )
-
-    def test_el_ejercicio_es_el_ano_de_fecha_concesion_y_los_bordes_entran(self, bd):
-        """Medido: `ejercicio` de `grandesbeneficiarios` **es** el año de
-        `fechaConcesion`, 19 de 19 celdas. Los dos bordes del año se
-        prueban porque un `>` en vez de un `>=` sólo se ve en el 1 de
-        enero, y un `<=` en vez de un `<` sólo el 31 de diciembre."""
-        base = _concesiones(F_UTE)[0]
-        filas = [
-            base._replace(
-                id=90001,
-                cod_concesion="SINT90001",
-                fecha_concesion=date(2024, 12, 31),
-                ayuda_equivalente=Decimal("1.00"),
-            ),
-            base._replace(
-                id=90002,
-                cod_concesion="SINT90002",
-                fecha_concesion=date(2025, 1, 1),
-                ayuda_equivalente=Decimal("2.00"),
-            ),
-            base._replace(
-                id=90003,
-                cod_concesion="SINT90003",
-                fecha_concesion=date(2025, 12, 31),
-                ayuda_equivalente=Decimal("4.00"),
-            ),
-            base._replace(
-                id=90004,
-                cod_concesion="SINT90004",
-                fecha_concesion=date(2026, 1, 1),
-                ayuda_equivalente=Decimal("8.00"),
-            ),
-        ]
-        _sembrar(bd, filas)
-        totales = totales_de_l1(bd, ejercicio=2025)
-        assert totales.por_nif[base.nif_beneficiario].ayuda_equivalente == Decimal(
-            "6.00"
-        )
-
-    def test_lleva_los_id_persona_de_cada_nif(self, bd):
-        base = _concesiones(F_UTE)[0]
-        _sembrar(bd, [base])
-        totales = totales_de_l1(bd, ejercicio=base.fecha_concesion.year)
-        assert totales.por_nif[base.nif_beneficiario].ids_persona == (base.id_persona,)
-        assert base.id_persona in totales.por_id_persona
-
-
-#: Las coordenadas de L0 a las que apuntan las filas de cuarentena de
-#: estos tests. Son las seis del grano de `l0_paginas` desde `0005`.
-Q_VENTANA = "2025-11-03"
-Q_FETCHED_AT = "2026-09-13T10:00:00+00:00"
-
-
-def _sembrar_l0(conn, registros: list[dict], *, ventana: str = Q_VENTANA) -> None:
-    """Una página de L0 con `registros` dentro, serializada como la
-    serializa el proyecto. `cuarentena_l0_paginas_fk` la exige, y la
-    retención la lee de aquí: `cuarentena` guarda una **referencia** a la
-    observación de L0, nunca una copia del registro."""
-    from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
-
-    contenido = serializar_canonico(registros)
-    conn.execute(
-        "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size, pagina, "
-        "total_elements, fetched_at, contenido, content_hash, registros, "
-        "registros_descartados, source_url, parser_version) "
-        "VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, %s, %s, %s, "
-        "%s, 0, %s, 'concesiones_l0/1')",
-        (
-            ventana,
-            len(registros),
-            Q_FETCHED_AT,
-            contenido,
-            hash_canonico(contenido),
-            len(registros),
-            SOURCE_URL,
-        ),
-    )
-
-
-def _cuarentenar(conn, posicion: int, *, ventana: str = Q_VENTANA, resuelta=None):
-    conn.execute(
-        "INSERT INTO cuarentena (fuente, endpoint, ventana, page_size, pagina, "
-        "fetched_at, posicion, id_origen, invariante, detalle, parser_version, "
-        "resuelta_en) VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, "
-        "%s, NULL, 'valor_fuera_de_rango', 'asterisco no inicial en "
-        "beneficiario', 'concesiones/1', %s)",
-        (ventana, Q_FETCHED_AT, posicion, resuelta),
-    )
-
-
-def _registro_l0(beneficiario: str, ayuda, id_persona: int) -> dict:
-    """Un registro crudo de `concesiones/busqueda` con los tres campos que
-    la retención lee. Ninguno es de una persona real."""
-    registro = {
-        "id": 900000 + id_persona,
-        "beneficiario": beneficiario,
-        "idPersona": id_persona,
-        "fechaConcesion": Q_VENTANA,
-    }
-    if ayuda is not None:
-        registro["ayudaEquivalente"] = ayuda
-    return registro
-
-
-@pytest.mark.db
-class TestLaRetencionSeLeeDeL0PorLasCoordenadasDeCuarentena:
-    """`cuarentena` no guarda ni el NIF ni el dinero -- guarda la
-    referencia a la observación de L0 y nada más, y esa decisión está
-    argumentada en `0007`. Así que los euros retenidos por entidad **no
-    son una columna, son una consulta**: las seis coordenadas resuelven a
-    una única fila de `l0_paginas` y `posicion` al registro dentro de su
-    `contenido`.
-
-    Lo que sale de esa consulta es un NIF y un importe. **El nombre no
-    sale**: se lee para extraer el primer token y no se conserva, no se
-    imprime y no se escribe en ninguna parte (restricción 1)."""
-
-    def test_lee_el_nif_y_el_dinero_del_registro_crudo(self, bd):
-        _sembrar_l0(
-            bd,
-            [
-                _registro_l0("G11111111 ENTIDAD FABRICADA * UNO", 195.64, 700001),
-                _registro_l0("A22222222 ENTIDAD FABRICADA DOS", 10.0, 700002),
-            ],
-        )
-        _cuarentenar(bd, posicion=0)
-        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
-        assert retencion.filas == 1
-        (celda,) = retencion.celdas
-        assert celda.nif == "G11111111"
-        assert celda.id_persona == 700001
-        assert celda.ayuda_equivalente == Decimal("195.64")
-        assert celda.ventana == Q_VENTANA
-        assert retencion.por_nif == {"G11111111": Decimal("195.64")}
-
-    def test_el_nombre_no_sale_de_la_consulta(self, bd):
-        """El beneficiario de las 150 filas de D6-9 lleva un asterisco no
-        inicial. Se lee para sacarle el primer token y ahí acaba: ni viaja
-        en la celda, ni aparece en el parte."""
-        _sembrar_l0(bd, [_registro_l0("G11111111 NOMBRE QUE NO DEBE SALIR *", 1.0, 700001)])
-        _cuarentenar(bd, posicion=0)
-        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
-        assert "NOMBRE QUE NO DEBE SALIR" not in repr(retencion)
-        assert not any(
-            "NOMBRE" in str(v) for celda in retencion.celdas for v in celda
-        )
-
-    def test_una_fila_ya_resuelta_no_retiene_nada(self, bd):
-        """`resuelta_en IS NOT NULL` significa que el registro se
-        reprocesó y está en L1: contarlo otra vez restaría dos veces el
-        mismo euro del mismo hueco."""
-        _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)])
-        _cuarentenar(bd, posicion=0, resuelta="2027-01-01T00:00:00+00:00")
-        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 0
-
-    def test_la_ventana_de_otro_ejercicio_no_entra(self, bd):
-        """`ventana` **es** la `fecha_concesion` del registro, no una
-        etiqueta aproximada: `concesiones_versionadas.guardar_concesiones` rechaza el lote
-        entero si alguna concesión trae otra fecha. Por eso el ejercicio de
-        la retención se puede filtrar por la ventana, que siempre está y
-        siempre es ISO, sin depender de que el registro roto tenga una
-        `fechaConcesion` legible."""
-        for ventana in ("2024-11-03", "2026-11-03"):
-            _sembrar_l0(
-                bd,
-                [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)],
-                ventana=ventana,
-            )
-            _cuarentenar(bd, posicion=0, ventana=ventana)
-        # Los dos bordes, no sólo el de abajo: con una sola ventana
-        # anterior, un límite superior que no limitara pasaría en verde.
-        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 0
-        assert retencion_de_cuarentena(bd, ejercicio=2024).filas == 1
-        assert retencion_de_cuarentena(bd, ejercicio=2026).filas == 1
-
-    def test_un_registro_sin_importe_legible_cuenta_en_el_denominador(self, bd):
-        """Una fila de cuarentena es, por definición, un registro que no se
-        pudo normalizar: puede no traer importe. Eso **no** es cero euros
-        retenidos, es un euro que no sabemos contar -- y la cuota lo
-        publica en vez de redondearlo."""
-        _sembrar_l0(
-            bd,
-            [
-                _registro_l0("G11111111 ENTIDAD FABRICADA", None, 700001),
-                _registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002),
-            ],
-        )
-        _cuarentenar(bd, posicion=0)
-        _cuarentenar(bd, posicion=1)
-        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
-        assert retencion.filas == 2
-        assert retencion.dinero == Decimal("20.0")
-        assert retencion.cuota_con_importe_legible.numerador == 1
-        assert retencion.cuota_con_importe_legible.denominador == 2
-
-    @pytest.mark.parametrize("campo, valor", [
-        ("convocatoria", "UN TÍTULO CON UN NUL \x00 DENTRO"),
-        ("convocatoria", "UN TÍTULO CON UN SUSTITUTO \ud800 DENTRO"),
-        ("importe", float("nan")),
-        ("importe", float("-inf")),
-    ])
-    def test_una_pagina_que_jsonb_no_admite_se_lee(self, bd, campo, valor):
-        """`contenido` es `text`: L0 guarda páginas que un `::jsonb` rechaza.
-        El valor va en otro registro de la página, porque el cast la lee entera."""
-        vecino = {**_registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002), campo: valor}
-        _sembrar_l0(bd, [vecino, _registro_l0("G11111111 ENTIDAD FABRICADA", 195.64, 700001)])
-        _cuarentenar(bd, posicion=0)
-        _cuarentenar(bd, posicion=1)
-        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
-            "A22222222": Decimal("20.0"), "G11111111": Decimal("195.64"),
-        }
-
-    @pytest.mark.parametrize("ayuda", [float("nan"), "NaN", "-Infinity", True, "mucho", [1.0]])
-    def test_una_ayuda_que_no_es_una_cifra_es_ilegible(self, bd, ayuda):
-        """Un `NaN` sumado dejaría en `NaN` los euros de todo el ejercicio."""
-        _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", ayuda, 700001),
-                         _registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002)])
-        _cuarentenar(bd, posicion=0)
-        _cuarentenar(bd, posicion=1)
-        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
-        assert retencion.dinero == Decimal("20.0")
-        assert retencion.cuota_con_importe_legible.numerador == 1
-        assert retencion.filas == 2
-
-    @pytest.mark.parametrize("id_persona", [None, True, 7.5, [700001], "siete"])
-    def test_un_id_persona_que_no_es_un_entero_no_es_ninguno(self, bd, id_persona):
-        registro = {**_registro_l0("ENTIDAD SIN NIF", 20.0, 700001), "idPersona": id_persona}
-        _sembrar_l0(bd, [registro])
-        _cuarentenar(bd, posicion=0)
-        (celda,) = retencion_de_cuarentena(bd, ejercicio=2025).celdas
-        assert celda.id_persona is None and celda.ayuda_equivalente == Decimal("20.0")
-
-    def test_dos_paginas_dan_cada_una_lo_suyo(self, bd):
-        """El mismo índice en dos páginas son dos registros."""
-        for ventana, nif, ayuda in (("2025-11-03", "G11111111", 1.0), ("2025-11-04", "A22222222", 2.0)):
-            _sembrar_l0(bd, [_registro_l0(f"{nif} ENTIDAD FABRICADA", ayuda, 700001)], ventana=ventana)
-            _cuarentenar(bd, posicion=0, ventana=ventana)
-        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
-            "G11111111": Decimal("1.0"), "A22222222": Decimal("2.0"),
-        }
-
-    def test_una_posicion_fuera_de_su_pagina_cuenta_y_no_se_imputa(self, bd):
-        _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", 1.0, 700001)])
-        _cuarentenar(bd, posicion=1)
-        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
-        (celda,) = retencion.celdas
-        assert (celda.nif, celda.id_persona, celda.ayuda_equivalente) == (None, None, None)
-
-    def test_la_transaccion_es_del_llamante(self, bd):
-        with pytest.raises(RuntimeError):
-            bd.autocommit = True
-            try:
-                retencion_de_cuarentena(bd, ejercicio=2025)
-            finally:
-                bd.autocommit = False
-
-
-#: Dos observaciones de la misma página de L0, para un registro que se
-#: cuarentenó en las dos (la base de antes de B3 las dejaba abiertas).
-Q_FETCHED_AT_NUEVA = "2026-10-01T10:00:00+00:00"
-
-
-def _sembrar_observacion(conn, registros: list[dict], *, fetched_at: str) -> None:
-    """Como `_sembrar_l0`, con la hora de la observación nombrada."""
-    from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
-
-    contenido = serializar_canonico(registros)
-    conn.execute(
-        "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size, pagina, "
-        "total_elements, fetched_at, contenido, content_hash, registros, "
-        "registros_descartados, source_url, parser_version) "
-        "VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, %s, %s, %s, "
-        "%s, 0, %s, 'concesiones_l0/1')",
-        (Q_VENTANA, len(registros), fetched_at, contenido, hash_canonico(contenido),
-         len(registros), SOURCE_URL),
-    )
-
-
-def _cuarentenar_registro(conn, posicion: int, *, id_origen, fetched_at: str = Q_FETCHED_AT):
-    conn.execute(
-        "INSERT INTO cuarentena (fuente, endpoint, ventana, page_size, pagina, "
-        "fetched_at, posicion, id_origen, invariante, detalle, parser_version) "
-        "VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, %s, %s, "
-        "'valor_fuera_de_rango', 'sintetico', 'concesiones/1')",
-        (Q_VENTANA, fetched_at, posicion, id_origen),
-    )
-
-
-def _vigente_de(registro: dict, **cambios) -> Concesion:
-    """Una versión vigente del mismo registro (`id`), en su celda de la
-    conciliación --su NIF, su `idPersona`, su día-- salvo lo que `cambios`
-    mueva. La forma de la fila sale de una concesión real de la fixtura."""
-    base = _concesiones(F_UTE)[0]._replace(
-        id=registro["id"],
-        nif_beneficiario=extraer_nif(registro["beneficiario"]),
-        beneficiario_raw=registro["beneficiario"],
-        id_persona=registro["idPersona"],
-        fecha_concesion=date.fromisoformat(Q_VENTANA),
-        fecha_alta=date.fromisoformat(Q_VENTANA),
-    )
-    return base._replace(**cambios)
-
-
-@pytest.mark.db
-class TestLaRetencionCuentaCadaRegistroUnaVez:
-    """B3 (diseño `2026-10-15-revision-correcciones-design.md`, DR-5): la
-    retención es por REGISTRO, no por fila. Un registro con varias filas
-    abiertas -- una por observación o por parser, lo que la base de antes de
-    B3 acumulaba -- retiene sus euros una vez, los de su fila más reciente; y
-    un registro cuyo `id` tiene concesión vigente no retiene nada: sus euros ya
-    están en el total de L1 (los de la versión anterior), y sumarle los de la
-    observación cuarentenada lo contaría dos veces."""
-
-    def test_un_registro_con_dos_filas_abiertas_retiene_una_vez_lo_mas_reciente(self, bd):
-        vieja = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
-        nueva = {**vieja, "ayudaEquivalente": 150.0}
-        _sembrar_observacion(bd, [vieja], fetched_at=Q_FETCHED_AT)
-        _sembrar_observacion(bd, [nueva], fetched_at=Q_FETCHED_AT_NUEVA)
-        _cuarentenar_registro(bd, 0, id_origen=vieja["id"], fetched_at=Q_FETCHED_AT)
-        _cuarentenar_registro(bd, 0, id_origen=vieja["id"], fetched_at=Q_FETCHED_AT_NUEVA)
-
-        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
-
-        assert retencion.filas == 1
-        assert retencion.dinero == Decimal("150.0")
-        assert retencion.por_nif == {"G11111111": Decimal("150.0")}
-
-    def test_un_registro_con_concesion_vigente_en_su_celda_no_retiene_nada(self, bd):
-        """Su versión vigente está en la misma celda de la conciliación --mismo
-        NIF, mismo ejercicio--, así que sus euros ya están en el total de L1.
-        Con su control: un registro sin versión vigente sí retiene, en la misma
-        página y con el mismo invariante."""
-        con_vigente = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
-        sin_vigente = _registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002)
-        _sembrar_observacion(bd, [con_vigente, sin_vigente], fetched_at=Q_FETCHED_AT)
-        _cuarentenar_registro(bd, 0, id_origen=con_vigente["id"])
-        _cuarentenar_registro(bd, 1, id_origen=sin_vigente["id"])
-        _sembrar(bd, [_vigente_de(con_vigente)])
-
-        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
-
-        assert retencion.filas == 1
-        assert retencion.por_nif == {"A22222222": Decimal("20.0")}
-
-    def test_una_vigente_con_otro_nif_no_saca_al_registro(self, bd):
-        """La fuente corrigió el beneficiario: los euros de la versión vigente
-        están en la celda del NIF viejo, y los del registro en cuarentena no
-        están en ninguna de L1. Sacarlo los dejaría fuera de las dos."""
-        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
-        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
-        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
-        _sembrar(bd, [_vigente_de(registro, nif_beneficiario="B33333333",
-                                  beneficiario_raw="B33333333 ENTIDAD FABRICADA")])
-
-        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
-            "G11111111": Decimal("100.0")
-        }
-
-    def test_una_vigente_de_otro_ejercicio_no_saca_al_registro(self, bd):
-        """La versión vigente es de otro año: está en el total de L1 de ese
-        ejercicio, no en el de éste."""
-        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
-        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
-        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
-        _sembrar(bd, [_vigente_de(registro, fecha_concesion=date(2024, 12, 31),
-                                  fecha_alta=date(2024, 12, 31))])
-
-        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
-            "G11111111": Decimal("100.0")
-        }
-
-    def test_sin_nif_la_celda_es_el_id_persona(self, bd):
-        """Un registro sin NIF extraíble se imputa por `idPersona`: sale si su
-        versión vigente lleva el mismo, y se queda si lleva otro."""
-        mismo = _registro_l0("ENTIDAD FABRICADA SIN NIF", 30.0, 700003)
-        otro = _registro_l0("OTRA ENTIDAD FABRICADA SIN NIF", 40.0, 700004)
-        _sembrar_observacion(bd, [mismo, otro], fetched_at=Q_FETCHED_AT)
-        _cuarentenar_registro(bd, 0, id_origen=mismo["id"])
-        _cuarentenar_registro(bd, 1, id_origen=otro["id"])
-        _sembrar(bd, [
-            _vigente_de(mismo, cod_concesion="SINTETICO-3"),
-            _vigente_de(otro, cod_concesion="SINTETICO-4", id_persona=799999),
-        ])
-
-        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
-
-        assert retencion.filas == 1
-        assert retencion.por_id_persona == {700004: Decimal("40.0")}
-
-    def test_una_version_cerrada_no_saca_al_registro(self, bd):
-        """Sólo una concesión VIGENTE: una lápida no pone los euros en L1."""
-        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
-        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
-        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
-        _sembrar(bd, [_concesiones(F_UTE)[0]._replace(id=registro["id"])])
-        bd.execute("UPDATE concesion SET valid_to = valid_from WHERE id = %s", (registro["id"],))
-
-        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 1
-
-    def test_la_poblacion_dice_que_cuenta_registros(self, bd):
-        poblacion = retencion_de_cuarentena(bd, ejercicio=2025).poblacion
-        assert poblacion == nombre_de_la_poblacion_retenida(2025)
-        assert "la mas reciente de cada registro" in poblacion
-        assert "sin los que tienen concesion vigente en su misma celda" in poblacion
 
 
 @pytest.mark.db
@@ -1224,16 +714,16 @@ class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
     parte diciendo qué parte de la discrepancia es nuestra."""
 
     def test_la_discrepancia_se_publica_con_su_parte_retenida(self, bd):
-        _sembrar(bd, _concesiones(F_CRUZ_ROJA))
-        _sembrar_l0(
+        sembrar(bd, concesiones_de(F_CRUZ_ROJA))
+        sembrar_l0(
             bd,
-            [_registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
+            [registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
         )
-        _cuarentenar(bd, posicion=0)
+        cuarentenar_posicion(bd, posicion=0)
         totales = totales_de_l1(bd, ejercicio=2025)
         retencion = retencion_de_cuarentena(bd, ejercicio=2025)
         r = conciliar(
-            _cargar(F_GB)["registros"],
+            cargar(F_GB)["registros"],
             ejercicio=2025,
             totales=totales,
             retencion=retencion,
@@ -1261,13 +751,13 @@ class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
         from boe_agent.comandos.conciliacion import conciliar_ejercicio
         from boe_agent.red.cliente import Cliente
 
-        _sembrar(bd, _concesiones(F_CRUZ_ROJA))
-        _sembrar_l0(
+        sembrar(bd, concesiones_de(F_CRUZ_ROJA))
+        sembrar_l0(
             bd,
-            [_registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
+            [registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
         )
-        _cuarentenar(bd, posicion=0)
-        filas = _cargar(F_GB)["registros"]
+        cuarentenar_posicion(bd, posicion=0)
+        filas = cargar(F_GB)["registros"]
         sobre = {
             "advertencia": "x",
             "totalElements": len(filas),
@@ -1304,14 +794,14 @@ class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
         from boe_agent.db import conexion as modulo_conexion
         from boe_agent.red import cliente as modulo_cliente
 
-        _sembrar(bd, _concesiones(F_CRUZ_ROJA))
-        _sembrar_l0(
+        sembrar(bd, concesiones_de(F_CRUZ_ROJA))
+        sembrar_l0(
             bd,
-            [_registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
+            [registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
         )
-        _cuarentenar(bd, posicion=0)
+        cuarentenar_posicion(bd, posicion=0)
         bd.commit()  # `_main` deshace su transacción al terminar
-        filas = _cargar(F_GB)["registros"]
+        filas = cargar(F_GB)["registros"]
         sobre = {"advertencia": "x", "totalElements": len(filas), "content": filas}
         clase_cliente = modulo_cliente.Cliente
 
@@ -1349,9 +839,9 @@ class TestDeExtremoAExtremo:
     suya está adelgazada a 1.925 de 5.867 registros."""
 
     def test_los_estados_salen_de_los_datos_y_no_de_una_etiqueta(self, bd):
-        _sembrar(bd, _concesiones(F_UTE) + _concesiones(F_CRUZ_ROJA))
+        sembrar(bd, concesiones_de(F_UTE) + concesiones_de(F_CRUZ_ROJA))
         totales = totales_de_l1(bd, ejercicio=2025)
-        r = conciliar(_cargar(F_GB)["registros"], ejercicio=2025, totales=totales, retencion=_retencion())
+        r = conciliar(cargar(F_GB)["registros"], ejercicio=2025, totales=totales, retencion=_retencion())
 
         por_nif = {c.nif: c for c in r.celdas}
         assert r.filas == 4, "una fila de 2025 por cada una de las cuatro entidades"
@@ -1374,8 +864,8 @@ class TestDeExtremoAExtremo:
         aunque L1 tenga 38.044,91 € ese año. Se dice aquí porque es la
         dirección contraria de la cobertura -- L1 tiene algo que el
         agregado no -- y esta conciliación no la mide."""
-        _sembrar(bd, _concesiones(F_UTE))
-        filas = _cargar(F_GB)["registros"]
+        sembrar(bd, concesiones_de(F_UTE))
+        filas = cargar(F_GB)["registros"]
         casadas = 0
         for ejercicio in (2022, 2023, 2024, 2025):
             totales = totales_de_l1(bd, ejercicio=ejercicio)
@@ -1407,7 +897,7 @@ class TestDeExtremoAExtremo:
         que se fue con la Decisión B (2026-10-14); cada una se vio en rojo
         mutando su línea o su denominador."""
         totales = totales_de_l1(bd, ejercicio=2025)
-        r = conciliar(_cargar(F_GB)["registros"], ejercicio=2025, totales=totales, retencion=_retencion())
+        r = conciliar(cargar(F_GB)["registros"], ejercicio=2025, totales=totales, retencion=_retencion())
         assert r.discrepancias == ()
         assert r.cuota_cubierta == Cuota(0, 4, nombre_de_la_poblacion(2025))
         assert r.cuota_conciliada.porcentaje == 0.0

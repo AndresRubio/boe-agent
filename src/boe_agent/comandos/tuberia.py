@@ -100,9 +100,9 @@ from boe_agent.comandos.lecturas_de_corrida import (
 )
 from boe_agent.db import (
     cerrojo,
-    concesiones_versionadas,
     contratos,
     corridas,
+    cuarentena,
     migraciones,
     volcados,
 )
@@ -706,7 +706,7 @@ def _avisos(conn: psycopg.Connection, fuentes: dict[str, _Fuente], *, empezada_e
     desaparecería un día y volvería al siguiente como nuevo."""
     anteriores = leer(conn, lambda: corridas.avisos_anteriores(conn))
     cuarentenas = avisos_de_corrida.cuarentenas_bdns(leer(
-        conn, lambda: concesiones_versionadas.causas_abiertas(conn, desde=empezada_en)))
+        conn, lambda: cuarentena.causas_abiertas(conn, desde=empezada_en)))
     cuarentenas.update(avisos_de_corrida.cuarentenas_boe(leer(
         conn, lambda: contratos.causas_abiertas(conn, desde=empezada_en))))
     otras = avisos_de_corrida.q_sin_clasificar(

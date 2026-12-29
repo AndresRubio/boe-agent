@@ -9,25 +9,22 @@ Las cifras esperadas se derivan a mano en el docstring de `sembrada`; los
 importes son distintos entre sí para que una suma equivocada no cuadre por azar.
 """
 
-import shutil
 from decimal import Decimal
 
 import pytest
-from psycopg import sql
 
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from tests.apoyo.base_demo import (
     ROLES_SQL,
     RELACIONES_DE_0039,
     VISTAS_DE_0038,
-    aplicar_roles,
-    dsn_de_rol,
     roles_sin,
 )
 from tests.db.test_periodo import ENERO, FEBRERO, _anunciar
 from tests.db.test_vistas import ORGANO_DOS, ORGANO_UNO, _sembrar_contratos
+from tests.apoyo.periodo import leer_con_periodo
+from tests.apoyo.migraciones_previas import aplicar_anteriores_a, aplicar_una
+from tests.apoyo.base_demo import texto_del_esquema_del_chat
 
 pytestmark = pytest.mark.db
 
@@ -88,19 +85,6 @@ def _contrato(i: int, documento_id, lote, nif, nombre, importe, organo) -> dict:
     }
 
 
-def _leer(conn, consulta: str, periodo: tuple[str, str] | None = None) -> list:
-    """Como `tests/db/test_periodo.py::_leer`: una transacción propia, el
-    periodo con `SET LOCAL`, deshecha al final."""
-    try:
-        if periodo is not None:
-            desde, hasta = periodo
-            conn.execute(sql.SQL("SET LOCAL boe.periodo_desde = {}").format(sql.Literal(desde)))
-            conn.execute(sql.SQL("SET LOCAL boe.periodo_hasta = {}").format(sql.Literal(hasta)))
-        return conn.execute(consulta).fetchall()
-    finally:
-        conn.rollback()
-
-
 @pytest.fixture
 def sembrada(conn):
     """Las filas de `FILAS`, cada anuncio con su día en L0, y la lápida cerrada.
@@ -137,7 +121,7 @@ class TestElTop3DelOrgano:
     CONSULTA = "SELECT * FROM v_metrica_concentracion_organo_top3 ORDER BY nif_organo"
 
     def test_las_filas_son_exactas(self, sembrada):
-        assert _leer(sembrada, self.CONSULTA) == [
+        assert leer_con_periodo(sembrada, self.CONSULTA) == [
             ("contratos", ORGANO_UNO, 5, Decimal("2320.00"), Decimal("1050.00")),
             ("contratos", ORGANO_DOS, 2, Decimal("900.00"), Decimal("900.00")),
             ("contratos", ORGANO_TRES, 0, Decimal("76.00"), None),
@@ -146,7 +130,7 @@ class TestElTop3DelOrgano:
     def test_top1_top3_y_euros_en_orden_contra_la_concentracion(self, sembrada):
         # El mismo denominador y los mismos adjudicatarios que
         # `v_metrica_concentracion_organo`, y top1 <= top3 <= euros (DA5-2).
-        filas = _leer(
+        filas = leer_con_periodo(
             sembrada,
             "SELECT t.nif_organo, t.adjudicatarios, c.adjudicatarios, t.euros, c.euros,"
             "       c.euros_top1, t.euros_top3"
@@ -166,7 +150,7 @@ class TestElTop3DelOrgano:
 class TestLaDependenciaDelAdjudicatario:
     def test_las_filas_son_exactas(self, sembrada):
         # Ni la máscara ni el NIF nulo tienen fila: no son un adjudicatario.
-        assert _leer(
+        assert leer_con_periodo(
             sembrada, "SELECT * FROM v_metrica_dependencia_adjudicatario ORDER BY nif"
         ) == [
             ("contratos", A, 3, 2, Decimal("1000.00"), Decimal("500.00"), ORGANO_UNO,
@@ -188,7 +172,7 @@ class TestLosParesOrganoAdjudicatario:
     def test_las_filas_son_exactas(self, sembrada):
         # G: dos lotes de un anuncio, 2 contratos y 1 anuncio. B en el órgano
         # uno: 9202 (enero), 9206 (enero) y 9209 (febrero), 3 anuncios en 2 meses.
-        assert _leer(sembrada, self.CONSULTA) == [
+        assert leer_con_periodo(sembrada, self.CONSULTA) == [
             ("contratos", ORGANO_UNO, A, 2, 2, 1, Decimal("500.00"), Decimal("1000.00")),
             ("contratos", ORGANO_UNO, C, 1, 1, 1, Decimal("200.00"), Decimal("0")),
             ("contratos", ORGANO_UNO, H, 1, 1, 1, Decimal("0"), Decimal("1000.00")),
@@ -205,16 +189,16 @@ class TestLosParesOrganoAdjudicatario:
         _sembrar_contratos(conn, [_contrato(0, "BOE-B-2025-9301", None, A, "ALFA, S.A.",
                                             "10.00", ORGANO_UNO)])
         conn.commit()
-        assert _leer(conn, self.CONSULTA) == [
+        assert leer_con_periodo(conn, self.CONSULTA) == [
             ("contratos", ORGANO_UNO, A, 1, 1, None, Decimal("10.00"), Decimal("0")),
         ]
 
     def test_un_contrato_sin_comprador_no_entra(self, sembrada):
         # 9211: A, sin `nif_organo`. Ningún par sin órgano, y A sigue con sus
         # tres contratos en dos órganos (las cifras exactas, más arriba).
-        assert _leer(sembrada, "SELECT count(*) FROM v_metrica_pares_organo_adjudicatario"
+        assert leer_con_periodo(sembrada, "SELECT count(*) FROM v_metrica_pares_organo_adjudicatario"
                                " WHERE nif_organo IS NULL") == [(0,)]
-        assert _leer(sembrada, "SELECT contratos, organos, euros"
+        assert leer_con_periodo(sembrada, "SELECT contratos, organos, euros"
                                "  FROM v_metrica_dependencia_adjudicatario"
                                f" WHERE nif = '{A}'") == [(3, 2, Decimal("1000.00"))]
 
@@ -230,9 +214,9 @@ class TestLosParesOrganoAdjudicatario:
         conn.commit()
         consulta = ("SELECT contratos, anuncios, meses_distintos, euros"
                     "  FROM v_metrica_pares_organo_adjudicatario")
-        assert _leer(conn, consulta) == [(1, 1, 2, Decimal("10.00"))]
-        assert _leer(conn, consulta, ENERO) == [(1, 1, 1, Decimal("10.00"))]
-        assert _leer(conn, consulta, FEBRERO) == [(1, 1, 1, Decimal("10.00"))]
+        assert leer_con_periodo(conn, consulta) == [(1, 1, 2, Decimal("10.00"))]
+        assert leer_con_periodo(conn, consulta, ENERO) == [(1, 1, 1, Decimal("10.00"))]
+        assert leer_con_periodo(conn, consulta, FEBRERO) == [(1, 1, 1, Decimal("10.00"))]
 
 
 class TestElPeriodo:
@@ -243,12 +227,12 @@ class TestElPeriodo:
         # Sin 9208 ni 9209. Órgano uno: 2.320 - 50 = 2.270; B 300; top-3 500 +
         # 300 + 200 = 1.000. Órgano dos: sólo A. B: 9202 y 9206, un órgano, y
         # el principal pasa a ser el uno.
-        assert _leer(sembrada, TestElTop3DelOrgano.CONSULTA, ENERO) == [
+        assert leer_con_periodo(sembrada, TestElTop3DelOrgano.CONSULTA, ENERO) == [
             ("contratos", ORGANO_UNO, 5, Decimal("2270.00"), Decimal("1000.00")),
             ("contratos", ORGANO_DOS, 1, Decimal("500.00"), Decimal("500.00")),
             ("contratos", ORGANO_TRES, 0, Decimal("76.00"), None),
         ]
-        assert _leer(
+        assert leer_con_periodo(
             sembrada,
             f"SELECT * FROM v_metrica_dependencia_adjudicatario WHERE nif = '{B}'", ENERO,
         ) == [("contratos", B, 2, 1, Decimal("300.00"), Decimal("300.00"), ORGANO_UNO,
@@ -258,10 +242,10 @@ class TestElPeriodo:
         consulta = ("SELECT contratos, anuncios, meses_distintos, euros, euros_compartidos"
                     "  FROM v_metrica_pares_organo_adjudicatario"
                     f" WHERE nif_organo = '{ORGANO_UNO}' AND nif = '{B}'")
-        assert _leer(sembrada, consulta) == [(3, 3, 2, Decimal("350.00"), Decimal("1000.00"))]
-        assert _leer(sembrada, consulta, ENERO) == [
+        assert leer_con_periodo(sembrada, consulta) == [(3, 3, 2, Decimal("350.00"), Decimal("1000.00"))]
+        assert leer_con_periodo(sembrada, consulta, ENERO) == [
             (2, 2, 1, Decimal("300.00"), Decimal("1000.00"))]
-        assert _leer(sembrada, consulta, FEBRERO) == [(1, 1, 1, Decimal("50.00"), Decimal("0"))]
+        assert leer_con_periodo(sembrada, consulta, FEBRERO) == [(1, 1, 1, Decimal("50.00"), Decimal("0"))]
 
     @pytest.fixture
     def con_el_1_de_febrero(self, sembrada):
@@ -284,7 +268,7 @@ class TestElPeriodo:
         # ningún lote se parte.
         sembrada = con_el_1_de_febrero
         consulta = f"SELECT * FROM {vista}"
-        con_periodo = sorted(_leer(sembrada, consulta, mes), key=repr)
+        con_periodo = sorted(leer_con_periodo(sembrada, consulta, mes), key=repr)
         desde, hasta = mes
         try:
             sembrada.execute(
@@ -313,16 +297,6 @@ class TestElChatNoVeLoQueAnade0035:
     no existen; después, la misma base con `0035` y los roles enteros, como se
     haría al desplegar."""
 
-    def _texto_del_chat(self, conexion_bd, dsn_contenedor, sin: tuple[str, ...]) -> str:
-        # Ni antes ni después hay `0038` ni `0039`: sus vistas tampoco se
-        # conceden (A6, A2b+A3b).
-        aplicar_roles(conexion_bd, sin=sin + VISTAS_DE_0038 + RELACIONES_DE_0039)
-        conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
-        try:
-            return esquema.texto_del_esquema(conn)
-        finally:
-            conn.close()
-
     def test_el_texto_del_esquema_del_chat_no_cambia(self, conexion_bd, dsn_contenedor, tmp_path):
         # Sin las nuevas, el fichero pierde exactamente tres líneas: un `GRANT` del
         # rol de las páginas por vista (`roles_sin` exige que cada una esté una vez),
@@ -332,19 +306,17 @@ class TestElChatNoVeLoQueAnade0035:
         assert [l for l in lineas if any(f"public.{v} " in l for v in NUEVAS)] == [
             f"GRANT SELECT ON public.{v} TO {esquema.ROL_PAGINAS};" for v in sorted(NUEVAS)
         ]
-        antes_de_0035 = tmp_path / "migraciones"
-        antes_de_0035.mkdir()
-        for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
-            if fichero.name < "0035":
-                shutil.copy(fichero, antes_de_0035 / fichero.name)
-        aplicar(conexion_bd, antes_de_0035)
-        conexion_bd.commit()
-        antes = self._texto_del_chat(conexion_bd, dsn_contenedor, NUEVAS)
+        antes_de_0035 = aplicar_anteriores_a(conexion_bd, tmp_path, "0035")
+        # Ni antes ni después hay `0038` ni `0039`: sus vistas tampoco se
+        # conceden (A6, A2b+A3b).
+        antes = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=NUEVAS + VISTAS_DE_0038 + RELACIONES_DE_0039
+        )
 
-        shutil.copy(DIRECTORIO_POR_DEFECTO / "0035_metricas_contratos.sql", antes_de_0035)
-        assert aplicar(conexion_bd, antes_de_0035) == ["0035_metricas_contratos"]
-        conexion_bd.commit()
-        despues = self._texto_del_chat(conexion_bd, dsn_contenedor, ())
+        aplicar_una(conexion_bd, antes_de_0035, "0035_metricas_contratos.sql")
+        despues = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=VISTAS_DE_0038 + RELACIONES_DE_0039
+        )
 
         assert despues == antes
         assert not any(vista in despues for vista in NUEVAS)

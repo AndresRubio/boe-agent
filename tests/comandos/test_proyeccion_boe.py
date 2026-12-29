@@ -27,6 +27,7 @@ import pytest
 from tests.apoyo.conexiones import dsn_de_la_base
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.apoyo.registro import capturado
+from tests.apoyo.conexiones import ConexionDePapel
 
 from boe_agent.comandos import proyeccion_boe
 from boe_agent.db import contratos, documentos_integros as docs, observaciones_boe
@@ -654,16 +655,6 @@ class TestAbortarTerminarEInformarSonTresGuardas:
 # ---------------------------------------------------------------------------
 
 
-class _ConexionDePapel:
-    """La conexión que `_main` abre y cierra cuando el test no quiere
-    Postgres. Lo que se prueba con ella es el **rótulo y el parte**, que se
-    componen antes y después de cualquier SQL; la mitad que sí toca la base
-    está en las clases marcadas `db`."""
-
-    def close(self) -> None:
-        pass
-
-
 def _resultado(ventana: str, formalizaciones: int, cuarentenados: int, parciales: int = 0):
     """Una ventana del plan, con los contadores que las guardas miran y el
     resto coherente: cada formalización que no se cuarentena rinde un contrato,
@@ -701,7 +692,7 @@ def _plan_de_ventanas(monkeypatch, plan: dict) -> None:
 
 def _main_con_plan(monkeypatch, plan, desde: str, hasta: str) -> SystemExit:
     _plan_de_ventanas(monkeypatch, plan)
-    monkeypatch.setattr(proyeccion_boe, "abrir", lambda: _ConexionDePapel())
+    monkeypatch.setattr(proyeccion_boe, "abrir", lambda: ConexionDePapel())
     monkeypatch.setattr("sys.argv", ["proyeccion_boe", desde, hasta])
 
     with pytest.raises(SystemExit) as excinfo:
@@ -736,7 +727,7 @@ class TestUnaVentanaFallidaNoSePliegaComoCero:
         """El escenario exacto. La cuota no salta --ni debe--, y el resumen no
         puede leerse como un año proyectado."""
         _plan_de_ventanas(monkeypatch, self._un_anio_con_una_sola_ventana_buena(0))
-        resumen = proyeccion_boe.proyectar(_ConexionDePapel(), ENERO, NOCHEVIEJA)
+        resumen = proyeccion_boe.proyectar(ConexionDePapel(), ENERO, NOCHEVIEJA)
 
         assert resumen["fallos"] == DIAS_DE_2025 - 1
         assert resumen["ventanas"] == 1
@@ -785,7 +776,7 @@ class TestUnaVentanaFallidaNoSePliegaComoCero:
         }
         _plan_de_ventanas(monkeypatch, plan)
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 3)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 3)
         )
 
         assert resumen["fallos"] == 1
@@ -804,7 +795,7 @@ class TestUnaVentanaFallidaNoSePliegaComoCero:
             self._un_anio_con_una_sola_ventana_buena(FORMALIZACIONES_DEL_DIA),
         )
         with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
-            proyeccion_boe.proyectar(_ConexionDePapel(), ENERO, NOCHEVIEJA)
+            proyeccion_boe.proyectar(ConexionDePapel(), ENERO, NOCHEVIEJA)
 
         assert excinfo.value.proyectadas == ("2025-07-01",)
         assert len(excinfo.value.con_fallo) == 181  # las de enero a junio
@@ -824,7 +815,7 @@ class TestElRangoAEscalaDeMes:
     def test_un_mes_limpio_se_proyecta_entero(self, monkeypatch):
         _plan_de_ventanas(monkeypatch, self._mes(lambda i: 0))
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
         )
         assert resumen["ventanas"] == 31
         assert resumen["formalizaciones"] == 31 * FORMALIZACIONES_DEL_DIA
@@ -836,7 +827,7 @@ class TestElRangoAEscalaDeMes:
         formalizaciones tiene que producir su cifra, no una parada."""
         _plan_de_ventanas(monkeypatch, self._mes(lambda i: 5))  # 5/29 = 17,2 %
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
         )
         assert resumen["ventanas"] == 31
         assert resumen["cuarentenados"] == 155
@@ -847,7 +838,7 @@ class TestElRangoAEscalaDeMes:
         _plan_de_ventanas(monkeypatch, self._mes(lambda i: 12))
         with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
             proyeccion_boe.proyectar(
-                _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+                ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
             )
 
         error = excinfo.value
@@ -867,7 +858,7 @@ class TestElRangoAEscalaDeMes:
         _plan_de_ventanas(monkeypatch, plan)
         with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
             proyeccion_boe.proyectar(
-                _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+                ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
             )
 
         error = excinfo.value
@@ -896,7 +887,7 @@ class TestElRangoAEscalaDeMes:
 
         _plan_de_ventanas(monkeypatch, limpio_primero)
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
         )
         assert resumen["ventanas"] == 31
         assert resumen["cuarentenados"] == 5 * 26
@@ -905,7 +896,7 @@ class TestElRangoAEscalaDeMes:
         _plan_de_ventanas(monkeypatch, sucio_primero)
         with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
             proyeccion_boe.proyectar(
-                _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+                ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
             )
         assert excinfo.value.proyectadas == ("2025-01-01", "2025-01-02")
 
@@ -921,7 +912,7 @@ class TestElParteDeUnaCorridaParada:
         _plan_de_ventanas(monkeypatch, self._mes_que_para_en_la_2())
         with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
             proyeccion_boe.proyectar(
-                _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+                ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
             )
 
         parte = excinfo.value.resumen
@@ -994,7 +985,7 @@ class TestElParteDeUnaCorridaParada:
         dias = _dias(date(2025, 1, 1), date(2025, 1, 5))
         plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 0) for dia in dias}
         _plan_de_ventanas(monkeypatch, plan)
-        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: _ConexionDePapel())
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: ConexionDePapel())
         monkeypatch.setattr("sys.argv", ["proyeccion_boe", dias[0], dias[-1]])
 
         proyeccion_boe._main()  # no sale con SystemExit ninguno
@@ -1041,7 +1032,7 @@ class TestLaParadaNoSeDegradaAFalloDeVentana:
         _plan_de_ventanas(monkeypatch, plan)
 
         with pytest.raises(ErrorQueNadieHaPrevisto):
-            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 5))
+            proyeccion_boe.proyectar(ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 5))
 
     def test_un_dia_sin_recoger_si_se_anota_y_el_rango_sigue(self, monkeypatch):
         """El domingo sin edición es la razón: un mes los trae por diseño, y
@@ -1052,7 +1043,7 @@ class TestLaParadaNoSeDegradaAFalloDeVentana:
         _plan_de_ventanas(monkeypatch, plan)
 
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 5)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 5)
         )
         assert resumen["fallos"] == 1
         assert resumen["ventanas_con_fallo"] == [dias[1]]
@@ -1086,7 +1077,7 @@ class TestPersonaFisicaEnL1EsUnAbortoYNuncaUnContador:
 
         with pytest.raises(PersonaFisicaEnL1):
             proyeccion_boe.proyectar(
-                _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 5)
+                ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 5)
             )
 
     def test_no_se_anota_como_fallo_ni_deja_resumen_que_leer(self, monkeypatch):
@@ -1101,7 +1092,7 @@ class TestPersonaFisicaEnL1EsUnAbortoYNuncaUnContador:
         vistas = []
         with pytest.raises(PersonaFisicaEnL1):
             proyeccion_boe.proyectar(
-                _ConexionDePapel(),
+                ConexionDePapel(),
                 date(2025, 1, 1),
                 date(2025, 1, 5),
                 al_completar=vistas.append,
@@ -1604,7 +1595,7 @@ class TestElUsoDeLaLineaDeOrdenes:
     def test_un_dia_sin_guiones_es_la_misma_ventana(self, monkeypatch):
         """`date.fromisoformat` admite `20250101`; la ventana de L0 lleva guiones."""
         pedidas = []
-        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: _ConexionDePapel())
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: ConexionDePapel())
         monkeypatch.setattr(proyeccion_boe, "_main_una_ventana",
                             lambda conn, ventana: pedidas.append(ventana))
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", "20250101"])
@@ -1759,7 +1750,7 @@ class TestLosReparseadosSeInforman:
             },
         )
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
         )
         assert resumen["reparseados"] == 8
 
@@ -2783,7 +2774,7 @@ class TestLosRetiradosSeInforman:
             },
         )
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
         )
         assert (resumen["retirados"], resumen["sustituidos"]) == (6, 1)
 
@@ -2962,7 +2953,7 @@ class TestLosParcialesViajanPorElRango:
             },
         )
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
         )
         assert (resumen["cuarentenados"], resumen["parciales"]) == (3, 3)
 
@@ -2971,7 +2962,7 @@ class TestLosParcialesViajanPorElRango:
             monkeypatch, {"2025-01-01": _resultado("2025-01-01", 1, 1, parciales=1)}
         )
         resumen = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 1)
+            ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 1)
         )
         assert (resumen["ventanas"], resumen["parciales"]) == (1, 1)
 
@@ -2980,7 +2971,7 @@ class TestLosParcialesViajanPorElRango:
             monkeypatch, {"2025-01-01": _resultado("2025-01-01", 1, 1, parciales=0)}
         )
         with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena):
-            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 1))
+            proyeccion_boe.proyectar(ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 1))
 
     def test_la_cuota_de_rango_ve_los_parciales_acumulados(self, monkeypatch):
         """La de día calla (todo parcial) y la de rango habla: es el reparto
@@ -2993,7 +2984,7 @@ class TestLosParcialesViajanPorElRango:
             },
         )
         with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
-            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2))
+            proyeccion_boe.proyectar(ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2))
 
         assert excinfo.value.parciales == 40
         assert "40 de ellas con lotes escritos" in str(excinfo.value)
@@ -3215,7 +3206,7 @@ class TestLaParadaLlevaLasVaciasPorLaFuente:
         _plan_de_ventanas(monkeypatch, plan)
 
         with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
-            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 7))
+            proyeccion_boe.proyectar(ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 7))
 
         assert excinfo.value.resumen is not None
         assert excinfo.value.resumen["vacias_por_la_fuente"] == {dias[0]: "sin_edicion"}
@@ -3232,9 +3223,9 @@ class TestLaParadaLlevaLasVaciasPorLaFuente:
             lunes: _resultado(lunes, FORMALIZACIONES_DEL_DIA, 0),
         })
         primera = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 5))
+            ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 5))
         segunda = proyeccion_boe.proyectar(
-            _ConexionDePapel(), date(2025, 1, 6), date(2025, 1, 6))
+            ConexionDePapel(), date(2025, 1, 6), date(2025, 1, 6))
 
         assert primera["vacias_por_la_fuente"] == {domingo: "sin_edicion"}
         assert segunda["vacias_por_la_fuente"] == {}
@@ -3257,7 +3248,7 @@ class TestRegistroDeEventos:
         )
 
         with capturado() as eventos:
-            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 3))
+            proyeccion_boe.proyectar(ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 3))
 
         ventanas = eventos.de("proyeccion.ventana")
         assert [e["ventana"] for e in ventanas] == dias
@@ -3282,7 +3273,7 @@ class TestRegistroDeEventos:
         _plan_de_ventanas(monkeypatch, plan)
 
         with capturado() as eventos:
-            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 3))
+            proyeccion_boe.proyectar(ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 3))
 
         assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == [dias[0], dias[2]]
         (fallida,) = eventos.de("proyeccion.ventana_fallida")
@@ -3305,7 +3296,7 @@ class TestRegistroDeEventos:
 
         with capturado() as eventos:
             resumen = proyeccion_boe.proyectar(
-                _ConexionDePapel(), date(2025, 1, 2), date(2025, 1, 2)
+                ConexionDePapel(), date(2025, 1, 2), date(2025, 1, 2)
             )
 
         (fallida,) = eventos.de("proyeccion.ventana_fallida")
@@ -3327,7 +3318,7 @@ class TestRegistroDeEventos:
         })
 
         with capturado() as eventos:
-            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 6))
+            proyeccion_boe.proyectar(ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 6))
 
         (vacia,) = eventos.de("proyeccion.vacia")
         assert vacia["level"] == "INFO"
@@ -3366,7 +3357,7 @@ class TestRegistroDeEventos:
         with capturado() as eventos:
             with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as parado:
                 proyeccion_boe.proyectar(
-                    _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+                    ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
                 )
 
         assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == dias[:2]

@@ -17,7 +17,7 @@ import pytest
 from boe_agent.comandos import ficha as comando
 from boe_agent.db import entidades
 from boe_agent.db import ficha as db_ficha
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 # `conn` y `sembrada` son fixtures: importarlas las registra en este módulo.
@@ -40,19 +40,9 @@ from tests.db.test_vistas import (
     _sembrar_observacion_boe,
     _sembrar_ventana_barrida,
 )
+from tests.apoyo.conexiones import ConexionQueNoSeCierra
 
 pytestmark = pytest.mark.db
-
-
-class ConexionQueNoSeCierra:
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 def _ejecutar(monkeypatch, capsys, conn, *argumentos) -> tuple[int | str | None, list[str], str]:

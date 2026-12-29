@@ -81,7 +81,6 @@ import warnings
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
@@ -93,12 +92,10 @@ from boe_agent.db import conteos, paginas_redactadas, taxonomias
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.parseo.concesiones import (
-    PARSER_VERSION,
-    Concesion,
     TaxonomiaInstrumentosVacia,
-    indice_de_instrumentos,
-    parsear,
 )
+from tests.apoyo.concesiones import cargar, concesiones_de, sembrar
+from tests.apoyo.conexiones import ConexionQueNoSeCierra
 
 scenarios("features/unidades/unidad-6-la-conciliacion-publica-su-cobertura.feature")
 scenarios("features/unidades/unidad-6-el-mega-dia-completa.feature")
@@ -143,65 +140,8 @@ DERIVA_TOLERADA = 0.05
 PAUSA_RED = 1.0
 
 
-def _cargar(nombre: str) -> Any:
-    """El JSON de la fixtura `nombre`: un objeto o, como `instrumentos.json`,
-    una lista; cada llamante sabe cuál lee."""
-    return json.loads((FIXTURES / nombre).read_text(encoding="utf-8"))
-
-
 def _instrumentos_fixture() -> list[dict]:
-    return _cargar("instrumentos.json")
-
-
-def _indice_instrumentos() -> dict[str, int]:
-    return indice_de_instrumentos(
-        [(t["id"], t["descripcion"]) for t in _instrumentos_fixture()]
-    )
-
-
-INSTRUMENTOS = _indice_instrumentos()
-
-
-def _concesiones(nombre: str) -> list[Concesion]:
-    """Las `Concesion` de una fixtura, por el parser real.
-
-    Se exige que **todas** parseen: si alguna cayera en cuarentena, la
-    población del escenario sería más pequeña que la que su texto declara
-    y las cifras de aceptación dejarían de cuadrar sin que nada lo
-    dijera. Mismo criterio que `tests/bdd/test_entidades.py`."""
-    concesiones = []
-    for registro in copy.deepcopy(_cargar(nombre)["registros"]):
-        resultado = parsear(registro, instrumentos=INSTRUMENTOS)
-        assert isinstance(resultado, Concesion), resultado
-        concesiones.append(resultado)
-    return concesiones
-
-
-_COLUMNAS = list(Concesion._fields) + ["source_url", "parser_version"]
-
-
-def _sembrar(conn, concesiones: list[Concesion]) -> None:
-    """Escribe versiones vigentes de `concesion` directamente.
-
-    Mismo motivo que en `tests/bdd/test_entidades.py`: la conciliación lee
-    `concesion`, y sembrar por `concesiones_versionadas.guardar_concesiones` obligaría a
-    trocear cada fixtura en ventanas de un día. Lo que sí se conserva es
-    el parser real, así que `nif_beneficiario` y `ayuda_equivalente` son
-    los que extrae el código de producción."""
-    marcadores = ", ".join(f"%({c})s" for c in _COLUMNAS)
-    with conn.cursor() as cur:
-        cur.executemany(
-            f"INSERT INTO concesion ({', '.join(_COLUMNAS)}) VALUES ({marcadores})",
-            [
-                {
-                    **c._asdict(),
-                    "source_url": SOURCE_URL,
-                    "parser_version": PARSER_VERSION,
-                }
-                for c in concesiones
-            ],
-        )
-    conn.commit()
+    return cargar("instrumentos.json")
 
 
 # ---------------------------------------------------------------------------
@@ -327,27 +267,6 @@ class ClienteDeFixtura:
         return self._CLASE(transport=httpx.MockTransport(self.handler), reintentos=1)
 
 
-class ConexionQueNoSeCierra:
-    """La conexión que ven los CLI: cierran la que abren -- y dos de ellos
-    la usan como gestor de contexto --, y el escenario necesita seguir
-    leyendo la base después."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_exc):
-        return False
-
-    def close(self):
-        pass
-
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -364,15 +283,13 @@ def conn(conexion_bd):
     return conexion_bd
 
 
-
-
 # ---------------------------------------------------------------------------
 # Given: las poblaciones de la conciliación
 # ---------------------------------------------------------------------------
 
 
 def _filas_del_agregado() -> list[dict]:
-    return copy.deepcopy(_cargar(F_GB)["registros"])
+    return copy.deepcopy(cargar(F_GB)["registros"])
 
 
 @given(
@@ -396,10 +313,11 @@ def _dado_agregado_sin_l1(conn, cuantas, ejercicio):
     target_fixture="contexto",
 )
 def _dado_dia_de_2025(conn, cuantas, dia):
-    concesiones = _concesiones(F_DIA_2025)
+    concesiones = concesiones_de(F_DIA_2025)
     assert len(concesiones) == cuantas
-    assert _cargar(F_DIA_2025)["dia"] == dia
-    _sembrar(conn, concesiones)
+    assert cargar(F_DIA_2025)["dia"] == dia
+    sembrar(conn, concesiones)
+    conn.commit()
     return {"conn": conn, "dia": dia, "ejercicio": 2025}
 
 
@@ -1031,7 +949,7 @@ def _el_cli_nombra_los_tramos(contexto, cuantos):
 
 
 def _registros_del_dia_600() -> list[dict]:
-    return copy.deepcopy(_cargar(F_DIA_600)["registros"])
+    return copy.deepcopy(cargar(F_DIA_600)["registros"])
 
 
 def _organizaciones_del_dia_600() -> list[dict]:

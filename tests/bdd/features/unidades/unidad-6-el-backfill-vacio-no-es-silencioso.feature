@@ -28,7 +28,7 @@ Feature: A backfill that writes nothing is never silent about it
   call"*, not an anomaly -- still goes through, while a window that
   quarantines everything does not. Both sides of that threshold, and the
   message with its two figures and its umbral, are
-  tests/comandos/test_proyeccion.py::TestElUmbralDeCuarentenaEstaDerivado;
+  tests/comandos/test_proyeccion_cuotas.py::TestElUmbralDeCuarentenaEstaDerivado;
   the window refused whole, cuarentena included, and counted as a fallo of
   the run is TestTasaDeCuarentenaSobreLaVentana; and the 289 of 291 going
   through the conductor, every cuarentena counted against its row, is

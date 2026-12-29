@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import shutil
 
 import psycopg
 import pytest
 
 from boe_agent.db import contratos
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.pregunta import esquema
-from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038, aplicar_roles, dsn_de_rol
+from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038
 from tests.parseo.test_anuncios import CAMPOS_DE_L1
+from tests.apoyo.migraciones_previas import aplicar_anteriores_a, aplicar_una
+from tests.apoyo.base_demo import texto_del_esquema_del_chat
 
 #: Las cinco columnas que `0013` añade a `contrato`, en el orden del ALTER.
 COLUMNAS_DEL_COMPRADOR = (
@@ -374,30 +372,16 @@ class TestElChatNoVeLoQueAnade0034:
     roles van sin los `GRANT` de sus tres vistas (A5, `base_demo.roles_sin`),
     ni `0038`, así que tampoco el de la suya (A6), ni `0039` (A2b+A3b)."""
 
-    def _texto_del_chat(self, conexion_bd, dsn_contenedor) -> str:
-        aplicar_roles(conexion_bd, sin=VISTAS_DE_0035 + VISTAS_DE_0038 + RELACIONES_DE_0039)
-        conn = conectar(
-            dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT)
-        )
-        try:
-            return esquema.texto_del_esquema(conn)
-        finally:
-            conn.close()
-
     def test_el_texto_del_esquema_del_chat_no_cambia(self, conexion_bd, dsn_contenedor, tmp_path):
-        antes_de_0034 = tmp_path / "migraciones"
-        antes_de_0034.mkdir()
-        for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
-            if fichero.name < "0034":
-                shutil.copy(fichero, antes_de_0034 / fichero.name)
-        aplicar(conexion_bd, antes_de_0034)
-        conexion_bd.commit()
-        antes = self._texto_del_chat(conexion_bd, dsn_contenedor)
+        antes_de_0034 = aplicar_anteriores_a(conexion_bd, tmp_path, "0034")
+        antes = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=VISTAS_DE_0035 + VISTAS_DE_0038 + RELACIONES_DE_0039
+        )
 
-        shutil.copy(DIRECTORIO_POR_DEFECTO / "0034_cpv_pyme.sql", antes_de_0034)
-        assert aplicar(conexion_bd, antes_de_0034) == ["0034_cpv_pyme"]
-        conexion_bd.commit()
-        despues = self._texto_del_chat(conexion_bd, dsn_contenedor)
+        aplicar_una(conexion_bd, antes_de_0034, "0034_cpv_pyme.sql")
+        despues = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=VISTAS_DE_0035 + VISTAS_DE_0038 + RELACIONES_DE_0039
+        )
 
         assert despues == antes
         assert "cpv" not in despues and "es_pyme" not in despues

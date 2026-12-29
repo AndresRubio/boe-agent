@@ -48,8 +48,7 @@ from tests.apoyo.herramientas_pg import herramientas_del_contenedor
 from tests.apoyo.registro import capturado
 from tests.comandos.test_barrido import FuenteFalsa, registros
 from tests.comandos.test_barrido_boe import BoeFalso
-from tests.comandos.test_proyeccion import _cargar_dia_pequeno_en_l0
-from tests.db.test_entidades import F_UTE, _concesiones, _fila, _sembrar
+from tests.db.test_entidades import _fila
 from tests.db.test_vistas import _sembrar_contratos
 from tests.db.test_volcados import (
     VIEJAS,
@@ -62,6 +61,8 @@ from tests.db.test_volcados import (
     _renombrar,
     _servir_la_vieja,
 )
+from tests.apoyo.concesiones import F_UTE, concesiones_de, sembrar
+from tests.apoyo.dia_en_l0 import cargar_dia_pequeno_en_l0
 
 from boe_agent.comandos import (
     cola,
@@ -71,7 +72,7 @@ from boe_agent.comandos import (
     registro,
     tuberia,
 )
-from boe_agent.db import cerrojo, corridas, volcados
+from boe_agent.db import cerrojo, corridas, dimension, volcados
 from boe_agent.db import cola as db_cola
 from boe_agent.db import convocantes as db_convocantes
 from boe_agent.db import documentos_integros, paginas_redactadas
@@ -800,7 +801,7 @@ def test_se_proyecta_el_dia_que_l0_toco_y_no_el_que_no(conn, correr):
     desde el corte de la primera y, sin nada nuevo en la fuente, no proyecta
     nada."""
     _sembrar_cola(conn, "bdns", "2026-11-01", "2026-11-09")
-    _cargar_dia_pequeno_en_l0(conn, ventana="2026-11-05", cuantos=5)
+    cargar_dia_pequeno_en_l0(conn, ventana="2026-11-05", cuantos=5)
     fuente = FuenteFalsa({
         "2026-11-05": _organizaciones("2026-11-05", 0, 5),
         "2026-11-12": _organizaciones("2026-11-12", 5, 5),
@@ -1060,7 +1061,7 @@ def test_una_parada_dura_al_recomputar_es_parada_dura_y_no_sigue(conn, correr, m
     _sembrar_cola(conn, "boe", "2026-11-09", "2026-11-09")
 
     def menguada(conn_):
-        raise db_entidades.DimensionMenguada("la dimensión menguó")
+        raise dimension.DimensionMenguada("la dimensión menguó")
 
     convocantes: list[int] = []
     organos: list[int] = []
@@ -1090,8 +1091,8 @@ def test_menos_vigentes_que_lapidas_falla_la_puerta(conn, correr, monkeypatch):
     """F6. Una concesión vigente se cierra durante la proyección sin que su
     resumen la cuente como lápida: hay menos vigentes que antes menos las
     lápidas, y la corrida no puede publicar."""
-    sembradas = _concesiones(F_UTE)[:3]
-    _sembrar(conn, sembradas)
+    sembradas = concesiones_de(F_UTE)[:3]
+    sembrar(conn, sembradas)
     conn.commit()
     _sembrar_cola(conn, "bdns", "2026-11-09", "2026-11-09")
     # El día se proyecta sin escribir ninguna concesión: todo a cuarentena,
@@ -1125,7 +1126,7 @@ def test_un_q_de_la_lista_de_fuera_no_es_aviso_y_otro_si_una_vez(conn, correr):
     """R3. Dos organismos `Q` sin tipo por encima del listón: el que está en
     `tipo_entidad_fuera.csv` no es aviso; el otro sí, nuevo la primera vez."""
     apartado = sorted(organismos_fuera())[0]
-    base = _concesiones(F_UTE)[0]
+    base = concesiones_de(F_UTE)[0]
 
     def q(i: int, nif: str):
         return _fila(
@@ -1136,7 +1137,7 @@ def test_un_q_de_la_lista_de_fuera_no_es_aviso_y_otro_si_una_vez(conn, correr):
             ayuda_supera_importe=False,
         )
 
-    _sembrar(conn, [q(301, apartado), q(302, "Q2826004J")])
+    sembrar(conn, [q(301, apartado), q(302, "Q2826004J")])
     db_entidades.proyectar_entidades(conn)
     conn.commit()
 

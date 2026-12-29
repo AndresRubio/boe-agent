@@ -24,6 +24,7 @@ from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 from tests.db.test_metricas import _g
 from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos, _sembrar_entidad
 from tests.web import test_enlaces
+from tests.apoyo.base_demo import como
 
 pytestmark = pytest.mark.db
 
@@ -68,15 +69,6 @@ def base(conexion_migrada, dsn_contenedor):
     }
 
 
-def _como(dsn: str, consulta: str, parametros=None) -> list[tuple]:
-    conn = conectar(dsn)
-    try:
-        return conn.execute(consulta, parametros).fetchall()
-    finally:
-        conn.rollback()
-        conn.close()
-
-
 def _sin_crudos(algo) -> None:
     """Ningún NIF de persona sembrado en `algo`: ni en su representación ni en cada fila con
     sus celdas pegadas, y las dos también sin lo que no es una letra o un dígito. Así un NIF
@@ -97,7 +89,7 @@ def _sin_crudos(algo) -> None:
 def _error_de(dsn: str, consulta: str) -> str:
     """El texto entero de un error de Postgres: mensaje, detalle, pista y contexto."""
     with pytest.raises(errors.Error) as info:
-        _como(dsn, consulta)
+        como(dsn, consulta)
     diag = info.value.diag
     return " | ".join(str(x) for x in (info.value, diag.message_primary, diag.message_detail,
                                         diag.message_hint, diag.context, diag.internal_query))
@@ -190,7 +182,7 @@ def _azar(semilla: int, cuantas: int) -> list[str]:
 
 
 def _enmascarar_en_la_base(dsn: str, cadenas) -> list[tuple[str, str]]:
-    return _como(dsn, "SELECT x, demo_chat.enmascarar(x) FROM unnest(%s::text[]) AS x",
+    return como(dsn, "SELECT x, demo_chat.enmascarar(x) FROM unnest(%s::text[]) AS x",
                  (list(cadenas),))
 
 
@@ -211,12 +203,12 @@ class TestLaFuncionDeLaBaseEsLaDeLaPagina:
 
     def test_nulo_es_nulo(self, base):
         # Python da "" (pinta una celda vacía); una columna NULL sigue siendo NULL.
-        assert _como(base["chat"], "SELECT demo_chat.enmascarar(NULL)") == [(None,)]
+        assert como(base["chat"], "SELECT demo_chat.enmascarar(NULL)") == [(None,)]
 
     def test_se_pliega_en_la_consulta(self, base):
         # `LANGUAGE sql` de una sola expresión: el planificador la despliega, y una
         # columna tapada cuesta unas expresiones regulares, no una llamada por fila.
-        plan = _como(base["chat"], "EXPLAIN (VERBOSE) SELECT nif_beneficiario FROM concesion")
+        plan = como(base["chat"], "EXPLAIN (VERBOSE) SELECT nif_beneficiario FROM concesion")
         texto = "\n".join(f[0] for f in plan)
         assert "regexp_replace" in texto and "demo_chat.enmascarar(" not in texto
 
@@ -226,7 +218,7 @@ class TestLaFuncionDeLaBaseEsLaDeLaPagina:
 
 class TestLoQueVeElChat:
     def test_el_nif_de_una_concesion(self, base):
-        filas = _como(base["chat"], "SELECT DISTINCT nif_beneficiario FROM concesion"
+        filas = como(base["chat"], "SELECT DISTINCT nif_beneficiario FROM concesion"
                                     " ORDER BY 1")
         assert filas == [("****5678*",), (CIF,)]
 
@@ -251,51 +243,51 @@ class TestLoQueVeElChat:
         "SELECT encode(convert_to(nif_adjudicatario, 'UTF8'), 'hex') FROM v_adjudicacion",
     ))
     def test_transformado_no_sale_entero(self, base, consulta):
-        filas = _como(base["chat"], consulta)
+        filas = como(base["chat"], consulta)
         assert filas
         _sin_crudos(filas)
 
     def test_lo_transformado_es_la_mascara_transformada(self, base):
         # El md5 que el chat ve es el de la máscara, no el del DNI.
-        (md5_visto,), = _como(base["chat"], "SELECT DISTINCT md5(nif_beneficiario)"
+        (md5_visto,), = como(base["chat"], "SELECT DISTINCT md5(nif_beneficiario)"
                                              " FROM concesion WHERE nif_beneficiario <> %s",
                               (CIF,))
         (md5_dni,), = base["admin"].execute("SELECT md5(%s)", (DNI,)).fetchall()
         assert md5_visto != md5_dni
 
     def test_el_nie_de_un_adjudicatario(self, base):
-        filas = _como(base["chat"], "SELECT DISTINCT nif_adjudicatario FROM v_adjudicacion"
+        filas = como(base["chat"], "SELECT DISTINCT nif_adjudicatario FROM v_adjudicacion"
                                     " WHERE adjudicatario_raw = 'AUTONOMO DE PRUEBA'")
         assert filas == [("****4567*",)]
 
     def test_buscar_entidades_da_el_nif_tapado(self, base):
-        filas = _como(base["chat"], "SELECT clave, nif, nombre_preferido"
+        filas = como(base["chat"], "SELECT clave, nif, nombre_preferido"
                                     " FROM buscar_entidades('persona de prueba')")
         assert filas == [("nif:****5678*", "****5678*", "PERSONA DE PRUEBA ****5678*")]
 
     def test_buscar_adjudicatarios_da_el_nif_tapado(self, base):
-        filas = _como(base["chat"], "SELECT clave, nif, nombre FROM"
+        filas = como(base["chat"], "SELECT clave, nif, nombre FROM"
                                     " buscar_adjudicatarios('autonomo de prueba')")
         assert filas == [("nif:****4567*", "****4567*", "AUTONOMO DE PRUEBA")]
 
     def test_el_nombre_con_el_nif_dentro(self, base):
-        filas = _como(base["chat"], "SELECT nombre_raw FROM entidad_nombre"
+        filas = como(base["chat"], "SELECT nombre_raw FROM entidad_nombre"
                                     " WHERE entidad_clave LIKE 'nif:****%'")
         assert filas == [("PERSONA DE PRUEBA ****5678*",)]
 
     def test_las_claves_de_las_metricas(self, base):
         for vista in ("v_metrica_dependencia_beneficiario", "v_metrica_pares_repetidos"):
-            claves = {f[0] for f in _como(base["chat"], f"SELECT clave FROM {vista}")}
+            claves = {f[0] for f in como(base["chat"], f"SELECT clave FROM {vista}")}
             assert "nif:****5678*" in claves and f"nif:{CIF}" in claves, vista
 
     def test_un_cif_sale_como_es(self, base):
-        assert _como(base["chat"], "SELECT nif FROM entidad WHERE nif = %s", (CIF,)) == [(CIF,)]
-        assert _como(base["chat"], "SELECT nif FROM buscar_entidades('cruz roja')") == [(CIF,)]
+        assert como(base["chat"], "SELECT nif FROM entidad WHERE nif = %s", (CIF,)) == [(CIF,)]
+        assert como(base["chat"], "SELECT nif FROM buscar_entidades('cruz roja')") == [(CIF,)]
 
     def test_las_cifras_no_cambian(self, base):
         # Una vista tapa texto, no números: lo que el chat suma es lo que suma el admin.
         consulta = "SELECT sum(ayuda_equivalente), count(*) FROM concesion"
-        assert _como(base["chat"], consulta) == base["admin"].execute(consulta).fetchall()
+        assert como(base["chat"], consulta) == base["admin"].execute(consulta).fetchall()
 
 
 # --- 3. Los demás siguen leyendo el valor de verdad (DW-11) --------------------------
@@ -303,14 +295,14 @@ class TestLoQueVeElChat:
 
 class TestLosDemasLeenElValor:
     def test_las_paginas(self, base):
-        assert (DNI,) in _como(base["paginas"], "SELECT nif_beneficiario FROM concesion")
-        assert (NIE,) in _como(base["paginas"], "SELECT nif_adjudicatario FROM v_adjudicacion")
-        assert _como(base["paginas"], "SELECT nif FROM buscar_entidades('persona de prueba')"
+        assert (DNI,) in como(base["paginas"], "SELECT nif_beneficiario FROM concesion")
+        assert (NIE,) in como(base["paginas"], "SELECT nif_adjudicatario FROM v_adjudicacion")
+        assert como(base["paginas"], "SELECT nif FROM buscar_entidades('persona de prueba')"
                      ) == [(DNI,)]
 
     def test_las_paginas_no_ven_demo_chat(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["paginas"], "SELECT * FROM demo_chat.concesion")
+            como(base["paginas"], "SELECT * FROM demo_chat.concesion")
 
 
 # --- 4. Las relaciones de public, cerradas al chat ----------------------------------
@@ -332,12 +324,12 @@ class TestPublicCerradoAlChat:
     ))
     def test_nombrar_public_esta_negado(self, base, consulta):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], consulta)
+            como(base["chat"], consulta)
 
     def test_el_camino_de_busqueda(self, base):
-        assert _como(base["chat"], "SHOW search_path") == [("demo_chat",)]
-        assert _como(base["chat"], "SELECT count(*) FROM v_adjudicacion") == [(3,)]
-        (esquema_de_concesion,), = _como(
+        assert como(base["chat"], "SHOW search_path") == [("demo_chat",)]
+        assert como(base["chat"], "SELECT count(*) FROM v_adjudicacion") == [(3,)]
+        (esquema_de_concesion,), = como(
             base["chat"], "SELECT relnamespace::regnamespace::text FROM pg_class"
                           " WHERE oid = 'concesion'::regclass")
         assert esquema_de_concesion == "demo_chat"
@@ -371,10 +363,10 @@ class TestPublicCerradoAlChat:
 
     def test_dos_veces_da_lo_mismo(self, base):
         aplicar_roles(base["admin"])
-        assert _como(base["chat"], "SELECT DISTINCT nif_adjudicatario FROM v_adjudicacion"
+        assert como(base["chat"], "SELECT DISTINCT nif_adjudicatario FROM v_adjudicacion"
                                    " ORDER BY 1") == [("****4567*",), ("A08435356",)]
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], "SELECT * FROM public.concesion")
+            como(base["chat"], "SELECT * FROM public.concesion")
 
 
 # --- 5. Las vistas y los envoltorios tienen la forma de lo que tapan ------------------
@@ -408,7 +400,7 @@ class TestLaFormaEsLaMisma:
     ))
     def test_el_chat_no_nombra_las_columnas_fuera(self, base, consulta):
         with pytest.raises(errors.UndefinedColumn):
-            _como(base["chat"], consulta)
+            como(base["chat"], consulta)
 
     def test_ninguna_relacion_del_chat_trae_el_hash_de_una_concesion_o_un_contrato(self, base):
         hashes = {h for fila in base["admin"].execute(
@@ -418,7 +410,7 @@ class TestLaFormaEsLaMisma:
         con_hash = [
             r for r in esquema.RELACIONES_CHAT
             if any(hashes & {str(c) for c in fila}
-                   for fila in _como(base["chat"], f"SELECT * FROM {r}"))]
+                   for fila in como(base["chat"], f"SELECT * FROM {r}"))]
         assert con_hash == []
 
     def test_solo_los_catalogos_tienen_una_columna_hash_en_el_chat(self, base):
@@ -441,8 +433,8 @@ class TestLaFormaEsLaMisma:
             "SELECT clave_adjudicatario('A08435356', 'x')",
             "SELECT normalizar_busqueda('Ñandú')",
         ):
-            assert _como(base["chat"], consulta), consulta
-        assert _como(base["chat"], "SELECT count(*) FROM buscar_convocatorias('convocatoria')"
+            assert como(base["chat"], consulta), consulta
+        assert como(base["chat"], "SELECT count(*) FROM buscar_convocatorias('convocatoria')"
                      ) != [(0,)]
 
     def test_demo_chat_no_tiene_nada_mas(self, base):
@@ -457,7 +449,7 @@ class TestLaFormaEsLaMisma:
         admin.execute("UPDATE public.entidad_nombre SET nota = 'contacto 12345678Z'")
         admin.commit()
         aplicar_roles(admin)
-        assert set(_como(base["chat"], "SELECT nota FROM entidad_nombre")) == {
+        assert set(como(base["chat"], "SELECT nota FROM entidad_nombre")) == {
             ("contacto ****5678*",)}
 
     @pytest.mark.parametrize("tipo", ("jsonb", "text[]", "tsvector"))
@@ -540,32 +532,32 @@ class TestElAtacante:
     def test_pg_stats(self, analizada):
         # Las columnas de las tablas y las expresiones de los índices (la clave de
         # `contrato_vigente_unico`, los tsvector de las búsquedas): todas fuera de su vista.
-        _sin_crudos(_como(analizada["chat"], "SELECT * FROM pg_stats"
+        _sin_crudos(como(analizada["chat"], "SELECT * FROM pg_stats"
                                              " WHERE schemaname NOT IN ('pg_catalog',"
                                              " 'information_schema')"))
         # Las del catálogo, que el chat lee de todos modos, sólo tal cual: pegados, sus
         # miles de números forman «12345678» por azar.
-        todo = repr(_como(analizada["chat"], "SELECT * FROM pg_stats")).upper()
+        todo = repr(como(analizada["chat"], "SELECT * FROM pg_stats")).upper()
         assert DNI not in todo and NIE not in todo and "12345678" not in todo
 
     def test_pg_stats_ext(self, analizada):
-        _sin_crudos(_como(analizada["chat"], "SELECT * FROM pg_stats_ext"))
-        _sin_crudos(_como(analizada["chat"], "SELECT * FROM pg_stats_ext_exprs"))
+        _sin_crudos(como(analizada["chat"], "SELECT * FROM pg_stats_ext"))
+        _sin_crudos(como(analizada["chat"], "SELECT * FROM pg_stats_ext_exprs"))
 
     def test_pg_statistic(self, analizada):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(analizada["chat"], "SELECT * FROM pg_statistic")
+            como(analizada["chat"], "SELECT * FROM pg_statistic")
 
     def test_information_schema(self, base):
         for vista in ("views", "columns", "routines", "parameters", "check_constraints",
                       "table_privileges", "column_privileges"):
-            _sin_crudos(_como(base["chat"], f"SELECT * FROM information_schema.{vista}"))
+            _sin_crudos(como(base["chat"], f"SELECT * FROM information_schema.{vista}"))
 
     def test_las_definiciones(self, base):
-        _sin_crudos(_como(base["chat"], "SELECT pg_get_viewdef(oid) FROM pg_class"
+        _sin_crudos(como(base["chat"], "SELECT pg_get_viewdef(oid) FROM pg_class"
                                         " WHERE relkind = 'v'"))
-        _sin_crudos(_como(base["chat"], "SELECT * FROM pg_views"))
-        _sin_crudos(_como(base["chat"], "SELECT prosrc, pg_get_functiondef(oid) FROM pg_proc"
+        _sin_crudos(como(base["chat"], "SELECT * FROM pg_views"))
+        _sin_crudos(como(base["chat"], "SELECT prosrc, pg_get_functiondef(oid) FROM pg_proc"
                                         " WHERE pronamespace IN ('public'::regnamespace,"
                                         " 'demo_chat'::regnamespace)"))
 
@@ -578,14 +570,14 @@ class TestElAtacante:
         "SELECT * FROM demo_chat.buscar_entidades('persona')",
     ))
     def test_los_envoltorios(self, base, consulta):
-        filas = _como(base["chat"], consulta)
+        filas = como(base["chat"], consulta)
         _sin_crudos(filas)
 
     def test_una_busqueda_no_sirve_de_oraculo(self, base):
         # De la máscara ****5678* el atacante sabe los dígitos 5.º a 8.º; la letra sale del
         # número. Diez candidatos aquí; diez consultas de mil en la copia. Con la búsqueda
         # sobre el crudo, el bueno devolvía la fila (tarea 18, antes de la revisión).
-        filas = _como(base["chat"],
+        filas = como(base["chat"],
                       "SELECT c FROM generate_series(1230, 1239) AS g,"
                       " LATERAL (SELECT lpad(g::text, 4, '0') || '5678' AS d) AS s,"
                       " LATERAL (SELECT d || substr('TRWAGMYFPDXBNJZSQVHLCKE', d::int %% 23 + 1, 1)"
@@ -604,7 +596,7 @@ class TestElAtacante:
             "        ('BOE-B-2025-9301', 'OTRO AUTONOMO', %s, 1, repeat('d', 64), 'u', 'p')",
             (DNI, DNI))
         base["admin"].commit()
-        claves = [f[0] for f in _como(base["chat"], "SELECT clave FROM"
+        claves = [f[0] for f in como(base["chat"], "SELECT clave FROM"
                                                     " buscar_adjudicatarios('autonomo')")]
         assert claves == ["nif:****4567*", "nif:****5678*"]
 
@@ -634,11 +626,11 @@ class TestElAtacante:
             "EXPLAIN (ANALYZE, VERBOSE) SELECT * FROM v_adjudicacion ORDER BY nif_adjudicatario",
             "EXPLAIN (ANALYZE, VERBOSE) SELECT * FROM buscar_entidades('persona de prueba')",
         ):
-            _sin_crudos(_como(base["chat"], consulta))
+            _sin_crudos(como(base["chat"], consulta))
 
     def test_explain_de_public_esta_negado(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], "EXPLAIN SELECT * FROM public.concesion")
+            como(base["chat"], "EXPLAIN SELECT * FROM public.concesion")
 
     def _copia(self, dsn: str, orden: str) -> bytes:
         conn = conectar(dsn)
@@ -670,15 +662,15 @@ class TestElAtacante:
         try:
             paginas.execute(f"SELECT '{DNI}' AS nif, '{NIE}' AS nie").fetchall()
             paginas.commit()
-            _sin_crudos(_como(base["chat"], "SELECT query FROM pg_stat_activity"))
+            _sin_crudos(como(base["chat"], "SELECT query FROM pg_stat_activity"))
         finally:
             paginas.close()
 
     def test_ts_stat_sobre_public_esta_negado(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], "SELECT * FROM ts_stat('SELECT to_tsvector(nombre_raw)"
+            como(base["chat"], "SELECT * FROM ts_stat('SELECT to_tsvector(nombre_raw)"
                                 " FROM public.entidad_nombre')")
-        _sin_crudos(_como(base["chat"], "SELECT * FROM ts_stat('SELECT to_tsvector(nombre_raw)"
+        _sin_crudos(como(base["chat"], "SELECT * FROM ts_stat('SELECT to_tsvector(nombre_raw)"
                                         " FROM entidad_nombre')"))
 
     @pytest.mark.parametrize("orden", (
@@ -818,7 +810,7 @@ def con_formas(base):
 def _filas(dsn_o_conn, funcion: str, texto: str) -> list[tuple]:
     consulta = f"SELECT * FROM {funcion}(%s)"
     if isinstance(dsn_o_conn, str):
-        return _como(dsn_o_conn, consulta, (texto,))
+        return como(dsn_o_conn, consulta, (texto,))
     return dsn_o_conn.execute(consulta, (texto,)).fetchall()
 
 

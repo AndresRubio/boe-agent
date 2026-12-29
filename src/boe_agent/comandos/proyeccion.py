@@ -29,7 +29,14 @@ from typing import NamedTuple
 import psycopg
 
 from boe_agent.comandos.argumentos import leer_dia, leer_rango
-from boe_agent.db import conteos, mermas, paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db import (
+    concesiones_versionadas,
+    conteos,
+    cuarentena,
+    mermas,
+    paginas_redactadas,
+    taxonomias,
+)
 from boe_agent.db.concesiones_versionadas import ProcedenciaL0
 from boe_agent.db.escritura import abrir
 from boe_agent.db.mermas import RecorteProyectado
@@ -341,14 +348,14 @@ def _contar_reabierta(desenlace: str) -> int:
     hace que `cuarentenados` afirme que hay constancia cuando la fila nueva se la
     tragó el `ON CONFLICT` de una ya resuelta. Contar un desenlace desconocido
     como cero sería la misma omisión."""
-    if desenlace == concesiones_versionadas.CUARENTENA_REABIERTA:
+    if desenlace == cuarentena.CUARENTENA_REABIERTA:
         return 1
-    if desenlace in concesiones_versionadas.DESENLACES_DE_CUARENTENA:
+    if desenlace in cuarentena.DESENLACES_DE_CUARENTENA:
         return 0
     raise AssertionError(
-        f"concesiones_versionadas.poner_en_cuarentena ha devuelto un "
+        f"cuarentena.poner_en_cuarentena ha devuelto un "
         f"desenlace que este conductor no sabe tratar: {desenlace!r}. Los "
-        f"conocidos son {sorted(concesiones_versionadas.DESENLACES_DE_CUARENTENA)}. "
+        f"conocidos son {sorted(cuarentena.DESENLACES_DE_CUARENTENA)}. "
         f"Contarlo como uno de ellos sería afirmar que hay constancia del "
         f"registro sin saberlo"
     )
@@ -399,19 +406,19 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
     Transacción: del llamante, la misma que la escritura que justifica la marca,
     o entran las dos o ninguna."""
     sustituidas = 0
-    for fila in concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana):
+    for fila in cuarentena.cuarentena_pendiente(conn, ventana=ventana):
         if (fila.fuente, fila.endpoint) != (paginas_redactadas.FUENTE_BDNS, ENDPOINT_CONCESIONES):
             continue
         if (fila.page_size, fila.pagina, fila.posicion, fila.fetched_at) in escritas:
-            concesiones_versionadas.marcar_resuelta(conn, id_cuarentena=fila.id)
+            cuarentena.marcar_resuelta(conn, id_cuarentena=fila.id)
         elif (fila.page_size, fila.pagina, fila.posicion, fila.fetched_at) in desplazadas:
-            concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+            cuarentena.marcar_sustituida(conn, id_cuarentena=fila.id)
             sustituidas += 1
         elif (
             paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at)
             or fila.parser_version != PARSER_VERSION
         ):
-            concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+            cuarentena.marcar_sustituida(conn, id_cuarentena=fila.id)
             sustituidas += 1
     return sustituidas
 
@@ -706,7 +713,7 @@ def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasad
         id_origen = id_de_concesion(registro_l0.registro)
         if id_origen is not None:
             ids_cuarentenados.add(id_origen)
-        desenlace = concesiones_versionadas.poner_en_cuarentena(
+        desenlace = cuarentena.poner_en_cuarentena(
             conn,
             fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=ENDPOINT_CONCESIONES,
@@ -733,7 +740,7 @@ def _proyectar_sin_transaccion(conn: psycopg.Connection, ventana: str) -> _Pasad
         habría llegado al lote), así que siempre está en `l0_por_id`."""
         nonlocal reabiertas
         registro_l0 = l0_por_id[rechazo.id]
-        desenlace = concesiones_versionadas.poner_en_cuarentena(
+        desenlace = cuarentena.poner_en_cuarentena(
             conn,
             fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=ENDPOINT_CONCESIONES,
@@ -1154,7 +1161,7 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     sus pendientes se quedan sin repartir. `_NO_SE_ANOTA` sube en crudo.
 
     Transacción: la de cada reproyección, más un `commit` por ventana."""
-    pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana)
+    pendientes = cuarentena.cuarentena_pendiente(conn, ventana=ventana)
     ventanas = sorted({fila.ventana for fila in pendientes})
 
     resumen = {

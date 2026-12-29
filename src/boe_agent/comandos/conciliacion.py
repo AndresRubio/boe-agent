@@ -38,19 +38,15 @@ from typing import NamedTuple
 
 import psycopg
 
-from boe_agent.db import concesiones_versionadas
-# `CeldaRetenida`, `TotalL1` y `nombre_de_la_poblacion_retenida` se reexportan:
-# los tests de la conciliación los importan de aquí.
-from boe_agent.db.concesiones_versionadas import (  # noqa: F401 -- tres se reexportan, como dice el comentario de arriba
-    CeldaRetenida,
+from boe_agent.db.concesiones_versionadas import TABLA
+from boe_agent.db.cuarentena import CUARENTENA
+from boe_agent.db.totales_anuales import (
     RetencionCuarentena,
-    TotalL1,
     TotalesL1,
-    nombre_de_la_poblacion_retenida,
     retencion_de_cuarentena,
     totales_de_l1,
 )
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.db.paginas_redactadas import TABLA as TABLA_L0
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.errores import ErrorIngesta
@@ -594,18 +590,10 @@ def _euros(valor: object) -> Decimal:
 
 # ------------------------------------------------------------ lado de L1
 
-#: Las tres tablas que la conciliación lee, derivadas de quien es su dueño y no
-#: escritas a mano: `concesion` y `cuarentena` son de `concesiones_versionadas`,
-#: `l0_paginas` de `paginas_redactadas`. Aquí sólo se reexportan para el modo de
-#: sólo lectura; las consultas que las tocan viven con sus tablas.
-TABLA = concesiones_versionadas.TABLA
-CUARENTENA = concesiones_versionadas.CUARENTENA
-
 #: Lo que el modo de sólo lectura comprueba antes de leer, sin fabricarlo: este
 #: modo no aplica migraciones. Sin `cuarentena` la conciliación publicaría
 #: discrepancias sin poder mirar su causa.
 TABLAS_EXIGIDAS = (TABLA, CUARENTENA, TABLA_L0)
-
 
 #: El tamaño de página contra la fuente real. 10.000 es lo medido: 15 páginas
 #: a ~1 s cada una para las 148.916 filas.

@@ -460,24 +460,25 @@ def _fila_hash(campos: tuple) -> str:
     return hashlib.sha256(crudo.encode("utf-8")).hexdigest()
 
 
-def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarentena:
-    """Los contratos de un anuncio, uno por adjudicatario y lote.
+class _Adjudicatario(NamedTuple):
+    lote: str | None = None
+    nombre: str = ""
+    nif: str | None = None
+    es_pyme: bool | None = None
 
-    Lanza `NoEsUnaFormalizacion` si el documento no se lee como una
-    formalización. Devuelve
-    `ContratoEnCuarentena` si adjudica y no se entiende. La lista que devuelve
-    nunca está vacía: un resultado vacío es un estado de error y no un dato.
-    """
+
+def _raiz_o_motivo(texto: str) -> ET.Element | str:
+    """La raíz del XML, o por qué no se lee."""
     try:
         raiz = ET.fromstring(texto)
     except ET.ParseError as exc:
-        return ContratoEnCuarentena(documento_id, "xml_ilegible", str(exc), None)
+        return str(exc)
     ilegal = _referencia_ilegal(texto)
-    if ilegal is not None:
-        return ContratoEnCuarentena(
-            documento_id, "xml_ilegible", f"{ilegal} no es un carácter de XML", None
-        )
+    return raiz if ilegal is None else f"{ilegal} no es un carácter de XML"
 
+
+def _exigir_formalizacion(texto: str, documento_id: str) -> None:
+    """Lanza `NoEsUnaFormalizacion` si la modalidad del anuncio es otra o falta."""
     encontrada = re.search(PATRON_MODALIDAD, texto)
     modalidad = encontrada.group(1).strip() if encontrada else None
     if modalidad != MODALIDAD_ADJUDICA:
@@ -488,38 +489,68 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
             modalidad=modalidad,
         )
 
-    adjudicatarios = _bloque(texto, ETIQUETA_ADJUDICATARIOS)
-    if adjudicatarios is None:
+
+def _adjudicatarios(raiz: str, bloque: str) -> dict[str, _Adjudicatario]:
+    """Los adjudicatarios con nombre del bloque, por el prefijo de su clave.
+
+    Nombre, NIF y la frase PYME viven en el mismo grupo de clave, así que se
+    indexan por su prefijo y no por su posición: la frase cae en la fila de su
+    adjudicatario y en ninguna otra. El prefijo es también lo que casa al
+    adjudicatario con el valor de su contrato (`_segmentos`)."""
+    lote_del_contrato = _lote_de_cada_contrato(raiz, bloque)
+    leidos: dict[str, _Adjudicatario] = {}
+    for clave, etiqueta, valor in _pares(bloque):
+        etiqueta, valor = etiqueta.strip(), valor.strip()
+        grupo = _grupo(clave)
+        lote = _lote_de(clave)
+        if lote is not None:
+            lote = lote_del_contrato.get(lote, lote)
+        anterior = leidos.get(grupo, _Adjudicatario(lote))
+        if etiqueta == "Nombre":
+            leidos[grupo] = anterior._replace(lote=lote, nombre=valor.rstrip("."))
+        elif "identificaci" in etiqueta.lower() and "fiscal" in etiqueta.lower():
+            leidos[grupo] = anterior._replace(nif=valor.rstrip(".") or None)
+        elif not etiqueta and valor.removesuffix(".") == FRASE_PYME:
+            leidos[grupo] = anterior._replace(es_pyme=True)
+    return {grupo: leido for grupo, leido in leidos.items() if leido.nombre}
+
+
+def _importes(bloque: str) -> dict[str, Decimal | None]:
+    """El valor de cada contrato, por los segmentos de su clave.
+
+    Por grupo y no por lote: un lote de acuerdo marco trae un valor por
+    contrato, y por lote sólo quedaría el último. Un valor que no se lee entra
+    como `None`: el contrato lo trae, así que no le toca el del lote."""
+    return {
+        _segmentos(_grupo(clave)): _importe(valor)
+        for clave, etiqueta, valor in _pares(bloque)
+        if CAMPO_IMPORTE in etiqueta.lower()
+    }
+
+
+def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarentena:
+    """Los contratos de un anuncio, uno por adjudicatario y lote.
+
+    Lanza `NoEsUnaFormalizacion` si el documento no se lee como una
+    formalización. Devuelve
+    `ContratoEnCuarentena` si adjudica y no se entiende. La lista que devuelve
+    nunca está vacía: un resultado vacío es un estado de error y no un dato.
+    """
+    raiz = _raiz_o_motivo(texto)
+    if isinstance(raiz, str):
+        return ContratoEnCuarentena(documento_id, "xml_ilegible", raiz, None)
+    _exigir_formalizacion(texto, documento_id)
+
+    bloque = _bloque(texto, ETIQUETA_ADJUDICATARIOS)
+    if bloque is None:
         return ContratoEnCuarentena(
             documento_id,
             "sin_adjudicatarios",
             f"adjudica y no trae un bloque {ETIQUETA_ADJUDICATARIOS!r}",
             None,
         )
-    raiz_adj, bloque_adj = adjudicatarios
-    lote_del_contrato = _lote_de_cada_contrato(raiz_adj, bloque_adj)
-
-    # Nombre, NIF y la frase PYME viven en el mismo grupo de clave, así que se
-    # indexan por su prefijo y no por su posición: la frase cae en la fila de
-    # su adjudicatario y en ninguna otra. El prefijo es también lo que casa al
-    # adjudicatario con el valor de su contrato (`_segmentos`).
-    nombres: dict[str, tuple[str | None, str, str | None, bool | None]] = {}
-    for clave, etiqueta, valor in _pares(bloque_adj):
-        etiqueta, valor = etiqueta.strip(), valor.strip()
-        grupo = _grupo(clave)
-        lote = _lote_de(clave)
-        if lote is not None:
-            lote = lote_del_contrato.get(lote, lote)
-        anterior = nombres.get(grupo, (lote, "", None, None))
-        if etiqueta == "Nombre":
-            nombres[grupo] = (lote, valor.rstrip("."), anterior[2], anterior[3])
-        elif "identificaci" in etiqueta.lower() and "fiscal" in etiqueta.lower():
-            nombres[grupo] = (anterior[0], anterior[1], valor.rstrip(".") or None, anterior[3])
-        elif not etiqueta and valor.removesuffix(".") == FRASE_PYME:
-            nombres[grupo] = (anterior[0], anterior[1], anterior[2], True)
-
-    nombres = {g: v for g, v in nombres.items() if v[1]}
-    if not nombres:
+    adjudicatarios = _adjudicatarios(*bloque)
+    if not adjudicatarios:
         return ContratoEnCuarentena(
             documento_id,
             "sin_adjudicatarios",
@@ -533,17 +564,9 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
             documento_id,
             "sin_importe",
             f"adjudica y no trae un bloque {ETIQUETA_VALORES!r}",
-            {"adjudicatarios": len(nombres)},
+            {"adjudicatarios": len(adjudicatarios)},
         )
-    # Por grupo y no por lote: un lote de acuerdo marco trae un valor por
-    # contrato, y por lote sólo quedaría el último.
-    # Un valor que no se lee entra como `None`: el contrato lo trae, así que no
-    # le toca el del lote.
-    importes: dict[str, Decimal | None] = {}
-    for clave, etiqueta, valor in _pares(valores[1]):
-        if CAMPO_IMPORTE not in etiqueta.lower():
-            continue
-        importes[_segmentos(_grupo(clave))] = _importe(valor)
+    importes = _importes(valores[1])
 
     comprador = _poder_adjudicador(texto)
     analisis = (
@@ -554,14 +577,14 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
 
     asignados = {
         grupo: _importe_del_contrato(_segmentos(grupo), importes)
-        for grupo in nombres
+        for grupo in adjudicatarios
     }
     # Los valores que no casan con ningún adjudicatario: se cuentan para el
     # `parcial` de la cuarentena (diseño 2026-10-01-unidad-s9c-varios-adjudicatarios §2.2).
     sin_adjudicatario = len(set(importes) - {usado for _, usado in asignados.values()})
 
     contratos = []
-    ordenados = sorted(nombres.items(), key=lambda gv: (gv[1][0] or "", gv[1][1]))
+    ordenados = sorted(adjudicatarios.items(), key=lambda ga: (ga[1].lote or "", ga[1].nombre))
     for grupo, (lote, nombre, nif, es_pyme) in ordenados:
         importe, usado = asignados[grupo]
         if importe is None:
@@ -573,7 +596,7 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
                 f"el lote {lote!r} {valor} para el contrato {grupo!r}",
                 # Recuentos, nunca cifras: decisión 16.
                 {
-                    "adjudicatarios": len(nombres),
+                    "adjudicatarios": len(adjudicatarios),
                     "importes": len(importes),
                     "importes_sin_adjudicatario": sin_adjudicatario,
                 },

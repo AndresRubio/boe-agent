@@ -3,7 +3,7 @@ protegen sus invariantes, siguiendo el mismo patrón que `tests/db/test_conteos.
 y `tests/db/test_paginas_redactadas.py` -- donde el criterio es "una guarda existe", el test
 comprueba que la guarda *rechaza* nombrando la restricción exacta, no solo que
 "algo falló". La completitud contra el catálogo (`pg_constraint` y
-`pg_index`) vive en `test_concesiones_versionadas.py::TestCompletitudClasificacion`;
+`pg_index`) vive en `test_concesiones_versionadas_espejo.py::TestCompletitudClasificacion`;
 la de `NOT NULL`, aquí, en `TestColumnasNotNull`.
 
 Esta tarea es solo el esquema (`migraciones/0007_l1_concesiones.sql`): no hay
@@ -41,57 +41,13 @@ from datetime import date, datetime, timedelta, timezone
 import psycopg
 import pytest
 
+from tests.apoyo.catalogo import columnas_not_null_de
 
 
 @pytest.fixture
 def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0007)."""
     return conexion_migrada
-
-
-# --- `l0_paginas` (para las filas de cuarentena que necesitan una página real
-# --- a la que apuntar, tras la FK de la revisión C2) --------------------------
-
-L0_VALIDA = {
-    "fuente": "bdns",
-    "endpoint": "concesiones/busqueda",
-    "ventana": "2026-09-03",
-    "pagina": 0,
-    "fetched_at": datetime(2026, 9, 3, 12, 0, tzinfo=timezone.utc),
-    "contenido": "[]",
-    "content_hash": "c" * 64,
-    "registros": 1,
-    "registros_descartados": 0,
-    "source_url": "https://www.infosubvenciones.es/bdnstrans/api/concesiones/busqueda",
-    "parser_version": "l0-v1",
-    "page_size": 200,
-    "total_elements": 1,
-}
-
-
-def _insertar_l0_pagina(conn, **overrides) -> None:
-    fila = {**L0_VALIDA, **overrides}
-    columnas = list(fila.keys())
-    placeholders = ", ".join(f"%({c})s" for c in columnas)
-    conn.execute(
-        f"INSERT INTO l0_paginas ({', '.join(columnas)}) VALUES ({placeholders})",
-        fila,
-    )
-
-
-def _insertar_l0_pagina_si_falta(conn, **coordenadas) -> None:
-    """Como `_insertar_l0_pagina`, pero idempotente sobre el grano: varios
-    tests insertan más de una fila de cuarentena que comparte la misma
-    página de L0 (p.ej. el mismo día reobservado con dos `parser_version`
-    distintos), y la segunda provisión no debe chocar con la primera."""
-    fila = {**L0_VALIDA, **coordenadas}
-    columnas = list(fila.keys())
-    placeholders = ", ".join(f"%({c})s" for c in columnas)
-    conn.execute(
-        f"INSERT INTO l0_paginas ({', '.join(columnas)}) VALUES ({placeholders}) "
-        "ON CONFLICT ON CONSTRAINT l0_paginas_grano DO NOTHING",
-        fila,
-    )
 
 
 # --- `concesion` -------------------------------------------------------------
@@ -166,22 +122,21 @@ class TestConcesionHashes:
     razonamiento que `l0_paginas_hash_es_sha256_hex`), y con dos columnas de
     hash la guarda tiene que existir en las dos por separado."""
 
-    def test_content_hash_no_hexadecimal_se_rechaza(self, conn):
+    @pytest.mark.parametrize(
+        ("columna", "valor", "restriccion"),
+        [
+            pytest.param("content_hash", "no-es-un-hash-sha256", "concesion_hash_es_sha256_hex",
+                         id="content_hash_no_hexadecimal"),
+            pytest.param("content_hash", "a" * 63, "concesion_hash_es_sha256_hex",
+                         id="content_hash_demasiado_corto"),
+            pytest.param("fila_hash", "tampoco-esto-es-hex", "concesion_fila_hash_es_sha256_hex",
+                         id="fila_hash_no_hexadecimal"),
+        ],
+    )
+    def test_un_hash_que_no_es_sha256_hex_se_rechaza(self, conn, columna, valor, restriccion):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, content_hash="no-es-un-hash-sha256")
-        assert excinfo.value.diag.constraint_name == "concesion_hash_es_sha256_hex"
-        conn.rollback()
-
-    def test_content_hash_demasiado_corto_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, content_hash="a" * 63)
-        assert excinfo.value.diag.constraint_name == "concesion_hash_es_sha256_hex"
-        conn.rollback()
-
-    def test_fila_hash_no_hexadecimal_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, fila_hash="tampoco-esto-es-hex")
-        assert excinfo.value.diag.constraint_name == "concesion_fila_hash_es_sha256_hex"
+            _insertar_concesion(conn, **{columna: valor})
+        assert excinfo.value.diag.constraint_name == restriccion
         conn.rollback()
 
     def test_dos_hashes_sha256_hex_validos_se_aceptan(self, conn):
@@ -217,24 +172,22 @@ class TestConcesionImportesNoNegativos:
     coste, o un importe de detalle real); negativo describiría algo que dijo
     la fuente y que el proyecto quiere ver, no un CHECK que lo dejara pasar."""
 
-    def test_importe_negativo_se_rechaza(self, conn):
-        # Sólo `importe` es malo: `ayuda_equivalente` se queda en 1000 y la
-        # bandera va en verdadero (1000 > -1), para que
-        # `concesion_bandera_coherente` -- que PostgreSQL comprueba antes, por
-        # orden alfabético -- pase y la que salte sea ésta. La versión anterior
-        # ponía también `ayuda_equivalente` en -1, y quitar la mitad `importe`
-        # de la CHECK la dejaba en verde: la mitad `ayuda_equivalente` paraba
-        # la fila igual (revisión de tests, 2026-10-13).
+    @pytest.mark.parametrize(
+        "importes",
+        [
+            # Sólo `importe` es malo, y la bandera va en verdadero (1000 > -1)
+            # para que `concesion_bandera_coherente`, que PostgreSQL comprueba
+            # antes por orden alfabético, pase y la que salte sea ésta.
+            pytest.param(
+                {"importe": -1, "ayuda_equivalente": 1000, "ayuda_supera_importe": True},
+                id="importe",
+            ),
+            pytest.param({"ayuda_equivalente": -1}, id="ayuda_equivalente"),
+        ],
+    )
+    def test_un_importe_negativo_se_rechaza(self, conn, importes):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(
-                conn, importe=-1, ayuda_equivalente=1000, ayuda_supera_importe=True
-            )
-        assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
-        conn.rollback()
-
-    def test_ayuda_equivalente_negativa_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, ayuda_equivalente=-1)
+            _insertar_concesion(conn, **importes)
         assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
         conn.rollback()
 
@@ -253,60 +206,30 @@ class TestConcesionImportesFinitos:
     `ayuda_equivalente = 'NaN'` envenena `sum(ayuda_equivalente)` de todo un
     organismo sin que ninguna guarda se entere."""
 
-    @pytest.mark.parametrize("valor_malo", ["NaN", "Infinity"])
-    def test_importe_nan_o_infinito_se_rechaza(self, conn, valor_malo):
-        # Sólo `importe` es malo. `1000 > 'NaN'` y `1000 > 'Infinity'` son
-        # `false` en `numeric`, así que con la bandera en falso
-        # `concesion_bandera_coherente` pasa y la que salta es ésta. La versión
-        # anterior ponía los dos importes al valor malo, y quitar la mitad
-        # `importe` de la CHECK la dejaba en verde (revisión de tests,
-        # 2026-10-13).
+    @pytest.mark.parametrize(
+        ("importe", "ayuda_equivalente", "bandera"),
+        [
+            # Una sola columna mala por caso: con las dos al valor malo, quitar
+            # la mitad de la CHECK dejaría el test en verde.
+            pytest.param("NaN", 1000, False, id="importe_nan"),
+            pytest.param("Infinity", 1000, False, id="importe_infinito"),
+            pytest.param(1000, "Infinity", True, id="ayuda_infinita"),
+            pytest.param(1000, "NaN", True, id="ayuda_nan"),
+            pytest.param("-Infinity", "-Infinity", False, id="los_dos_menos_infinito"),
+        ],
+    )
+    def test_un_importe_no_finito_se_rechaza(self, conn, importe, ayuda_equivalente, bandera):
+        """La bandera va en lo que `numeric` da para `ayuda > importe` (`NaN` e
+        `Infinity` son mayores que 1000): al revés, la fila violaría también
+        `concesion_bandera_coherente`, que PostgreSQL comprueba antes por orden
+        alfabético, y la aserción nombraría la restricción equivocada."""
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
             _insertar_concesion(
-                conn, importe=valor_malo, ayuda_equivalente=1000, ayuda_supera_importe=False
+                conn,
+                importe=importe,
+                ayuda_equivalente=ayuda_equivalente,
+                ayuda_supera_importe=bandera,
             )
-        assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
-        conn.rollback()
-
-    def test_ayuda_equivalente_infinita_sola_se_rechaza(self, conn):
-        """Solo `ayuda_equivalente` es mala; `importe` es finito. El test que
-        había aquí tenía el cuerpo idéntico al de arriba (los dos importes al
-        valor malo), y quitar la mitad `ayuda_equivalente` de la CHECK dejaba
-        el fichero en verde: la mitad `importe` paraba la fila igual. Los dos
-        tests de `importe` de arriba aíslan ya la otra mitad.
-
-        `'Infinity'::numeric > 1000` es `true`, así que la bandera va en
-        verdadero: en falso, la fila violaría también
-        `concesion_bandera_coherente`, que PostgreSQL comprueba antes (las
-        CHECK se evalúan por orden alfabético de nombre), y la aserción
-        nombraría la restricción equivocada. NaN en esta columna sola es
-        `test_ayuda_equivalente_nan_con_bandera_verdadera_tambien_se_rechaza`."""
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(
-                conn, importe=1000, ayuda_equivalente="Infinity", ayuda_supera_importe=True
-            )
-        assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
-        conn.rollback()
-
-    def test_ayuda_equivalente_nan_con_bandera_verdadera_tambien_se_rechaza(self, conn):
-        """El caso exacto que arrastraba a la bandera (revisión, C1):
-        `'NaN'::numeric > 1000` es `true` en PostgreSQL, así que sin el
-        arreglo esta fila pasaba `concesion_bandera_coherente` limpiamente
-        y la tasa de banderas blandas la habría contado como una
-        divergencia real. Ahora la para `concesion_importes_no_negativos`,
-        antes de llegar a evaluar la bandera."""
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(
-                conn, importe=1000, ayuda_equivalente="NaN", ayuda_supera_importe=True
-            )
-        assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
-        conn.rollback()
-
-    def test_menos_infinito_tambien_se_rechaza(self, conn):
-        """`-Infinity` ya caía por el `>= 0` desnudo antes de esta ronda de
-        arreglo -- test de regresión, no un caso nuevo que motivara C1."""
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, importe="-Infinity", ayuda_equivalente="-Infinity")
         assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
         conn.rollback()
 
@@ -319,10 +242,22 @@ class TestConcesionBanderaCoherente:
     lado. Sin esto, una tasa de banderas publicada podría ser cero mientras
     las filas la contradicen y nadie se enteraría."""
 
-    def test_bandera_falsa_cuando_ayuda_supera_importe_se_rechaza(self, conn):
+    @pytest.mark.parametrize(
+        ("ayuda_equivalente", "bandera"),
+        [
+            pytest.param(200, False, id="falsa_y_la_ayuda_supera"),
+            pytest.param(100, True, id="verdadera_y_la_ayuda_no_supera"),
+        ],
+    )
+    def test_una_bandera_que_contradice_los_importes_se_rechaza(
+        self, conn, ayuda_equivalente, bandera
+    ):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
             _insertar_concesion(
-                conn, importe=100, ayuda_equivalente=200, ayuda_supera_importe=False
+                conn,
+                importe=100,
+                ayuda_equivalente=ayuda_equivalente,
+                ayuda_supera_importe=bandera,
             )
         assert excinfo.value.diag.constraint_name == "concesion_bandera_coherente"
         conn.rollback()
@@ -334,14 +269,6 @@ class TestConcesionBanderaCoherente:
         conn.commit()
         assert _contar_concesiones(conn, 1) == 1
 
-    def test_bandera_verdadera_cuando_ayuda_no_supera_importe_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(
-                conn, importe=100, ayuda_equivalente=100, ayuda_supera_importe=True
-            )
-        assert excinfo.value.diag.constraint_name == "concesion_bandera_coherente"
-        conn.rollback()
-
 
 @pytest.mark.db
 class TestConcesionCadenasNoVacias:
@@ -350,7 +277,7 @@ class TestConcesionCadenasNoVacias:
     va a cuarentena (parser), no a una cadena vacía que nadie mira aquí.
 
     La de `cod_concesion` la ata, por el camino de escritura y nombrándola,
-    `test_concesiones_versionadas.py::TestFilaIncoherente::test_una_cadena_obligatoria_vacia_se_reetiqueta`."""
+    `test_concesiones_versionadas_espejo.py::TestFilaIncoherente::test_una_cadena_obligatoria_vacia_se_reetiqueta`."""
 
     def test_beneficiario_raw_vacio_se_rechaza(self, conn):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
@@ -482,7 +409,6 @@ class TestConcesionIndiceUnicoParcial:
         assert _contar_concesiones(conn, 12) == 2
 
 
-
 @pytest.mark.db
 class TestRetrasoPublicacionEsGenerado:
     """**P2-C1** (`0017`). `retraso_publicacion` es `fecha_alta -
@@ -522,282 +448,6 @@ class TestRetrasoPublicacionEsGenerado:
         assert retraso == -3
 
 
-# --- `cuarentena` ------------------------------------------------------------
-
-#: Una fila válida completa. Como `CONCESION_VALIDA`, cada test parte de ella y
-#: sólo cambia lo que quiere romper. Lleva ventana ISO, página y posición 0,
-#: `invariante='instrumento_desconocido'`, un `detalle` sin asterisco y
-#: `parcial`/`resuelta_en` a NULL: los acepta
-#: `TestCuarentenaApuntaAUnaSolaPaginaDeL0::test_una_cuarentena_con_su_pagina_de_l0_se_acepta`,
-#: que la inserta tal cual, y por eso no tienen test de aceptación propio
-#: (comprobado mutando cada CHECK hasta rechazarlos, poda del 2026-10-13).
-CUARENTENA_VALIDA = {
-    "fuente": "bdns",
-    "endpoint": "concesiones/busqueda",
-    "ventana": "2026-09-03",
-    "page_size": 200,
-    "pagina": 0,
-    "fetched_at": datetime(2026, 9, 3, 12, 0, tzinfo=timezone.utc),
-    "posicion": 0,
-    "id_origen": 7,
-    "invariante": "instrumento_desconocido",
-    "detalle": "el instrumento no empareja con ninguna fila de la taxonomía",
-    "parcial": None,
-    "parser_version": "l1-concesiones-v1",
-    "resuelta_en": None,
-}
-
-
-def _insertar_cuarentena(conn, *, con_l0: bool = True, **overrides) -> None:
-    """Inserta una fila de `cuarentena`.
-
-    Desde la revisión (C2), `cuarentena` tiene una FK real contra
-    `l0_paginas`: por defecto (`con_l0=True`) esta función provisiona antes,
-    de forma idempotente, la página de L0 que le corresponde a las
-    coordenadas de la fila -- así los tests que no están probando la FK en
-    sí misma no tienen que preocuparse por ella. `con_l0=False` la salta,
-    para los tests que sí quieren una fila sin página de L0 (comprobar que
-    la FK rechaza) o cuyo valor a probar haría inválida la propia página de
-    L0 de relleno (p.ej. `page_size=0`, que también rompería
-    `l0_paginas_page_size_positivo`)."""
-    fila = {**CUARENTENA_VALIDA, **overrides}
-    if con_l0:
-        _insertar_l0_pagina_si_falta(
-            conn,
-            fuente=fila["fuente"],
-            endpoint=fila["endpoint"],
-            ventana=fila["ventana"],
-            page_size=fila["page_size"],
-            pagina=fila["pagina"],
-            fetched_at=fila["fetched_at"],
-        )
-    columnas = list(fila.keys())
-    placeholders = ", ".join(f"%({c})s" for c in columnas)
-    conn.execute(
-        f"INSERT INTO cuarentena ({', '.join(columnas)}) VALUES ({placeholders})",
-        fila,
-    )
-
-
-def _contar_cuarentena(conn) -> int:
-    with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM cuarentena")
-        (n,) = cur.fetchone()
-    return n
-
-
-@pytest.mark.db
-class TestCuarentenaApuntaAUnaSolaPaginaDeL0:
-    """Revisión, C2: las coordenadas de `cuarentena` tienen que resolver a
-    UNA fila de L0, y antes de esta ronda no lo hacían -- faltaba
-    `page_size`, que `0005` añadió al grano de `l0_paginas`. Ahora hay una
-    FK real (`cuarentena_l0_paginas_fk`). Que rechaza una fila sin su página
-    lo ata, por el camino de escritura y nombrándola,
-    `test_concesiones_versionadas.py::TestCuarentena::test_sin_su_pagina_de_l0_es_una_fila_incoherente`.
-
-    El test que queda es también la aceptación de `CUARENTENA_VALIDA` tal
-    cual: ver el comentario de esa constante."""
-
-    def test_una_cuarentena_con_su_pagina_de_l0_se_acepta(self, conn):
-        _insertar_cuarentena(conn)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
-
-@pytest.mark.db
-class TestCuarentenaVentanaEsIso:
-    """`cuarentena_ventana_es_iso`, igual que `conteos_dia_ventana_es_iso`:
-    confundir 'AAAA-MM-DD' con 'dd/mm/aaaa' escribiría una fila de
-    cuarentena bajo una etiqueta que no empareja con ninguna página de L0."""
-
-    @pytest.mark.parametrize("ventana", ["no soy una fecha", "03/09/2026", "", "2026-9-3"])
-    def test_una_ventana_mal_formada_se_rechaza(self, conn, ventana):
-        # con_l0=False: desde `0015` l0_paginas también exige una ventana
-        # ISO (`l0_paginas_ventana_es_fecha_iso`), así que la página de
-        # relleno fallaría antes del INSERT de cuarentena que se quiere aislar.
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, ventana=ventana, con_l0=False)
-        assert excinfo.value.diag.constraint_name == "cuarentena_ventana_es_iso"
-        conn.rollback()
-
-
-@pytest.mark.db
-class TestCuarentenaNoNegativos:
-    def test_pagina_negativa_se_rechaza(self, conn):
-        # con_l0=False: l0_paginas también exige `pagina >= 0`
-        # (`l0_paginas_pagina_no_negativa`), así que la provisión
-        # automática de la página de relleno fallaría antes de llegar al
-        # INSERT de cuarentena que este test quiere aislar.
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, pagina=-1, con_l0=False)
-        assert excinfo.value.diag.constraint_name == "cuarentena_pagina_no_negativa"
-        conn.rollback()
-
-    def test_posicion_negativa_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, posicion=-1)
-        assert excinfo.value.diag.constraint_name == "cuarentena_posicion_no_negativa"
-        conn.rollback()
-
-
-@pytest.mark.db
-class TestCuarentenaPageSizePositiva:
-    """Revisión, C2: mismo umbral que `l0_paginas_page_size_positivo`."""
-
-    def test_page_size_cero_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, page_size=0, con_l0=False)
-        assert excinfo.value.diag.constraint_name == "cuarentena_page_size_positivo"
-        conn.rollback()
-
-    def test_page_size_negativo_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, page_size=-1, con_l0=False)
-        assert excinfo.value.diag.constraint_name == "cuarentena_page_size_positivo"
-        conn.rollback()
-
-    def test_page_size_positivo_se_acepta(self, conn):
-        _insertar_cuarentena(conn, page_size=1)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
-
-@pytest.mark.db
-class TestCuarentenaInvarianteValido:
-    """`cuarentena_invariante_valido`: conjunto cerrado de CINCO valores tras
-    la revisión (C3). Deliberadamente NO incluye `'persona_fisica'` --
-    Global Constraint 1: una persona física no se pone en cuarentena, se
-    lanza en crudo, porque una fila de cuarentena es persistencia y
-    persistir a esa persona es exactamente lo que la restricción prohíbe.
-
-    Que la CHECK rechaza `'persona_fisica'`, nombrándola, lo ata por el
-    camino de escritura
-    `test_concesiones_versionadas.py::TestCuarentena::test_un_invariante_fuera_del_conjunto_cerrado_es_una_fila_incoherente`;
-    que el conjunto es exactamente éste, el test de `pg_get_constraintdef` de
-    abajo. Poda del 2026-10-13."""
-
-    @pytest.mark.parametrize("invariante", ["tipo_invalido", "fecha_invalida"])
-    def test_un_invariante_que_ningun_camino_escribe_se_acepta(self, conn, invariante):
-        """Sólo los dos que ningún otro test escribe en `cuarentena`. Una CHECK
-        que los rechazara sin quitarlos de la lista
-        (`AND invariante <> 'tipo_invalido'`) deja la lista de literales
-        intacta, así que el test de `pg_get_constraintdef` no lo ve; sólo
-        esto. `instrumento_desconocido` lo escribe `CUARENTENA_VALIDA`, y
-        `campo_obligatorio_ausente` y `valor_fuera_de_rango` los escriben por
-        el camino real `tests/comandos/test_proyeccion.py` y
-        `test_conciliacion.py` (comprobado mutando la CHECK; el de
-        `test_vistas.py` es un `INSERT` en crudo, no un camino real)."""
-        _insertar_cuarentena(conn, invariante=invariante)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
-    def test_invariante_valido_acepta_exactamente_los_valores_del_conjunto_cerrado(
-        self, conn
-    ):
-        """Revisión, m4: el nombre anterior de este test
-        (`test_accion_valida_acepta_exactamente_los_cuatro_valores`) estaba
-        copiado de `test_conteos.py` sin adaptarlo -- esta tabla no tiene
-        ninguna columna `accion`, y el conjunto pasó de cuatro a cinco
-        valores con C3. El recurso en sí (preguntarle a
-        `pg_get_constraintdef` en vez de fiarse de que el comentario y el
-        CHECK no diverjan) es el mismo que en `test_conteos.py`."""
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conname = 'cuarentena_invariante_valido'"
-            )
-            (definicion,) = cur.fetchone()
-        assert set(re.findall(r"'([^']+)'", definicion)) == {
-            "instrumento_desconocido",
-            "campo_obligatorio_ausente",
-            "tipo_invalido",
-            "fecha_invalida",
-            "valor_fuera_de_rango",
-        }
-
-
-@pytest.mark.db
-class TestCuarentenaDetalleNoVacio:
-    def test_detalle_vacio_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, detalle="")
-        assert excinfo.value.diag.constraint_name == "cuarentena_detalle_no_vacio"
-        conn.rollback()
-
-
-@pytest.mark.db
-class TestCuarentenaCamposDeTextoNoVacios:
-    """Revisión, I1: `<> ''` en las columnas de texto NOT NULL de
-    `cuarentena` que no tenían guarda (`ventana`, `invariante` y `detalle`
-    ya quedan cubiertas por sus propios CHECK de forma/conjunto
-    cerrado/vacío)."""
-
-    @pytest.mark.parametrize(
-        "columna,restriccion",
-        [
-            ("fuente", "cuarentena_fuente_no_vacio"),
-            ("endpoint", "cuarentena_endpoint_no_vacio"),
-            ("parser_version", "cuarentena_parser_version_no_vacio"),
-        ],
-    )
-    def test_cadena_vacia_se_rechaza(self, conn, columna, restriccion):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, **{columna: ""})
-        assert excinfo.value.diag.constraint_name == restriccion
-        conn.rollback()
-
-
-@pytest.mark.db
-class TestCuarentenaResueltaDespues:
-    def test_resuelta_en_anterior_a_detectada_en_se_rechaza(self, conn):
-        detectada = datetime(2026, 9, 3, 12, 0, tzinfo=timezone.utc)
-        resuelta = datetime(2026, 9, 3, 10, 0, tzinfo=timezone.utc)
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, detectada_en=detectada, resuelta_en=resuelta)
-        assert excinfo.value.diag.constraint_name == "cuarentena_resuelta_despues"
-        conn.rollback()
-
-    def test_resuelta_en_igual_o_posterior_a_detectada_en_se_acepta(self, conn):
-        detectada = datetime(2026, 9, 3, 10, 0, tzinfo=timezone.utc)
-        resuelta = datetime(2026, 9, 3, 12, 0, tzinfo=timezone.utc)
-        _insertar_cuarentena(conn, detectada_en=detectada, resuelta_en=resuelta)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
-
-@pytest.mark.db
-class TestCuarentenaGrano:
-    """`cuarentena_grano`: reproyectar la misma observación con el mismo
-    parser no puede duplicar la fila; con un parser distinto sí, porque es
-    una observación nueva sobre el mismo registro. Revisión, C2: `page_size`
-    se añadió al grano. La mitad "con otro parser sí" la ata, por el camino de
-    escritura, `test_concesiones_versionadas.py::TestCuarentena::test_con_otro_parser_si_anade_una_fila`."""
-
-    def test_la_misma_observacion_con_el_mismo_parser_viola_el_grano(self, conn):
-        _insertar_cuarentena(conn)
-        conn.commit()
-
-        with pytest.raises(psycopg.errors.UniqueViolation) as excinfo:
-            _insertar_cuarentena(conn, detalle="otro detalle, misma observacion exacta")
-        assert excinfo.value.diag.constraint_name == "cuarentena_grano"
-        conn.rollback()
-        assert _contar_cuarentena(conn) == 1
-
-    def test_el_mismo_pagina_fetched_at_con_otro_page_size_no_viola_el_grano(self, conn):
-        """`page_size` es parte del grano: dos páginas de L0 que sólo
-        difieren en `page_size` son observaciones DISTINTAS, así que sus
-        filas de cuarentena tampoco deben chocar."""
-        _insertar_l0_pagina(conn, page_size=200)
-        _insertar_l0_pagina(conn, page_size=10000, content_hash="d" * 64)
-        conn.commit()
-
-        _insertar_cuarentena(conn, page_size=200, con_l0=False)
-        conn.commit()
-        _insertar_cuarentena(conn, page_size=10000, con_l0=False)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 2
-
-
 @pytest.mark.db
 class TestColumnasNotNull:
     """Re-revisión, ronda 3, R2: el cuarto agujero de la red de completitud
@@ -805,7 +455,7 @@ class TestColumnasNotNull:
     tabla (`pg_constraint`) ni un índice (`pg_index`): vive en
     `pg_attribute`, como el atributo `attnotnull` de la columna. Ninguna de
     las dos consultas de la red de completitud (hoy
-    `test_concesiones_versionadas.py::TestCompletitudClasificacion`) lo ve, así que
+    `test_concesiones_versionadas_espejo.py::TestCompletitudClasificacion`) lo ve, así que
     quitar el `NOT NULL` de cualquier columna -- 23 de las 30 de
     `concesion`, 12 de las 15 de `cuarentena` -- no rompía ni un solo test
     de los 89 que había antes de esta clase.
@@ -822,18 +472,8 @@ class TestColumnasNotNull:
     Sin el `NOT NULL`, esa garantía deja de existir y la CHECK deja de ser
     total sin que ningún test se entere."""
 
-    def _columnas_not_null_de(self, conn, tabla: str) -> set[str]:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT attname FROM pg_attribute "
-                "WHERE attrelid = to_regclass(%s) AND attnum > 0 "
-                "AND NOT attisdropped AND attnotnull",
-                (tabla,),
-            )
-            return {fila[0] for fila in cur.fetchall()}
-
     def test_concesion_tiene_exactamente_las_columnas_not_null_esperadas(self, conn):
-        assert self._columnas_not_null_de(conn, "concesion") == {
+        assert columnas_not_null_de(conn, "concesion") == {
             "version_id",
             "id",
             "cod_concesion",
@@ -860,26 +500,6 @@ class TestColumnasNotNull:
             # `0017` (unidad P2): generada sobre dos columnas NOT NULL, y
             # NOT NULL declarado para que el catálogo lo diga.
             "retraso_publicacion",
-        }
-        # Las 7 nullable a propósito, para que quede dicho aquí también:
-        # nif_beneficiario, descripcion_cooficial, nivel2, nivel3,
-        # codigo_invente, url_br, valid_to. 24 + 7 = las 31 columnas de la
-        # tabla desde `0017`.
-
-    def test_cuarentena_tiene_exactamente_las_columnas_not_null_esperadas(self, conn):
-        assert self._columnas_not_null_de(conn, "cuarentena") == {
-            "id",
-            "fuente",
-            "endpoint",
-            "ventana",
-            "page_size",
-            "pagina",
-            "fetched_at",
-            "posicion",
-            "invariante",
-            "detalle",
-            "parser_version",
-            "detectada_en",
         }
         # Las 3 nullable a propósito: id_origen, parcial, resuelta_en.
         # 12 + 3 = las 15 columnas de la tabla.
@@ -1042,7 +662,7 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
     queda rojo aunque la cadena esté en el fichero.
 
     El nombre del índice no se afirma aquí a propósito: lo fija
-    `test_concesiones_versionadas.py::TestCompletitudClasificacion`, contra
+    `test_concesiones_versionadas_espejo.py::TestCompletitudClasificacion`, contra
     `INDICES_QUE_NO_RESTRINGEN`, que es la red que existe para eso. Los
     dos juntos dicen "existe, se llama así, y sirve"; ninguno lo dice solo.
 

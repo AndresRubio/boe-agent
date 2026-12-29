@@ -180,7 +180,7 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
 
     No corre contra una Postgres real: lee el `.sql` como texto, igual que
     ya hacen `test_parseo_concesiones.py::TestColumnasDeDominioCoincidenConLaMigracion`
-    y compañía. `TestElEspejoCoincideConElEsquema` (`tests/db/test_concesiones_versionadas.py`,
+    y compañía. `TestElEspejoCoincideConElEsquema` (`tests/db/test_concesiones_versionadas_espejo.py`,
     `@pytest.mark.db`) sigue siendo la comprobación fuerte contra el motor
     real; ésta es la que no necesita Postgres para fallar por el motivo
     correcto."""

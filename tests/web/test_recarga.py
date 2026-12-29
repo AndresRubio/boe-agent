@@ -11,6 +11,7 @@ import pytest
 from boe_agent.db.corridas import Sello
 from boe_agent.web.recarga import INTERVALO, MULTIPLO_MAXIMO, Cargado, Recarga, en_hilo
 from tests.apoyo.registro import capturado
+from tests.apoyo.reloj import Reloj
 
 ARRANQUE = datetime(2026, 11, 14, 8, 0, tzinfo=UTC)
 SELLO_A = Sello(arranque=ARRANQUE, base=16384, corrida=None)
@@ -20,14 +21,6 @@ LINEA_SECRETA = "Periodo: línea que no debe llegar al registro"
 
 def _cargado(sello, periodo=("a", "b")):
     return Cargado(sello=sello, periodo=periodo, listas_cerradas={})
-
-
-class Reloj:
-    def __init__(self):
-        self.t = 1000.0
-
-    def __call__(self):
-        return self.t
 
 
 class Lector:

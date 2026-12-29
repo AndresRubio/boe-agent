@@ -259,6 +259,21 @@ def _enumerar(valores) -> str:
     return f"{', '.join(antes)} {conjuncion} {ultimo}"
 
 
+def _mensaje_de_valores(
+    nombre: str, valores: list[str], por_relacion: Mapping[str, frozenset[str]]
+) -> str:
+    """Qué `valores` no tiene la columna `nombre`, y los que tiene en cada relación."""
+    # Las relaciones con los mismos valores, juntas: `concesion` y `v_concesion_rollup`
+    # guardan `nivel1` en mayúsculas, `convocante` en minúsculas.
+    grupos: dict[frozenset[str], list[str]] = {}
+    for relacion, lista in por_relacion.items():
+        if lista:
+            grupos.setdefault(lista, []).append(relacion)
+    listas_texto = "; ".join(f"en {' y '.join(relaciones)}, {_enumerar(lista)}"
+                             for lista, relaciones in grupos.items())
+    return f"{nombre} no vale {' ni '.join(f"'{v}'" for v in valores)}: {listas_texto}"
+
+
 def _valores_fuera(mascara: str, sql: str, listas: Listas) -> list[str]:
     """Un mensaje por columna de lista cerrada comparada con `=` o `IN` a un
     literal que no es un valor de ninguna de sus relaciones, con los valores de
@@ -281,20 +296,8 @@ def _valores_fuera(mascara: str, sql: str, listas: Listas) -> list[str]:
             valor = _literal(sql, lit)
             if valor not in validos and valor not in malos.setdefault(nombre, []):
                 malos[nombre].append(valor)
-    mensajes = []
-    for nombre, valores in malos.items():
-        if not valores:
-            continue
-        # Las relaciones con los mismos valores, juntas: `concesion` y `v_concesion_rollup`
-        # guardan `nivel1` en mayúsculas, `convocante` en minúsculas.
-        grupos: dict[frozenset[str], list[str]] = {}
-        for relacion, lista in listas[nombre].items():
-            if lista:
-                grupos.setdefault(lista, []).append(relacion)
-        listas_texto = "; ".join(f"en {' y '.join(relaciones)}, {_enumerar(lista)}"
-                                 for lista, relaciones in grupos.items())
-        mensajes.append(f"{nombre} no vale {' ni '.join(f"'{v}'" for v in valores)}: {listas_texto}")
-    return mensajes
+    return [_mensaje_de_valores(nombre, valores, listas[nombre])
+            for nombre, valores in malos.items() if valores]
 
 
 def _nif_de(literal: str) -> str | None:

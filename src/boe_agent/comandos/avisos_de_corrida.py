@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from boe_agent.comandos import cola
 from boe_agent.comandos.fuentes_de_corrida import BDNS, BOE, POR_NOMBRE
 from boe_agent.db import cola as db_cola
-from boe_agent.db import concesiones_versionadas, contratos, corridas
+from boe_agent.db import contratos, corridas, cuarentena
 from boe_agent.db.entidades import OrganismoSinTipo
 
 #: El largo máximo de `aviso.txt`: cabe en una notificación del sistema.
@@ -89,7 +89,7 @@ def detalle_de_la_clave(detalle: str) -> str:
     return hashlib.sha256(detalle.encode("utf-8")).hexdigest()[:LARGO_DE_LA_HUELLA]
 
 
-def cuarentenas_bdns(causas: Iterable[concesiones_versionadas.CausaAbierta]) -> dict[str, bool]:
+def cuarentenas_bdns(causas: Iterable[cuarentena.CausaAbierta]) -> dict[str, bool]:
     """`cuarentena:bdns:<invariante>:<detalle>` de cada causa abierta, con su
     `nueva`; el `detalle` pasa por `detalle_de_la_clave`."""
     return {

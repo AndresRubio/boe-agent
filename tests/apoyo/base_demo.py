@@ -9,6 +9,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 from psycopg import sql
 
+from boe_agent.db.conexion import conectar
 from boe_agent.pregunta import esquema
 
 ROLES_SQL = Path(__file__).parents[2] / "despliegue" / "roles_demo.sql"
@@ -63,3 +64,25 @@ def dsn_de_rol(dsn_contenedor: str, base: str, rol: str) -> str:
     partes = urlsplit(dsn_contenedor)
     netloc = f"{rol}:{quote(CLAVE)}@{partes.hostname}:{partes.port}"
     return urlunsplit(partes._replace(netloc=netloc, path=f"/{base}"))
+
+
+def como(dsn: str, consulta: str, parametros=None) -> list[tuple]:
+    """Las filas de `consulta` en una conexión propia a `dsn`, casi siempre el
+    de un rol (`dsn_de_rol`)."""
+    conn = conectar(dsn)
+    try:
+        return conn.execute(consulta, parametros).fetchall()
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+def texto_del_esquema_del_chat(conn, dsn_contenedor: str, *, sin: Sequence[str] = ()) -> str:
+    """Aplica los roles a la base de `conn` (`aplicar_roles`) y devuelve el
+    texto del esquema que lee el rol del chat."""
+    aplicar_roles(conn, sin=sin)
+    chat = conectar(dsn_de_rol(dsn_contenedor, conn.info.dbname, esquema.ROL_CHAT))
+    try:
+        return esquema.texto_del_esquema(chat)
+    finally:
+        chat.close()

@@ -36,11 +36,11 @@ from tests.apoyo.base_demo import CLAVE, dsn_de_rol
 from tests.apoyo.herramientas_pg import herramientas_del_contenedor
 from tests.apoyo import servidor_concesiones
 from tests.comandos.test_barrido import ENERO_30, FuenteFalsa
-from tests.comandos.test_proyeccion import _cargar_taxonomia_instrumentos
 from tests.db.test_corridas import _corrida, _fuente
 from tests.comandos.test_proyeccion_boe import VENTANA as VENTANA_BOE
 from tests.db.test_organos import COMPRADORES_MEDIDOS, _sembrar_contratos
 from tests.db.test_volcados import _listar
+from tests.apoyo.dia_en_l0 import cargar_taxonomia_instrumentos
 
 pytestmark = pytest.mark.db
 
@@ -70,7 +70,7 @@ def base(conexion_migrada, dsn_contenedor):
     dueno.execute("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC")
     dueno.execute(SCRIPT.read_text(encoding="utf-8"))
     dueno.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(ROL), sql.Literal(CLAVE)))
-    _cargar_taxonomia_instrumentos(dueno)
+    cargar_taxonomia_instrumentos(dueno)
     _sembrar_contratos(dueno, COMPRADORES_MEDIDOS)
     dueno.commit()
     rol = conectar(dsn_de_rol(dsn_contenedor, dueno.info.dbname, ROL))

@@ -20,6 +20,7 @@ from tests.db.test_corridas import _corrida, _registrar
 from tests.pregunta.test_revision import LISTAS
 from tests.web.conftest import lineas_de, partido
 from tests.web.test_preguntar import _tarjeta
+from tests.apoyo.reloj import Reloj
 
 pytestmark = pytest.mark.db
 
@@ -137,14 +138,6 @@ def test_la_linea_es_la_de_frescura_con_lo_que_lee_la_base(demo):
 
 
 # --- La recarga, de extremo a extremo -----------------------------------------------------
-
-
-class Reloj:
-    def __init__(self):
-        self.t = 1000.0
-
-    def __call__(self):
-        return self.t
 
 
 class Falso:

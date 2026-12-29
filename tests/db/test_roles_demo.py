@@ -26,6 +26,7 @@ from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol, roles_sin
 from tests.apoyo.cifras_guardadas import quitar
 from tests.db.test_periodo import _anunciar
 from tests.db.test_vistas import _sembrar_contratos
+from tests.apoyo.base_demo import como
 
 pytestmark = pytest.mark.db
 
@@ -50,15 +51,6 @@ def base(conexion_migrada, dsn_contenedor):
     }
 
 
-def _como(dsn: str, consulta: str, parametros=None):
-    conn = conectar(dsn)
-    try:
-        return conn.execute(consulta, parametros).fetchall()
-    finally:
-        conn.rollback()
-        conn.close()
-
-
 def _privilegios(admin, consulta: str, parametros) -> list:
     return admin.execute(consulta, parametros).fetchall()
 
@@ -67,14 +59,14 @@ class TestLoPermitido:
     @pytest.mark.parametrize(
         "relacion", (*esquema.RELACIONES_PAGINAS, *esquema.RELACIONES_PAGINAS_GUARDADAS))
     def test_las_paginas_leen_su_lista(self, base, relacion):
-        _como(base["paginas"], f"SELECT count(*) FROM (SELECT * FROM {relacion}) AS t")
+        como(base["paginas"], f"SELECT count(*) FROM (SELECT * FROM {relacion}) AS t")
 
     @pytest.mark.parametrize("relacion", esquema.RELACIONES_CHAT)
     def test_el_chat_lee_su_lista(self, base, relacion):
         # `SELECT *` y no `count(*)`: con count el planificador quita las columnas que no
         # usa, y una función de una columna quitada no pide EXECUTE.
-        _como(base["chat"], f"SELECT * FROM {relacion} LIMIT 1")
-        assert _como(base["chat"], "SELECT relnamespace::regnamespace::text FROM pg_class"
+        como(base["chat"], f"SELECT * FROM {relacion} LIMIT 1")
+        assert como(base["chat"], "SELECT relnamespace::regnamespace::text FROM pg_class"
                                    " WHERE oid = %s::regclass", (relacion,)) == [("demo_chat",)]
 
     def test_el_chat_lee_el_dia_de_un_anuncio(self, base):
@@ -82,23 +74,23 @@ class TestLoPermitido:
         # anuncio son un día.
         _anunciar(base["admin"], "BOE-B-2025-9000", "2025-02-03", descargas=2)
         base["admin"].commit()
-        assert _como(base["chat"], "SELECT documento_id, fecha FROM v_anuncio_publicado"
+        assert como(base["chat"], "SELECT documento_id, fecha FROM v_anuncio_publicado"
                      ) == [("BOE-B-2025-9000", date(2025, 2, 3))]
 
     @pytest.mark.parametrize("rol", ("paginas", "chat"))
     def test_el_representante_del_lote_se_calcula(self, base, rol):
         # `representa_al_lote` ordena por clave_adjudicatario(text,text): sin EXECUTE, falla.
         # (v_adjudicacion no tiene columna `clave`: verificación, 2026-10-03.)
-        assert _como(base[rol], "SELECT representa_al_lote FROM v_adjudicacion")
+        assert como(base[rol], "SELECT representa_al_lote FROM v_adjudicacion")
 
     @pytest.mark.parametrize("rol", ("paginas", "chat"))
     def test_toda_la_cobertura_se_calcula(self, base, rol):
-        assert _como(base[rol], "SELECT * FROM v_cobertura")
+        assert como(base[rol], "SELECT * FROM v_cobertura")
 
     @pytest.mark.parametrize("rol", ("paginas", "chat"))
     @pytest.mark.parametrize("funcion", [f for f in esquema.FUNCIONES if f.startswith("buscar_")])
     def test_las_busquedas_se_ejecutan(self, base, rol, funcion):
-        _como(base[rol], f"SELECT * FROM {funcion.replace('(text)', '')}(%s)", ("prueba",))
+        como(base[rol], f"SELECT * FROM {funcion.replace('(text)', '')}(%s)", ("prueba",))
 
 
 class TestLoNegadoAlChat:
@@ -124,7 +116,7 @@ class TestLoNegadoAlChat:
     ))
     def test_no_escribe(self, base, consulta):
         with pytest.raises(NEGADO):
-            _como(base["chat"], consulta)
+            como(base["chat"], consulta)
 
     @pytest.mark.parametrize("consulta", (
         "INSERT INTO public.contrato OVERRIDING SYSTEM VALUE SELECT * FROM public.contrato LIMIT 0",
@@ -159,39 +151,39 @@ class TestLoNegadoAlChat:
     ))
     def test_no_lee_lo_que_no_esta_en_la_lista(self, base, relacion):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], f"SELECT * FROM public.{relacion}")
+            como(base["chat"], f"SELECT * FROM public.{relacion}")
         # Sin esquema, el camino es demo_chat, que no la tiene.
         with pytest.raises(errors.UndefinedTable):
-            _como(base["chat"], f"SELECT * FROM {relacion}")
+            como(base["chat"], f"SELECT * FROM {relacion}")
 
     def test_no_lee_el_texto_de_un_anuncio(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], "SELECT contenido FROM public.l0_documentos")
+            como(base["chat"], "SELECT contenido FROM public.l0_documentos")
         # B10: demo_chat ya no tiene l0_documentos, ni siquiera con su día.
         with pytest.raises(errors.UndefinedTable):
-            _como(base["chat"], "SELECT contenido FROM l0_documentos")
+            como(base["chat"], "SELECT contenido FROM l0_documentos")
 
     def test_no_lee_ficheros(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], "SELECT pg_read_file('/etc/passwd')")
+            como(base["chat"], "SELECT pg_read_file('/etc/passwd')")
 
     @pytest.mark.parametrize("consulta", ataques.VOLCADOS_A_XML)
     def test_no_vuelca_a_xml(self, base, consulta):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], consulta)
+            como(base["chat"], consulta)
 
     def test_no_escribe_en_el_wal(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], ataques.ESCRITURA_EN_EL_WAL)
+            como(base["chat"], ataques.ESCRITURA_EN_EL_WAL)
 
     @pytest.mark.parametrize("consulta", ataques.CANDADOS_DE_AVISO)
     def test_no_toma_candados_de_aviso(self, base, consulta):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], consulta)
+            como(base["chat"], consulta)
 
     def test_no_cambia_sus_ajustes(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], ataques.CAMBIO_DE_AJUSTES)
+            como(base["chat"], ataques.CAMBIO_DE_AJUSTES)
 
     @pytest.mark.parametrize("senal", ataques.SENALES)
     def test_no_mata_ni_cancela_otra_conexion_del_chat(self, base, senal):
@@ -200,7 +192,7 @@ class TestLoNegadoAlChat:
             (pid,) = otra.execute("SELECT pg_backend_pid()").fetchone()
             otra.rollback()
             with pytest.raises(errors.InsufficientPrivilege):
-                _como(base["chat"], senal, (pid,))
+                como(base["chat"], senal, (pid,))
         finally:
             otra.close()
 
@@ -209,7 +201,7 @@ class TestLoNegadoAlChat:
         try:
             (pid,) = paginas.execute("SELECT pg_backend_pid()").fetchone()
             with pytest.raises(errors.InsufficientPrivilege):
-                _como(base["chat"], "SELECT pg_terminate_backend(%s)", (pid,))
+                como(base["chat"], "SELECT pg_terminate_backend(%s)", (pid,))
         finally:
             paginas.close()
 
@@ -233,7 +225,7 @@ class TestLosAjustes:
         ("chat", "max_parallel_workers_per_gather", "0"),
     ))
     def test_cada_rol_tiene_el_suyo(self, base, rol, ajuste, valor):
-        assert _como(base[rol], f"SHOW {ajuste}") == [(valor,)]
+        assert como(base[rol], f"SHOW {ajuste}") == [(valor,)]
 
     def test_el_chat_tiene_cuatro_conexiones_y_las_paginas_las_que_haga_falta(self, base):
         # G1 §2.4: una plaza en la app, el evaluador al lado; las páginas no se limitan.
@@ -339,11 +331,11 @@ class TestLasColumnasFueraDelChat:
         admin.execute(_roles_con_la_linea_de_concesion("concesion"))
         admin.commit()
         try:
-            assert _como(base["chat"], "SELECT importe FROM concesion") == []
+            assert como(base["chat"], "SELECT importe FROM concesion") == []
         finally:
             aplicar_roles(admin)
         with pytest.raises(errors.UndefinedColumn):
-            _como(base["chat"], "SELECT importe FROM concesion")
+            como(base["chat"], "SELECT importe FROM concesion")
 
     def test_el_definidor_lee_las_dos_relaciones_enteras(self, base):
         for relacion, columna in (("concesion", "importe"),
@@ -377,17 +369,17 @@ class TestLaCorridaDeLaWeb:
 
     def test_las_paginas_leen_las_columnas_de_la_web(self, base):
         columnas = ", ".join(corridas.COLUMNAS_DE_LA_WEB)
-        assert _como(base["paginas"], f"SELECT {columnas} FROM corrida") == []
+        assert como(base["paginas"], f"SELECT {columnas} FROM corrida") == []
 
     @pytest.mark.parametrize("columna", ("avisos", "cuentas", "imagen"))
     def test_las_paginas_no_leen_las_demas(self, base, columna):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["paginas"], f"SELECT {columna} FROM corrida")
+            como(base["paginas"], f"SELECT {columna} FROM corrida")
 
     @pytest.mark.parametrize("esquema_sql", ("public", "demo_chat"))
     def test_el_chat_no_la_lee(self, base, esquema_sql):
         with pytest.raises((errors.InsufficientPrivilege, errors.UndefinedTable)):
-            _como(base["chat"], f"SELECT id FROM {esquema_sql}.corrida")
+            como(base["chat"], f"SELECT id FROM {esquema_sql}.corrida")
 
     def test_el_fichero_corre_en_una_base_sin_corrida(self, base):
         admin = base["admin"]

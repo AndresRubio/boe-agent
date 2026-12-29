@@ -29,8 +29,6 @@ palabras clave en inglés, sustantivos del dominio en español y literales;
 comentarios y docstrings en español.
 """
 
-import copy
-import json
 from decimal import Decimal
 from pathlib import Path
 
@@ -41,17 +39,13 @@ from boe_agent.db import entidades
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio import tipo_entidad as dominio_tipo_entidad
 from boe_agent.parseo.concesiones import (
-    PARSER_VERSION,
     Concesion,
-    indice_de_instrumentos,
-    parsear,
 )
+from tests.apoyo.concesiones import F_CRUZ_ROJA, concesiones_de, sembrar
 
 scenarios("features/unidades/unidad-p1-el-tipo-sin-clasificar-se-cuenta.feature")
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-
-F_CRUZ_ROJA = "concesiones_nif_Q2866001G.json"
 
 #: NIF sintético con prefijo `N` -- entidad extranjera, sin fila en el
 #: fichero de prefijos: ni `sin_clasificar` por regla explícita (como `V`)
@@ -60,43 +54,6 @@ F_CRUZ_ROJA = "concesiones_nif_Q2866001G.json"
 NIF_N = "N0085425G"
 
 SOURCE_URL = "https://fixture/bdd-unidad-p1"
-
-
-def _cargar(nombre: str) -> dict:
-    return json.loads((FIXTURES / nombre).read_text(encoding="utf-8"))
-
-
-def _indice_instrumentos() -> dict[str, int]:
-    return indice_de_instrumentos(
-        [(t["id"], t["descripcion"]) for t in _cargar("instrumentos.json")]
-    )
-
-
-INSTRUMENTOS = _indice_instrumentos()
-
-
-def _concesiones(nombre: str) -> list[Concesion]:
-    concesiones = []
-    for registro in copy.deepcopy(_cargar(nombre)["registros"]):
-        resultado = parsear(registro, instrumentos=INSTRUMENTOS)
-        assert isinstance(resultado, Concesion), resultado
-        concesiones.append(resultado)
-    return concesiones
-
-
-_COLUMNAS = list(Concesion._fields) + ["source_url", "parser_version"]
-
-
-def _sembrar(conn, concesiones: list[Concesion]) -> None:
-    marcadores = ", ".join(f"%({c})s" for c in _COLUMNAS)
-    with conn.cursor() as cur:
-        cur.executemany(
-            f"INSERT INTO concesion ({', '.join(_COLUMNAS)}) VALUES ({marcadores})",
-            [
-                {**c._asdict(), "source_url": SOURCE_URL, "parser_version": PARSER_VERSION}
-                for c in concesiones
-            ],
-        )
 
 
 def _fila_n(base: Concesion) -> Concesion:
@@ -127,7 +84,7 @@ def conn(conexion_bd):
 
 @given("the concesiones of the NIF Q2866001G are current in L1", target_fixture="contexto")
 def _dado_cruz_roja(conn):
-    _sembrar(conn, _concesiones(F_CRUZ_ROJA))
+    sembrar(conn, concesiones_de(F_CRUZ_ROJA))
     return {"conn": conn}
 
 
@@ -136,8 +93,8 @@ def _dado_cruz_roja(conn):
     target_fixture="contexto",
 )
 def _dado_nif_n(conn):
-    base = _concesiones(F_CRUZ_ROJA)[0]
-    _sembrar(conn, [_fila_n(base)])
+    base = concesiones_de(F_CRUZ_ROJA)[0]
+    sembrar(conn, [_fila_n(base)])
     return {"conn": conn}
 
 

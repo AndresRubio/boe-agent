@@ -39,6 +39,7 @@ from tests.db.test_vistas import (
     _sembrar_entidad,
     _todo,
 )
+from tests.apoyo.periodo import leer_con_periodo
 
 pytestmark = pytest.mark.db
 
@@ -453,9 +454,8 @@ class TestSolapamientoExigeUnaConcesionVigente:
     @pytest.mark.parametrize("periodo", (None, ("2025-01-01", "2026-01-01")), ids=str)
     def test_el_nif_no_sale(self, con_la_concesion_retirada, periodo):
         # Aquí y no arriba: `test_periodo` importa `_g` de este fichero.
-        from tests.db.test_periodo import _leer
 
-        assert _leer(con_la_concesion_retirada,
+        assert leer_con_periodo(con_la_concesion_retirada,
                      "SELECT * FROM v_metrica_solapamiento", periodo) == []
 
 

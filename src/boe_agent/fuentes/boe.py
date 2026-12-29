@@ -110,6 +110,23 @@ def _items_del_departamento(departamento: dict) -> list:
     return items
 
 
+def _secciones_5a(diario: list) -> list[dict]:
+    """Las secciones de contratación de cada diario del sumario."""
+    return [
+        seccion
+        for dia in diario
+        for seccion in _como_lista(dia.get("seccion"))
+        if seccion.get("codigo") == SECCION_CONTRATACION
+    ]
+
+
+def _identificador(item: object) -> str:
+    ident = item.get("identificador") if isinstance(item, dict) else None
+    if not ident:
+        raise SumarioIlegible(f"un item de la 5A no trae identificador: {item!r}")
+    return ident
+
+
 def identificadores_5a(sumario: dict) -> list[str]:
     """Los identificadores de anuncio de la sección 5A, en orden de sumario."""
     try:
@@ -119,25 +136,17 @@ def identificadores_5a(sumario: dict) -> list[str]:
     if not diario:
         raise SumarioIlegible("el sumario no trae ningún diario")
 
-    hay_5a = False
-    identificadores: list[str] = []
-    for dia in diario:
-        for seccion in _como_lista(dia.get("seccion")):
-            if seccion.get("codigo") != SECCION_CONTRATACION:
-                continue
-            hay_5a = True
-            for departamento in _como_lista(seccion.get("departamento")):
-                for item in _items_del_departamento(departamento):
-                    ident = item.get("identificador") if isinstance(item, dict) else None
-                    if not ident:
-                        raise SumarioIlegible(
-                            f"un item de la 5A no trae identificador: {item!r}"
-                        )
-                    identificadores.append(ident)
+    secciones = _secciones_5a(diario)
+    identificadores = [
+        _identificador(item)
+        for seccion in secciones
+        for departamento in _como_lista(seccion.get("departamento"))
+        for item in _items_del_departamento(departamento)
+    ]
 
     # Se mira si la sección existe, no si la lista salió vacía: son dos hechos
     # distintos.
-    if not hay_5a:
+    if not secciones:
         raise SinSeccion5A(
             "el sumario no trae sección 5A: día publicado sin anuncios de "
             "contratación (medido el 2025-01-01)"

@@ -25,67 +25,46 @@ unidad 2, que es el modelo explícito de esta tanda: `Feature` en inglés,
 pasos ejecutables de verdad (nada de escenarios decorativos que pasarían
 igual con el código roto) y comentarios/docstrings en español.
 
-Este módulo no depende de otro fichero de test para su propio andamiaje
--- mismo criterio que tests/bdd/test_ingesta_de_un_dia.py --, así que reimplementa
-sus propios helpers de carga de fixtures aunque tests/comandos/test_proyeccion.py
-y tests/db/test_concesiones_versionadas.py ya tengan versiones equivalentes: son ficheros de test,
-no una librería compartida, y una dependencia entre tandas de test podría
-romper ésta por un cambio pensado sólo para la otra.
+La siembra es la de `tests/apoyo/dia_en_l0.py`, la misma que usan las pruebas
+del conductor.
 
 Ver PROGRESS.md §13 y .superpowers/sdd/unidad-4-l1/progress.md.
 """
 
 import copy
 import socket
-from datetime import date, datetime, timezone
-from pathlib import Path
+from datetime import date
 
 import httpx
-import psycopg
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from tests.apoyo import servidor_concesiones
+from boe_agent.db import cuarentena
+from tests.apoyo.concesiones import cargar
+from tests.apoyo.dia_en_l0 import (
+    ID_INSTRUMENTO_SUBVENCION,
+    PAGE_SIZE,
+    SOURCE_URL_BASE,
+    VENTANA,
+    cargar_fixture_en_l0,
+    cargar_taxonomia_instrumentos,
+    sembrar_vigente,
+)
+from tests.apoyo.espia_sql import EspiaSQL
 
 from boe_agent.comandos import proyeccion
 from boe_agent.comandos.proyeccion import ResultadoVentana
 from boe_agent.red import cliente as red_cliente
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
-from boe_agent.db.concesiones_versionadas import ProcedenciaL0
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
-from boe_agent.parseo.concesiones import (
-    Concesion,
-    indice_de_instrumentos,
-    parsear,
-)
 
 scenarios("features/unidades/unidad-4-una-correccion-deja-historial.feature")
 scenarios("features/unidades/unidad-4-la-cuarentena-se-reprocesa-sin-red.feature")
 scenarios("features/unidades/unidad-4-un-lote-vacio-no-entierra-un-dia.feature")
 
-
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-
-#: El día real del fixture (291 organizaciones, 309 personas físicas
-#: sintéticas) y el tamaño de página con el que se cargó en L0 en el resto
-#: de la suite -- mismas cifras que tests/comandos/test_proyeccion.py y
-#: tests/db/test_concesiones_versionadas.py, medidas sobre la fuente real.
-VENTANA = servidor_concesiones.DIA.isoformat()
-PAGE_SIZE = 200
-#: El instante de L0 que se da a la versión sembrada a mano (`procedencia_por_id`
-#: es obligatorio desde RV-3).
-INSTANTE_L0 = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
-SOURCE_URL_BASE = (
-    "https://www.infosubvenciones.es/bdnstrans/api/concesiones/busqueda"
-    "?page={pagina}&pageSize=200&fechaDesde=03%2F09%2F2026&fechaHasta=03%2F09%2F2026"
-)
-
-#: El id de "SUBVENCIÓN Y ENTREGA DINERARIA SIN CONTRAPRESTACIÓN " en
-#: tests/fixtures/instrumentos.json. Excluirlo de la taxonomía es lo que
-#: fuerza la cuarentena masiva (289 de 291) del escenario de reproceso.
-ID_INSTRUMENTO_SUBVENCION = 1
 
 #: El id al que la corrección de taxonomía mueve esa misma descripción, en
 #: el escenario `reparseada`. El 3 es el hueco de los ids del propio
@@ -114,134 +93,11 @@ def conn(conexion_bd):
     return conexion_bd
 
 
-def _cargar_json(nombre: str) -> list[dict]:
-    import json
-
-    return json.loads((FIXTURES / f"{nombre}.json").read_bytes().decode("utf-8"))
-
-
-def _cargar_fixture_en_l0(conn, *, page_size: int = PAGE_SIZE) -> None:
-    """Carga las tres páginas reales del fixture en L0, filtrando cada
-    página antes de guardarla -- L0 nunca admite una persona física."""
-    registros = servidor_concesiones.registros_del_dia()
-    total = len(registros)
-    pagina = 0
-    inicio = 0
-    while inicio < total:
-        trozo = registros[inicio : inicio + page_size]
-        supervivientes = [r for r in trozo if not es_persona_fisica(r)]
-        descartados = len(trozo) - len(supervivientes)
-        paginas_redactadas.guardar_pagina(
-            conn,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-            ventana=VENTANA,
-            page_size=page_size,
-            pagina=pagina,
-            total_elements=total,
-            registros=supervivientes,
-            descartados=descartados,
-            source_url=SOURCE_URL_BASE.format(pagina=pagina),
-        )
-        inicio += page_size
-        pagina += 1
-
-
-def _cargar_taxonomia_instrumentos(conn, *, excluir_ids: frozenset[int] = frozenset()) -> None:
-    registros = [r for r in _cargar_json("instrumentos") if r["id"] not in excluir_ids]
-    taxonomias.cargar(conn, "instrumentos", registros, source_url="https://fixture/instrumentos")
-
-
-def _indice_instrumentos_fixture() -> dict[str, int]:
-    return indice_de_instrumentos([(t["id"], t["descripcion"]) for t in _cargar_json("instrumentos")])
-
-
 def _plantilla() -> dict:
     """Un registro real de organización, copiado, para fabricar una variante
     sin retipear los diecinueve campos a mano."""
     organizacion = next(r for r in servidor_concesiones.registros_del_dia() if not es_persona_fisica(r))
     return copy.deepcopy(organizacion)
-
-
-def _rechazo_inesperado(rechazo) -> None:
-    raise AssertionError(
-        f"cuarentenar invocado inesperadamente para {rechazo!r}: este escenario "
-        f"siembra una Concesion ya válida, así que no debería haber ningún "
-        f"rechazo que cuarentenar"
-    )
-
-
-def _concesion_de_prueba(*, id_: int, fecha_concesion: date) -> Concesion:
-    """Una `Concesion` válida y real -- salida de `parsear` sobre un
-    registro del fixture, no construida campo a campo -- con `id` y
-    `fecha_concesion` sustituidos. Sirve para sembrar L1 con una versión
-    vigente de una ventana que L0 no sostiene, que es justo lo que exige
-    el escenario del lote vacío."""
-    plantilla = _plantilla()
-    registro = {**plantilla, "id": id_, "fechaConcesion": fecha_concesion.isoformat()}
-    resultado = parsear(registro, instrumentos=_indice_instrumentos_fixture())
-    assert isinstance(resultado, Concesion), resultado
-    return resultado
-
-
-def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> int:
-    """Siembra una versión vigente y devuelve su `version_id`.
-
-    El `version_id` es lo que permite al paso "no se ha escrito nada"
-    distinguir la fila sembrada de una fila **reinsertada** con los mismos
-    valores: es la identidad de la versión, no de la concesión."""
-    concesion = _concesion_de_prueba(id_=id_, fecha_concesion=fecha_concesion)
-    concesiones_versionadas.guardar_concesiones(
-        conn,
-        ventana=ventana,
-        concesiones=[concesion],
-        procedencia_por_id={concesion.id: ProcedenciaL0("https://fixture/manual", INSTANTE_L0)},
-        cuarentenar=_rechazo_inesperado,
-        ids_cuarentenados=(),
-        lapidas_consentidas=0,
-    )
-    conn.commit()
-    with conn.cursor() as cur:
-        cur.execute("SELECT version_id FROM concesion WHERE id = %s", (id_,))
-        filas = cur.fetchall()
-    assert len(filas) == 1, filas
-    return filas[0][0]
-
-
-class _EspiaSQL:
-    """Registra cada sentencia que se ejecuta contra Postgres, `execute` y
-    `executemany`.
-
-    Copia deliberada de `tests/db/test_concesiones_versionadas.py::EspiaSQL` -- mismo motivo para
-    no importarla que el resto del andamiaje de este módulo (ver el
-    docstring de arriba). Intercepta las dos porque el lote de
-    `guardar_concesiones` se inserta con `executemany`, y un espía que
-    sólo mirase `execute` no vería la escritura más grande de todas."""
-
-    def __init__(self, monkeypatch):
-        self.sentencias: list[str] = []
-        original_execute = psycopg.Cursor.execute
-        original_executemany = psycopg.Cursor.executemany
-
-        def _texto(cur, query) -> str:
-            return query if isinstance(query, str) else query.as_string(cur)
-
-        def espiar(cur, query, params=None, **kwargs):
-            self.sentencias.append(_texto(cur, query))
-            return original_execute(cur, query, params, **kwargs)
-
-        def espiar_muchos(cur, query, params_seq, **kwargs):
-            self.sentencias.append(_texto(cur, query))
-            return original_executemany(cur, query, params_seq, **kwargs)
-
-        monkeypatch.setattr(psycopg.Cursor, "execute", espiar)
-        monkeypatch.setattr(psycopg.Cursor, "executemany", espiar_muchos)
-
-    def de_tipo(self, verbo: str) -> list[str]:
-        return [s for s in self.sentencias if s.lstrip().upper().startswith(verbo)]
-
-    def escrituras(self) -> list[str]:
-        return self.de_tipo("INSERT") + self.de_tipo("UPDATE") + self.de_tipo("DELETE")
 
 
 # ---------------------------------------------------------------------------
@@ -256,9 +112,9 @@ def _dado_dia_proyectado_entero(conn, monkeypatch):
     así que si el espía no viera ese camino tampoco vería la escritura que
     el segundo escenario prohíbe -- y "cero escrituras" sería cierto de un
     espía ciego, no del conductor."""
-    _cargar_fixture_en_l0(conn)
-    _cargar_taxonomia_instrumentos(conn)
-    espia = _EspiaSQL(monkeypatch)
+    cargar_fixture_en_l0(conn)
+    cargar_taxonomia_instrumentos(conn)
+    espia = EspiaSQL(monkeypatch)
     primero = proyeccion.proyectar_ventana(conn, ventana=VENTANA)
     assert primero.nuevas == REGISTROS_DEL_DIA and primero.cuarentenados == 0
     assert espia.de_tipo("INSERT") != []
@@ -417,7 +273,7 @@ def _la_taxonomia_mueve_el_instrumento(contexto_historial, afectados):
         {**r, "id": ID_INSTRUMENTO_SUBVENCION_MOVIDO}
         if r["id"] == ID_INSTRUMENTO_SUBVENCION
         else r
-        for r in _cargar_json("instrumentos")
+        for r in cargar("instrumentos.json")
     ]
     resumen = taxonomias.cargar(
         conn, "instrumentos", registros, source_url="https://fixture/instrumentos-corregidos"
@@ -501,11 +357,11 @@ def _el_reparto_de_reparseadas_cuadra(contexto_historial, reparseadas, sin_cambi
     target_fixture="contexto_reproceso",
 )
 def _dado_cuarentena_por_taxonomia_incompleta(conn, pendientes):
-    _cargar_fixture_en_l0(conn)
-    _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+    cargar_fixture_en_l0(conn)
+    cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
     resultado = proyeccion.proyectar_ventana(conn, ventana=VENTANA)
     assert resultado.cuarentenados == pendientes
-    assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == pendientes
+    assert len(cuarentena.cuarentena_pendiente(conn, ventana=VENTANA)) == pendientes
     return {"conn": conn}
 
 
@@ -546,7 +402,7 @@ def _dado_red_rota(contexto_reproceso, monkeypatch):
 @when("the taxonomy is completed and the quarantine is reprocessed")
 def _completa_taxonomia_y_reprocesa(contexto_reproceso):
     conn = contexto_reproceso["conn"]
-    _cargar_taxonomia_instrumentos(conn)
+    cargar_taxonomia_instrumentos(conn)
     contexto_reproceso["resumen"] = proyeccion.reprocesar_cuarentena(conn)
 
 
@@ -554,7 +410,7 @@ def _completa_taxonomia_y_reprocesa(contexto_reproceso):
 def _los_pendientes_se_admiten(contexto_reproceso, pendientes):
     resumen = contexto_reproceso["resumen"]
     assert resumen["admitidas"] == pendientes
-    assert concesiones_versionadas.cuarentena_pendiente(contexto_reproceso["conn"]) == []
+    assert cuarentena.cuarentena_pendiente(contexto_reproceso["conn"]) == []
 
 
 @then(
@@ -585,7 +441,7 @@ def _l1_sostiene_el_dia_entero(contexto_reproceso, total):
 )
 def _dado_version_sembrada(conn):
     ventana = "2026-09-05"
-    version_id = _sembrar_vigente(
+    version_id = sembrar_vigente(
         conn, id_=ID_SEMBRADO, fecha_concesion=date(2026, 9, 5), ventana=ventana
     )
     assert paginas_redactadas.leer_ventana(conn, ventana=ventana) == []
@@ -698,4 +554,4 @@ def _l1_sigue_sin_sostener_nada(contexto_lote_vacio):
         )
         (versiones,) = cur.fetchone()
     assert versiones == 0
-    assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana) == []
+    assert cuarentena.cuarentena_pendiente(conn, ventana=ventana) == []

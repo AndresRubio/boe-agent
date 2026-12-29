@@ -43,7 +43,7 @@ from tests.db.test_cobertura_periodo import (  # noqa: F401 -- `sembrada` y `con
     sembrada,
 )
 from tests.db.test_cobertura_recorte import FORMAS_DE_NO_CUADRAR, _recoger
-from tests.db.test_periodo import _leer
+from tests.apoyo.periodo import leer_con_periodo
 
 pytestmark = pytest.mark.db
 
@@ -98,8 +98,8 @@ def _crear_la_de_0043(conn) -> None:
 
 def _las_mismas_filas_que_0043(conn, periodo=None) -> None:
     _crear_la_de_0043(conn)
-    antes = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura_0043"), periodo))
-    despues = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura"), periodo))
+    antes = Counter(leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura_0043"), periodo))
+    despues = Counter(leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura"), periodo))
     assert antes, "la siembra no da ninguna fila"
     assert despues == antes, f"sobran {dict(despues - antes)}, faltan {dict(antes - despues)}"
 

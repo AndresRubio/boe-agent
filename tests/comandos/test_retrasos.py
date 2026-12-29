@@ -15,7 +15,6 @@ esperados se calculan aquí a partir de lo sembrado, con la definición de
 
 import math
 import re
-import shutil
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -24,29 +23,15 @@ import pytest
 
 from boe_agent.comandos import retrasos
 from boe_agent.db import migraciones
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
 from tests.apoyo.escaner_red import nombres_de_red_importados
+from tests.apoyo.conexiones import ConexionQueNoSeCierra
+from tests.apoyo.migraciones_previas import aplicar_anteriores_a
 
 pytestmark = pytest.mark.db
 
 SOURCE_URL = "https://fixture/comandos-retrasos"
 PARSER_VERSION = "test-comandos-retrasos"
-
-
-class ConexionQueNoSeCierra:
-    """`_main` cierra en su `finally` la conexión que abre, y el test
-    necesita seguir leyendo la base después. Misma forma que
-    `tests/comandos/test_cobertura.py`."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 def _sembrar_concesiones(conn, dia: str, retrasos_en_dias: list[int]) -> None:
@@ -185,14 +170,9 @@ class TestSoloLee:
     def test_sobre_una_base_sin_0017_sale_con_2_nombra_la_vista_y_no_crea_nada(
         self, conexion_bd, monkeypatch, tmp_path, capsys
     ):
-        hasta_0016 = tmp_path / "migraciones"
-        hasta_0016.mkdir()
         # Hasta `0016` inclusive: las posteriores a `0017` dependen de ella
         # (`0020` redefine `v_cobertura` con `retraso_publicacion`).
-        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if fichero.name < "0017":
-                shutil.copy(fichero, hasta_0016 / fichero.name)
-        aplicar(conexion_bd, hasta_0016)
+        aplicar_anteriores_a(conexion_bd, tmp_path, "0017")
         monkeypatch.setattr(
             retrasos, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
         )
@@ -372,13 +352,7 @@ class TestElInformeEntero:
     def test_sobre_una_base_sin_0038_sale_con_2_y_nombra_la_vista_y_su_migracion(
         self, conexion_bd, monkeypatch, tmp_path, capsys
     ):
-        hasta_0037 = tmp_path / "migraciones"
-        hasta_0037.mkdir()
-        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if fichero.name < "0038":
-                shutil.copy(fichero, hasta_0037 / fichero.name)
-        aplicar(conexion_bd, hasta_0037)
-        conexion_bd.commit()
+        aplicar_anteriores_a(conexion_bd, tmp_path, "0038")
         monkeypatch.setattr(retrasos, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
 
         with pytest.raises(SystemExit) as info:

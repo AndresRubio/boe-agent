@@ -7,6 +7,8 @@ conducen el `_main` de un comando.
   (`tests/db/test_cerrojo.py`, `tests/db/test_escritura.py`).
 - `ConexionQueNoSeCierra`: la conexión de la prueba envuelta para que el
   `finally` de un `_main` no la cierre.
+- `ConexionDePapel`: una que no es ninguna, para el `_main` que no toca SQL.
+- `instante_de_la_base`: el reloj de Postgres entre dos escrituras.
 - `abrir_sin_cerrojo`: el doble de `escritura.abrir` que parchean las pruebas
   de los comandos que escriben. Aplica las migraciones y no toma el cerrojo.
 - `no_abre`: la forma de abrir que un modo no debe usar, que lanza.
@@ -30,8 +32,8 @@ def dsn_de_la_base(dsn_contenedor: str, nombre_bd: str) -> str:
 class ConexionQueNoSeCierra:
     """La conexión que ve un `_main` en las pruebas: el comando cierra en su
     `finally` la conexión que abre, y la prueba necesita seguir leyendo la base
-    después. Ignora `close()` y delega lo demás; la fixture `conexion_bd`
-    cierra la de verdad al terminar."""
+    después. Ignora `close()`, también al salir de un `with`, y delega lo demás;
+    la fixture `conexion_bd` cierra la de verdad al terminar."""
 
     def __init__(self, conn):
         self._conn = conn
@@ -39,8 +41,30 @@ class ConexionQueNoSeCierra:
     def __getattr__(self, nombre):
         return getattr(self._conn, nombre)
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
     def close(self) -> None:
         pass
+
+
+class ConexionDePapel:
+    """La conexión que un `_main` abre y cierra cuando la prueba no quiere
+    Postgres: lo que se mira es el parte, que se compone sin SQL."""
+
+    def close(self) -> None:
+        pass
+
+
+def instante_de_la_base(conn):
+    """El reloj de la base, en una transacción propia que se cierra: la
+    siguiente escritura empieza después y su `now()` es posterior."""
+    (ahora,) = conn.execute("SELECT clock_timestamp()").fetchone()
+    conn.rollback()
+    return ahora
 
 
 def abrir_sin_cerrojo(conn) -> Callable[..., ConexionQueNoSeCierra]:

@@ -33,14 +33,9 @@ from boe_agent.db import entidades
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
-from tests.db.test_entidades import (
-    F_CRUZ_ROJA,
-    F_UTE,
-    FIXTURES,
-    _concesiones,
-    _sembrar,
-)
+from tests.db.test_entidades import FIXTURES
 from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos
+from tests.apoyo.concesiones import F_CRUZ_ROJA, F_UTE, concesiones_de, sembrar
 
 pytestmark = pytest.mark.db
 
@@ -98,8 +93,8 @@ def _sembrar_senuelo(conn) -> None:
     Sintética a propósito: sale de un registro de la fixtura UTE con otro
     NIF, otro `id_persona` y otro nombre, como el `_lastre` de
     `test_entidades.py`."""
-    base = _concesiones(F_UTE)[0]
-    _sembrar(
+    base = concesiones_de(F_UTE)[0]
+    sembrar(
         conn,
         [
             base._replace(
@@ -122,7 +117,7 @@ def conn(conexion_migrada):
 def cruz_roja(conn):
     """La fixtura de Cruz Roja más el señuelo, proyectados y confirmados
     (la FK diferida de `0008` se comprueba en el COMMIT)."""
-    _sembrar(conn, _concesiones(F_CRUZ_ROJA))
+    sembrar(conn, concesiones_de(F_CRUZ_ROJA))
     _sembrar_senuelo(conn)
     entidades.proyectar_entidades(conn)
     conn.commit()
@@ -281,7 +276,7 @@ class TestLoCrudoNoSeRepara:
             if not fichero.name.startswith(DEPENDEN_DE_0018):
                 shutil.copyfile(fichero, sin_0018 / fichero.name)
         aplicar(conexion_bd, sin_0018)
-        _sembrar(conexion_bd, _concesiones(F_CRUZ_ROJA))
+        sembrar(conexion_bd, concesiones_de(F_CRUZ_ROJA))
         entidades.proyectar_entidades(conexion_bd)
         conexion_bd.commit()
 

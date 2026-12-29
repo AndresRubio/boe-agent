@@ -30,17 +30,17 @@ import psycopg
 import pytest
 
 from boe_agent.db import organos
+from boe_agent.db.dimension import DimensionMenguada, DimensionVacia
 from boe_agent.db.organos import (
     CLAVE_DE_CANDADO,
     POBLACION_ORGANOS,
     UMBRAL_MERMA_ORGANOS,
-    Cuota,
-    DimensionMenguada,
-    DimensionVacia,
     proyectar_organos,
 )
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.dominio.dominio_politica import DOMINIO_SIN_MAPEAR
 from tests.db.test_vistas import _sembrar_contratos as _sembrar_contratos_a_medida
+from tests.apoyo.concesiones import enterrar_donde
 
 pytestmark = pytest.mark.db
 
@@ -143,19 +143,6 @@ def _documento(orden: int, repeticion: int) -> str:
     `repeticion` del comprador `orden`, para poder enterrar exactamente las
     filas que un test quiere y no las que un patrón textual pille."""
     return f"BOE-B-2025-{orden * 1000 + repeticion + 1}"
-
-
-def _enterrar(conn, condicion: str, parametros=()) -> int:
-    """Pone lápida a las versiones vigentes que cumplan `condicion`: es lo
-    que hace `db/contratos.py` cuando un anuncio cambia, y la única manera
-    de que un órgano deje de aparecer."""
-    with conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE contrato SET valid_to = now() "
-            f"WHERE valid_to IS NULL AND {condicion}",
-            parametros,
-        )
-        return cur.rowcount
 
 
 def _uno(conn, consulta: str, parametros=()):
@@ -521,7 +508,7 @@ class TestNuncaBorra:
 
         # 10 de 50 filas con comprador: el 80 % sobrevive, justo en el
         # umbral, así que lo que se mide aquí es la retención y no la guarda.
-        assert _enterrar(conn, "nif_organo = %s", ("S2817015G",)) == 10
+        assert enterrar_donde(conn, "contrato", "nif_organo = %s", ("S2817015G",)) == 10
         proyectar_organos(conn)
 
         assert _uno(conn, "SELECT count(*) FROM organo") == 3
@@ -546,8 +533,8 @@ class TestNuncaBorra:
         conn.commit()
 
         # Sólo una de las dos grafías de Q2801660H deja de aparecer.
-        assert _enterrar(
-            conn, "organo_raw = %s", ("ADIF -Consejo de Administración",)
+        assert enterrar_donde(
+            conn, "contrato", "organo_raw = %s", ("ADIF -Consejo de Administración",)
         ) == 10
         proyectar_organos(conn)
 
@@ -572,7 +559,7 @@ class TestLasGuardas:
         conn.commit()
 
         # 40 de 50 enterradas: quedan 10, el 20 % -- por debajo del 80 %.
-        supervivientes = 50 - _enterrar(conn, "nif_organo <> %s", ("S2817015G",))
+        supervivientes = 50 - enterrar_donde(conn, "contrato", "nif_organo <> %s", ("S2817015G",))
         assert supervivientes == 10
 
         with pytest.raises(DimensionMenguada) as excinfo:
@@ -588,8 +575,9 @@ class TestLasGuardas:
         proyectar_organos(conn)
         conn.commit()
 
-        assert _enterrar(
+        assert enterrar_donde(
             conn,
+            "contrato",
             "documento_id = ANY(%s)",
             ([_documento(4, r) for r in range(5)],),
         ) == 5
@@ -601,7 +589,7 @@ class TestLasGuardas:
         proyectar_organos(conn)
         conn.commit()
 
-        assert _enterrar(conn, "nif_organo IS NOT NULL") == 50
+        assert enterrar_donde(conn, "contrato", "nif_organo IS NOT NULL") == 50
         with pytest.raises(DimensionVacia) as excinfo:
             proyectar_organos(conn)
         mensaje = str(excinfo.value)
@@ -752,8 +740,9 @@ class TestElSuperviviente:
         conn.commit()
 
         vivos = [_documento(orden, 0) for orden in range(5)]
-        enterradas = _enterrar(
+        enterradas = enterrar_donde(
             conn,
+            "contrato",
             "nif_organo IS NOT NULL AND NOT (documento_id = ANY(%s))",
             (vivos,),
         )
@@ -846,7 +835,7 @@ class TestElRetenidoSeMideSobreOrganosConocidos:
         proyectar_organos(conn)
         conn.commit()
 
-        _enterrar(conn, "nif_organo = %s", ("Q2820002J",))
+        enterrar_donde(conn, "contrato", "nif_organo = %s", ("Q2820002J",))
         resultado = proyectar_organos(conn)
 
         retenidos = resultado.cuota_retenidos_a_cero

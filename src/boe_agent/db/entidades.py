@@ -29,7 +29,8 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
-from boe_agent.db import cerrojo
+from boe_agent.db import cerrojo, dimension
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.dominio.tipo_entidad import SIN_CLASIFICAR, tipo_de
 
@@ -87,39 +88,6 @@ POBLACION_RECUENTOS = (
     "recuentos vigentes que la dimensión sostenía antes de esta pasada "
     "(suma de entidad_nombre.veces > 0 de este libro)"
 )
-
-
-
-class DimensionVacia(ParadaDura):
-    """La proyección produjo cero entidades y aplicarla vaciaría una dimensión
-    que sostiene recuentos. No se escribe nada.
-
-    El mensaje distingue dos causas porque el arreglo es distinto: L1 tiene
-    filas vigentes y no salió ninguna entidad (bug de este módulo: toda fila
-    vigente trae beneficiario e `id_persona`), o L1 está vacío y la dimensión
-    sí sostiene recuentos (algo enterró la tabla).
-
-    Un lote vacío pondría `veces = 0` en todas las grafías y devolvería un
-    reparto de aspecto normal. Proyectar sobre una base recién migrada no es
-    este error: no hay nada que destruir, y sin esa distinción la primera
-    ejecución de todas no tendría camino de vuelta.
-    """
-
-
-class DimensionMenguada(ParadaDura):
-    """La proyección conservaría menos grafías con recuento de las que
-    `UMBRAL_MERMA` permite. No se escribe nada.
-
-    Cuenta supervivientes, no llegadas: es superviviente una grafía que tenía
-    `veces > 0` y lo sigue teniendo, mirando su clave después de las
-    promociones, para que una entidad que adquiere un NIF (y cambia de clave)
-    no cuente como pérdida.
-
-    `DimensionVacia` sólo ve el extremo: una proyección que trae tres de las
-    grafías de una entidad no está vacía pero pone el resto a cero. Si la
-    desaparición fuera real, hay que comprobarla contra la fuente y aplicarla
-    como cambio deliberado, nunca bajando `UMBRAL_MERMA`.
-    """
 
 
 class IdPersonaNoPositivo(ErrorIngesta):
@@ -214,29 +182,6 @@ class DerivaNifIdPersona(UserWarning):
     """
 
 
-class Cuota(NamedTuple):
-    """Una cifra publicada con su denominador y el nombre de su población
-    pegados al valor, para que no se pueda publicar un porcentaje suelto.
-
-    `numerador` y `denominador` son `int` para recuentos y `Decimal` para
-    dinero, nunca `float`: para importes perdería exactitud."""
-
-    numerador: int | Decimal
-    denominador: int | Decimal
-    poblacion: str
-
-    @property
-    def porcentaje(self) -> float | None:
-        """`None` cuando el denominador es cero, no `0.0`.
-
-        Una cuota sobre una población vacía no es "0 %", es una cuota sin
-        denominador. Devolver cero publicaría una cifra tranquilizadora donde
-        no hay nada medido."""
-        if not self.denominador:
-            return None
-        return float(self.numerador) * 100 / float(self.denominador)
-
-
 class ResultadoEntidades(NamedTuple):
     """El reparto de una proyección, con las ocho cuotas que publica.
 
@@ -289,18 +234,6 @@ class _Entidad:
 
 
 # --- lectura ------------------------------------------------------------------
-
-
-def _concesiones_vigentes(conn: psycopg.Connection) -> int:
-    with conn.cursor() as cur:
-        cur.execute(
-            sql.SQL("SELECT count(*) FROM {t} WHERE valid_to IS NULL").format(
-                t=sql.Identifier(_TABLA_CONCESION)
-            )
-        )
-        fila = cur.fetchone()
-        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
-        return fila[0]
 
 
 def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:
@@ -635,57 +568,54 @@ def _verificar_no_vacia(
     grafias_con_recuento: int,
     recuentos_sostenidos: int = 0,
 ) -> None:
-    if entidades:
-        return
-    if vigentes > 0:
-        raise DimensionVacia(
+    # `sin_vigentes` da las dos magnitudes: lo que se destruiría son recuentos,
+    # y las grafías sólo son las filas donde viven.
+    dimension.verificar_no_vacia(
+        len(entidades),
+        vigentes=vigentes,
+        sostenidos=grafias_con_recuento,
+        con_vigentes=(
             f"la proyección salió vacía sobre {vigentes} concesiones "
             f"vigentes: cada fila vigente trae beneficiario e id_persona, "
             f"así que cero entidades es un fallo de la proyección, no la "
             f"orden de vaciar la dimensión. Las dos cifras salen del MISMO "
             f"agregado (una sentencia, una instantánea), así que esto no "
             f"puede venir de una escritura concurrente"
-        )
-    if grafias_con_recuento > 0:
-        # Las dos magnitudes: lo que se destruiría son recuentos, y las grafías
-        # sólo son las filas donde viven. El número de grafías no dice el
-        # tamaño de lo que se iba a poner a cero.
-        raise DimensionVacia(
-            f"no hay ninguna concesión vigente y la dimensión sostiene "
-            f"{recuentos_sostenidos} recuentos vigentes repartidos en "
+        ),
+        sin_vigentes=(
+            f"no hay ninguna concesión vigente y la dimensión de entidades "
+            f"sostiene {recuentos_sostenidos} recuentos vigentes repartidos en "
             f"{grafias_con_recuento} grafías con recuento: aplicar esto los "
             f"pondría todos a cero y devolvería un reparto de aspecto "
             f"normal. No se escribe nada"
-        )
+        ),
+    )
 
 
 def _verificar_no_menguada(
     supervivientes: int, anteriores: int, peor: Cuota | None
 ) -> None:
     """Lanza `DimensionMenguada` si los recuentos supervivientes bajan de
-    `UMBRAL_MERMA` por los anteriores. Es la guarda global, sobre los
-    recuentos y no sobre el número de cadenas distintas.
-
-    Superviviente es `min(veces_antes, veces_después)`, lo que queda de lo
-    que había. Contar una grafía como superviviente por estar en el lote
-    permitía hundir los recuentos dejando viva una sola fila por grafía, sin
-    que la guarda dijera nada: el crecimiento no es supervivencia."""
-    if supervivientes >= UMBRAL_MERMA * anteriores:
-        return
-    detalle = (
-        ""
-        if peor is None
-        else (
-            f" El hundimiento mayor es {peor.poblacion}: "
-            f"{peor.numerador}/{peor.denominador}."
-        )
-    )
-    raise DimensionMenguada(
-        f"la proyección conserva {supervivientes} de los {anteriores} "
-        f"recuentos vigentes que sostenía la dimensión, por debajo del "
-        f"{UMBRAL_MERMA:.0%} que exige UMBRAL_MERMA.{detalle} No se escribe "
-        f"nada: dejar la dimensión desactualizada es preferible a dejarla "
-        f"vaciada. No hay ninguna bandera para saltarse esto"
+    `UMBRAL_MERMA` por los anteriores; `peor` se nombra en el mensaje. Es la
+    guarda global, sobre los recuentos y no sobre el número de cadenas
+    distintas."""
+    dimension.verificar_no_menguada(
+        supervivientes,
+        anteriores,
+        umbral=UMBRAL_MERMA,
+        nombre_del_umbral="UMBRAL_MERMA",
+        conserva=(
+            f"la proyección conserva {supervivientes} de los {anteriores} "
+            f"recuentos vigentes que sostenía la dimensión de entidades"
+        ),
+        detalle=(
+            ""
+            if peor is None
+            else (
+                f" El hundimiento mayor es {peor.poblacion}: "
+                f"{peor.numerador}/{peor.denominador}."
+            )
+        ),
     )
 
 
@@ -1134,10 +1064,9 @@ def _recuentos_conservados(
     del_lote_por_entidad: dict[str, int] = {}
     for (clave, _nombre, _fuente), veces in del_lote.items():
         del_lote_por_entidad[clave] = del_lote_por_entidad.get(clave, 0) + veces
-    despues_por_entidad = {
-        clave: min(veces, del_lote_por_entidad.get(clave, 0))
-        for clave, veces in antes_por_entidad.items()
-    }
+    despues_por_entidad = dimension.recuentos_supervivientes(
+        antes_por_entidad, del_lote_por_entidad
+    )
     anteriores = sum(antes_por_entidad.values())
     supervivientes = sum(despues_por_entidad.values())
     return _Merma(anteriores, supervivientes, antes_por_entidad, despues_por_entidad)

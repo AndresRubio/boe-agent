@@ -44,8 +44,9 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.db.test_busqueda import DEPENDEN_DE_0018, NIF_CRUZ_ROJA, _sembrar_senuelo
-from tests.db.test_entidades import F_CRUZ_ROJA, _concesiones, _sembrar
 from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos
+from tests.apoyo.conexiones import ConexionQueNoSeCierra
+from tests.apoyo.concesiones import F_CRUZ_ROJA, concesiones_de, sembrar
 
 pytestmark = pytest.mark.db
 
@@ -61,21 +62,6 @@ FUNCION = {
     "convocatorias": "buscar_convocatorias",
     "adjudicatarios": "buscar_adjudicatarios",
 }
-
-
-class ConexionQueNoSeCierra:
-    """`_main` cierra en su `finally` la conexión que abre, y el test
-    necesita seguir leyendo la base después. Misma forma que
-    `tests/comandos/test_retrasos.py`."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 def _uno(conn, consulta: str, parametros=()):
@@ -115,7 +101,7 @@ def conn(conexion_migrada, monkeypatch):
 @pytest.fixture
 def cruz_roja(conn):
     """La fixtura de Cruz Roja más el señuelo, proyectados y confirmados."""
-    _sembrar(conn, _concesiones(F_CRUZ_ROJA))
+    sembrar(conn, concesiones_de(F_CRUZ_ROJA))
     _sembrar_senuelo(conn)
     entidades.proyectar_entidades(conn)
     conn.commit()

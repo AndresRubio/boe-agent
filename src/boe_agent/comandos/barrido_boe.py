@@ -231,6 +231,39 @@ def _l0_respalda(
     return len(docs.documentos_de(conn, ventana)) >= almacenados
 
 
+#: El estado de `completitud_del_rango` que da cada desenlace del libro cuando
+#: L0 lo respalda, o cuando no hace falta que lo respalde.
+_ESTADO = {
+    obs.DESENLACE_COMPLETO: "completos",
+    obs.DESENLACE_SIN_5A: "sin_5a",
+    obs.DESENLACE_SIN_EDICION: "sin_edicion",
+    obs.DESENLACE_INCOMPLETO: "incompletos",
+    obs.DESENLACE_FALLO: "fallidos",
+}
+
+
+def _estado_del_dia(conn: psycopg.Connection, ventana: str, observacion: dict | None) -> str:
+    """En cuál de los siete estados de `completitud_del_rango` está `ventana`."""
+    if observacion is None:
+        return "nunca_intentados"
+    desenlace = observacion["desenlace"]
+    if desenlace not in _ESTADO:  # pragma: no cover - conjunto cerrado
+        # Un desenlace nuevo tiene que romper aquí en vez de desaparecer del
+        # reparto en silencio.
+        raise ValueError(
+            f"la ventana {ventana!r} tiene el desenlace {desenlace!r}, que "
+            f"esta función no sabe clasificar"
+        )
+    if desenlace in _DESENLACES_QUE_AFIRMAN_EDICION and not _l0_respalda(
+        conn,
+        ventana=ventana,
+        sumario_id=observacion["sumario_id"],
+        almacenados=observacion["almacenados"] or 0,
+    ):
+        return "sin_respaldo_en_l0"
+    return _ESTADO[desenlace]
+
+
 def completitud_del_rango(
     conn: psycopg.Connection, *, desde: date, hasta: date
 ) -> dict:
@@ -252,46 +285,14 @@ def completitud_del_rango(
     cobertura = obs.cobertura_del_rango(conn, ventanas=ventanas)
     nunca_segun_el_libro = obs.dias_nunca_intentados(conn, ventanas=ventanas)
 
-    completos: list[str] = []
-    sin_5a: list[str] = []
-    sin_edicion: list[str] = []
-    incompletos: list[str] = []
-    fallidos: list[str] = []
-    nunca: list[str] = []
-    sin_respaldo: list[str] = []
-
+    reparto: dict[str, list[str]] = {
+        "completos": [], "sin_5a": [], "sin_edicion": [], "incompletos": [],
+        "fallidos": [], "nunca_intentados": [], "sin_respaldo_en_l0": [],
+    }
     for ventana in ventanas:
-        observacion = cobertura[ventana]
-        if observacion is None:
-            nunca.append(ventana)
-            continue
-        desenlace = observacion["desenlace"]
-        if desenlace not in obs.DESENLACES:  # pragma: no cover - conjunto cerrado
-            # Como `_CONTADOR`: un desenlace nuevo tiene que romper aquí en
-            # vez de desaparecer del reparto y hacer que las ramas dejen de
-            # sumar el denominador en silencio.
-            raise ValueError(
-                f"la ventana {ventana!r} tiene el desenlace {desenlace!r}, que "
-                f"esta función no sabe clasificar"
-            )
-        if desenlace in _DESENLACES_QUE_AFIRMAN_EDICION and not _l0_respalda(
-            conn,
-            ventana=ventana,
-            sumario_id=observacion["sumario_id"],
-            almacenados=observacion["almacenados"] or 0,
-        ):
-            sin_respaldo.append(ventana)
-        elif desenlace == obs.DESENLACE_COMPLETO:
-            completos.append(ventana)
-        elif desenlace == obs.DESENLACE_SIN_5A:
-            sin_5a.append(ventana)
-        elif desenlace == obs.DESENLACE_SIN_EDICION:
-            sin_edicion.append(ventana)
-        elif desenlace == obs.DESENLACE_INCOMPLETO:
-            incompletos.append(ventana)
-        else:
-            fallidos.append(ventana)
+        reparto[_estado_del_dia(conn, ventana, cobertura[ventana])].append(ventana)
 
+    nunca = reparto["nunca_intentados"]
     if sorted(nunca) != sorted(nunca_segun_el_libro):
         raise ValueError(
             f"el libro contesta dos cosas distintas sobre qué días de "
@@ -300,46 +301,29 @@ def completitud_del_rango(
             f"{len(nunca_segun_el_libro)} según dias_nunca_intentados"
         )
 
-    # Las cifras aparte y con su tipo: el resultado mezcla enteros, textos,
-    # listas y un booleano, y la comprobación de abajo sólo suma enteros.
-    dias_pedidos = len(dias)
-    cifras: dict[str, int] = {
-        "completos": len(completos),
-        "sin_5a": len(sin_5a),
-        "sin_edicion": len(sin_edicion),
-        "incompletos": len(incompletos),
-        "fallidos": len(fallidos),
-        "nunca_intentados": len(nunca),
-        "sin_respaldo_en_l0": len(sin_respaldo),
-    }
-    resultado = {
-        "desde": desde.isoformat(),
-        "hasta": hasta.isoformat(),
-        "dias_pedidos": dias_pedidos,
-        "poblacion": COBERTURA,
-        **cifras,
-        "ventanas_incompletas": incompletos,
-        "ventanas_fallidas": fallidos,
-        "ventanas_sin_respaldo_en_l0": sin_respaldo,
-        "tramos_nunca_intentados": tramos(nunca),
-        "completo": not (nunca or incompletos or fallidos or sin_respaldo),
-    }
-
-    # Si las siete ramas dejaran de sumar el denominador, la cifra publicada
+    # Si los siete estados dejaran de sumar el denominador, la cifra publicada
     # tendría un agujero silencioso del tamaño de la diferencia.
-    repartidos = sum(
-        cifras[clave] for clave in (
-            "completos", "sin_5a", "sin_edicion", "incompletos", "fallidos",
-            "nunca_intentados", "sin_respaldo_en_l0",
-        )
-    )
+    dias_pedidos = len(dias)
+    repartidos = sum(len(dias_del_estado) for dias_del_estado in reparto.values())
     if repartidos != dias_pedidos:
         raise ValueError(
             f"el reparto de [{desde.isoformat()}, {hasta.isoformat()}] "
             f"clasifica {repartidos} días de los {dias_pedidos} "
             f"del calendario: faltan {dias_pedidos - repartidos}"
         )
-    return resultado
+    pendientes = ("nunca_intentados", "incompletos", "fallidos", "sin_respaldo_en_l0")
+    return {
+        "desde": desde.isoformat(),
+        "hasta": hasta.isoformat(),
+        "dias_pedidos": dias_pedidos,
+        "poblacion": COBERTURA,
+        **{estado: len(dias_del_estado) for estado, dias_del_estado in reparto.items()},
+        "ventanas_incompletas": reparto["incompletos"],
+        "ventanas_fallidas": reparto["fallidos"],
+        "ventanas_sin_respaldo_en_l0": reparto["sin_respaldo_en_l0"],
+        "tramos_nunca_intentados": tramos(nunca),
+        "completo": not any(reparto[estado] for estado in pendientes),
+    }
 
 
 def motivos_de_salida(resumen: dict) -> list[str]:

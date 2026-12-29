@@ -655,7 +655,7 @@ cero de la fuente:**
   viven las personas físicas extranjeras que BDNS publica sin máscara; la
   decisión O1 del propietario las conserva **en la base de datos, nunca
   en el repositorio**. Ese cubo se ejercita con filas **fabricadas dentro
-  de `tests/comandos/test_conciliacion.py`**, que no es una fixtura: sus
+  de `tests/apoyo/retencion.py`**, que no es una fixtura: sus
   `idPersona`, sus identificadores y sus nombres son inventados de cabo a
   rabo.
 - **Ninguna fila enmascarada**, y no por falta de población: hay al menos

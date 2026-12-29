@@ -77,9 +77,8 @@ class Etiqueta(NamedTuple):
 
 
 class Par(NamedTuple):
-    """Una cifra con su denominador y el nombre de su población pegados.
-
-    Copia de `db.entidades.Cuota`, porque `dominio/` no importa `db/`."""
+    """Una cifra con su denominador y el nombre de su población pegados: una
+    `dominio.cuota.Cuota` sólo de recuentos."""
 
     numerador: int
     denominador: int
@@ -105,52 +104,66 @@ def _opcional(fila: dict, campo: str) -> str | None:
     return valor or None
 
 
+def _id_de(fila: dict, nombre: str) -> int:
+    crudo = (fila.get("id_convocatoria") or "").strip()
+    try:
+        return int(crudo)
+    except ValueError as exc:
+        raise ValueError(f"id_convocatoria no entero en {nombre}: {crudo!r}") from exc
+
+
+def _exigir_autoria(
+    clase: str | None, etiquetador: str | None, fecha: str | None, donde: str
+) -> None:
+    """Una etiqueta trae clase, autor y fecha, o ninguna de las tres."""
+    if clase is None:
+        if etiquetador is not None or fecha is not None:
+            raise ValueError(f"etiquetador/fecha_etiqueta sin etiqueta en {donde}")
+        return
+    if clase not in CLASES:
+        raise ValueError(f"ruta_concesion {clase!r} fuera de CLASES en {donde}")
+    if etiquetador is None:
+        raise ValueError(f"etiqueta sin etiquetador en {donde}")
+    if fecha is None:
+        raise ValueError(f"etiqueta sin fecha_etiqueta en {donde}")
+
+
+def _fecha_de(texto: str | None, donde: str) -> date | None:
+    if texto is None:
+        return None
+    if not _FECHA_ISO.fullmatch(texto):
+        raise ValueError(f"fecha_etiqueta no ISO {texto!r} en {donde}")
+    try:
+        return date.fromisoformat(texto)
+    except ValueError as exc:
+        raise ValueError(f"fecha_etiqueta no válida {texto!r} en {donde}") from exc
+
+
+def _etiqueta_de(fila: dict, id_conv: int, nombre: str) -> Etiqueta:
+    donde = f"{nombre} ({id_conv})"
+    nivel1 = (fila.get("nivel1") or "").strip()
+    if nivel1 not in NIVELES:
+        raise ValueError(f"nivel1 {nivel1!r} fuera de NIVELES en {donde}")
+    convocatoria = (fila.get("convocatoria") or "").strip()
+    if not convocatoria:
+        raise ValueError(f"convocatoria vacía en {donde}")
+    clase = _opcional(fila, "ruta_concesion")
+    etiquetador = _opcional(fila, "etiquetador")
+    fecha = _opcional(fila, "fecha_etiqueta")
+    _exigir_autoria(clase, etiquetador, fecha, donde)
+    return Etiqueta(id_conv, nivel1, convocatoria, clase, etiquetador,
+                    _fecha_de(fecha, donde), (fila.get("nota") or "").strip())
+
+
 def _cargar(nombre: str, ruta: Path | None) -> tuple[Etiqueta, ...]:
     etiquetas: list[Etiqueta] = []
     vistos: set[int] = set()
     for fila in csv.DictReader(io.StringIO(_leer(ruta, nombre), newline="")):
-        crudo = (fila.get("id_convocatoria") or "").strip()
-        try:
-            id_conv = int(crudo)
-        except ValueError as exc:
-            raise ValueError(f"id_convocatoria no entero en {nombre}: {crudo!r}") from exc
+        id_conv = _id_de(fila, nombre)
         if id_conv in vistos:
             raise ValueError(f"id_convocatoria repetido en {nombre}: {id_conv}")
         vistos.add(id_conv)
-        nivel1 = (fila.get("nivel1") or "").strip()
-        if nivel1 not in NIVELES:
-            raise ValueError(f"nivel1 {nivel1!r} fuera de NIVELES en {nombre} ({id_conv})")
-        convocatoria = (fila.get("convocatoria") or "").strip()
-        if not convocatoria:
-            raise ValueError(f"convocatoria vacía en {nombre} ({id_conv})")
-        clase = _opcional(fila, "ruta_concesion")
-        etiquetador = _opcional(fila, "etiquetador")
-        fecha_txt = _opcional(fila, "fecha_etiqueta")
-        if clase is not None:
-            if clase not in CLASES:
-                raise ValueError(f"ruta_concesion {clase!r} fuera de CLASES en {nombre} ({id_conv})")
-            if etiquetador is None:
-                raise ValueError(f"etiqueta sin etiquetador en {nombre} ({id_conv})")
-            if fecha_txt is None:
-                raise ValueError(f"etiqueta sin fecha_etiqueta en {nombre} ({id_conv})")
-        elif etiquetador is not None or fecha_txt is not None:
-            raise ValueError(
-                f"etiquetador/fecha_etiqueta sin etiqueta en {nombre} ({id_conv})"
-            )
-        fecha = None
-        if fecha_txt is not None:
-            if not _FECHA_ISO.fullmatch(fecha_txt):
-                raise ValueError(f"fecha_etiqueta no ISO {fecha_txt!r} en {nombre} ({id_conv})")
-            try:
-                fecha = date.fromisoformat(fecha_txt)
-            except ValueError as exc:
-                raise ValueError(
-                    f"fecha_etiqueta no válida {fecha_txt!r} en {nombre} ({id_conv})"
-                ) from exc
-        etiquetas.append(
-            Etiqueta(id_conv, nivel1, convocatoria, clase, etiquetador, fecha,
-                     (fila.get("nota") or "").strip())
-        )
+        etiquetas.append(_etiqueta_de(fila, id_conv, nombre))
     return tuple(etiquetas)
 
 

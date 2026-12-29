@@ -22,6 +22,9 @@ from tests.apoyo import servidor_concesiones
 # `cliente_con` vive en test_bdns.py y se importa en vez de copiarse: es el
 # mismo protocolo de cliente de prueba y dos copias podrían divergir.
 from tests.fuentes.test_bdns import cliente_con
+from tests.apoyo.catalogo import columnas_not_null_de, restricciones_e_indices_de
+from tests.apoyo.conexiones import instante_de_la_base
+from tests.apoyo.espia_sql import EspiaSQL
 
 from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
 from boe_agent.db import paginas_redactadas
@@ -162,29 +165,6 @@ def _guardar(
         descartados=descartados,
         source_url=source_url,
     )
-
-
-class EspiaSQL:
-    """Registra cada sentencia que se ejecuta contra Postgres.
-
-    "Cero INSERT" es la afirmación del criterio 5, y contar filas no la
-    demuestra: un INSERT seguido de un DELETE deja el mismo recuento. Lo
-    que se comprueba aquí es que la sentencia no llega a emitirse."""
-
-    def __init__(self, monkeypatch):
-        self.sentencias: list[str] = []
-        original = psycopg.Cursor.execute
-
-        def espiar(cur, query, params=None, **kwargs):
-            self.sentencias.append(
-                query if isinstance(query, str) else query.as_string(cur)
-            )
-            return original(cur, query, params, **kwargs)
-
-        monkeypatch.setattr(psycopg.Cursor, "execute", espiar)
-
-    def de_tipo(self, verbo: str) -> list[str]:
-        return [s for s in self.sentencias if s.lstrip().upper().startswith(verbo)]
 
 
 @pytest.mark.db
@@ -2182,7 +2162,7 @@ class TestCompletitudRestricciones:
     encontró y cerró en `tests/db/test_concesiones_versionadas_esquema.py`
     (`TestCompletitudRestricciones` de ese fichero, podada el 2026-10-13:
     la red de `concesion` y `cuarentena` es hoy
-    `test_concesiones_versionadas.py::TestCompletitudClasificacion`, con la
+    `test_concesiones_versionadas_espejo.py::TestCompletitudClasificacion`, con la
     misma consulta), medido aquí contra `l0_paginas`.
 
     `test_toda_restriccion_check_de_la_tabla_esta_clasificada`, arriba,
@@ -2211,29 +2191,10 @@ class TestCompletitudRestricciones:
     `cuarentena`/`concesion`, y sostiene el mismo caso si algún día
     aparece uno."""
 
-    _TIPOS = ["c", "u", "f", "p", "x"]
-
-    def _restricciones_e_indices_de(self, conn, tabla: str) -> set[str]:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT conname FROM pg_constraint "
-                "WHERE conrelid = to_regclass(%s) AND contype = ANY(%s)",
-                (tabla, self._TIPOS),
-            )
-            restricciones = {fila[0] for fila in cur.fetchall()}
-            cur.execute(
-                "SELECT c.relname FROM pg_index i "
-                "JOIN pg_class c ON c.oid = i.indexrelid "
-                "WHERE i.indrelid = to_regclass(%s)",
-                (tabla,),
-            )
-            indices = {fila[0] for fila in cur.fetchall()}
-        return restricciones | indices
-
     def test_l0_paginas_tiene_exactamente_las_restricciones_e_indices_esperados(
         self, conn
     ):
-        assert self._restricciones_e_indices_de(conn, "l0_paginas") == {
+        assert restricciones_e_indices_de(conn, "l0_paginas") == {
             "l0_paginas_pkey",
             "l0_paginas_grano",
             "l0_paginas_pagina_no_negativa",
@@ -2262,18 +2223,8 @@ class TestColumnasNotNull:
     -- coherente con que sea una tabla append-only donde cada fila describe
     una petición HTTP completa, sin ningún campo opcional."""
 
-    def _columnas_not_null_de(self, conn, tabla: str) -> set[str]:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT attname FROM pg_attribute "
-                "WHERE attrelid = to_regclass(%s) AND attnum > 0 "
-                "AND NOT attisdropped AND attnotnull",
-                (tabla,),
-            )
-            return {fila[0] for fila in cur.fetchall()}
-
     def test_l0_paginas_tiene_exactamente_las_columnas_not_null_esperadas(self, conn):
-        assert self._columnas_not_null_de(conn, "l0_paginas") == {
+        assert columnas_not_null_de(conn, "l0_paginas") == {
             "id",
             "fuente",
             "endpoint",
@@ -2679,21 +2630,13 @@ class TestRecorteVigenteTiposDeFila:
             _ = recorte.filas[0].contenido
 
 
-def _instante(conn):
-    """El reloj de la base, en una transacción propia que se cierra: la
-    siguiente escritura empieza después y su `now()` es posterior."""
-    (ahora,) = conn.execute("SELECT clock_timestamp()").fetchone()
-    conn.rollback()
-    return ahora
-
-
 class TestVentanasTocadas:
     def test_ventanas_tocadas_ve_el_dia_repaginado_y_no_el_identico(self, conn):
         dia_a, dia_b = "2025-03-12", "2025-03-13"
-        antes = _instante(conn)
+        antes = instante_de_la_base(conn)
         _guardar(conn, [UNA_ORGANIZACION], ventana=dia_a)
         _guardar(conn, [UNA_ORGANIZACION], ventana=dia_b)
-        desde = _instante(conn)
+        desde = instante_de_la_base(conn)
 
         cambiada = {**UNA_ORGANIZACION, "importe": 99.0}
         assert _guardar(conn, [cambiada], ventana=dia_a) == "modificada"

@@ -24,7 +24,7 @@ fija lo que su cabecera promete:
   puerta) y un recorte vacío.
 
 Las lecturas de la primera prueba van cada una en su propia transacción,
-deshecha al final (`_leer` de `tests/db/test_periodo.py`).
+deshecha al final (`leer_con_periodo` de `tests/db/test_periodo.py`).
 """
 
 from __future__ import annotations
@@ -39,7 +39,6 @@ from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
 from boe_agent.comandos.proyeccion import proyectar_ventana
 from tests.apoyo import servidor_concesiones
 from tests.apoyo.migracion_texto import RAIZ, cuerpo_de_vista
-from tests.comandos.test_proyeccion import _cargar_taxonomia_instrumentos
 from tests.db.test_cobertura_barata import PERIODOS
 from tests.db.test_cobertura_periodo import (  # noqa: F401 -- `sembrada` y `con_un_contrato_sin_anuncio` son fixtures
     CONSULTA_TEXTO,
@@ -48,9 +47,10 @@ from tests.db.test_cobertura_periodo import (  # noqa: F401 -- `sembrada` y `con
     con_un_contrato_sin_anuncio,
     sembrada,
 )
-from tests.db.test_periodo import _leer
 from tests.db.test_vistas import _sembrar_concesiones, _sembrar_recogida
 from tests.fuentes.test_bdns import cliente_con
+from tests.apoyo.periodo import leer_con_periodo
+from tests.apoyo.dia_en_l0 import cargar_taxonomia_instrumentos
 
 pytestmark = pytest.mark.db
 
@@ -68,8 +68,8 @@ def _crear_la_de_0040(conn) -> None:
 def test_las_filas_de_0040_salvo_la_poblacion_del_reflejo(con_un_contrato_sin_anuncio, periodo):
     conn = con_un_contrato_sin_anuncio
     _crear_la_de_0040(conn)
-    antes = _leer(conn, CONSULTA_TEXTO.format("v_cobertura_0040"), PERIODOS[periodo])
-    despues = _leer(conn, CONSULTA_TEXTO.format("v_cobertura"), PERIODOS[periodo])
+    antes = leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura_0040"), PERIODOS[periodo])
+    despues = leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura"), PERIODOS[periodo])
     assert antes, "la siembra no da ninguna fila"
     esperadas = Counter(con_la_poblacion_de_0043(antes))
     assert Counter(despues) == esperadas, (
@@ -102,7 +102,7 @@ class TestUnDiaQuePerdioUnaPagina:
         with cliente_con(servidor_concesiones.servidor(
                 servidor_concesiones.registros_del_dia()[:380])) as cliente:
             ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-        _cargar_taxonomia_instrumentos(conn)
+        cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA)
         return conn
 

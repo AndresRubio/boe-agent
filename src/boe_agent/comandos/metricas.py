@@ -13,7 +13,7 @@ Invariantes:
 - Con un periodo, todas las lecturas van en la transacción de sus `SET LOCAL`.
 - Cada vista sale con su cabecera, sus filas y en seguida sus compañeras.
 - Las compañeras de `v_cobertura_paginas` salen sólo tras su vista.
-- Ninguna cuota sale como porcentaje suelto: el cociente es `db.entidades.Cuota`.
+- Ninguna cuota sale como porcentaje suelto: el cociente es `dominio.cuota.Cuota`.
 - Las vistas de `0035` y `0039` no las ve el chat (diseños A5 y A2b-A3b).
 - Cada aviso de `AVISOS` va entre la cabecera de su vista y sus filas.
 - `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca sale como cero.
@@ -44,7 +44,7 @@ from typing import NamedTuple
 from boe_agent.comandos.cobertura import MARCA_DEL_PERIODO, exigir_el_periodo, lineas_periodo
 from boe_agent.db.cifras_guardadas import VISTAS_GUARDADAS, guardada
 from boe_agent.db.conexion import conectar
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.db.ficha import FIGURAS_DE_PERIODO, consulta_periodo
 from boe_agent.db.lectura import leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto

@@ -39,7 +39,7 @@ from boe_agent.comandos import metricas
 from boe_agent.db import migraciones
 from boe_agent.db.cifras_guardadas import VISTAS_GUARDADAS
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.db.ficha import CONSULTA_PERIODO
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
@@ -59,6 +59,7 @@ from tests.db.test_vistas import (
     _sembrar_observacion_boe,
     _sembrar_ventana_barrida,
 )
+from tests.apoyo.conexiones import ConexionQueNoSeCierra
 
 pytestmark = pytest.mark.db
 
@@ -84,19 +85,6 @@ ESPERADO = (
 
 #: El tope del coordinador, escrito aquí y no leído de `metricas.MAXIMO_FILAS`.
 MAXIMO_FILAS_ESPERADO = 20
-
-
-class ConexionQueNoSeCierra:
-    """`_main` cierra la conexión que abre; el test sigue leyendo."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 def _uno(conn, consulta: str, parametros=()):

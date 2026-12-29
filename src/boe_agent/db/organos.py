@@ -33,11 +33,10 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
-from boe_agent.db import cerrojo
-from boe_agent.db.entidades import Cuota
+from boe_agent.db import cerrojo, dimension
 from boe_agent.dominio.convocante import AUSENTE, SEPARADOR
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.dominio.dominio_politica import DOMINIO_SIN_MAPEAR, dominio_de
-from boe_agent.dominio.errores import ParadaDura
 from boe_agent.dominio.nif import CIF
 
 #: Proporción mínima de los recuentos vigentes anteriores que una pasada
@@ -76,26 +75,6 @@ POBLACION_ORGANOS = "órganos vigentes de esta pasada (nif_organo distintos)"
 POBLACION_ORGANOS_CONOCIDOS = (
     "órganos conocidos (vigentes y retenidos de nif_organo distintos)"
 )
-
-
-class DimensionVacia(ParadaDura):
-    """La proyección produjo cero órganos y aplicarla vaciaría una
-    dimensión que sostiene recuentos. No se escribe nada.
-
-    Un lote vacío pondría a cero todos los recuentos y devolvería un reparto
-    de aspecto normal. Proyectar sobre una base recién migrada no es este
-    error: ahí no hay nada que destruir, y sin esa distinción la primera
-    ejecución de todas no tendría camino de vuelta."""
-
-
-class DimensionMenguada(ParadaDura):
-    """La pasada conservaría menos recuentos vigentes de los que
-    `UMBRAL_MERMA_ORGANOS` permite. No se escribe nada.
-
-    Cuenta supervivientes: por órgano, lo que queda de lo que había,
-    `min(antes, después)`. Un órgano nuevo no compensa a uno que se hunde.
-    `DimensionVacia` sólo ve el extremo, y una pasada que trae parte de los
-    compradores no está vacía pero pone el resto a cero."""
 
 
 class ResultadoOrganos(NamedTuple):
@@ -288,41 +267,37 @@ def _es_incoherente(organo: _Organo) -> bool:
 def _verificar_no_vacia(
     con_organo: int, organos: dict[str, _Organo], sostenidos: int
 ) -> None:
-    if organos:
-        return
-    if con_organo > 0:
-        raise DimensionVacia(
+    dimension.verificar_no_vacia(
+        len(organos),
+        vigentes=con_organo,
+        sostenidos=sostenidos,
+        con_vigentes=(
             f"la proyección salió vacía sobre {con_organo} contratos "
             f"vigentes con comprador: cada uno de ellos trae un "
             f"nif_organo, así que cero órganos vigentes es un fallo de la "
             f"proyección, no la orden de vaciar la dimensión"
-        )
-    if sostenidos > 0:
-        raise DimensionVacia(
+        ),
+        sin_vigentes=(
             f"ningún contrato vigente trae comprador y la dimensión "
             f"sostiene {sostenidos} recuentos de contratos repartidos "
             f"entre sus órganos vigentes: aplicar esto los pondría todos a "
             f"cero y devolvería un reparto de aspecto normal. No se "
             f"escribe nada"
-        )
+        ),
+    )
 
 
 def _verificar_no_menguada(supervivientes: int, anteriores: int) -> None:
-    """Lanza `DimensionMenguada` si los recuentos supervivientes bajan de
-    `UMBRAL_MERMA_ORGANOS` por los anteriores.
-
-    Superviviente es `min(antes, después)` y no "estar en el lote": contando un
-    NIF como superviviente por aparecer, dejar vivo un solo contrato de cada
-    órgano hundía los recuentos sin que la guarda dijera nada."""
-    if supervivientes >= UMBRAL_MERMA_ORGANOS * anteriores:
-        return
-    raise DimensionMenguada(
-        f"la pasada conserva {supervivientes} de los {anteriores} recuentos "
-        f"de contratos vigentes que sostenían los órganos vigentes de la "
-        f"dimensión, por debajo del {UMBRAL_MERMA_ORGANOS:.0%} que exige "
-        f"UMBRAL_MERMA_ORGANOS. No se escribe nada: dejar la dimensión "
-        f"desactualizada es preferible a dejarla vaciada. No hay ninguna "
-        f"bandera para saltarse esto"
+    dimension.verificar_no_menguada(
+        supervivientes,
+        anteriores,
+        umbral=UMBRAL_MERMA_ORGANOS,
+        nombre_del_umbral="UMBRAL_MERMA_ORGANOS",
+        conserva=(
+            f"la pasada conserva {supervivientes} de los {anteriores} recuentos "
+            f"de contratos vigentes que sostenían los órganos vigentes de la "
+            f"dimensión"
+        ),
     )
 
 
@@ -501,8 +476,9 @@ def proyectar_organos(conn: psycopg.Connection) -> ResultadoOrganos:
     anteriores = sum(almacenados.values())
     _verificar_no_vacia(contratos_con_organo, organos, anteriores)
     supervivientes = sum(
-        min(veces, organos[nif].veces if nif in organos else 0)
-        for nif, veces in almacenados.items()
+        dimension.recuentos_supervivientes(
+            almacenados, {nif: o.veces for nif, o in organos.items()}
+        ).values()
     )
     _verificar_no_menguada(supervivientes, anteriores)
 

@@ -62,8 +62,6 @@ palabras clave en inglés, sustantivos del dominio en español y literales;
 comentarios y docstrings en español.
 """
 
-import copy
-import json
 import re
 import socket
 from decimal import Decimal
@@ -75,19 +73,15 @@ import psycopg
 import pytest
 from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.escaner_red import nombres_de_red_importados
+from tests.apoyo.concesiones import F_CRUZ_ROJA, F_DIA_SIN_NIF, F_UTE, cargar, concesiones_de, enterrar, sembrar
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from boe_agent.red import cliente as red_cliente
-from boe_agent.db import entidades
+from boe_agent.db import dimension, entidades
 from boe_agent.comandos import entidades as comando_entidades
+from boe_agent.comandos import recomputo
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.parseo.concesiones import (
-    PARSER_VERSION,
-    Concesion,
-    indice_de_instrumentos,
-    parsear,
-)
 
 scenarios("features/unidades/unidad-5-un-nif-es-una-entidad.feature")
 scenarios("features/unidades/unidad-5-la-cuota-de-no-atribuidos-es-computable.feature")
@@ -98,12 +92,6 @@ scenarios("features/unidades/unidad-5-la-dimension-no-lleva-red.feature")
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
-#: Las tres fixturas de la unidad, por su nombre, para que una renombrada
-#: rompa aquí y no desaparezca en silencio.
-F_CRUZ_ROJA = "concesiones_nif_Q2866001G.json"
-F_UTE = "concesiones_nif_U02560001.json"
-F_DIA_SIN_NIF = "organizaciones_2025-11-20.json"
-
 SOURCE_URL = "https://fixture/bdd-unidad-5"
 
 #: La pareja real de NIF distintos que publican el mismo nombre en
@@ -111,65 +99,6 @@ SOURCE_URL = "https://fixture/bdd-unidad-5"
 #: LA MA", truncado así por la propia fuente). Medida sobre el fichero:
 #: es la ÚNICA del día, sobre 2.207 NIF distintos.
 NIFS_DEL_MISMO_NOMBRE = ("G14062277", "G37221959")
-
-
-def _cargar(nombre: str) -> dict:
-    return json.loads((FIXTURES / nombre).read_text(encoding="utf-8"))
-
-
-def _indice_instrumentos() -> dict[str, int]:
-    return indice_de_instrumentos(
-        [(t["id"], t["descripcion"]) for t in _cargar("instrumentos.json")]
-    )
-
-
-INSTRUMENTOS = _indice_instrumentos()
-
-
-def _concesiones(nombre: str) -> list[Concesion]:
-    """Las `Concesion` de una fixtura, por el parser real.
-
-    Se exige que **todas** parseen: si alguna cayera en cuarentena, la
-    población del escenario sería más pequeña que la que su texto declara
-    y las cifras de aceptación dejarían de cuadrar sin que nada lo
-    dijera."""
-    concesiones = []
-    for registro in copy.deepcopy(_cargar(nombre)["registros"]):
-        resultado = parsear(registro, instrumentos=INSTRUMENTOS)
-        assert isinstance(resultado, Concesion), resultado
-        concesiones.append(resultado)
-    return concesiones
-
-
-_COLUMNAS = list(Concesion._fields) + ["source_url", "parser_version"]
-
-
-def _sembrar(conn, concesiones: list[Concesion]) -> None:
-    """Escribe versiones vigentes de `concesion` directamente. Ver la
-    cabecera del módulo para por qué no pasa por `concesiones_versionadas.guardar_concesiones`."""
-    marcadores = ", ".join(f"%({c})s" for c in _COLUMNAS)
-    with conn.cursor() as cur:
-        cur.executemany(
-            f"INSERT INTO concesion ({', '.join(_COLUMNAS)}) VALUES ({marcadores})",
-            [
-                {**c._asdict(), "source_url": SOURCE_URL, "parser_version": PARSER_VERSION}
-                for c in concesiones
-            ],
-        )
-
-
-def _enterrar(conn, ids) -> int:
-    """Pone lápida a las versiones vigentes de esos `id`: es lo que hace el
-    paso de lápidas de `concesiones_versionadas` cuando la fuente deja de
-    publicar un registro,
-    y lo que hizo de más en el incidente de la unidad 4 (289 de 291)."""
-    with conn.cursor() as cur:
-        cur.execute(
-            "UPDATE concesion SET valid_to = now() "
-            "WHERE valid_to IS NULL AND id = ANY(%s)",
-            (list(ids),),
-        )
-        return cur.rowcount
 
 
 # --- lo que dice la BASE, que es lo único que acredita aquí --------------------
@@ -299,8 +228,8 @@ def _dado_cruz_roja(conn):
     """La población verbatim del criterio 1. **No se dice cuántas grafías
     trae**: el número es propiedad de la ventana capturada, y afirmarlo
     aquí es justo lo que este fichero no hace."""
-    concesiones = _concesiones(F_CRUZ_ROJA)
-    _sembrar(conn, concesiones)
+    concesiones = concesiones_de(F_CRUZ_ROJA)
+    sembrar(conn, concesiones)
     return {"conn": conn, "concesiones": concesiones}
 
 
@@ -309,9 +238,9 @@ def _dado_cruz_roja(conn):
     target_fixture="contexto",
 )
 def _dado_ute(conn, cuantas):
-    concesiones = _concesiones(F_UTE)
+    concesiones = concesiones_de(F_UTE)
     assert len(concesiones) == cuantas
-    _sembrar(conn, concesiones)
+    sembrar(conn, concesiones)
     return {"conn": conn, "concesiones": concesiones}
 
 
@@ -322,10 +251,10 @@ def _dado_ute(conn, cuantas):
     target_fixture="contexto",
 )
 def _dado_dia_sin_nif(conn, cuantas, dia):
-    concesiones = _concesiones(F_DIA_SIN_NIF)
+    concesiones = concesiones_de(F_DIA_SIN_NIF)
     assert len(concesiones) == cuantas
-    assert _cargar(F_DIA_SIN_NIF)["dia"] == dia
-    _sembrar(conn, concesiones)
+    assert cargar(F_DIA_SIN_NIF)["dia"] == dia
+    sembrar(conn, concesiones)
     return {"conn": conn, "concesiones": concesiones}
 
 
@@ -333,11 +262,11 @@ def _proyectar_y_enterrar(conn, cuales) -> dict:
     """Deja la dimensión proyectada, entierra lo que se le diga y devuelve
     el contexto con la instantánea de **después de enterrar**, que es la
     que el paso de "no se ha escrito nada" tiene que ver intacta."""
-    concesiones = _concesiones(F_CRUZ_ROJA)
-    _sembrar(conn, concesiones)
+    concesiones = concesiones_de(F_CRUZ_ROJA)
+    sembrar(conn, concesiones)
     entidades.proyectar_entidades(conn)
     a_enterrar = cuales(concesiones)
-    enterradas = _enterrar(conn, [c.id for c in a_enterrar])
+    enterradas = enterrar(conn, [c.id for c in a_enterrar])
     assert enterradas == len(a_enterrar), (enterradas, len(a_enterrar))
     return {
         "conn": conn,
@@ -463,7 +392,7 @@ def _corre_el_cli(contexto, monkeypatch, capsys):
     `rollback()` deliberado, así que lo sembrado tiene que estar confirmado
     antes o desaparece bajo los pies de la proyección."""
     contexto["conn"].commit()
-    monkeypatch.setattr(comando_entidades, "abrir", abrir_sin_cerrojo(contexto["conn"]))
+    monkeypatch.setattr(recomputo, "abrir", abrir_sin_cerrojo(contexto["conn"]))
     comando_entidades._main()
     contexto["salida"] = capsys.readouterr().out
 
@@ -794,7 +723,7 @@ def _rechaza_por_vacia(contexto):
     importa: lo que se destruiría son recuentos, y las grafías son sólo las
     filas donde viven."""
     error = contexto.get("error")
-    assert isinstance(error, entidades.DimensionVacia), contexto.get("resultado")
+    assert isinstance(error, dimension.DimensionVacia), contexto.get("resultado")
 
     mensaje = str(error)
     recuentos, grafias = _lo_que_sostenia_la_dimension(contexto)
@@ -832,7 +761,7 @@ def _rechaza_por_menguada(contexto):
     vieja, que contaba grafías, nombraría 133 donde la dimensión sostenía
     1.925, y cae por este paso."""
     error = contexto.get("error")
-    assert isinstance(error, entidades.DimensionMenguada), contexto.get("resultado")
+    assert isinstance(error, dimension.DimensionMenguada), contexto.get("resultado")
 
     mensaje = str(error)
     sostenia, _grafias = _lo_que_sostenia_la_dimension(contexto)

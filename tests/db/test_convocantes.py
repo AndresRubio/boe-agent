@@ -36,11 +36,11 @@ from boe_agent.db.convocantes import (
     CLAVE_DE_CANDADO,
     POBLACION_CONVOCANTES,
     UMBRAL_MERMA_CONVOCANTES,
-    Cuota,
-    DimensionMenguada,
-    DimensionVacia,
     proyectar_convocantes,
 )
+from boe_agent.db.dimension import DimensionMenguada, DimensionVacia
+from boe_agent.dominio.cuota import Cuota
+from tests.apoyo.concesiones import enterrar_donde
 
 pytestmark = pytest.mark.db
 
@@ -116,19 +116,6 @@ def _sembrar_concesiones(conn, triples, veces=1) -> None:
             f"VALUES ({marcadores})",
             filas,
         )
-
-
-def _enterrar(conn, condicion: str, parametros=()) -> int:
-    """Pone lápida a las versiones vigentes que cumplan `condicion`: es lo
-    que hace `concesiones_versionadas` cuando la fuente deja de publicar un
-    registro, y la única manera de que un convocante deje de aparecer."""
-    with conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE concesion SET valid_to = now() "
-            f"WHERE valid_to IS NULL AND {condicion}",
-            parametros,
-        )
-        return cur.rowcount
 
 
 def _uno(conn, consulta: str, parametros=()):
@@ -332,7 +319,7 @@ class TestNuncaBorra:
         proyectar_convocantes(conn)
         conn.commit()
 
-        enterradas = _enterrar(conn, "nivel1 = %s", ("LOCAL",))
+        enterradas = enterrar_donde(conn, "concesion", "nivel1 = %s", ("LOCAL",))
         assert enterradas == 10
         proyectar_convocantes(conn)
 
@@ -349,7 +336,7 @@ class TestNuncaBorra:
         conn.commit()
         antes = _uno(conn, "SELECT count(*) FROM convocante_grafia")
 
-        _enterrar(conn, "nivel1 = %s", ("LOCAL",))
+        enterrar_donde(conn, "concesion", "nivel1 = %s", ("LOCAL",))
         proyectar_convocantes(conn)
 
         assert _uno(conn, "SELECT count(*) FROM convocante_grafia") == antes
@@ -366,7 +353,7 @@ class TestLasGuardas:
         proyectar_convocantes(conn)
         conn.commit()
 
-        _enterrar(conn, "TRUE")
+        enterrar_donde(conn, "concesion", "TRUE")
         with pytest.raises(DimensionVacia) as excinfo:
             proyectar_convocantes(conn)
         mensaje = str(excinfo.value)
@@ -380,7 +367,7 @@ class TestLasGuardas:
         conn.commit()
 
         # 40 de 50 enterradas: quedan 10, el 20 % -- por debajo del 80 %.
-        supervivientes = 50 - _enterrar(conn, "nivel1 <> %s", ("LOCAL",))
+        supervivientes = 50 - enterrar_donde(conn, "concesion", "nivel1 <> %s", ("LOCAL",))
         assert supervivientes == 10
 
         with pytest.raises(DimensionMenguada) as excinfo:
@@ -397,7 +384,7 @@ class TestLasGuardas:
         conn.commit()
 
         # 5 de 50: el 90 % sobrevive, muy por encima del umbral.
-        assert _enterrar(conn, "nivel1 = %s AND id %% 1000 <= 5", ("LOCAL",)) == 5
+        assert enterrar_donde(conn, "concesion", "nivel1 = %s AND id %% 1000 <= 5", ("LOCAL",)) == 5
         proyectar_convocantes(conn)
         assert _uno(conn, "SELECT sum(concesiones_vigentes) FROM convocante") == 45
 
@@ -461,7 +448,7 @@ class TestElSuperviviente:
         proyectar_convocantes(conn)
         conn.commit()
 
-        enterradas = _enterrar(conn, "id %% 1000 > 1")
+        enterradas = enterrar_donde(conn, "concesion", "id %% 1000 > 1")
         assert enterradas == 45
 
         with pytest.raises(DimensionMenguada) as excinfo:
@@ -586,7 +573,7 @@ class TestElUpsertActualizaLoQueCambio:
             (SOURCE_URL, PARSER_VERSION),
         )
         # Se entierra entero al pagador LOCAL.
-        assert _enterrar(conn, "nivel1 = %s", ("LOCAL",)) == 1
+        assert enterrar_donde(conn, "concesion", "nivel1 = %s", ("LOCAL",)) == 1
 
         proyectar_convocantes(conn)
 

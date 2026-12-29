@@ -18,7 +18,7 @@ import pytest
 
 from tests.apoyo.conexiones import abrir_sin_cerrojo
 
-from boe_agent.comandos import organos
+from boe_agent.comandos import organos, recomputo
 
 pytestmark = pytest.mark.db
 
@@ -38,7 +38,7 @@ FILAS = [
 def cli(conexion_bd, monkeypatch):
     """Conexión virgen (sin migraciones aplicadas) con `abrir` sustituido por
     su doble: `_main` tiene que aplicar las migraciones al abrir."""
-    monkeypatch.setattr(organos, "abrir", abrir_sin_cerrojo(conexion_bd))
+    monkeypatch.setattr(recomputo, "abrir", abrir_sin_cerrojo(conexion_bd))
     return conexion_bd
 
 
@@ -142,7 +142,7 @@ class TestElOrdenDeLasTransacciones:
             raise RuntimeError("proyección rota adrede")
 
         monkeypatch.setattr(conexion_bd, "close", _close)
-        monkeypatch.setattr(organos, "abrir", lambda: conexion_bd)
+        monkeypatch.setattr(recomputo, "abrir", lambda: conexion_bd)
         monkeypatch.setattr(organos, "proyectar_organos", _rota)
 
         with pytest.raises(RuntimeError, match="proyección rota adrede"):

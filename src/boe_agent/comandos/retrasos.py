@@ -38,7 +38,7 @@ from typing import NamedTuple
 # consulta de las compañeras y su bloque, con el mismo texto que el informe de métricas.
 from boe_agent.comandos.metricas import CONSULTA_COMPANERAS, lineas_companeras
 from boe_agent.db.conexion import conectar
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.db.lectura import leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 

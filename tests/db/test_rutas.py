@@ -18,7 +18,7 @@ salen de la primera), y por eso `_g` pone siempre `valid_from` y `valid_to`.
 import psycopg
 import pytest
 
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.db.rutas import ResultadoRutas, clasificar_rutas
 from boe_agent.dominio.clasificador_ruta import METODO, VERSION, Clasificacion, clasificar
 from tests.db.test_vistas import _sembrar_concesiones, _todo

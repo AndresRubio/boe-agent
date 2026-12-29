@@ -1,8 +1,8 @@
-"""L1 de concesiones: el almacén versionado, y la cuarentena de lo que no se
-pudo normalizar.
+"""L1 de concesiones: el almacén versionado.
 
 Recibe `Concesion` ya normalizadas y decide qué hacer con cada una frente a lo
-que la tabla sostiene. No parsea nada.
+que la tabla sostiene. No parsea nada. Lo que no se pudo normalizar va a
+`db/cuarentena.py`.
 
 Invariantes (su razón: spec, «Module invariants»):
 - Una fila por versión, la vigente es la de `valid_to IS NULL`, y una
@@ -19,21 +19,15 @@ función y sus razones.
 Diseño B6: `docs/superpowers/specs/2026-11-14-unidad-b6-dia-menguante-design.md`.
 """
 
-import json
 from collections.abc import Callable, Collection, Mapping
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Any, NamedTuple, NoReturn
 
 import psycopg
 from psycopg import sql
-from psycopg.types.json import Jsonb
 
 from boe_agent.db import paginas_redactadas
-from boe_agent.db.entidades import Cuota
-from boe_agent.db.paginas_redactadas import TABLA as TABLA_L0
 from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
-from boe_agent.dominio.nif import extraer_nif
 from boe_agent.dominio.mascara import MASCARA, contiene_mascara, es_mascara_inicial
 from boe_agent.parseo.concesiones import (
     INVARIANTE_VALOR_FUERA_DE_RANGO,
@@ -42,11 +36,10 @@ from boe_agent.parseo.concesiones import (
     PersonaFisicaEnL1,
 )
 
-#: Las dos tablas de las que este módulo es dueño. Son públicas para que quien
-#: las lea derive el nombre de aquí: dos copias de un nombre de tabla divergen
-#: el día que una cambia.
+#: La tabla de la que este módulo es dueño. Es pública para que quien la lea
+#: derive el nombre de aquí: dos copias de un nombre de tabla divergen el día
+#: que una cambia.
 TABLA = "concesion"
-CUARENTENA = "cuarentena"
 
 #: Las columnas que este módulo escribe en `concesion`: los campos de
 #: `Concesion`, en su orden, y dos más. Los valores salen de `tuple(concesion)`,
@@ -63,20 +56,6 @@ COLUMNAS_VERSION = (
     # `0017`: generada, así que se lee y nunca se escribe (no está en
     # `COLUMNAS_INSERTABLES` ni puede estar: `GeneratedAlways`).
     + ("retraso_publicacion",)
-)
-
-#: Los tres desenlaces de `poner_en_cuarentena` significan que al volver hay una
-#: fila pendiente para este grano: no había y se escribió, ya había y sigue
-#: pendiente (cero escrituras), o había una resuelta y el mismo grano ha vuelto
-#: a romperse. El tercero es un hecho del que informar.
-CUARENTENA_INSERTADA = "insertada"
-CUARENTENA_REPLAY = "replay"
-CUARENTENA_REABIERTA = "reabierta"
-
-#: Los tres, para que quien llama compruebe que el desenlace recibido es uno de
-#: los que sabe tratar.
-DESENLACES_DE_CUARENTENA = frozenset(
-    {CUARENTENA_INSERTADA, CUARENTENA_REPLAY, CUARENTENA_REABIERTA}
 )
 
 #: Fracción de lo vigente de una ventana que una proyección tiene que conservar
@@ -209,7 +188,7 @@ RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
 )
 
 #: Los índices que no restringen nada: no son únicos, así que ninguna escritura
-#: puede violarlos y `_traducir` no los verá nunca. Se clasifican aparte porque
+#: puede violarlos y `traducir` no los verá nunca. Se clasifican aparte porque
 #: la red de completitud pregunta también a `pg_index`, y meterlos en el otro
 #: cajón afirmaría que una violación suya es un bug.
 INDICES_QUE_NO_RESTRINGEN = frozenset(
@@ -233,14 +212,14 @@ INDICES_QUE_NO_RESTRINGEN = frozenset(
 
 #: PostgreSQL no admite el byte `NUL` en una columna `text` y psycopg lo
 #: rechaza con `DataError`, que no es `IntegrityError` ni una restricción: no
-#: pasa por `_traducir` ni lo ve ningún test contra `pg_constraint`. `json` sí
+#: pasa por `traducir` ni lo ve ningún test contra `pg_constraint`. `json` sí
 #: lo acepta, así que llega desde la fuente. Sale por `Rechazo`.
 _NUL = "\x00"
 
 #: Las CHECK del esquema que este módulo replica en Python, con el mismo
 #: predicado y sobre las mismas columnas, para que la fuente no pueda
 #: dispararlas nunca. El espejo vive en `_revisar_escribible` (para
-#: `concesion`) y en `_sanear_para_cuarentena` (para `cuarentena`).
+#: `concesion`) y en `cuarentena._sanear` (para `cuarentena`).
 #:
 #: Es un espejo y no la traducción de la excepción porque el filtro de alcance
 #: mira `strip().startswith("*")` y la CHECK mira `'%*%'`. El hueco entre los
@@ -275,29 +254,25 @@ RESTRICCIONES_ESPEJADAS_EN_PYTHON = frozenset(
 #: sólo ésas: las dos que llevan `CHECK ... NOT LIKE '%*%'`.
 _COLUMNAS_CON_CHECK_DE_MASCARA = ("beneficiario_raw", "nif_beneficiario")
 
-#: El rango de cada columna entera escribible de las dos tablas, leído de su
-#: tipo: no hay CHECK que replicar, el límite es el tipo. Los `int` de Python no
+#: El rango de cada tipo entero de Postgres, para el espejo de las columnas
+#: enteras escribibles de `concesion` (aquí) y de `cuarentena`. No hay CHECK que replicar, el límite es el tipo. Los `int` de Python no
 #: tienen tamaño y el parser sólo comprueba `isinstance`, así que un `id` por
 #: encima de `2**63-1` produce una `Concesion` válida que Postgres rechaza con
 #: `DataError`, que no es `IntegrityError` ni `ErrorIngesta`.
 #:
-#: La lista está atada al catálogo: una red de completitud pregunta a
+#: Las dos listas están atadas al catálogo: una red de completitud pregunta a
 #: `pg_attribute` qué columnas enteras tienen las dos tablas, y exige que el
-#: conjunto coincida exactamente con estas claves y cada rango con el ancho de
+#: conjunto coincida exactamente con sus claves y cada rango con el ancho de
 #: su tipo. Quedan fuera las `IDENTITY`, que genera Postgres: las excluye el
 #: catálogo y no una lista de nombres.
-_BIGINT = (-(2**63), 2**63 - 1)
-_INTEGER = (-(2**31), 2**31 - 1)
+BIGINT = (-(2**63), 2**63 - 1)
+INTEGER = (-(2**31), 2**31 - 1)
 
-_RANGOS_ENTEROS: dict[tuple[str, str], tuple[int, int]] = {
-    (TABLA, "id"): _BIGINT,
-    (TABLA, "id_persona"): _BIGINT,
-    (TABLA, "id_convocatoria"): _BIGINT,
-    (TABLA, "instrumento"): _INTEGER,
-    (CUARENTENA, "page_size"): _INTEGER,
-    (CUARENTENA, "pagina"): _INTEGER,
-    (CUARENTENA, "posicion"): _INTEGER,
-    (CUARENTENA, "id_origen"): _BIGINT,
+_RANGOS_ENTEROS: dict[str, tuple[int, int]] = {
+    "id": BIGINT,
+    "id_persona": BIGINT,
+    "id_convocatoria": BIGINT,
+    "instrumento": INTEGER,
 }
 
 
@@ -407,36 +382,7 @@ class FilaIncoherente(ParadaDura):
     """
 
 
-class FilaCuarentena(NamedTuple):
-    """Una fila de `cuarentena` entera, con nombre y no por posición.
-
-    Es la única fuente de verdad del orden de columnas de las consultas de
-    cuarentena de este módulo: el `SELECT` se arma con
-    `FilaCuarentena._fields`, uno a uno con `sql.Identifier`, y una cadena
-    escrita a mano podría desincronizarse del `NamedTuple` que la interpreta.
-
-    Lleva las seis coordenadas de L0 porque `cuarentena` guarda una referencia
-    y nunca una copia, y esa decisión sólo se sostiene si las coordenadas
-    resuelven a una única fila de `l0_paginas`."""
-
-    id: int
-    fuente: str
-    endpoint: str
-    ventana: str
-    page_size: int
-    pagina: int
-    fetched_at: datetime
-    posicion: int
-    id_origen: int | None
-    invariante: str
-    detalle: str
-    parcial: dict | None
-    parser_version: str
-    detectada_en: datetime
-    resuelta_en: datetime | None
-
-
-def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
+def exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
     """`ValueError` si `conn.autocommit` es True. Precondición común a todo lo
     que escribe aquí.
 
@@ -451,7 +397,7 @@ def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
         )
 
 
-def _texto_sucio(valor: object) -> bool:
+def texto_sucio(valor: object) -> bool:
     """¿Hay un carácter de máscara o un `NUL` en alguna cadena de `valor`,
     por anidada que esté?
 
@@ -462,10 +408,10 @@ def _texto_sucio(valor: object) -> bool:
         return contiene_mascara(valor) or _NUL in valor
     if isinstance(valor, dict):
         return any(
-            _texto_sucio(clave) or _texto_sucio(v) for clave, v in valor.items()
+            texto_sucio(clave) or texto_sucio(v) for clave, v in valor.items()
         )
     if isinstance(valor, (list, tuple)):
-        return any(_texto_sucio(v) for v in valor)
+        return any(texto_sucio(v) for v in valor)
     return False
 
 
@@ -480,6 +426,16 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
     texto, `id_persona <= 0` y un entero que no cabe en su columna. Por qué
     en ese orden y por qué antes de tocar la base: spec, «The row mirror».
     """
+    _exigir_sin_mascara_inicial(concesion)
+    return (
+        _rechazo_por_asterisco(concesion)
+        or _rechazo_por_nul(concesion)
+        or _rechazo_por_id_persona(concesion)
+        or _rechazo_por_rango(concesion)
+    )
+
+
+def _exigir_sin_mascara_inicial(concesion: Concesion) -> None:
     for campo in _COLUMNAS_CON_CHECK_DE_MASCARA:
         valor = getattr(concesion, campo)
         if isinstance(valor, str) and es_mascara_inicial(valor):
@@ -493,6 +449,8 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
                 f"restricción prohíbe"
             )
 
+
+def _rechazo_por_asterisco(concesion: Concesion) -> Rechazo | None:
     for campo in _COLUMNAS_CON_CHECK_DE_MASCARA:
         valor = getattr(concesion, campo)
         if isinstance(valor, str) and contiene_mascara(valor):
@@ -506,7 +464,10 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
                 f"rechaza igual. El valor original está en L0 y no se copia "
                 f"aquí",
             )
+    return None
 
+
+def _rechazo_por_nul(concesion: Concesion) -> Rechazo | None:
     for campo, valor in zip(Concesion._fields, concesion, strict=True):
         if isinstance(valor, str) and _NUL in valor:
             return Rechazo(
@@ -516,20 +477,24 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
                 f"{valor.index(_NUL)}: PostgreSQL no lo admite en una columna "
                 f"text. El valor original está en L0",
             )
+    return None
 
-    if concesion.id_persona <= 0:
-        return Rechazo(
-            concesion.id,
-            INVARIANTE_VALOR_FUERA_DE_RANGO,
-            f"id_persona vale {concesion.id_persona}, que no es positivo: "
-            f"`concesion_id_persona_positivo` lo rechaza, y la dimensión de "
-            f"entidades construye su clave sobre este valor. El registro "
-            f"original está en L0 y se puede reprocesar",
-        )
 
-    for (tabla, campo), (minimo, maximo) in _RANGOS_ENTEROS.items():
-        if tabla != TABLA:
-            continue
+def _rechazo_por_id_persona(concesion: Concesion) -> Rechazo | None:
+    if concesion.id_persona > 0:
+        return None
+    return Rechazo(
+        concesion.id,
+        INVARIANTE_VALOR_FUERA_DE_RANGO,
+        f"id_persona vale {concesion.id_persona}, que no es positivo: "
+        f"`concesion_id_persona_positivo` lo rechaza, y la dimensión de "
+        f"entidades construye su clave sobre este valor. El registro "
+        f"original está en L0 y se puede reprocesar",
+    )
+
+
+def _rechazo_por_rango(concesion: Concesion) -> Rechazo | None:
+    for campo, (minimo, maximo) in _RANGOS_ENTEROS.items():
         valor = getattr(concesion, campo)
         if isinstance(valor, int) and not minimo <= valor <= maximo:
             return Rechazo(
@@ -540,28 +505,7 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
                 f"tienen tamaño y el parser sólo comprueba el tipo, así que "
                 f"la fila llega hasta aquí. El valor original está en L0",
             )
-
     return None
-
-
-def _sanear_para_cuarentena(
-    detalle: str, parcial: dict | None, coordenadas: str
-) -> tuple[str, dict | None]:
-    """El mismo espejo, del lado de `cuarentena`: si `detalle` o `parcial`
-    llevan el carácter de máscara o un `NUL`, no se persisten. Devuelve el par
-    ya saneado: si alguno está sucio, `detalle` se cambia entero por uno
-    redactado que remite a L0 y `parcial` pasa a `None`.
-
-    Por qué se redacta y no se rechaza: spec, «Sanitising a quarantine row»."""
-    if not _texto_sucio(detalle) and not _texto_sucio(parcial):
-        return detalle, parcial
-    return (
-        "detalle redactado: el texto de diagnóstico contenía el carácter "
-        "con el que BDNS enmascara a las personas físicas, o un byte NUL, y "
-        "no se persiste (Global Constraint 1). El registro crudo sigue en "
-        f"L0, en {coordenadas}",
-        None,
-    )
 
 
 def _rechazo_de_la_red(
@@ -575,10 +519,10 @@ def _rechazo_de_la_red(
 
     El mensaje del servidor sólo se copia si está limpio: para algunos SQLSTATE
     lleva dentro el valor que falló. Copiarlo sucio no haría daño
-    (`_sanear_para_cuarentena` lo redactaría al escribirlo), pero se llevaría
+    (`cuarentena._sanear` lo redactaría al escribirlo), pero se llevaría
     por delante también la parte útil del mensaje."""
     primario = exc.diag.message_primary or ""
-    if _texto_sucio(primario):
+    if texto_sucio(primario):
         primario = (
             "(mensaje del servidor omitido: contenía el carácter de máscara "
             "o un byte NUL)"
@@ -593,7 +537,7 @@ def _rechazo_de_la_red(
     )
 
 
-def _traducir(exc: psycopg.errors.IntegrityError, contexto: str) -> NoReturn:
+def traducir(exc: psycopg.errors.IntegrityError, contexto: str) -> NoReturn:
     """Reetiqueta una violación de restricción según su nombre, o la deja
     subir en crudo si nadie la ha clasificado. Siempre lanza; ver
     `FilaIncoherente`.
@@ -1157,7 +1101,7 @@ def guardar_concesiones(
     Transacción: del llamante, ni `commit` ni `rollback`, tampoco al lanzar, así
     que la conexión puede quedar abortada hasta que quien llama la cierre.
     """
-    _exigir_transaccion(conn, "guardar_concesiones")
+    exigir_transaccion(conn, "guardar_concesiones")
     if lapidas_consentidas < 0:
         raise ValueError(
             f"lapidas_consentidas no puede ser negativo: {lapidas_consentidas}"
@@ -1225,7 +1169,7 @@ def guardar_concesiones(
                 cur, tabla, ventana, dia, vistos, lapidas_consentidas
             )
     except psycopg.errors.IntegrityError as exc:
-        _traducir(exc, f"una fila del lote de {ventana!r}")
+        traducir(exc, f"una fila del lote de {ventana!r}")
 
     # Va al final, con el lote ya escrito: si el callback fallara antes, la
     # transacción quedaría abortada y todo el SQL de arriba reventaría con un
@@ -1236,315 +1180,6 @@ def guardar_concesiones(
         cuarentenar(rechazo)
 
     return contadores
-
-
-def poner_en_cuarentena(
-    conn: psycopg.Connection,
-    *,
-    fuente: str,
-    endpoint: str,
-    ventana: str,
-    page_size: int,
-    pagina: int,
-    fetched_at: datetime | str,
-    posicion: int,
-    id_origen: int | None,
-    invariante: str,
-    detalle: str,
-    parcial: dict | None,
-    parser_version: str,
-) -> str:
-    """Anota que un registro de L0 no se pudo normalizar. Devuelve cuál de los
-    tres desenlaces ocurrió (`CUARENTENA_INSERTADA`, `CUARENTENA_REPLAY` o
-    `CUARENTENA_REABIERTA`), y al volver hay siempre una fila pendiente para ese
-    grano: es lo que significan los tres, y la única razón por la que quien
-    llama puede contar un registro como "en cuarentena".
-
-    Un replay no escribe nada, un parser distinto añade otra fila y una fila
-    resuelta cuyo grano vuelve a romperse se reabre. `detalle` y `parcial` se
-    redactan si están sucios, y la fila se escribe igual; un `id_origen` que no
-    cabe en `bigint` se escribe como `NULL`. Cada caso y su razón: spec, «What
-    `poner_en_cuarentena` records».
-
-    Quien llama tiene que dar `page_size`, que `paginas_redactadas.leer_ventana`
-    no devuelve. Lanza `FilaIncoherente` si `page_size`, `pagina` o `posicion`
-    no caben en su columna, o si la fila incumple una restricción clasificada;
-    una violación sin clasificar sube en crudo (`_traducir`).
-
-    Transacción: del llamante. `ValueError` si `conn.autocommit` es True.
-    """
-    _exigir_transaccion(conn, "poner_en_cuarentena")
-    coordenadas = (
-        f"(ventana={ventana}, page_size={page_size}, pagina={pagina}, "
-        f"fetched_at={fetched_at}, posicion={posicion})"
-    )
-    for campo, valor in (
-        ("page_size", page_size),
-        ("pagina", pagina),
-        ("posicion", posicion),
-    ):
-        minimo, maximo = _RANGOS_ENTEROS[(CUARENTENA, campo)]
-        if not minimo <= valor <= maximo:
-            raise FilaIncoherente(
-                f"la cuarentena de {ventana!r} trae {campo}={valor}, que no "
-                f"cabe en su columna (el rango va de {minimo} a {maximo}). "
-                f"Esa coordenada la produce este código a partir de una "
-                f"página de L0, donde ya es un integer: es un bug nuestro"
-            )
-    if id_origen is not None:
-        minimo, maximo = _RANGOS_ENTEROS[(CUARENTENA, "id_origen")]
-        if not minimo <= id_origen <= maximo:
-            detalle = (
-                f"{detalle} [id_origen omitido: el id del registro no cabe "
-                f"en la columna (el rango va de {minimo} a {maximo}); sigue "
-                f"recuperable desde L0, en {coordenadas}]"
-            )
-            id_origen = None
-    detalle, parcial = _sanear_para_cuarentena(detalle, parcial, coordenadas)
-    columnas = (
-        "fuente",
-        "endpoint",
-        "ventana",
-        "page_size",
-        "pagina",
-        "fetched_at",
-        "posicion",
-        "id_origen",
-        "invariante",
-        "detalle",
-        "parcial",
-        "parser_version",
-    )
-    valores = (
-        fuente,
-        endpoint,
-        ventana,
-        page_size,
-        pagina,
-        fetched_at,
-        posicion,
-        id_origen,
-        invariante,
-        detalle,
-        None if parcial is None else Jsonb(parcial),
-        parser_version,
-    )
-    grano = (
-        fuente,
-        endpoint,
-        ventana,
-        page_size,
-        pagina,
-        fetched_at,
-        posicion,
-        parser_version,
-    )
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                sql.SQL(
-                    "SELECT 1 FROM {t} WHERE fuente = %s AND endpoint = %s "
-                    "AND ventana = %s AND page_size = %s AND pagina = %s "
-                    "AND fetched_at = %s AND posicion = %s "
-                    "AND parser_version = %s AND resuelta_en IS NULL"
-                ).format(t=sql.Identifier(CUARENTENA)),
-                grano,
-            )
-            if cur.fetchone() is not None:
-                # Replay: la constancia ya está puesta y sigue pendiente.
-                # Ni una escritura, ni un valor de secuencia.
-                return CUARENTENA_REPLAY
-            cur.execute(
-                sql.SQL(
-                    "INSERT INTO {t} ({cols}) VALUES ({vals}) "
-                    "ON CONFLICT ON CONSTRAINT cuarentena_grano DO UPDATE SET "
-                    "resuelta_en = NULL, "
-                    "invariante = EXCLUDED.invariante, "
-                    "parcial = EXCLUDED.parcial, "
-                    "detalle = EXCLUDED.detalle || {nota} || {t}.resuelta_en || ']' "
-                    "WHERE {t}.resuelta_en IS NOT NULL "
-                    # `xmax = 0` pregunta al motor cuál de las dos ramas del
-                    # upsert corrió: en una fila recién INSERTADA es 0, y en
-                    # una ACTUALIZADA lleva el xid de esta transacción. Se
-                    # pregunta en vez de deducirlo del SELECT de arriba,
-                    # que puede haber quedado obsoleto.
-                    "RETURNING (xmax = 0)"
-                ).format(
-                    t=sql.Identifier(CUARENTENA),
-                    cols=sql.SQL(", ").join(sql.Identifier(c) for c in columnas),
-                    vals=sql.SQL(", ").join(sql.Placeholder() * len(columnas)),
-                    nota=sql.Literal(
-                        " [reabierta: esta fila ya estaba resuelta y el mismo "
-                        "grano ha vuelto a romperse; resuelta_en anterior: "
-                    ),
-                ),
-                valores,
-            )
-            fila = cur.fetchone()
-            if fila is None:
-                # La fila existe y está pendiente: entre el SELECT y esta
-                # sentencia alguien la dejó así. Es un replay.
-                return CUARENTENA_REPLAY
-            (insertada,) = fila
-            return CUARENTENA_INSERTADA if insertada else CUARENTENA_REABIERTA
-    except psycopg.errors.IntegrityError as exc:
-        _traducir(
-            exc,
-            f"la cuarentena de {ventana!r} (página {pagina}, posición "
-            f"{posicion}, id_origen {id_origen!r}, invariante "
-            f"{invariante!r})",
-        )
-
-
-def cuarentena_pendiente(
-    conn: psycopg.Connection, *, ventana: str | None = None
-) -> list[FilaCuarentena]:
-    """Las filas de cuarentena sin resolver (`resuelta_en IS NULL`), en orden de
-    inserción.
-
-    `ventana=None` las devuelve todas; con una ventana, sólo las de ese día. No
-    hay filtro por `invariante`: hoy nadie lo necesita y de un parámetro sin
-    llamante no se puede comprobar que funcione.
-
-    Transacción: del llamante; sólo lee y no la cierra."""
-    consulta = sql.SQL("SELECT {cols} FROM {t} WHERE resuelta_en IS NULL").format(
-        cols=sql.SQL(", ").join(sql.Identifier(c) for c in FilaCuarentena._fields),
-        t=sql.Identifier(CUARENTENA),
-    )
-    parametros: tuple = ()
-    if ventana is not None:
-        consulta = consulta + sql.SQL(" AND ventana = %s")
-        parametros = (ventana,)
-    consulta = consulta + sql.SQL(" ORDER BY id")
-
-    with conn.cursor() as cur:
-        cur.execute(consulta, parametros)
-        return [FilaCuarentena(*fila) for fila in cur.fetchall()]
-
-
-class CausaAbierta(NamedTuple):
-    """Una causa de cuarentena con filas abiertas, por `(invariante, detalle)`.
-    `primera_deteccion` mira todas sus filas, resueltas incluidas; `nueva` es
-    que esa primera vez es posterior al `desde` que se preguntó."""
-
-    invariante: str
-    detalle: str
-    abiertas: int
-    primera_deteccion: datetime
-    nueva: bool
-
-
-def causas_abiertas(conn: psycopg.Connection, *, desde: datetime) -> list[CausaAbierta]:
-    """Las filas abiertas de `cuarentena` agrupadas por `(invariante,
-    detalle)`, en ese orden. `nueva` es que el par se vio por primera vez en
-    `desde` o después. `desde` lleva zona.
-
-    Transacción: del llamante.
-
-    La primera vez cuenta entre todas las filas y no sólo las abiertas: una
-    causa que se vio, se resolvió y volvió no es nueva, y un informe que la
-    llamara nueva cada vez que vuelve gritaría por lo conocido (diseño
-    2026-11-11-unidad-t1-endurecimiento §2.10). Se ordena en Python porque
-    `ORDER BY` depende de la colación de la base."""
-    with conn.cursor() as cur:
-        cur.execute(
-            sql.SQL(
-                "SELECT invariante, detalle, "
-                "       count(*) FILTER (WHERE resuelta_en IS NULL), "
-                "       min(detectada_en) "
-                "FROM {t} GROUP BY invariante, detalle "
-                "HAVING count(*) FILTER (WHERE resuelta_en IS NULL) > 0"
-            ).format(t=sql.Identifier(CUARENTENA)),
-        )
-        filas = cur.fetchall()
-    return sorted(
-        CausaAbierta(invariante, detalle, abiertas, primera, primera >= desde)
-        for invariante, detalle, abiertas, primera in filas
-    )
-
-
-def marcar_resuelta(conn: psycopg.Connection, *, id_cuarentena: int) -> None:
-    """Marca una fila de cuarentena como resuelta (`resuelta_en = now()`).
-
-    Una fila que ya estaba resuelta no se vuelve a marcar y no se emite ninguna
-    escritura. Un `id` que no existe es `ValueError`, no un no-op silencioso.
-
-    Transacción: del llamante. `ValueError` si `conn.autocommit` es True.
-
-    Reprocesar dos veces no puede reescribir cuándo se resolvió, por el mismo
-    motivo por el que el camino `sin_cambios` no mueve `ingested_at`. Y "no he
-    encontrado la fila" y "ya estaba" son cosas distintas."""
-    _exigir_transaccion(conn, "marcar_resuelta")
-    tabla = sql.Identifier(CUARENTENA)
-    with conn.cursor() as cur:
-        cur.execute(
-            sql.SQL("SELECT resuelta_en FROM {t} WHERE id = %s").format(t=tabla),
-            (id_cuarentena,),
-        )
-        fila = cur.fetchone()
-        if fila is None:
-            raise ValueError(
-                f"no hay ninguna fila de cuarentena con id={id_cuarentena!r}"
-            )
-        (resuelta_en,) = fila
-        if resuelta_en is not None:
-            return
-        cur.execute(
-            sql.SQL("UPDATE {t} SET resuelta_en = now() WHERE id = %s").format(t=tabla),
-            (id_cuarentena,),
-        )
-
-
-#: Lo que `marcar_sustituida` cuelga del `detalle` de la fila que cierra. Sin
-#: `*` ni `NUL`: `cuarentena_detalle_no_enmascarado` rechaza el primero y
-#: Postgres no guarda el segundo en `text`, y cualquiera de los dos tiraría la
-#: ventana entera al cerrar una fila.
-NOTA_SUSTITUIDA = (
-    " [sustituida: una proyección posterior de su ventana ha vuelto a juzgar "
-    "el registro desde otra observación de L0 o con otro parser; no se admitió]"
-)
-
-
-def marcar_sustituida(conn: psycopg.Connection, *, id_cuarentena: int) -> None:
-    """Cierra una fila de cuarentena que una proyección posterior de su ventana
-    ha sustituido (`resuelta_en = now()`) y cuelga `NOTA_SUSTITUIDA` de su
-    `detalle`, en una sola sentencia.
-
-    Una fila que ya estaba resuelta no se toca y no se emite ninguna escritura.
-    Un `id` que no existe es `ValueError`, igual que en `marcar_resuelta`.
-
-    Transacción: del llamante, la de la proyección que sustituyó la fila.
-    `ValueError` si `conn.autocommit` es True.
-
-    No basta `marcar_resuelta`: "resuelta" ha significado siempre "el registro
-    está en `concesion`", y una fila sustituida no lo está. Su registro tiene ya
-    otro juicio vivo (otra fila con el grano de hoy, o una versión escrita desde
-    otra observación), o ha desaparecido de la fuente. La nota lo dice en la
-    fila misma, como ya lo dice una fila reabierta, sin cambiar el esquema de
-    `cuarentena` (diseño 2026-10-15-revision-correcciones §3). Se cierra porque, abierta, el registro se contaba una vez por
-    fila en `v_cobertura` y en la retención de la conciliación."""
-    _exigir_transaccion(conn, "marcar_sustituida")
-    tabla = sql.Identifier(CUARENTENA)
-    with conn.cursor() as cur:
-        cur.execute(
-            sql.SQL("SELECT resuelta_en FROM {t} WHERE id = %s").format(t=tabla),
-            (id_cuarentena,),
-        )
-        fila = cur.fetchone()
-        if fila is None:
-            raise ValueError(
-                f"no hay ninguna fila de cuarentena con id={id_cuarentena!r}"
-            )
-        (resuelta_en,) = fila
-        if resuelta_en is not None:
-            return
-        cur.execute(
-            sql.SQL(
-                "UPDATE {t} SET resuelta_en = now(), detalle = detalle || %s "
-                "WHERE id = %s AND resuelta_en IS NULL"
-            ).format(t=tabla),
-            (NOTA_SUSTITUIDA, id_cuarentena),
-        )
 
 
 def vigentes(conn: psycopg.Connection, *, ventana: str) -> list[dict[str, Any]]:
@@ -1594,389 +1229,3 @@ def contar_vigentes(conn: psycopg.Connection, *, ventana: str) -> int:
         fila = cur.fetchone()
         assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
     return fila[0]
-
-
-class TotalL1(NamedTuple):
-    """Lo que L1 sostiene para una clave y un ejercicio.
-
-    `ids_persona` viaja con el total porque es lo único que permite
-    comprobar, sin una medición aparte, que el `idPersona` de
-    `grandesbeneficiarios` y el de `concesiones/busqueda` son el mismo
-    identificador. Ver `ResultadoConciliacion.cuota_coherencia_id_persona`."""
-
-    ayuda_equivalente: Decimal
-    concesiones: int
-    ids_persona: tuple[int, ...]
-
-
-class TotalesL1(NamedTuple):
-    """Los totales de un ejercicio, por las dos claves que la restricción 2
-    admite. Nunca por nombre."""
-
-    ejercicio: int
-    por_nif: dict[str, TotalL1]
-    por_id_persona: dict[int, TotalL1]
-
-
-class CeldaRetenida(NamedTuple):
-    """Una fila de nuestra `cuarentena` pendiente (la más reciente de su
-    registro), resuelta contra el registro crudo de L0 al que apunta.
-
-    `cuarentena` no guarda ni el NIF ni el dinero: guarda la referencia a la
-    observación de L0, las seis coordenadas del grano más la posición dentro de
-    la página (`0007`: L0 ya es la copia, y una copia en cuarentena sería
-    persistencia adicional de un registro que quizá no debería estar en ningún
-    sitio). Los euros retenidos por entidad no son una columna sino una
-    consulta, y esta celda es su resultado.
-
-    Los tres valores pueden faltar, y faltar no significa cero: una fila de
-    cuarentena es por definición un registro que no se pudo normalizar, y puede
-    no traer importe legible ni dar NIF. Por eso son `| None`, y por eso
-    `RetencionCuarentena` publica dos cuotas sobre cuántas filas se pudieron
-    leer y cuántas atribuir.
-
-    El nombre no está aquí: `beneficiario` se lee en la consulta para sacarle el
-    primer token y ahí acaba. La restricción 1 no se negocia por comodidad de
-    diagnóstico."""
-
-    ventana: str
-    invariante: str
-    nif: str | None
-    id_persona: int | None
-    ayuda_equivalente: Decimal | None
-
-
-def nombre_de_la_poblacion_retenida(ejercicio: int) -> str:
-    """Una fila por registro: la más reciente, y ninguna de un registro que ya
-    está en L1 en su misma celda (`retencion_de_cuarentena`)."""
-    return (
-        f"filas de cuarentena pendientes con ventana en {ejercicio} (la mas "
-        f"reciente de cada registro, sin los que tienen concesion vigente en su "
-        f"misma celda)"
-    )
-
-
-class RetencionCuarentena(NamedTuple):
-    """Lo que nosotros retenemos del ejercicio, con su cobertura pegada.
-
-    Mismo diseño que `ResultadoConciliacion`: guarda una celda por registro
-    retenido (su fila de cuarentena pendiente más reciente) y no almacena ningún
-    recuento, así que no se puede entregar un numerador sin denominador. Los
-    euros retenidos de un ejercicio son una propiedad derivada de un censo que
-    viaja entero, no un `Decimal` suelto.
-
-    La trampa que evita: normalizar la cuarentena sobre lo que la conciliación
-    consiguió cruzar, como «explica el 100 % de las discrepancias» sobre la
-    única que cruzó. Cada cuota lleva su denominador y el nombre de su
-    población; las filas de cuarentena (aquí) y las del agregado (allí) son dos
-    poblaciones que no se mezclan."""
-
-    ejercicio: int
-    celdas: tuple[CeldaRetenida, ...]
-
-    @property
-    def poblacion(self) -> str:
-        return nombre_de_la_poblacion_retenida(self.ejercicio)
-
-    @property
-    def filas(self) -> int:
-        """El denominador de todo lo que se publica aquí."""
-        return len(self.celdas)
-
-    @property
-    def ventanas(self) -> tuple[str, ...]:
-        """Los días del ejercicio que tienen alguna fila retenida. Un recuento
-        de euros reparte mal la sospecha; saber que están concentrados en pocos
-        días la reparte bien: se midieron 150 de 4.596 en un día y 0 de 2.739 en
-        otro."""
-        return tuple(sorted({c.ventana for c in self.celdas}))
-
-    @property
-    def dinero(self) -> Decimal:
-        """Los euros retenidos que se pudieron leer. Lo que no se pudo leer no es
-        cero, y de eso informa `cuota_con_importe_legible`."""
-        return sum(
-            (c.ayuda_equivalente for c in self.celdas if c.ayuda_equivalente is not None),
-            Decimal(0),
-        )
-
-    @property
-    def cuota_con_importe_legible(self) -> Cuota:
-        return Cuota(
-            sum(1 for c in self.celdas if c.ayuda_equivalente is not None),
-            self.filas,
-            self.poblacion,
-        )
-
-    @property
-    def cuota_atribuible(self) -> Cuota:
-        """Filas que se pueden imputar a una entidad concreta del agregado:
-        las que dan clave y importe. Es la cuota que califica toda la
-        atribución por entidad: por debajo del 100 %, hay dinero retenido
-        que ninguna celda del parte se lleva, y el parte lo dice."""
-        return Cuota(
-            sum(
-                1
-                for c in self.celdas
-                if c.ayuda_equivalente is not None
-                and (c.nif is not None or c.id_persona is not None)
-            ),
-            self.filas,
-            self.poblacion,
-        )
-
-    @property
-    def por_nif(self) -> dict[str, Decimal]:
-        return self._indice(lambda c: c.nif)
-
-    @property
-    def por_id_persona(self) -> dict[int, Decimal]:
-        return self._indice(lambda c: c.id_persona)
-
-    def _indice(self, clave_de) -> dict:
-        indice: dict = {}
-        for celda in self.celdas:
-            clave = clave_de(celda)
-            if clave is None or celda.ayuda_equivalente is None:
-                continue
-            indice[clave] = indice.get(clave, Decimal(0)) + celda.ayuda_equivalente
-        return indice
-
-    def retenido_de(self, *, nif: str | None, id_persona: int | None) -> Decimal:
-        """Los euros retenidos imputables a una entidad.
-
-        El NIF manda y el `idPersona` sólo rescata, igual que en `_resolver` y
-        por la misma razón: las dos claves no están medidas como el mismo
-        identificador entre los dos endpoints, así que una entidad que cruzó por
-        NIF no se reintenta por `idPersona`.
-
-        Devuelve `Decimal(0)` cuando no hay nada retenido de esa entidad, y ese
-        cero está medido: el censo entero viaja en `self.celdas` y
-        `cuota_atribuible` dice qué parte de él se pudo imputar."""
-        if nif is not None:
-            return self.por_nif.get(nif, Decimal(0))
-        if id_persona is not None:
-            return self.por_id_persona.get(id_persona, Decimal(0))
-        return Decimal(0)
-
-
-def _exigir_transaccion_de_agregado(conn: psycopg.Connection, funcion: str) -> None:
-    """La transacción es del llamante (restricción 9).
-
-    Gemelo de `_exigir_transaccion` y no el mismo: lanza `RuntimeError`, que es
-    el que fijan los tests de las dos lecturas del agregado. Unificarlo en el
-    `ValueError` de la escritura es una decisión que se toma sobre el test que
-    lo pincha, no de paso."""
-    if conn.autocommit:
-        raise RuntimeError(
-            f"{funcion} exige una conexión con autocommit=False: la "
-            f"transacción la abre y la cierra quien llama"
-        )
-
-
-def totales_de_l1(conn: psycopg.Connection, *, ejercicio: int) -> TotalesL1:
-    """Los totales vigentes de L1 para `ejercicio`, por NIF y por `idPersona`:
-    suma `ayuda_equivalente`, nunca `importe`, y sólo las versiones vigentes.
-    El ejercicio es el año de `fecha_concesion`. El nombre no se lee.
-
-    `RuntimeError` si `conn.autocommit` es True.
-
-    Transacción: del llamante.
-
-    Por qué esa columna, por qué sólo lo vigente y por qué un rango de fechas:
-    spec, «Totals of L1 for one year»."""
-    _exigir_transaccion_de_agregado(conn, "totales_de_l1")
-    desde = date(ejercicio, 1, 1)
-    hasta = date(ejercicio + 1, 1, 1)
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT nif_beneficiario,
-                   id_persona,
-                   sum(ayuda_equivalente),
-                   count(*)
-              FROM {TABLA}
-             WHERE valid_to IS NULL
-               AND fecha_concesion >= %s
-               AND fecha_concesion < %s
-             GROUP BY nif_beneficiario, id_persona
-            """,
-            (desde, hasta),
-        )
-        filas = cur.fetchall()
-
-    por_nif: dict[str, TotalL1] = {}
-    por_id_persona: dict[int, TotalL1] = {}
-    for nif, id_persona, suma, cuantas in filas:
-        if nif is not None:
-            _acumular(por_nif, nif, suma, cuantas, id_persona)
-        _acumular(por_id_persona, id_persona, suma, cuantas, id_persona)
-    return TotalesL1(
-        ejercicio=ejercicio, por_nif=por_nif, por_id_persona=por_id_persona
-    )
-
-
-def _acumular(destino: dict, clave, suma: Decimal, cuantas: int, id_persona: int):
-    """Un NIF puede aparecer bajo varios `idPersona` (`entidades.py` tiene
-    una resolución escrita para ello), así que el agregado por NIF suma
-    los grupos en vez de quedarse con el último."""
-    previo = destino.get(clave)
-    if previo is None:
-        destino[clave] = TotalL1(suma, cuantas, (id_persona,))
-        return
-    destino[clave] = TotalL1(
-        previo.ayuda_equivalente + suma,
-        previo.concesiones + cuantas,
-        previo.ids_persona + (id_persona,),
-    )
-
-
-#: Quién es un registro en `cuarentena` (alias `q`): su `id_origen` y, cuando
-#: no se pudo leer, sus coordenadas de L0. Junto con la `ventana`, es la clave
-#: con la que `v_cobertura` (`0032`) cuenta cada registro una vez; un test ata
-#: las dos copias (`tests/db/test_cobertura_texto.py`).
-_CLAVE_DE_REGISTRO_EN_CUARENTENA = (
-    "coalesce('id:' || q.id_origen, 'l0:' || q.page_size || '/' || q.pagina"
-    " || '/' || q.fetched_at || '/' || q.posicion)"
-)
-
-
-def retencion_de_cuarentena(
-    conn: psycopg.Connection, *, ejercicio: int
-) -> RetencionCuarentena:
-    """Lo que nuestra propia `cuarentena` retiene de `ejercicio`, resuelto
-    contra L0.
-
-    Cuenta una celda por registro, la de su fila pendiente más reciente, de las
-    filas cuya `ventana` cae en el ejercicio, y deja fuera el registro cuya
-    versión vigente está en su misma celda de la conciliación. Un registro sin
-    importe legible o sin clave entra en el censo y no en la atribución. Salen
-    el NIF, el `idPersona` y el importe; el nombre no. Cada regla y su razón:
-    spec, «What `retencion_de_cuarentena` counts».
-
-    `RuntimeError` si `conn.autocommit` es True.
-
-    Transacción: del llamante."""
-    _exigir_transaccion_de_agregado(conn, "retencion_de_cuarentena")
-    desde = f"{ejercicio:04d}-01-01"
-    hasta = f"{ejercicio + 1:04d}-01-01"
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT c.ventana,
-                   c.invariante,
-                   l.id,
-                   c.posicion,
-                   vig.nif_beneficiario,
-                   vig.id_persona
-              FROM (SELECT DISTINCT ON (q.ventana, {_CLAVE_DE_REGISTRO_EN_CUARENTENA}) q.*
-                      FROM {CUARENTENA} q
-                     WHERE q.resuelta_en IS NULL
-                       AND q.ventana >= %s
-                       AND q.ventana <  %s
-                     ORDER BY q.ventana, {_CLAVE_DE_REGISTRO_EN_CUARENTENA},
-                              q.fetched_at DESC, q.id DESC) c
-              JOIN {TABLA_L0} l
-                ON  l.fuente     = c.fuente
-                AND l.endpoint   = c.endpoint
-                AND l.ventana    = c.ventana
-                AND l.page_size  = c.page_size
-                AND l.pagina     = c.pagina
-                AND l.fetched_at = c.fetched_at
-              LEFT JOIN LATERAL (
-                   SELECT v.nif_beneficiario, v.id_persona
-                     FROM {TABLA} v
-                    WHERE v.id = c.id_origen
-                      AND v.valid_to IS NULL
-                      AND v.fecha_concesion >= %s
-                      AND v.fecha_concesion <  %s
-                    LIMIT 1
-             ) vig ON true
-             ORDER BY c.id
-            """,
-            (desde, hasta, date.fromisoformat(desde), date.fromisoformat(hasta)),
-        )
-        filas = cur.fetchall()
-        posiciones: dict[int, set[int]] = {}
-        for _, _, id_l0, posicion, _, _ in filas:
-            posiciones.setdefault(id_l0, set()).add(posicion)
-        registros = _registros_de_l0(cur, posiciones)
-
-    celdas = []
-    for ventana, invariante, id_l0, posicion, nif_vig, idp_vig in filas:
-        registro = registros.get((id_l0, posicion), {})
-        beneficiario = registro.get("beneficiario")
-        celda = CeldaRetenida(
-            ventana=ventana,
-            invariante=invariante,
-            nif=extraer_nif(beneficiario) if isinstance(beneficiario, str) else None,
-            id_persona=_entero(registro.get("idPersona")),
-            ayuda_equivalente=_euros_o_nada(registro.get("ayudaEquivalente")),
-        )
-        if not _en_la_celda_de_su_vigente(celda, nif_vig, idp_vig):
-            celdas.append(celda)
-    return RetencionCuarentena(ejercicio=ejercicio, celdas=tuple(celdas))
-
-
-def _registros_de_l0(
-    cur: psycopg.Cursor, posiciones: dict[int, set[int]]
-) -> dict[tuple[int, int], dict]:
-    """El registro crudo de cada `(id de l0_paginas, posición)` pedido, con sus
-    números como el texto que guarda L0. Una posición fuera de su página no
-    aparece.
-
-    Abre cada página una vez y en Python: `contenido` es `text`, y un `::jsonb`
-    rechaza páginas que L0 guarda (un NUL, un `NaN`, medio par UTF-16).
-
-    Transacción: del llamante."""
-    registros = {}
-    for id_l0, pedidas in posiciones.items():
-        cur.execute(f"SELECT contenido FROM {TABLA_L0} WHERE id = %s", (id_l0,))
-        fila = cur.fetchone()
-        assert fila is not None  # `id_l0` sale de un JOIN con esta tabla, y nada se borra
-        pagina = json.loads(fila[0], parse_float=str, parse_int=str)
-        for posicion in pedidas:
-            if posicion < len(pagina):
-                registros[id_l0, posicion] = pagina[posicion]
-    return registros
-
-
-def _en_la_celda_de_su_vigente(
-    celda: CeldaRetenida, nif_vigente: str | None, id_persona_vigente: int | None
-) -> bool:
-    """Si la versión vigente del registro (del mismo ejercicio; `None, None` si
-    no la hay) cae en la misma celda de la conciliación que `celda`: la del NIF
-    si `celda` lo tiene, y si no la del `idPersona`, como
-    `RetencionCuarentena.retenido_de`. Sin clave ninguna no hay celda que
-    compartir."""
-    if celda.nif is not None:
-        return nif_vigente == celda.nif
-    if celda.id_persona is not None:
-        return id_persona_vigente == celda.id_persona
-    return False
-
-
-def _entero(valor: object) -> int | None:
-    """El entero que `valor` escribe como texto, o `None`."""
-    try:
-        return int(valor) if isinstance(valor, str) else None
-    except ValueError:
-        return None
-
-
-def _euros_o_nada(valor: object) -> Decimal | None:
-    """Como `_euros`, pero un importe ausente o ilegible no es un error aquí:
-    es lo normal en una tabla de registros que no se pudieron normalizar, y se
-    cuenta en `cuota_con_importe_legible` en vez de abortar el parte entero.
-    Donde sí es un error es en el agregado, y allí `_euros` lo sigue siendo."""
-    if not isinstance(valor, str):
-        return None
-    try:
-        euros = Decimal(valor)
-    except ArithmeticError:
-        return None
-    # Un `NaN` sumado dejaría en `NaN` los euros de todo el ejercicio.
-    return euros if euros.is_finite() else None
-
-
-# --------------------------------------------- la conciliación completa

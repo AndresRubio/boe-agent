@@ -37,6 +37,7 @@ from boe_agent.db.conteos import (
 from boe_agent.db.paginas_redactadas import FUENTE_BDNS
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
+from tests.apoyo.catalogo import columnas_not_null_de, restricciones_e_indices_de
 
 ENDPOINT = bdns.ENDPOINT_CONCESIONES
 
@@ -765,7 +766,7 @@ class TestCompletitudRestricciones:
     """Unidad 4, limpieza de integración: el mismo agujero que la tarea 1
     encontró y cerró en `tests/db/test_concesiones_versionadas_esquema.py`
     (`TestCompletitudRestricciones` de ese fichero, retirado el 2026-10-13
-    porque `test_concesiones_versionadas.py::TestCompletitudClasificacion` ya
+    porque `test_concesiones_versionadas_espejo.py::TestCompletitudClasificacion` ya
     lee el catálogo entero contra las constantes vivas), medido aquí contra
     `conteos_dia`.
 
@@ -795,29 +796,10 @@ class TestCompletitudRestricciones:
     --, pero es el mismo método que para `l0_paginas`/`cuarentena`/
     `concesion`, y sostiene el mismo caso si algún día aparece uno."""
 
-    _TIPOS = ["c", "u", "f", "p", "x"]
-
-    def _restricciones_e_indices_de(self, conn, tabla: str) -> set[str]:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT conname FROM pg_constraint "
-                "WHERE conrelid = to_regclass(%s) AND contype = ANY(%s)",
-                (tabla, self._TIPOS),
-            )
-            restricciones = {fila[0] for fila in cur.fetchall()}
-            cur.execute(
-                "SELECT c.relname FROM pg_index i "
-                "JOIN pg_class c ON c.oid = i.indexrelid "
-                "WHERE i.indrelid = to_regclass(%s)",
-                (tabla,),
-            )
-            indices = {fila[0] for fila in cur.fetchall()}
-        return restricciones | indices
-
     def test_conteos_dia_tiene_exactamente_las_restricciones_e_indices_esperados(
         self, conn
     ):
-        assert self._restricciones_e_indices_de(conn, "conteos_dia") == {
+        assert restricciones_e_indices_de(conn, "conteos_dia") == {
             "conteos_dia_pkey",
             "conteos_dia_grano",
             "conteos_dia_ventana_es_iso",
@@ -846,18 +828,8 @@ class TestColumnasNotNull:
     comentario de la migración sobre por qué es una columna aparte de
     `error`). Las otras seis son NOT NULL."""
 
-    def _columnas_not_null_de(self, conn, tabla: str) -> set[str]:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT attname FROM pg_attribute "
-                "WHERE attrelid = to_regclass(%s) AND attnum > 0 "
-                "AND NOT attisdropped AND attnotnull",
-                (tabla,),
-            )
-            return {fila[0] for fila in cur.fetchall()}
-
     def test_conteos_dia_tiene_exactamente_las_columnas_not_null_esperadas(self, conn):
-        assert self._columnas_not_null_de(conn, "conteos_dia") == {
+        assert columnas_not_null_de(conn, "conteos_dia") == {
             "id",
             "fuente",
             "endpoint",

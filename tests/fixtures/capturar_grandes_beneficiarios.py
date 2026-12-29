@@ -44,7 +44,7 @@ un cero de la fuente:**
   es donde viven las personas físicas extranjeras que BDNS publica sin
   máscara; la decisión O1 del propietario las conserva **en la base de
   datos, nunca en el repositorio**. El cubo se ejercita con filas
-  fabricadas dentro de `tests/comandos/test_conciliacion.py`, que no es una
+  fabricadas dentro de `tests/apoyo/retencion.py`, que no es una
   fixtura y no persiste a nadie.
 - **Ninguna fila enmascarada**, y no por falta de población: hay al menos
   una en las primeras 1.000 filas del agregado. El corte 1 de la guarda

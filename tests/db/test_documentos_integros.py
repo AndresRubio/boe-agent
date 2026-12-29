@@ -12,6 +12,7 @@ import psycopg
 import pytest
 
 from boe_agent.db import documentos_integros as docs
+from tests.apoyo.conexiones import instante_de_la_base
 
 pytestmark = pytest.mark.db
 
@@ -172,21 +173,13 @@ class TestLeerLosAnunciosDeUnaVentana:
         assert docs.anuncios_de(conn, "2025-06-11") == []
 
 
-def _instante(conn):
-    """El reloj de la base, en una transacción propia que se cierra: la
-    siguiente escritura empieza después y su `now()` es posterior."""
-    (ahora,) = conn.execute("SELECT clock_timestamp()").fetchone()
-    conn.rollback()
-    return ahora
-
-
 class TestVentanasTocadas:
     def test_ventanas_tocadas_ve_el_dia_con_un_anuncio_cambiado_y_no_el_identico(self, conn):
         dia_a, dia_b = "2025-03-12", "2025-03-13"
-        antes = _instante(conn)
+        antes = instante_de_la_base(conn)
         _guardar(conn, documento_id="BOE-B-2025-1", ventana=dia_a)
         _guardar(conn, documento_id="BOE-B-2025-2", ventana=dia_b)
-        desde = _instante(conn)
+        desde = instante_de_la_base(conn)
 
         cambiado = DOC.replace("<metadatos/>", "<metadatos>corregido</metadatos>")
         _guardar(conn, contenido=cambiado, documento_id="BOE-B-2025-1", ventana=dia_a)

@@ -9,8 +9,8 @@ Invariantes:
 Spec: `docs/superpowers/specs/storage/03-entidades.md`.
 """
 
+from boe_agent.comandos.recomputo import recomputar  # el `_main` común de los recomputos
 from boe_agent.db.entidades import ResultadoEntidades, proyectar_entidades
-from boe_agent.db.escritura import abrir
 
 USO = (
     "uso: python -m boe_agent.comandos.entidades\n"
@@ -60,23 +60,7 @@ def _informar(resultado: ResultadoEntidades) -> None:
 
 
 def _main() -> None:
-    """Aplica las migraciones pendientes, recomputa la dimensión entera contra
-    la base de `BOE_AGENT_DSN`, confirma e imprime el reparto. Antes de aplicar
-    toma el cerrojo de corrida; si otra corrida lo tiene, el comando sale con 3
-    (`registro.correr`).
-
-    Transacción: dos. `escritura.abrir` confirma por dentro; la de la
-    proyección es de este script, que la confirma aquí.
-
-    El orden importa: una migración confirmada antes de una proyección fallida
-    deja el esquema puesto y la dimensión intacta."""
-    conn = abrir()
-    try:
-        resultado = proyectar_entidades(conn)
-        conn.commit()
-        _informar(resultado)
-    finally:
-        conn.close()
+    recomputar(proyectar_entidades, _informar)
 
 
 if __name__ == "__main__":

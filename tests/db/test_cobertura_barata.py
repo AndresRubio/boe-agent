@@ -36,7 +36,7 @@ from tests.db.test_cobertura_periodo import (  # noqa: F401 -- `sembrada` y `con
     con_un_contrato_sin_anuncio,
     sembrada,
 )
-from tests.db.test_periodo import _leer
+from tests.apoyo.periodo import leer_con_periodo
 
 pytestmark = pytest.mark.db
 
@@ -63,8 +63,8 @@ def test_las_filas_de_0036_byte_a_byte(con_un_contrato_sin_anuncio, periodo):
     conn = con_un_contrato_sin_anuncio
     _crear_la_de_0036(conn)
     antes = Counter(con_la_poblacion_de_0043(
-        _leer(conn, CONSULTA_TEXTO.format("v_cobertura_0036"), PERIODOS[periodo])))
-    despues = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura"), PERIODOS[periodo]))
+        leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura_0036"), PERIODOS[periodo])))
+    despues = Counter(leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura"), PERIODOS[periodo]))
     assert antes, "la siembra no da ninguna fila"
     assert despues == antes, (
         f"sobran {dict(despues - antes)}, faltan {dict(antes - despues)}")

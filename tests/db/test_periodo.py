@@ -28,7 +28,6 @@ from decimal import Decimal
 
 import psycopg
 import pytest
-from psycopg import sql
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import proyectar_convocantes
@@ -47,6 +46,7 @@ from tests.db.test_vistas import (
     _sembrar_contratos,
     _sembrar_entidad,
 )
+from tests.apoyo.periodo import leer_con_periodo
 
 pytestmark = pytest.mark.db
 
@@ -114,20 +114,6 @@ def _anunciar(conn, documento_id: str, dia: str, *, descargas: int = 1) -> None:
             (dia, documento_id, f"2026-09-14T10:0{vez}:00Z",
              hashlib.sha256(f"{documento_id}/{vez}".encode()).hexdigest()),
         )
-
-
-def _leer(conn, consulta: str, periodo: tuple[str, str] | None = None) -> list:
-    """Las filas de `consulta` en una transacción propia, con el periodo puesto
-    como lo pondrá el lector (`SET LOCAL`, el valor como literal: `SET` no
-    admite parámetros), y deshecha al final."""
-    try:
-        if periodo is not None:
-            desde, hasta = periodo
-            conn.execute(sql.SQL("SET LOCAL boe.periodo_desde = {}").format(sql.Literal(desde)))
-            conn.execute(sql.SQL("SET LOCAL boe.periodo_hasta = {}").format(sql.Literal(hasta)))
-        return conn.execute(consulta).fetchall()
-    finally:
-        conn.rollback()
 
 
 def _ordenadas(filas: list) -> list:
@@ -210,9 +196,9 @@ class TestSinPeriodoNadaCambia:
         # lo lee lo prueba, vista a vista, `TestUnPeriodoSinDatos` (visto rojo
         # quitando el predicado de una vista de cada libro).
         for vista in METRICAS:
-            sin = _ordenadas(_leer(dos_meses, f"SELECT * FROM {vista}"))
+            sin = _ordenadas(leer_con_periodo(dos_meses, f"SELECT * FROM {vista}"))
             assert sin, f"{vista}: sin filas, la comparación no miraría nada"
-            assert sin == _ordenadas(_leer(dos_meses, f"SELECT * FROM {vista}", LOS_DOS)), vista
+            assert sin == _ordenadas(leer_con_periodo(dos_meses, f"SELECT * FROM {vista}", LOS_DOS)), vista
 
     def test_un_contrato_sin_anuncio_en_l0_cuenta_cuando_no_hay_periodo(self, conn):
         # Diseño DA8-2: sin periodo, un contrato no se pierde por no tener su
@@ -230,15 +216,15 @@ class TestSinPeriodoNadaCambia:
                                      " WHERE libro = 'contratos'",
         }
         for vista, consulta in consultas.items():
-            assert len(_leer(conn, consulta)) == 1, vista
-            assert _leer(conn, consulta, LOS_DOS) == [], vista
+            assert len(leer_con_periodo(conn, consulta)) == 1, vista
+            assert leer_con_periodo(conn, consulta, LOS_DOS) == [], vista
 
 
 class TestUnPeriodoSinDatos:
     @pytest.mark.parametrize("vista", METRICAS)
     def test_ninguna_fila(self, dos_meses, vista):
-        assert _leer(dos_meses, f"SELECT * FROM {vista}"), vista
-        assert _leer(dos_meses, f"SELECT * FROM {vista}", SIN_DATOS) == []
+        assert leer_con_periodo(dos_meses, f"SELECT * FROM {vista}"), vista
+        assert leer_con_periodo(dos_meses, f"SELECT * FROM {vista}", SIN_DATOS) == []
 
 
 class TestLasCifrasAditivasSumanElTodo:
@@ -248,7 +234,7 @@ class TestLasCifrasAditivasSumanElTodo:
     ningún otro: el semiabierto."""
 
     def _por_clave(self, conn, consulta: str, periodo=None) -> dict:
-        return {fila[:-1]: fila[-1] for fila in _leer(conn, consulta, periodo)}
+        return {fila[:-1]: fila[-1] for fila in leer_con_periodo(conn, consulta, periodo)}
 
     def _suma_por_meses(self, conn, consulta: str) -> dict:
         enero = self._por_clave(conn, consulta, ENERO)
@@ -260,13 +246,13 @@ class TestLasCifrasAditivasSumanElTodo:
         }
 
     def test_fin_de_mes_mes_a_mes(self, dos_meses):
-        todo = _ordenadas(_leer(dos_meses, "SELECT * FROM v_metrica_fin_de_mes"))
+        todo = _ordenadas(leer_con_periodo(dos_meses, "SELECT * FROM v_metrica_fin_de_mes"))
         assert todo == [
             ("concesiones", "2025-01", 2, Decimal("70.00"), Decimal("10.00"), Decimal("10.00")),
             ("concesiones", "2025-02", 3, Decimal("512.00"), Decimal("5.00"), Decimal("5.00")),
         ]
-        assert _leer(dos_meses, "SELECT * FROM v_metrica_fin_de_mes", ENERO) == [todo[0]]
-        assert _leer(dos_meses, "SELECT * FROM v_metrica_fin_de_mes", FEBRERO) == [todo[1]]
+        assert leer_con_periodo(dos_meses, "SELECT * FROM v_metrica_fin_de_mes", ENERO) == [todo[0]]
+        assert leer_con_periodo(dos_meses, "SELECT * FROM v_metrica_fin_de_mes", FEBRERO) == [todo[1]]
 
     def test_composicion_euros_y_filas(self, dos_meses):
         for columna in ("euros", "filas"):
@@ -285,11 +271,11 @@ class TestLasCifrasAditivasSumanElTodo:
         # (0 y 0), 8106 (300), 8108 (2.000); 8107 (800).
         consulta = ("SELECT procedimiento_codigo, anuncios, lotes, euros, euros_sin_clave"
                     " FROM v_metrica_procedimiento")
-        assert _ordenadas(_leer(dos_meses, consulta, ENERO)) == _ordenadas([
+        assert _ordenadas(leer_con_periodo(dos_meses, consulta, ENERO)) == _ordenadas([
             ("1", 3, 4, Decimal("1103.00"), Decimal("100.00")),
             ("3", 1, 2, Decimal("750.00"), Decimal("0")),
         ])
-        assert _ordenadas(_leer(dos_meses, consulta, FEBRERO)) == _ordenadas([
+        assert _ordenadas(leer_con_periodo(dos_meses, consulta, FEBRERO)) == _ordenadas([
             ("1", 3, 4, Decimal("2300.00"), Decimal("0")),
             ("3", 1, 1, Decimal("800.00"), Decimal("0")),
             (None, 1, 1, Decimal("40.00"), Decimal("40.00")),
@@ -303,25 +289,25 @@ class TestLoQueNoSeSumaSeCalculaDentro:
     def test_un_par_en_dos_meses_es_uno_en_cada_mes(self, dos_meses):
         consulta = ("SELECT concesiones, meses_distintos, euros FROM v_metrica_pares_repetidos"
                     f" WHERE clave = 'nif:{ALFA}'")
-        assert _leer(dos_meses, consulta) == [(2, 2, Decimal("65.00"))]
-        assert _leer(dos_meses, consulta, ENERO) == [(1, 1, Decimal("60.00"))]
-        assert _leer(dos_meses, consulta, FEBRERO) == [(1, 1, Decimal("5.00"))]
+        assert leer_con_periodo(dos_meses, consulta) == [(2, 2, Decimal("65.00"))]
+        assert leer_con_periodo(dos_meses, consulta, ENERO) == [(1, 1, Decimal("60.00"))]
+        assert leer_con_periodo(dos_meses, consulta, FEBRERO) == [(1, 1, Decimal("5.00"))]
 
     def test_el_top1_y_el_hhi_del_convocante(self, dos_meses):
         consulta = ("SELECT beneficiarios, euros, euros_top1, hhi"
                     " FROM v_metrica_concentracion_convocante")
-        ((beneficiarios, euros, top1, _),) = _leer(dos_meses, consulta)
+        ((beneficiarios, euros, top1, _),) = leer_con_periodo(dos_meses, consulta)
         assert (beneficiarios, euros, top1) == (3, Decimal("582.00"), Decimal("510.00"))
         # Enero: ALFA 60, BETA 10 -> (6/7)² + (1/7)² = 0,755102… -> 7551,02.
-        assert _leer(dos_meses, consulta, ENERO) == [
+        assert leer_con_periodo(dos_meses, consulta, ENERO) == [
             (2, Decimal("70.00"), Decimal("60.00"), Decimal("7551.02")),
         ]
 
     def test_el_convocante_principal_y_su_dinero(self, dos_meses):
         consulta = ("SELECT concesiones, convocantes, euros, euros_convocante_principal"
                     f" FROM v_metrica_dependencia_beneficiario WHERE clave = 'nif:{BETA}'")
-        assert _leer(dos_meses, consulta) == [(2, 1, Decimal("510.00"), Decimal("510.00"))]
-        assert _leer(dos_meses, consulta, ENERO) == [(1, 1, Decimal("10.00"), Decimal("10.00"))]
+        assert leer_con_periodo(dos_meses, consulta) == [(2, 1, Decimal("510.00"), Decimal("510.00"))]
+        assert leer_con_periodo(dos_meses, consulta, ENERO) == [(1, 1, Decimal("10.00"), Decimal("10.00"))]
 
     def test_el_top1_y_el_hhi_del_organo(self, dos_meses):
         # Sin periodo el órgano uno tiene a BETA arriba (8108, 2.000 propios)
@@ -331,13 +317,13 @@ class TestLoQueNoSeSumaSeCalculaDentro:
         # órgano dos, sin periodo: BETA 300 propios y CE 3, HHI
         # (300² + 3²) / 303² = 90.009 / 91.809 -> 9.803,94; en enero sólo CE.
         consulta = "SELECT * FROM v_metrica_concentracion_organo ORDER BY nif_organo"
-        assert _leer(dos_meses, consulta) == [
+        assert leer_con_periodo(dos_meses, consulta) == [
             ("contratos", ORGANO_UNO, 14, 2, Decimal("3890.00"), Decimal("140.00"),
              Decimal("2000.00"), Decimal("5555.56"), Decimal("750.00")),
             ("contratos", ORGANO_DOS, 4, 2, Decimal("1103.00"), Decimal("0"),
              Decimal("300.00"), Decimal("9803.94"), Decimal("800.00")),
         ]
-        assert _leer(dos_meses, consulta, ENERO) == [
+        assert leer_con_periodo(dos_meses, consulta, ENERO) == [
             ("contratos", ORGANO_UNO, 8, 2, Decimal("1850.00"), Decimal("100.00"),
              Decimal("1000.00"), Decimal("10000.00"), Decimal("750.00")),
             ("contratos", ORGANO_DOS, 1, 1, Decimal("3.00"), Decimal("0"),
@@ -346,9 +332,9 @@ class TestLoQueNoSeSumaSeCalculaDentro:
 
     def test_la_ruta_suma_las_concesiones_del_periodo(self, dos_meses):
         consulta = "SELECT nivel1, convocatorias, euros FROM v_metrica_ruta"
-        assert _leer(dos_meses, consulta) == [("ESTADO", 2, Decimal("582.00"))]
-        assert _leer(dos_meses, consulta, ENERO) == [("ESTADO", 1, Decimal("70.00"))]
-        assert _leer(dos_meses, consulta, FEBRERO) == [("ESTADO", 2, Decimal("512.00"))]
+        assert leer_con_periodo(dos_meses, consulta) == [("ESTADO", 2, Decimal("582.00"))]
+        assert leer_con_periodo(dos_meses, consulta, ENERO) == [("ESTADO", 1, Decimal("70.00"))]
+        assert leer_con_periodo(dos_meses, consulta, FEBRERO) == [("ESTADO", 2, Decimal("512.00"))]
 
 
 class TestUnaConvocatoriaEnDosNivel1:
@@ -367,14 +353,14 @@ class TestUnaConvocatoriaEnDosNivel1:
         clasificar_rutas(conn)
         conn.commit()
         # La premisa: una convocatoria, clasificada, en dos filas.
-        assert _ordenadas(_leer(
+        assert _ordenadas(leer_con_periodo(
             conn, "SELECT id_convocatoria, nivel1, clase IS NOT NULL FROM v_ruta_convocatoria"
         )) == [(1, "AUTONOMICA", True), (1, "ESTADO", True)]
         consulta = "SELECT nivel1, convocatorias, euros FROM v_metrica_ruta ORDER BY nivel1"
         cada_una = [("AUTONOMICA", 1, Decimal("10.00")), ("ESTADO", 1, Decimal("60.00"))]
-        assert _leer(conn, consulta) == cada_una
-        assert _leer(conn, consulta, LOS_DOS) == cada_una
-        assert _leer(conn, consulta, ENERO) == [("ESTADO", 1, Decimal("60.00"))]
+        assert leer_con_periodo(conn, consulta) == cada_una
+        assert leer_con_periodo(conn, consulta, LOS_DOS) == cada_una
+        assert leer_con_periodo(conn, consulta, ENERO) == [("ESTADO", 1, Decimal("60.00"))]
 
 
 class TestUnLoteCompartidoNoSeParte:
@@ -387,16 +373,16 @@ class TestUnLoteCompartidoNoSeParte:
     def test_cada_lote_compartido_entra_entero_en_su_mes(self, dos_meses):
         consulta = ("SELECT anuncios, lotes, euros FROM v_metrica_procedimiento"
                     " WHERE procedimiento_codigo = '3'")
-        assert _leer(dos_meses, consulta, ENERO) == [(1, 2, Decimal("750.00"))]
-        assert _leer(dos_meses, consulta, FEBRERO) == [(1, 1, Decimal("800.00"))]
+        assert leer_con_periodo(dos_meses, consulta, ENERO) == [(1, 2, Decimal("750.00"))]
+        assert leer_con_periodo(dos_meses, consulta, FEBRERO) == [(1, 1, Decimal("800.00"))]
 
     def test_sus_adjudicatarios_estan_todos_o_ninguno(self, dos_meses):
         # 8103 lote 1 (enero): BETA, ALFA y una máscara, 500 cada uno, el mismo techo.
         consulta = ("SELECT count(*), count(DISTINCT importe_lote) FROM v_adjudicacion"
                     " WHERE documento_id = 'BOE-B-2025-8103' AND lote = '1'")
-        assert _leer(dos_meses, consulta) == [(3, 1)]
+        assert leer_con_periodo(dos_meses, consulta) == [(3, 1)]
         consulta = ("SELECT nif, euros_compartidos FROM v_metrica_solapamiento ORDER BY nif")
-        assert _leer(dos_meses, consulta, ENERO) == [
+        assert leer_con_periodo(dos_meses, consulta, ENERO) == [
             (ALFA, Decimal("750.00")), (BETA, Decimal("750.00")),
         ]
 
@@ -406,16 +392,16 @@ class TestElSolapamientoPideLosDosLados:
         # CE: contrato en enero (8109), concesión en febrero: está sin periodo
         # y en ningún mes. ALFA y BETA, con los dos lados en cada mes.
         consulta = "SELECT * FROM v_metrica_solapamiento ORDER BY nif"
-        assert _leer(dos_meses, consulta) == [
+        assert leer_con_periodo(dos_meses, consulta) == [
             ("contratos", ALFA, 5, Decimal("1000.00"), 2, Decimal("65.00"), Decimal("750.00")),
             ("contratos", BETA, 6, Decimal("2300.00"), 2, Decimal("510.00"), Decimal("1550.00")),
             ("contratos", CE, 1, Decimal("3.00"), 1, Decimal("7.00"), Decimal("0")),
         ]
-        assert _leer(dos_meses, consulta, ENERO) == [
+        assert leer_con_periodo(dos_meses, consulta, ENERO) == [
             ("contratos", ALFA, 3, Decimal("1000.00"), 1, Decimal("60.00"), Decimal("750.00")),
             ("contratos", BETA, 2, Decimal("0"), 1, Decimal("10.00"), Decimal("750.00")),
         ]
-        assert _leer(dos_meses, consulta, FEBRERO) == [
+        assert leer_con_periodo(dos_meses, consulta, FEBRERO) == [
             ("contratos", ALFA, 2, Decimal("0"), 1, Decimal("5.00"), Decimal("0")),
             ("contratos", BETA, 4, Decimal("2300.00"), 1, Decimal("500.00"), Decimal("800.00")),
         ]
@@ -423,15 +409,15 @@ class TestElSolapamientoPideLosDosLados:
 
 class TestElPeriodoNoSobreviveASuTransaccion:
     def test_la_transaccion_siguiente_no_ve_ninguno(self, dos_meses):
-        assert _leer(dos_meses, "SELECT desde, hasta FROM v_periodo") == [(None, None)]
+        assert leer_con_periodo(dos_meses, "SELECT desde, hasta FROM v_periodo") == [(None, None)]
         meses = "SELECT mes FROM v_metrica_fin_de_mes ORDER BY mes"
-        assert _leer(dos_meses, meses, ENERO) == [("2025-01",)]
+        assert leer_con_periodo(dos_meses, meses, ENERO) == [("2025-01",)]
         # La misma conexión, otra transacción: la sesión ya no da NULO sino ''.
-        assert _leer(
+        assert leer_con_periodo(
             dos_meses, "SELECT current_setting('boe.periodo_desde', true)"
         ) == [("",)]
-        assert _leer(dos_meses, "SELECT desde, hasta FROM v_periodo") == [(None, None)]
-        assert _leer(dos_meses, meses) == [("2025-01",), ("2025-02",)]
+        assert leer_con_periodo(dos_meses, "SELECT desde, hasta FROM v_periodo") == [(None, None)]
+        assert leer_con_periodo(dos_meses, meses) == [("2025-01",), ("2025-02",)]
 
 
 class TestLasPaginasPonenElPeriodo:
@@ -443,8 +429,8 @@ class TestLasPaginasPonenElPeriodo:
         aplicar_roles(dos_meses)
         paginas = conectar(dsn_de_rol(dsn_contenedor, dos_meses.info.dbname, esquema.ROL_PAGINAS))
         try:
-            assert _leer(paginas, "SELECT mes FROM v_metrica_fin_de_mes", FEBRERO) == [("2025-02",)]
+            assert leer_con_periodo(paginas, "SELECT mes FROM v_metrica_fin_de_mes", FEBRERO) == [("2025-02",)]
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                _leer(paginas, "SELECT * FROM v_anuncio_publicado")
+                leer_con_periodo(paginas, "SELECT * FROM v_anuncio_publicado")
         finally:
             paginas.close()

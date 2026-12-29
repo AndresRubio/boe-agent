@@ -7,19 +7,18 @@ en el docstring de `sembrada`; los cuantiles esperados se derivan ahí a mano co
 la definición de `percentile_disc`, no se copian de la salida.
 """
 
-import shutil
 
 import pytest
 
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
-from tests.apoyo.base_demo import RELACIONES_DE_0039, ROLES_SQL, aplicar_roles, dsn_de_rol, roles_sin
+from tests.apoyo.base_demo import RELACIONES_DE_0039, ROLES_SQL, roles_sin
 from tests.db.test_vistas import (
     _concesiones_con_retrasos,
     _sembrar_concesiones,
     _sembrar_ventana_barrida,
 )
+from tests.apoyo.migraciones_previas import aplicar_anteriores_a, aplicar_una
+from tests.apoyo.base_demo import texto_del_esquema_del_chat
 
 pytestmark = pytest.mark.db
 
@@ -194,15 +193,6 @@ class TestElChatNoVeLoQueAnade0038:
 
     NUEVAS = ("v_retraso_convocante",)
 
-    def _texto_del_chat(self, conexion_bd, dsn_contenedor, sin: tuple[str, ...]) -> str:
-        # Ni antes ni después hay `0039`: sus relaciones tampoco se conceden (A2b+A3b).
-        aplicar_roles(conexion_bd, sin=sin + RELACIONES_DE_0039)
-        conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
-        try:
-            return esquema.texto_del_esquema(conn)
-        finally:
-            conn.close()
-
     def test_el_texto_del_esquema_del_chat_no_cambia(self, conexion_bd, dsn_contenedor, tmp_path):
         # Sin la nueva, el fichero pierde exactamente una línea: el `GRANT` del
         # rol de las páginas, y ninguna otra línea nombra la vista.
@@ -211,18 +201,15 @@ class TestElChatNoVeLoQueAnade0038:
         assert [l for l in lineas if "v_retraso_convocante" in l] == [
             f"GRANT SELECT ON public.v_retraso_convocante TO {esquema.ROL_PAGINAS};"
         ]
-        antes_de_0038 = tmp_path / "migraciones"
-        antes_de_0038.mkdir()
-        for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
-            if fichero.name < "0038":
-                shutil.copy(fichero, antes_de_0038 / fichero.name)
-        aplicar(conexion_bd, antes_de_0038)
-        conexion_bd.commit()
-        antes = self._texto_del_chat(conexion_bd, dsn_contenedor, self.NUEVAS)
+        antes_de_0038 = aplicar_anteriores_a(conexion_bd, tmp_path, "0038")
+        # Ni antes ni después hay `0039`: sus relaciones tampoco se conceden (A2b+A3b).
+        antes = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=self.NUEVAS + RELACIONES_DE_0039
+        )
 
-        shutil.copy(DIRECTORIO_POR_DEFECTO / "0038_retraso_convocante.sql", antes_de_0038)
-        assert aplicar(conexion_bd, antes_de_0038) == ["0038_retraso_convocante"]
-        conexion_bd.commit()
-        despues = self._texto_del_chat(conexion_bd, dsn_contenedor, ())
+        aplicar_una(conexion_bd, antes_de_0038, "0038_retraso_convocante.sql")
+        despues = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=RELACIONES_DE_0039
+        )
 
         assert despues == antes

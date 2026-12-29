@@ -47,6 +47,7 @@ import pytest
 
 from boe_agent.dominio import nif as modulo_nif
 from boe_agent.dominio.tipo_entidad import TIPOS
+from tests.apoyo.catalogo import columnas_not_null_de, restricciones_e_indices_de
 
 #: Los 36 primeros caracteres posibles de un identificador, para barrer sin
 #: mantener ninguna lista de letras "buenas" a mano.
@@ -566,7 +567,7 @@ class TestCompletitudRestriccionesEntidades:
     **misma forma triple** que las restricciones de L1 tuvieron que alcanzar
     tras tres rondas de arreglo -- y que se replica aquí entera a propósito,
     porque la red de L1 sólo cubre `concesion` y `cuarentena` **por nombre**
-    (`tests/db/test_concesiones_versionadas.py::TestCompletitudClasificacion`):
+    (`tests/db/test_concesiones_versionadas_espejo.py::TestCompletitudClasificacion`):
     no hay ningún bucle genérico
     sobre "todas las tablas del esquema", así que una tabla nueva no hereda
     ninguna red.
@@ -584,39 +585,10 @@ class TestCompletitudRestriccionesEntidades:
     3. `pg_attribute.attnotnull`, porque NOT NULL no vive en ninguna de las
        dos anteriores."""
 
-    _TIPOS = ["c", "u", "f", "p", "x"]
-
-    def _restricciones_e_indices_de(self, conn, tabla: str) -> set[str]:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT conname FROM pg_constraint "
-                "WHERE conrelid = to_regclass(%s) AND contype = ANY(%s)",
-                (tabla, self._TIPOS),
-            )
-            restricciones = {fila[0] for fila in cur.fetchall()}
-            cur.execute(
-                "SELECT c.relname FROM pg_index i "
-                "JOIN pg_class c ON c.oid = i.indexrelid "
-                "WHERE i.indrelid = to_regclass(%s)",
-                (tabla,),
-            )
-            indices = {fila[0] for fila in cur.fetchall()}
-        return restricciones | indices
-
-    def _columnas_not_null_de(self, conn, tabla: str) -> set[str]:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT attname FROM pg_attribute "
-                "WHERE attrelid = to_regclass(%s) AND attnum > 0 "
-                "AND NOT attisdropped AND attnotnull",
-                (tabla,),
-            )
-            return {fila[0] for fila in cur.fetchall()}
-
     def test_entidad_tiene_exactamente_las_restricciones_e_indices_esperados(
         self, conn
     ):
-        assert self._restricciones_e_indices_de(conn, "entidad") == {
+        assert restricciones_e_indices_de(conn, "entidad") == {
             "entidad_pkey",
             "entidad_id_persona_unico",
             "entidad_nif_es_una_forma_publicada",
@@ -648,7 +620,7 @@ class TestCompletitudRestriccionesEntidades:
     def test_entidad_nombre_tiene_exactamente_las_restricciones_e_indices_esperados(
         self, conn
     ):
-        assert self._restricciones_e_indices_de(conn, "entidad_nombre") == {
+        assert restricciones_e_indices_de(conn, "entidad_nombre") == {
             "entidad_nombre_pkey",
             "entidad_nombre_grano",
             "entidad_nombre_entidad_fk",
@@ -667,7 +639,7 @@ class TestCompletitudRestriccionesEntidades:
         # aquí porque un índice de más es tan invisible como uno de menos.
 
     def test_entidad_tiene_exactamente_las_columnas_not_null_esperadas(self, conn):
-        assert self._columnas_not_null_de(conn, "entidad") == {
+        assert columnas_not_null_de(conn, "entidad") == {
             "clave",
             "nombre_preferido",
             "nombre_preferido_fuente",
@@ -684,7 +656,7 @@ class TestCompletitudRestriccionesEntidades:
     def test_entidad_nombre_tiene_exactamente_las_columnas_not_null_esperadas(
         self, conn
     ):
-        assert self._columnas_not_null_de(conn, "entidad_nombre") == {
+        assert columnas_not_null_de(conn, "entidad_nombre") == {
             "id",
             "entidad_clave",
             "nombre_raw",

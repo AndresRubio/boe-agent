@@ -32,7 +32,8 @@ from tests.apoyo.registro import capturado
 # primero: dos copias del mismo protocolo de prueba pueden divergir sin
 # que nada lo note.
 from tests.fuentes.test_bdns import cliente_con
-from tests.db.test_paginas_redactadas import EspiaSQL
+from tests.apoyo.catalogo import tablas_de
+from tests.apoyo.espia_sql import EspiaSQL
 
 from boe_agent.comandos import barrido, ingesta_de_un_dia
 from boe_agent.comandos.barrido import barrer, dias_del_rango
@@ -1085,7 +1086,6 @@ def _preparar_cli(
     monkeypatch.setattr("sys.argv", ["barrido", desde, hasta])
 
 
-
 #: El mapeo `accion -> contador del resumen`, escrito **a mano y aparte**
 #: del que usa el barrido. La duplicación es deliberada: si los tests
 #: construyeran lo esperado con `barrido._CONTADOR`, cambiar ese diccionario
@@ -2037,14 +2037,6 @@ def _versiones_aplicadas(conn) -> list[str]:
         return [fila[0] for fila in cur.fetchall()]
 
 
-def _tablas_de(conn) -> set[str]:
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
-        )
-        return {fila[0] for fila in cur.fetchall()}
-
-
 @pytest.mark.db
 class TestCompletitudEsDeSoloLectura:
     """`--completitud` contesta **sin escribir nada**, y en particular sin
@@ -2167,7 +2159,7 @@ class TestCompletitudEsDeSoloLectura:
         assert excinfo.value.code != 0
         assert "conteos_dia" in str(excinfo.value.code)
         conexion_bd.rollback()
-        assert _tablas_de(conexion_bd) == set()
+        assert tablas_de(conexion_bd) == set()
 
     def test_exige_l0_aunque_el_libro_este_vacio(
         self, conexion_bd, tmp_path, monkeypatch

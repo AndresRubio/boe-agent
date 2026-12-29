@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from boe_agent.comandos import rutas
+from boe_agent.comandos import rutas, recomputo
 from boe_agent.dominio.clasificador_ruta import VERSION
 from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.escaner_red import nombres_de_red_importados
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.db
 
 @pytest.fixture
 def cli(conexion_bd, monkeypatch):
-    monkeypatch.setattr(rutas, "abrir", abrir_sin_cerrojo(conexion_bd))
+    monkeypatch.setattr(recomputo, "abrir", abrir_sin_cerrojo(conexion_bd))
     return conexion_bd
 
 

@@ -11,7 +11,7 @@ import pytest
 
 from boe_agent.comandos import avisos_de_corrida as avisos
 from boe_agent.comandos.avisos_de_corrida import Aviso
-from boe_agent.db import concesiones_versionadas, contratos
+from boe_agent.db import contratos, cuarentena
 from boe_agent.db.cola import FilaAbierta
 from boe_agent.db.entidades import OrganismoSinTipo
 from boe_agent.dominio.tipo_entidad import organismos_fuera
@@ -32,8 +32,8 @@ def _organismo(nif: str) -> OrganismoSinTipo:
 
 def test_las_cuarentenas_llevan_su_nueva_y_el_boe_no_lleva_detalle():
     bdns = avisos.cuarentenas_bdns([
-        concesiones_versionadas.CausaAbierta("sin_instrumento", "instrumento", 3, INSTANTE, True),
-        concesiones_versionadas.CausaAbierta("importe_negativo", "importe", 1, INSTANTE, False),
+        cuarentena.CausaAbierta("sin_instrumento", "instrumento", 3, INSTANTE, True),
+        cuarentena.CausaAbierta("importe_negativo", "importe", 1, INSTANTE, False),
     ])
     boe = avisos.cuarentenas_boe([contratos.CausaAbierta("sin_adjudicatarios", 2, INSTANTE, True)])
 
@@ -49,7 +49,7 @@ def test_un_detalle_que_no_es_un_campo_va_como_huella():
     PostgreSQL en `detalle`. La clave lleva su huella, estable, y no el
     texto."""
     detalle = 'duplicate key value violates unique constraint "concesion_pkey" marca-777'
-    causa = concesiones_versionadas.CausaAbierta("rechazo_del_almacen", detalle, 1, INSTANTE, True)
+    causa = cuarentena.CausaAbierta("rechazo_del_almacen", detalle, 1, INSTANTE, True)
 
     [clave] = avisos.cuarentenas_bdns([causa])
     [otra] = avisos.cuarentenas_bdns([causa._replace(abiertas=4)])

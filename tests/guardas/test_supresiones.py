@@ -111,7 +111,6 @@ def test_el_recorrido_llega_a_las_supresiones_de_src_y_de_tests():
     rutas = {ruta for ruta, _, _ in _supresiones()}
     assert {
         "src/boe_agent/comandos/evaluar_preguntas.py",
-        "src/boe_agent/comandos/conciliacion.py",
         "tests/fixtures/test_poblaciones.py",
     } <= rutas
     assert not any(ruta.startswith("docs/") for ruta in rutas)

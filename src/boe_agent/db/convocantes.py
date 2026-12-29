@@ -27,10 +27,9 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
-from boe_agent.db import cerrojo
-from boe_agent.db.entidades import Cuota
+from boe_agent.db import cerrojo, dimension
 from boe_agent.dominio.convocante import AUSENTE, SEPARADOR, clave_convocante
-from boe_agent.dominio.errores import ParadaDura
+from boe_agent.dominio.cuota import Cuota
 
 #: Proporción mínima de los recuentos vigentes anteriores que una pasada
 #: tiene que conservar; por debajo, se rechaza entera. Es política de esta
@@ -63,28 +62,6 @@ POBLACION_RECUENTOS = (
     "recuentos de concesiones vigentes que la dimensión sostenía antes de "
     "esta pasada (suma de convocante.concesiones_vigentes)"
 )
-
-
-class DimensionVacia(ParadaDura):
-    """La proyección produjo cero convocantes y aplicarla vaciaría una
-    dimensión que sostiene recuentos. No se escribe nada.
-
-    Un lote vacío pondría a cero todos los recuentos y devolvería un reparto
-    de aspecto normal. Proyectar sobre una base recién migrada no es este
-    error: no hay nada que destruir, y sin esa distinción la primera
-    ejecución de todas no tendría camino de vuelta."""
-
-
-class DimensionMenguada(ParadaDura):
-    """La pasada conservaría menos recuentos vigentes de los que
-    `UMBRAL_MERMA_CONVOCANTES` permite. No se escribe nada.
-
-    Cuenta supervivientes: por convocante, lo que queda de lo que había,
-    `min(antes, después)`. Un convocante nuevo no compensa a uno que se
-    hunde.
-
-    `DimensionVacia` sólo ve el extremo: una pasada que trae parte de los
-    pagadores no está vacía pero pone el resto a cero."""
 
 
 class ResultadoConvocantes(NamedTuple):
@@ -262,40 +239,36 @@ def _codigo_de(convocante: _Convocante) -> str | None:
 def _verificar_no_vacia(
     vigentes: int, convocantes: dict[str, _Convocante], sostenidos: int
 ) -> None:
-    if convocantes:
-        return
-    if vigentes > 0:
-        raise DimensionVacia(
+    dimension.verificar_no_vacia(
+        len(convocantes),
+        vigentes=vigentes,
+        sostenidos=sostenidos,
+        con_vigentes=(
             f"la proyección salió vacía sobre {vigentes} concesiones "
             f"vigentes: toda fila vigente trae nivel1, así que cero "
             f"convocantes vigentes es un fallo de la proyección, no la "
             f"orden de vaciar la dimensión"
-        )
-    if sostenidos > 0:
-        raise DimensionVacia(
+        ),
+        sin_vigentes=(
             f"no hay ninguna concesión vigente y la dimensión sostiene "
             f"{sostenidos} recuentos de concesiones repartidos entre sus "
             f"convocantes vigentes: aplicar esto los pondría todos a cero y "
             f"devolvería un reparto de aspecto normal. No se escribe nada"
-        )
+        ),
+    )
 
 
 def _verificar_no_menguada(supervivientes: int, anteriores: int) -> None:
-    """Lanza `DimensionMenguada` si los recuentos supervivientes bajan de
-    `UMBRAL_MERMA_CONVOCANTES` por los anteriores.
-
-    Superviviente es `min(antes, después)` y no "estar en el lote": contando
-    una clave como superviviente por aparecer, dejar viva una sola concesión
-    de cada convocante hundía los recuentos sin que la guarda dijera nada."""
-    if supervivientes >= UMBRAL_MERMA_CONVOCANTES * anteriores:
-        return
-    raise DimensionMenguada(
-        f"la pasada conserva {supervivientes} de los {anteriores} recuentos "
-        f"de concesiones vigentes que sostenían los convocantes vigentes de "
-        f"la dimensión, por debajo del {UMBRAL_MERMA_CONVOCANTES:.0%} que "
-        f"exige UMBRAL_MERMA_CONVOCANTES. No se escribe nada: dejar la "
-        f"dimensión desactualizada es preferible a dejarla vaciada. No hay "
-        f"ninguna bandera para saltarse esto"
+    dimension.verificar_no_menguada(
+        supervivientes,
+        anteriores,
+        umbral=UMBRAL_MERMA_CONVOCANTES,
+        nombre_del_umbral="UMBRAL_MERMA_CONVOCANTES",
+        conserva=(
+            f"la pasada conserva {supervivientes} de los {anteriores} recuentos "
+            f"de concesiones vigentes que sostenían los convocantes vigentes de "
+            f"la dimensión"
+        ),
     )
 
 
@@ -447,8 +420,10 @@ def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
     anteriores = sum(veces for _id, veces in almacenados.values())
     _verificar_no_vacia(vigentes, convocantes, anteriores)
     supervivientes = sum(
-        min(veces, convocantes[clave].veces if clave in convocantes else 0)
-        for clave, (_id, veces) in almacenados.items()
+        dimension.recuentos_supervivientes(
+            {clave: veces for clave, (_id, veces) in almacenados.items()},
+            {clave: c.veces for clave, c in convocantes.items()},
+        ).values()
     )
     _verificar_no_menguada(supervivientes, anteriores)
 

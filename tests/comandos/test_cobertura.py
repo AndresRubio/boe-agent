@@ -38,26 +38,12 @@ from tests.db.test_vistas import (
     _sembrar_observacion_boe,
     _sembrar_ventana_barrida,
 )
+from tests.apoyo.conexiones import ConexionQueNoSeCierra
 
 pytestmark = pytest.mark.db
 
 SOURCE_URL = "https://fixture/comandos-cobertura"
 PARSER_VERSION = "test-comandos-cobertura"
-
-
-class ConexionQueNoSeCierra:
-    """`_main` cierra en su `finally` la conexión que abre, y el test
-    necesita seguir leyendo la base después. Misma forma que
-    `tests/comandos/test_organos.py`."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 def _sembrar_concesion(conn, *, nif_beneficiario="Q2866001G", ayuda="100.00") -> None:

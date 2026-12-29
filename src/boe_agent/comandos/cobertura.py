@@ -20,7 +20,7 @@ Invariantes:
 - Toda fila sale como `numerador/denominador = porcentaje [poblacion]`,
   nunca como un porcentaje suelto: el par va siempre delante, y quien
   quiera el cociente tiene el denominador a la vista.
-  `db.entidades.Cuota` es la única definición de esa regla, incluido el
+  `dominio.cuota.Cuota` es la única definición de esa regla, incluido el
   `sin denominador` que se imprime en lugar del cociente cuando la
   población está vacía.
 - Sale siempre con 0, salvo cuando el esquema está a medias (sale con 2): una
@@ -38,7 +38,7 @@ from collections.abc import Iterable
 
 from boe_agent.db.cifras_guardadas import guardada
 from boe_agent.db.conexion import conectar
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.db.lectura import leer, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.periodo import LINEA_DE_FECHAS, Periodo, PeriodoNoValido, leer_periodo

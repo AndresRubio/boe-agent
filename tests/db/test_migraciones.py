@@ -18,6 +18,7 @@ from boe_agent.db.migraciones import (
     estado,
     exigir_tablas,
 )
+from tests.apoyo.catalogo import tablas_de
 
 
 def _versiones_en(conn) -> list[str]:
@@ -200,7 +201,6 @@ class TestAplicar:
             aplicar(conexion_bd, directorio)
 
 
-
 INTRANS = psycopg.pq.TransactionStatus.INTRANS
 IDLE = psycopg.pq.TransactionStatus.IDLE
 
@@ -264,14 +264,6 @@ class TestEstado:
         conexion_bd.execute("SELECT 1 FROM marca")  # sigue ahí: nadie la deshizo
 
 
-def _tablas_de(conn) -> set[str]:
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
-        )
-        return {fila[0] for fila in cur.fetchall()}
-
-
 @pytest.mark.db
 class TestExigirTablas:
     """La contrapartida de `aplicar` para los caminos de sólo lectura:
@@ -288,7 +280,7 @@ class TestExigirTablas:
         assert "conteos_dia" in str(excinfo.value)
         assert "l0_paginas" in str(excinfo.value)
         conexion_bd.rollback()
-        assert _tablas_de(conexion_bd) == set()
+        assert tablas_de(conexion_bd) == set()
 
     def test_pasa_cuando_estan_todas(self, conexion_bd):
         """Control positivo: sin esto, una función que lanzara siempre

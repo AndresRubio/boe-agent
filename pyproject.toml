@@ -84,16 +84,9 @@ ignore = [
 "tests/**" = ["F811"]
 # Deuda de la auditoría del 2026-12-27: ya pasaban de los umbrales. Al partir una función
 # se borra su línea, y aquí no entran ficheros nuevos.
-"src/boe_agent/comandos/barrido_boe.py" = ["C901"]
 "src/boe_agent/comandos/evaluar_preguntas.py" = ["C901", "PLR0912", "PLR0915"]
 "src/boe_agent/comandos/proyeccion_boe.py" = ["C901", "PLR0912", "PLR0915"]
 "src/boe_agent/comandos/web.py" = ["C901", "PLR0915"]
-"src/boe_agent/db/concesiones_versionadas.py" = ["C901"]
-"src/boe_agent/dominio/ruta_concesion.py" = ["C901", "PLR0912"]
-"src/boe_agent/fuentes/bdns.py" = ["C901", "PLR0915"]
-"src/boe_agent/fuentes/boe.py" = ["C901"]
-"src/boe_agent/parseo/anuncios.py" = ["C901", "PLR0912"]
-"src/boe_agent/pregunta/revision.py" = ["C901"]
 "tests/apoyo/migracion_texto.py" = ["C901"]
 "tests/apoyo/seleccion.py" = ["C901"]
 "tests/fixtures/capturar_unidad_5.py" = ["C901"]

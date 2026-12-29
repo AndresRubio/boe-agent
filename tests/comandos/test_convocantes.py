@@ -18,7 +18,7 @@ import pytest
 
 from tests.apoyo.conexiones import abrir_sin_cerrojo
 
-from boe_agent.comandos import convocantes
+from boe_agent.comandos import convocantes, recomputo
 
 pytestmark = pytest.mark.db
 
@@ -40,7 +40,7 @@ TRIPLES = [
 def cli(conexion_bd, monkeypatch):
     """Conexión virgen (sin migraciones aplicadas) con `abrir` sustituido por
     su doble: `_main` tiene que aplicar `0001`..`0012` al abrir."""
-    monkeypatch.setattr(convocantes, "abrir", abrir_sin_cerrojo(conexion_bd))
+    monkeypatch.setattr(recomputo, "abrir", abrir_sin_cerrojo(conexion_bd))
     return conexion_bd
 
 
@@ -164,7 +164,7 @@ class TestElOrdenDeLasTransacciones:
             raise RuntimeError("proyección rota adrede")
 
         monkeypatch.setattr(conexion_bd, "close", _close)
-        monkeypatch.setattr(convocantes, "abrir", lambda: conexion_bd)
+        monkeypatch.setattr(recomputo, "abrir", lambda: conexion_bd)
         monkeypatch.setattr(convocantes, "proyectar_convocantes", _rota)
 
         with pytest.raises(RuntimeError, match="proyección rota adrede"):

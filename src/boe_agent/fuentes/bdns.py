@@ -180,6 +180,21 @@ def contar_grandes_beneficiarios(cliente: Cliente, **filtros) -> int:
     return cliente.total_elements(url_grandes_beneficiarios(), params=params)
 
 
+def _total_estable(
+    total: int | None, declarado: int, *, quien: str, unidad: str, numero: int
+) -> int:
+    """El total que `quien` declara, o `PaginacionIncompleta` si la página
+    `numero` declara otro que las anteriores."""
+    if total is None or declarado == total:
+        return declarado
+    raise PaginacionIncompleta(
+        f"{quien} declaraba {total} {unidad} al empezar y "
+        f"{declarado} en la página {numero}: cambió mientras "
+        f"se paginaba, así que la suma recibida no se puede comparar "
+        f"con ningún total"
+    )
+
+
 def recorrer_grandes_beneficiarios(
     cliente: Cliente,
     *,
@@ -245,15 +260,9 @@ def recorrer_grandes_beneficiarios(
                 f"contar_grandes_beneficiarios"
             )
 
-        if total is None:
-            total = total_declarado
-        elif total_declarado != total:
-            raise PaginacionIncompleta(
-                f"grandesbeneficiarios declaraba {total} filas al empezar y "
-                f"{total_declarado} en la página {numero}: cambió mientras se "
-                f"paginaba, así que la suma recibida no se puede comparar con "
-                f"ningún total"
-            )
+        total = _total_estable(
+            total, total_declarado, quien="grandesbeneficiarios", unidad="filas", numero=numero
+        )
 
         if contenido:
             _sin_repetidos(
@@ -575,60 +584,48 @@ def id_de_concesion(registro: dict) -> int | None:
     return None
 
 
-def recorrer_dia(
+def _pedir_pagina_del_dia(
+    cliente: Cliente, dia: date, *, numero: int, page_size: int
+) -> tuple[list[dict], int, str]:
+    """Una página de `dia`: sus registros, el total que declara y su URL. Lanza
+    `VentanaVacia` si declara 0."""
+    fecha = _fecha_bdns(dia)
+    sobre, url = cliente.get_json_con_url(
+        url_concesiones(),
+        params={
+            "page": numero,
+            "pageSize": page_size,
+            "fechaDesde": fecha,
+            "fechaHasta": fecha,
+        },
+        exige_advertencia=True,
+    )
+    contenido, total_declarado = _leer_sobre(sobre, url)
+    # Aquí y no tras el recorrido: con total 0, «ya se ha recibido todo» se
+    # cumple en la primera vuelta.
+    if total_declarado == 0:
+        raise VentanaVacia(
+            f"la fuente declara 0 registros para la ventana {dia.isoformat()} en "
+            f"{url}: un resultado vacío es un estado de error, no un "
+            f"dato. Si el día está legítimamente vacío, confírmalo "
+            f"contra la fuente a mano; no se acepta en silencio"
+        )
+    return contenido, total_declarado, url
+
+
+def _recorrer_desde(
     cliente: Cliente,
     *,
     dia: date,
     page_size: int,
     al_recibir: Callable[[PaginaConcesiones], None],
-    reanudacion: "Reanudacion | None" = None,
-) -> dict:
-    """Recorre `concesiones/busqueda` para `dia` entero, página a página,
-    llamando `al_recibir(pagina)` con cada una ya filtrada.
-
-    Devuelve el resumen del recorrido: `paginas`, `desde_pagina`, `recibidos`,
-    `registros` (supervivientes), `descartados` y `total_elements`.
-    `paginas`, `recibidos`, `registros` y `descartados` cuentan sólo esta
-    pasada, no la cobertura del día, que contesta
-    `paginas_redactadas.cobertura`; `total_elements` es el que la fuente
-    declara para el día entero. `desde_pagina` es la página por la que el
-    recorrido acabó empezando: 0, salvo que se reanudara de verdad.
-
-    Con una `Reanudacion` empieza en la página de control. Si no encaja, la
-    abandona sin lanzar y recorre el día entero desde la página 0, con las
-    cuatro guardas de `PaginacionIncompleta` intactas. La página de control
-    no responde por las anteriores a ella, que vienen de otra pasada: altas y
-    bajas en igual número dentro de esas páginas no las ve ninguna guarda, y
-    L0 se queda con el registro retirado y sin el nuevo (ING-4 en
-    `pendientes.md`).
-
-    Lanza `VentanaVacia` si la fuente declara 0 registros,
-    `PaginacionIncompleta` si no se puede afirmar que el día esté entero,
-    `FiltroDeFechaIgnorado` si llega un registro de otro día o sin
-    `fechaConcesion`, `BeneficiarioAusente` si un registro no trae
-    `beneficiario` legible, `RespuestaInvalida` si el sobre no tiene la forma
-    esperada y `ValueError` si `page_size < 1`, y deja pasar los errores de
-    `Cliente.get_json_con_url` (`BloqueoWAF`, `ClienteParado`,
-    `AusenciaEsperada` ante un 404, `httpx.TransportError` tras los
-    reintentos).
-
-    No es un generador, para que quien consume no pueda saltar las
-    comprobaciones finales. Las páginas se piden secuencialmente, sin
-    concurrencia contra la API.
-
-    Por qué reanudar, por qué no lanza al abandonar, cómo siguen valiendo las
-    guardas, lo que la reanudación no ve y por qué un callback: spec,
-    «Walking a day».
-    """
-    if page_size < 1:
-        raise ValueError(f"page_size debe ser >= 1, no {page_size}")
-
-    fecha = _fecha_bdns(dia)
+    reanudacion: Reanudacion | None,
+) -> dict | None:
+    """El recorrido de `recorrer_dia` desde la página de control de
+    `reanudacion`, o desde la 0 sin ella. Devuelve su resumen, o `None`, sin
+    haber llamado a `al_recibir`, si la página de control ya no describe lo
+    almacenado."""
     dia_iso = dia.isoformat()
-    url_base = url_concesiones()
-
-    #: La página por la que empieza el recorrido. Se guarda aparte de `numero`,
-    #: que avanza, porque es lo que se informa al terminar.
     desde_pagina = 0 if reanudacion is None else reanudacion.pagina_control
     #: Lo recibido por las páginas anteriores a la de control, que esta pasada
     #: no pide. Entra en la comparación final.
@@ -645,57 +642,16 @@ def recorrer_dia(
     vistos: set[int | str] = set()
 
     while True:
-        sobre, url = cliente.get_json_con_url(
-            url_base,
-            params={
-                "page": numero,
-                "pageSize": page_size,
-                "fechaDesde": fecha,
-                "fechaHasta": fecha,
-            },
-            exige_advertencia=True,
+        contenido, total_declarado, url = _pedir_pagina_del_dia(
+            cliente, dia, numero=numero, page_size=page_size
         )
-        contenido, total_declarado = _leer_sobre(sobre, url)
-
-        # Va antes que nada: después del `recibidos >= total` de más abajo
-        # sería inalcanzable, porque con total 0 esa condición se cumple en la
-        # primera vuelta.
-        if total_declarado == 0:
-            raise VentanaVacia(
-                f"la fuente declara 0 registros para la ventana {dia_iso} en "
-                f"{url}: un resultado vacío es un estado de error, no un "
-                f"dato. Si el día está legítimamente vacío, confírmalo "
-                f"contra la fuente a mano; no se acepta en silencio"
-            )
-
-        # La página de control, y sólo ella: se vuelve a pedir para comprobar
-        # que lo almacenado sigue describiendo esta ventana. Si no coincide,
-        # la reanudación se abandona aquí, antes de llamar a `al_recibir`
-        # (que escribe), y el recorrido vuelve a la página 0 con los
-        # contadores a cero.
-        if reanudacion is not None and numero == reanudacion.pagina_control:
+        if reanudacion is not None and numero == desde_pagina:
             if not _control_coincide(reanudacion, contenido, total_declarado):
-                reanudacion = None
-                desde_pagina = 0
-                recibidos_antes = 0
-                numero = 0
-                total = None
-                recibidos = 0
-                registros = 0
-                descartados = 0
-                paginas = 0
-                vistos = set()
-                continue
+                return None
 
-        if total is None:
-            total = total_declarado
-        elif total_declarado != total:
-            raise PaginacionIncompleta(
-                f"el día {dia_iso} declaraba {total} registros al empezar y "
-                f"{total_declarado} en la página {numero}: cambió mientras "
-                f"se paginaba, así que la suma recibida no se puede comparar "
-                f"con ningún total"
-            )
+        total = _total_estable(
+            total, total_declarado, quien=f"el día {dia_iso}", unidad="registros", numero=numero
+        )
 
         if contenido:
             _sin_repetidos(
@@ -753,3 +709,64 @@ def recorrer_dia(
         "descartados": descartados,
         "total_elements": total,
     }
+
+
+def recorrer_dia(
+    cliente: Cliente,
+    *,
+    dia: date,
+    page_size: int,
+    al_recibir: Callable[[PaginaConcesiones], None],
+    reanudacion: "Reanudacion | None" = None,
+) -> dict:
+    """Recorre `concesiones/busqueda` para `dia` entero, página a página,
+    llamando `al_recibir(pagina)` con cada una ya filtrada.
+
+    Devuelve el resumen del recorrido: `paginas`, `desde_pagina`, `recibidos`,
+    `registros` (supervivientes), `descartados` y `total_elements`.
+    `paginas`, `recibidos`, `registros` y `descartados` cuentan sólo esta
+    pasada, no la cobertura del día, que contesta
+    `paginas_redactadas.cobertura`; `total_elements` es el que la fuente
+    declara para el día entero. `desde_pagina` es la página por la que el
+    recorrido acabó empezando: 0, salvo que se reanudara de verdad.
+
+    Con una `Reanudacion` empieza en la página de control. Si no encaja, la
+    abandona sin lanzar y recorre el día entero desde la página 0, con las
+    cuatro guardas de `PaginacionIncompleta` intactas. La página de control
+    no responde por las anteriores a ella, que vienen de otra pasada: altas y
+    bajas en igual número dentro de esas páginas no las ve ninguna guarda, y
+    L0 se queda con el registro retirado y sin el nuevo (ING-4 en
+    `pendientes.md`).
+
+    Lanza `VentanaVacia` si la fuente declara 0 registros,
+    `PaginacionIncompleta` si no se puede afirmar que el día esté entero,
+    `FiltroDeFechaIgnorado` si llega un registro de otro día o sin
+    `fechaConcesion`, `BeneficiarioAusente` si un registro no trae
+    `beneficiario` legible, `RespuestaInvalida` si el sobre no tiene la forma
+    esperada y `ValueError` si `page_size < 1`, y deja pasar los errores de
+    `Cliente.get_json_con_url` (`BloqueoWAF`, `ClienteParado`,
+    `AusenciaEsperada` ante un 404, `httpx.TransportError` tras los
+    reintentos).
+
+    No es un generador, para que quien consume no pueda saltar las
+    comprobaciones finales. Las páginas se piden secuencialmente, sin
+    concurrencia contra la API.
+
+    Por qué reanudar, por qué no lanza al abandonar, cómo siguen valiendo las
+    guardas, lo que la reanudación no ve y por qué un callback: spec,
+    «Walking a day».
+    """
+    if page_size < 1:
+        raise ValueError(f"page_size debe ser >= 1, no {page_size}")
+
+    if reanudacion is not None:
+        resumen = _recorrer_desde(
+            cliente, dia=dia, page_size=page_size, al_recibir=al_recibir, reanudacion=reanudacion
+        )
+        if resumen is not None:
+            return resumen
+    entero = _recorrer_desde(
+        cliente, dia=dia, page_size=page_size, al_recibir=al_recibir, reanudacion=None
+    )
+    assert entero is not None  # sin página de control no hay nada que abandonar
+    return entero

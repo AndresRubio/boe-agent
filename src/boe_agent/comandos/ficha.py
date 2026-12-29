@@ -37,7 +37,7 @@ from collections.abc import Callable
 from boe_agent.comandos import cobertura
 from boe_agent.db import ficha
 from boe_agent.db.conexion import conectar
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Enmascarado, clasificar

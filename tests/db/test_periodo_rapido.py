@@ -22,22 +22,20 @@ Que ninguna vista vuelva a unirse a `v_periodo` lo ata el catálogo
 
 from __future__ import annotations
 
-import shutil
 from collections import Counter
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
-from psycopg import sql
 
-from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.pregunta import esquema, instrucciones
-from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038, aplicar_roles, dsn_de_rol
+from boe_agent.pregunta import instrucciones
+from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038
 from tests.db.test_metricas import _g
 from tests.db.test_periodo import ENERO, FEBRERO, METRICAS, SIN_DATOS, sembrar_dos_meses
 from tests.db.test_vistas import _sembrar_concesiones
+from tests.apoyo.base_demo import texto_del_esquema_del_chat
+from tests.apoyo.migraciones_previas import aplicar_anteriores_a, aplicar_una
+from tests.apoyo.periodo import filas_de_la_vista
 
 pytestmark = pytest.mark.db
 
@@ -61,47 +59,16 @@ PERIODOS: dict[str, tuple[str | None, str | None]] = {
 }
 
 
-def _antes_de_0037(conn, tmp_path: Path) -> Path:
-    """`conn` (vacía) con todas las migraciones anteriores a `0037`; devuelve
-    el directorio, al que `_aplicar_0037` añade la nueva."""
-    anteriores = tmp_path / "migraciones"
-    anteriores.mkdir()
-    for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
-        if fichero.name < MIGRACION[:4]:
-            shutil.copy(fichero, anteriores / fichero.name)
-    aplicar(conn, anteriores)
-    conn.commit()
-    return anteriores
-
-
-def _aplicar_0037(conn, anteriores: Path) -> None:
-    shutil.copy(DIRECTORIO_POR_DEFECTO / MIGRACION, anteriores)
-    assert aplicar(conn, anteriores) == [MIGRACION.removesuffix(".sql")]
-    conn.commit()
-
-
-def _leer(conn, vista: str, desde: str | None, hasta: str | None) -> Counter:
-    """Las filas de `vista` en una transacción propia, con los ajustes que no
-    son `None` puestos como los pone el lector (`SET LOCAL`), y deshecha."""
-    try:
-        for ajuste, valor in (("boe.periodo_desde", desde), ("boe.periodo_hasta", hasta)):
-            if valor is not None:
-                conn.execute(sql.SQL("SET LOCAL {} = {}").format(sql.SQL(ajuste), sql.Literal(valor)))
-        return Counter(conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(vista))).fetchall())
-    finally:
-        conn.rollback()
-
-
 def _todas(conn) -> dict[tuple[str, str], Counter]:
     return {
-        (vista, nombre): _leer(conn, vista, desde, hasta)
+        (vista, nombre): filas_de_la_vista(conn, vista, desde, hasta)
         for vista in METRICAS_DE_0037
         for nombre, (desde, hasta) in PERIODOS.items()
     }
 
 
 def test_las_doce_dan_las_mismas_filas_antes_y_despues(conexion_bd, tmp_path):
-    anteriores = _antes_de_0037(conexion_bd, tmp_path)
+    anteriores = aplicar_anteriores_a(conexion_bd, tmp_path, "0037")
     sembrar_dos_meses(conexion_bd)
     antes = _todas(conexion_bd)
     # Que la comparación mire algo: cada vista tiene filas sin periodo, y el
@@ -111,7 +78,7 @@ def test_las_doce_dan_las_mismas_filas_antes_y_despues(conexion_bd, tmp_path):
     ciegas = [v for v in METRICAS_DE_0037 if len({frozenset(antes[(v, n)].items()) for n in PERIODOS}) == 1]
     assert not ciegas, f"vistas que dan lo mismo con cualquier periodo: {ciegas}"
 
-    _aplicar_0037(conexion_bd, anteriores)
+    aplicar_una(conexion_bd, anteriores, MIGRACION)
     despues = _todas(conexion_bd)
 
     infractores = [
@@ -128,18 +95,10 @@ def test_el_texto_del_esquema_del_chat_no_cambia(conexion_bd, dsn_contenedor, tm
     # lee el chat y la huella de su prompt son los mismos, y los roles se
     # aplican enteros las dos veces, salvo las vistas de `0038` y `0039`, que
     # la base no tiene.
-    def texto() -> str:
-        aplicar_roles(conexion_bd, sin=VISTAS_DE_0038 + RELACIONES_DE_0039)
-        chat = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
-        try:
-            return esquema.texto_del_esquema(chat)
-        finally:
-            chat.close()
-
-    anteriores = _antes_de_0037(conexion_bd, tmp_path)
-    antes = texto()
-    _aplicar_0037(conexion_bd, anteriores)
-    despues = texto()
+    anteriores = aplicar_anteriores_a(conexion_bd, tmp_path, "0037")
+    antes = texto_del_esquema_del_chat(conexion_bd, dsn_contenedor, sin=VISTAS_DE_0038 + RELACIONES_DE_0039)
+    aplicar_una(conexion_bd, anteriores, MIGRACION)
+    despues = texto_del_esquema_del_chat(conexion_bd, dsn_contenedor, sin=VISTAS_DE_0038 + RELACIONES_DE_0039)
     assert despues == antes
     assert instrucciones.huella(despues, instrucciones.cargar_ejemplos()) == instrucciones.HUELLA
 

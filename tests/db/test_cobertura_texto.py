@@ -11,7 +11,7 @@ ata: se ponen rojas cuando se mueve el lado de Python.
   test de comportamiento sembrado con la constante seguiría verde mientras la
   fila dejaría de contar ninguna formalización real.
 - **Un registro de `cuarentena` es la misma clave en la vista y en la
-  retención de la conciliación** (`concesiones_versionadas`): las dos cuentan
+  retención de la conciliación** (`totales_anuales`): las dos cuentan
   cada registro una vez, y dos copias de "quién es un registro" divergen el día
   en que una cambia.
 - **La marca del periodo y los dos ajustes son los de `v_periodo`** (`0036`,
@@ -29,7 +29,7 @@ from __future__ import annotations
 import re
 
 from boe_agent.comandos import cobertura
-from boe_agent.db import concesiones_versionadas
+from boe_agent.db import totales_anuales
 from boe_agent.db.documentos_integros import ENDPOINT_ANUNCIO
 from boe_agent.dominio.periodo import AJUSTE_DESDE, AJUSTE_HASTA
 from boe_agent.parseo import anuncios
@@ -87,7 +87,7 @@ class TestUnRegistroEsLaMismaClaveEnLaVistaYEnLaRetencion:
         def _plana(expresion: str) -> str:
             return re.sub(r"\s+", "", expresion.replace("q.", ""))
 
-        retencion = _plana(concesiones_versionadas._CLAVE_DE_REGISTRO_EN_CUARENTENA)
+        retencion = _plana(totales_anuales._CLAVE_DE_REGISTRO_EN_CUARENTENA)
         claves = re.findall(r"coalesce\s*\(\s*'id:'.*?\bposicion\s*\)", _cuerpo(), flags=re.DOTALL)
         assert claves, "v_cobertura no lleva ninguna clave de registro de cuarentena"
         assert {_plana(c) for c in claves} == {retencion}, claves

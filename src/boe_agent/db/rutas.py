@@ -24,7 +24,7 @@ from typing import NamedTuple
 
 import psycopg
 
-from boe_agent.db.entidades import Cuota
+from boe_agent.dominio.cuota import Cuota
 from boe_agent.dominio.clasificador_ruta import METODO, VERSION, Clasificacion, clasificar
 
 #: La población de `con_varios_titulos`; la misma frase que la compañera

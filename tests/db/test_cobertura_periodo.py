@@ -16,14 +16,13 @@ del BOE de un mes posterior (septiembre de 2026, como las tres de L0-dev en
 dónde sale cada una en el docstring de `sembrada`. Las filas de `0032` se leen
 de su cuerpo, creado como vista temporal en la misma base (`v_cobertura_0032`).
 
-Cada lectura va en su propia transacción, deshecha al final (`_leer` de
+Cada lectura va en su propia transacción, deshecha al final (`leer_con_periodo` de
 `tests/db/test_periodo.py`): el periodo de una no llega a la siguiente.
 """
 
 from __future__ import annotations
 
 import hashlib
-import shutil
 from collections import Counter
 from decimal import Decimal
 
@@ -33,13 +32,11 @@ from psycopg import sql
 from boe_agent.comandos.cobertura import MARCA_DEL_PERIODO
 from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
 from boe_agent.pregunta import ejecucion, esquema
 from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038, aplicar_roles, dsn_de_rol
 from tests.apoyo.migracion_texto import RAIZ, cuerpo_de_vista
-from tests.db.test_periodo import _leer
 from tests.db.test_vistas import (
     CADA_CASO,
     FORMALIZACION,
@@ -55,6 +52,9 @@ from tests.db.test_vistas import (
     _sembrar_observacion_boe,
     _sembrar_recogida,
 )
+from tests.apoyo.periodo import leer_con_periodo
+from tests.apoyo.migraciones_previas import aplicar_anteriores_a, aplicar_una
+from tests.apoyo.base_demo import texto_del_esquema_del_chat
 
 pytestmark = pytest.mark.db
 
@@ -198,7 +198,7 @@ def _por_clave(filas: list) -> dict:
 
 
 def _cifras(conn, periodo=None) -> dict:
-    return _por_clave(_leer(conn, CONSULTA, periodo))
+    return _por_clave(leer_con_periodo(conn, CONSULTA, periodo))
 
 
 def _cifras_con(conn, ajustes: dict[str, str]) -> dict:
@@ -457,8 +457,8 @@ class TestSinPeriodoLasFilasDe0032:
         conn = con_un_contrato_sin_anuncio
         _crear_la_de_0032(conn)
         antes = Counter(con_la_poblacion_de_0043(
-            _leer(conn, CONSULTA_TEXTO.format("v_cobertura_0032"))))
-        despues = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura")))
+            leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura_0032"))))
+        despues = Counter(leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura")))
         # Las 33 sin ventana de `0032` y las 13 por ventana de `POR_VENTANA`.
         assert sum(antes.values()) == 33 + 13
         assert despues - antes == Counter([FILA_NUEVA])
@@ -602,12 +602,12 @@ class TestElPeriodoNoSobreviveASuTransaccion:
         # devuelve '' y no NULO; `marca` y cada predicado lo leen como nada puesto.
         conn = con_un_contrato_sin_anuncio
         _crear_la_de_0032(conn)
-        assert _leer(conn, "SELECT count(*) FROM v_cobertura", ENERO)
-        assert _leer(conn, "SELECT current_setting('boe.periodo_desde', true)") == [("",)]
-        assert _leer(conn, "SELECT desde, hasta, marca FROM v_periodo") == [(None, None, "")]
+        assert leer_con_periodo(conn, "SELECT count(*) FROM v_cobertura", ENERO)
+        assert leer_con_periodo(conn, "SELECT current_setting('boe.periodo_desde', true)") == [("",)]
+        assert leer_con_periodo(conn, "SELECT desde, hasta, marca FROM v_periodo") == [(None, None, "")]
         antes = Counter(con_la_poblacion_de_0043(
-            _leer(conn, CONSULTA_TEXTO.format("v_cobertura_0032"))))
-        despues = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura")))
+            leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura_0032"))))
+        despues = Counter(leer_con_periodo(conn, CONSULTA_TEXTO.format("v_cobertura")))
         assert despues - antes == Counter([FILA_NUEVA]) and not antes - despues
 
 
@@ -633,7 +633,7 @@ class TestLosRolesDeLaDemo:
         conn = con_un_contrato_sin_anuncio
         _crear_la_de_0032(conn)
         antes = con_la_poblacion_de_0043(
-            _leer(conn, "SELECT libro, figura, numerador, denominador, poblacion"
+            leer_con_periodo(conn, "SELECT libro, figura, numerador, denominador, poblacion"
                         " FROM v_cobertura_0032 WHERE ventana IS NULL"))
         aplicar_roles(conn)
         chat = conectar(dsn_de_rol(dsn_contenedor, conn.info.dbname, esquema.ROL_CHAT))
@@ -652,23 +652,11 @@ class TestLosRolesDeLaDemo:
         # anteriores a `0036`; después, la misma con `0036`. Los roles, enteros
         # las dos veces salvo las vistas de `0038` y `0039`, que la base no
         # tiene: `0036` no crea ninguna relación.
-        def texto() -> str:
-            aplicar_roles(conexion_bd, sin=VISTAS_DE_0038 + RELACIONES_DE_0039)
-            chat = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
-            try:
-                return esquema.texto_del_esquema(chat)
-            finally:
-                chat.close()
-
-        anteriores = tmp_path / "migraciones"
-        anteriores.mkdir()
-        for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
-            if fichero.name < "0036":
-                shutil.copy(fichero, anteriores / fichero.name)
-        aplicar(conexion_bd, anteriores)
-        conexion_bd.commit()
-        antes = texto()
-        shutil.copy(DIRECTORIO_POR_DEFECTO / "0036_cobertura_periodo.sql", anteriores)
-        assert aplicar(conexion_bd, anteriores) == ["0036_cobertura_periodo"]
-        conexion_bd.commit()
-        assert texto() == antes
+        anteriores = aplicar_anteriores_a(conexion_bd, tmp_path, "0036")
+        antes = texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=VISTAS_DE_0038 + RELACIONES_DE_0039
+        )
+        aplicar_una(conexion_bd, anteriores, "0036_cobertura_periodo.sql")
+        assert texto_del_esquema_del_chat(
+            conexion_bd, dsn_contenedor, sin=VISTAS_DE_0038 + RELACIONES_DE_0039
+        ) == antes
