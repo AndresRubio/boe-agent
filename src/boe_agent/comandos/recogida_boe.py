@@ -90,7 +90,8 @@ def recoger_dia(
     y `boe.SumarioIlegible` si es JSON con una forma que no conocemos. Sale a la
     red: una petición por el sumario y una por cada anuncio pendiente.
 
-    Transacción: un commit por documento guardado.
+    Transacción: un commit por documento guardado, y ninguna abierta mientras
+    se descarga.
     """
     ventana = dia.isoformat()
 
@@ -149,6 +150,7 @@ def recoger_dia(
     # no se ve en la base (el almacén no escribe cuando el documento no cambió),
     # así que «cero INSERT» no lo habría delatado.
     ya_en_disco = docs.documentos_de(conn, ventana)
+    conn.rollback()  # la lectura se cierra antes de descargar nada
     pendientes = (
         list(declarados) if re_observar
         else [i for i in declarados if i not in ya_en_disco]

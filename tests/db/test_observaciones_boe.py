@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
+import psycopg
 import pytest
 
 from boe_agent.db import observaciones_boe as obs
@@ -116,6 +117,11 @@ class TestReejecutar:
             cur.execute("SELECT count(*), max(observado_en) FROM observaciones_boe")
             n, despues = cur.fetchone()
         assert (n, despues) == (1, antes)
+
+    def test_la_misma_observacion_no_deja_la_lectura_abierta(self, conn):
+        _completo(conn)
+        assert _completo(conn) == "sin_cambios"
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
 
     def test_la_misma_observacion_con_otro_instante_tampoco_escribe(self, conn):
         """El instante no es parte de lo observado.

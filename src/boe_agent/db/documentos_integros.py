@@ -77,6 +77,10 @@ def guardar_documento(
       emite ninguna escritura, ni siquiera para tocar `fetched_at`.
     - `"modificado"`: el contenido cambió; se añade una observación y la
       anterior se conserva intacta.
+
+    Transacción: la abre y la cierra en los tres casos. `fetched_at` es
+    `now()`, la hora en que empezó la transacción: una lectura abierta fecharía
+    el documento siguiente antes de su propia descarga.
     """
     nuevo_hash = hash_documento(contenido)
 
@@ -94,6 +98,7 @@ def guardar_documento(
         # Cero SQL: `ingested_at` no existe aquí, pero `fetched_at` sí, y
         # moverlo diría que se volvió a observar algo que no se volvió a
         # mirar.
+        conn.rollback()
         return "sin_cambios"
 
     try:

@@ -132,14 +132,16 @@ def registrar_observacion(
     formado o su año no es el de la ventana. Cualquier otra violación sube
     cruda: son fallos de quien llama, no anomalías que informar.
 
-    Transacción: la abre y la confirma, y hace el `rollback` tras un rechazo.
+    Transacción: la abre y la confirma, y la deshace tras un rechazo o cuando
+    no hay nada que escribir.
 
     Cada estado y por qué confirma por dentro: spec, «Recording an observation»."""
     ultima = ultima_observacion(conn, ventana=ventana)
     if ultima is not None:
         observado = (desenlace, sumario_id, declarados, almacenados, error)
         if tuple(ultima[c] for c in _COLUMNAS_OBSERVADAS) == observado:
-            # Cero SQL.
+            # Ninguna escritura.
+            conn.rollback()
             return "sin_cambios"
 
     try:

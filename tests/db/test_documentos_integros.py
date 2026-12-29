@@ -8,6 +8,7 @@ que lo almacenado son los bytes que mandó la fuente y el hash es sobre ellos.
 
 import hashlib
 
+import psycopg
 import pytest
 
 from boe_agent.db import documentos_integros as docs
@@ -68,6 +69,14 @@ class TestReejecutar:
         # Ni una fila nueva, ni `fetched_at` movido: el camino sin cambios
         # no emite SQL, así que no puede mentir sobre cuándo se observó.
         assert (n, despues) == (1, antes)
+
+    def test_el_mismo_documento_no_deja_la_lectura_abierta(self, conn):
+        """`fetched_at` es `now()`, que es la hora en que empezó la transacción:
+        con la lectura abierta, el documento siguiente llevaría la hora de éste,
+        anterior a la de su propia descarga."""
+        _guardar(conn)
+        assert _guardar(conn) == "sin_cambios"
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
 
     def test_un_documento_cambiado_anade_observacion_y_conserva_la_vieja(self, conn):
         _guardar(conn)
