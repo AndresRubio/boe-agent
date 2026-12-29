@@ -704,11 +704,12 @@ Del domingo no se guarda cuerpo: el peldaño 3 de la escalera levanta
 `AusenciaEsperada` antes de que `get_texto` devuelva nada. Lo que la fixtura
 tiene que fijar es **que levanta**, y eso cabe en `manifiesto.json`.
 
-## Lo que no entró en git: 90 sustituciones, tres carriers
+## Lo que no entró en git: 102 sustituciones, cuatro carriers
 
     firma          47   la línea de firma del anuncio: `..., <NOMBRE>.`
     adjudicatario  30   todo `Nombre:` dentro del bloque `Adjudicatarios`
     titulo         13   todo tratamiento (`don`, `doña`, `D.`…) del sumario
+    domicilio      12   calle, localidad y código postal junto a un NIF enmascarado
 
 **El tercero no estaba en el plan de la tarea 7.** El conductor almacena el
 sumario **entero**, no sólo su 5A, y la sección 2A (*Nombramientos*) lleva
@@ -726,6 +727,11 @@ BDNS**, cosa que ningún documento del proyecto decía antes del 2026-09-16. Hay
 dos enmascarados (`****6603*`, `****1945*`) sobre 54 NIF distintos, y se
 conservan tal cual: *nunca desenmascarar, nunca reidentificar, nunca almacenar
 lo que la fuente decidió retener.*
+
+**El domicilio que va con un NIF enmascarado también se fabrica** (2026-12-29): la
+calle, la localidad y el código postal de cuatro adjudicatarios en tres
+anuncios. La máscara es la forma que tiene el BOE de decir que ahí hay una
+persona física. El domicilio de una sociedad, con su NIF entero, se queda.
 
 ## Dos defectos de la primera captura, dichos porque los dos enseñan algo
 
@@ -762,7 +768,8 @@ Son ~50 peticiones a un servicio público. `tests/fixtures/test_fixtura_boe.py`
 comprueba sobre **lo escrito** (no sobre el script, que se puede haber
 cambiado entre capturar y comitear) que no hay nombre sin fabricar tras un
 tratamiento, ni adjudicatario sin fabricar, ni NIF entero con forma de DNI o
-NIE, y que los distintos siguen siendo distintos. Sus tres guardas están
+NIE, ni domicilio sin fabricar junto a un NIF enmascarado, y que los distintos
+siguen siendo distintos. Las tres primeras guardas están
 comprobadas por mutación: plantar un nombre real de adjudicatario, un `don
 <nombre>` en un sumario y un DNI en un campo fiscal pone roja a cada una.
 

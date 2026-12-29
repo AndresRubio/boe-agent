@@ -21,7 +21,12 @@ Fabricar de más cuesta una fixtura menos literal; fabricar de menos cuesta
 comitear a una persona. El valor por defecto es fabricar, igual que el corte
 3 de la guarda de BDNS.
 
-Tres carriers, medidos sobre los cuatro días cacheados el 2026-09-16:
+Con una excepción, el domicilio: se fabrica sólo el que va con un NIF
+enmascarado, que es la marca con la que el propio BOE dice que ahí hay una
+persona física. El de una sociedad es un dato de registro, y se queda.
+
+Cuatro carriers, los tres primeros medidos sobre los cuatro días cacheados el
+2026-09-16:
 
 1. **La línea de firma del anuncio.** `<p class="parrafo_2">` al final de
    `<texto>`: `<lugar>, <fecha>.- <cargo>, <NOMBRE>.` Medida en el anuncio
@@ -34,6 +39,8 @@ Tres carriers, medidos sobre los cuatro días cacheados el 2026-09-16:
    no sólo su 5A, y la sección 2A (*Nombramientos*) lleva nombres: 10 de 16
    títulos del 2025-03-12. La 5A no lleva ninguno. El plan de la tarea 7 no
    tenía este carrier; se añadió el 2026-09-16 al medirlo.
+4. **El domicilio de un adjudicatario con el NIF enmascarado**: su calle, su
+   localidad y su código postal. El país se queda.
 
 ## Las formas se conservan; las identidades no
 
@@ -46,12 +53,15 @@ Y es **determinista**: el mismo cuerpo de entrada da el mismo de salida, así
 que recapturar no produce un diff espurio y el criterio 9 (identidad de bytes
 a tres bandas) se sostiene sobre lo almacenado.
 
-Sin dependencias fuera de la librería estándar.
+Sin dependencias fuera de la librería estándar y de `boe_agent.dominio`.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+
+from boe_agent.dominio.mascara import contiene_mascara
 
 #: Tratamientos con los que el BOE introduce a una persona física en un
 #: título. Medidos sobre los cuatro días cacheados: los cinco aparecen.
@@ -96,6 +106,16 @@ PATRON_NOMBRE = re.compile(
     r"(<dt>[^<]*Nombre:\s*</dt>\s*<dd>)([^<]*)(</dd>)", re.UNICODE
 )
 
+#: Un adjudicatario dentro del bloque: de su `Nombre:` al del siguiente, o al
+#: final. Un anuncio con lotes trae varios seguidos.
+PATRON_ADJUDICATARIO = re.compile(r"<dt>[^<]*Nombre:(?:(?!<dt>[^<]*Nombre:).)*", re.DOTALL)
+
+#: Los campos de un domicilio, sin el punto final que lleva cada valor.
+PATRON_DOMICILIO = re.compile(
+    r"(<dt>[^<]*(Dirección|Localidad|Código postal):\s*</dt>\s*<dd>)([^<]*?)(\.?\s*</dd>)",
+    re.UNICODE,
+)
+
 
 def _bloque_tras(xml: str, fin_dd_abierto: int) -> int:
     """El índice donde cierra el `<dd>` que empieza en `fin_dd_abierto`.
@@ -110,6 +130,19 @@ def _bloque_tras(xml: str, fin_dd_abierto: int) -> int:
         if profundidad == 0:
             return fin_dd_abierto + m.start()
     return len(xml)
+
+
+
+def _en_cada_bloque(xml: str, cambia: Callable[[str], str]) -> str:
+    """`xml` con `cambia` aplicado a cada bloque de adjudicatarios, y sólo ahí."""
+    salida, cursor = [], 0
+    for m in PATRON_ENCABEZADO_ADJUDICATARIOS.finditer(xml):
+        fin = _bloque_tras(xml, m.end())
+        salida += [xml[cursor:m.end()], cambia(xml[m.end():fin])]
+        cursor = fin
+    salida.append(xml[cursor:])
+    return "".join(salida)
+
 
 #: Los nombres fabricados se construyen **combinatoriamente**, y no de una
 #: lista corta, porque una lista corta no tiene sitio para todos.
@@ -155,6 +188,17 @@ def _entidad(i: int) -> str:
     return f"{ramo} Fabricados {ordinal}, {forma}"
 
 
+#: Qué genera cada familia a partir de su índice. Las tres del domicilio
+#: conservan la forma del campo; ningún código postal español empieza por 000.
+_GENERADORES: dict[str, Callable[[int], str]] = {
+    "persona": _persona,
+    "entidad": _entidad,
+    "Dirección": lambda i: f"Calle Fabricada {i + 1}",
+    "Localidad": lambda i: f"Localidad Fabricada {i + 1}",
+    "Código postal": lambda i: f"{i + 1:05d}",
+}
+
+
 class Sustituidor:
     """Fabrica nombres de forma determinista y cuenta lo que fabricó.
 
@@ -168,7 +212,8 @@ class Sustituidor:
         #: `(carrier, huella) -> nombre fabricado`, para que el mismo
         #: original dé siempre el mismo sustituto dentro de una captura.
         self.asignados: dict[tuple[str, str], str] = {}
-        self.cuentas: dict[str, int] = {"firma": 0, "adjudicatario": 0, "titulo": 0}
+        self.cuentas: dict[str, int] = {
+            "firma": 0, "adjudicatario": 0, "titulo": 0, "domicilio": 0}
 
     @staticmethod
     def _huella(original: str) -> str:
@@ -194,7 +239,7 @@ class Sustituidor:
         clave = (familia, self._huella(original))
         if clave not in self.asignados:
             i = sum(1 for k in self.asignados if k[0] == familia)
-            valor = _persona(i) if familia == "persona" else _entidad(i)
+            valor = _GENERADORES[familia](i)
             if valor in self.asignados.values():
                 raise RuntimeError(
                     f"el generador de {familia} repitió {valor!r} con "
@@ -211,7 +256,11 @@ class Sustituidor:
         self.cuentas[carrier] += 1
         return self._fabricar(carrier, original, "entidad")
 
-    # -- Los tres carriers ------------------------------------------------
+    def domicilio(self, campo: str, original: str) -> str:
+        self.cuentas["domicilio"] += 1
+        return self._fabricar("domicilio", original, campo)
+
+    # -- Los cuatro carriers ----------------------------------------------
 
     def en_titulo(self, titulo: str) -> str:
         """Todo nombre precedido de un tratamiento, fabricado."""
@@ -227,8 +276,8 @@ class Sustituidor:
         )
 
     def en_anuncio(self, xml: str) -> str:
-        """Los tres carriers que puede llevar un anuncio."""
-        xml = self._en_adjudicatarios(xml)
+        """Los carriers que puede llevar un anuncio."""
+        xml = self.en_domicilios(self._en_adjudicatarios(xml))
         # La firma vive en el último <p> de <texto>.
         def _firma(m: re.Match) -> str:
             return f"{m.group(1)}{self.en_firma(m.group(2))}{m.group(3)}"
@@ -247,21 +296,25 @@ class Sustituidor:
         BDNS), es decir, el propio BOE marcó ahí una identidad que no
         publica entera, mientras publica el nombre al lado.
         """
-        salida, cursor = [], 0
-        for m in PATRON_ENCABEZADO_ADJUDICATARIOS.finditer(xml):
-            fin = _bloque_tras(xml, m.end())
-            salida.append(xml[cursor:m.end()])
-            salida.append(
-                PATRON_NOMBRE.sub(
-                    lambda n: f"{n.group(1)}"
-                              f"{self.entidad('adjudicatario', n.group(2))}"
-                              f"{n.group(3)}",
-                    xml[m.end():fin],
-                )
+        return _en_cada_bloque(xml, lambda bloque: PATRON_NOMBRE.sub(
+            lambda n: f"{n.group(1)}"
+                      f"{self.entidad('adjudicatario', n.group(2))}"
+                      f"{n.group(3)}",
+            bloque,
+        ))
+
+    def en_domicilios(self, xml: str) -> str:
+        """Fabrica la calle, la localidad y el código postal de cada
+        adjudicatario cuyo NIF viene enmascarado; los demás quedan igual."""
+        def _uno(m: re.Match) -> str:
+            if not contiene_mascara(m.group(0)):
+                return m.group(0)
+            return PATRON_DOMICILIO.sub(
+                lambda d: f"{d.group(1)}{self.domicilio(d.group(2), d.group(3))}{d.group(4)}",
+                m.group(0),
             )
-            cursor = fin
-        salida.append(xml[cursor:])
-        return "".join(salida)
+
+        return _en_cada_bloque(xml, lambda bloque: PATRON_ADJUDICATARIO.sub(_uno, bloque))
 
     def en_sumario(self, nodo):
         """Recorre el sumario entero fabricando todo `titulo`.

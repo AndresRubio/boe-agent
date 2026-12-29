@@ -62,6 +62,17 @@ TRATO = re.compile(
 )
 
 
+#: Un adjudicatario: de su `Nombre:` al del siguiente, o al final.
+PATRON_ADJUDICATARIO = re.compile(r"<dt>[^<]*Nombre:(?:(?!<dt>[^<]*Nombre:).)*", re.DOTALL)
+DOMICILIO_FABRICADO = re.compile(
+    r"(?:Calle Fabricada|Localidad Fabricada) \d+\.|000\d\d\.")
+
+
+def _pares_de_domicilio(xml: str) -> list[tuple[str, str]]:
+    return re.findall(
+        r"<dt>[^<]*(Dirección|Localidad|Código postal):\s*</dt>\s*<dd>([^<]*)</dd>", xml)
+
+
 def _pares(xml: str) -> list[tuple[str, str]]:
     return re.findall(r"<dt>([^<]*)</dt>\s*<dd>([^<]*)</dd>", xml)
 
@@ -157,6 +168,56 @@ class TestNingunaPersonaFisicaLlegoAGit:
         ]
         assert len(enmascarados) == 4, enmascarados
         assert len(set(enmascarados)) == 2, enmascarados
+
+
+    def test_el_domicilio_junto_a_un_nif_enmascarado_esta_fabricado(self):
+        """El BOE enmascara el NIF de una persona física y publica entero su
+        domicilio al lado: aquí, la calle, la localidad y el código postal."""
+        domicilios = [
+            (ruta.name, campo, DOMICILIO_FABRICADO.fullmatch(valor) is not None)
+            for ruta in ANUNCIOS
+            for adjudicatario in PATRON_ADJUDICATARIO.findall(ruta.read_text(encoding="utf-8"))
+            if contiene_mascara(adjudicatario)
+            for campo, valor in _pares_de_domicilio(adjudicatario)
+        ]
+        # Los cuatro adjudicatarios de `test_los_nif_enmascarados_...`, a tres campos.
+        assert len(domicilios) == 12
+        # El fallo nombra el fichero y el campo, nunca el valor.
+        assert [(nombre, campo) for nombre, campo, fabricado in domicilios if not fabricado] == []
+
+
+def _adjudicatario(nif: str, calle: str) -> str:
+    return (f"<dt>12.1) Nombre: </dt><dd>X.</dd><dt>Número de identificación fiscal: </dt>"
+            f"<dd>{nif}.</dd><dt>12.3) Dirección: </dt><dd>{calle}.</dd>"
+            f"<dt>12.4) Localidad: </dt><dd>Sitio.</dd>"
+            f"<dt>12.6) Código postal: </dt><dd>28001.</dd><dt>12.7) País: </dt><dd>España.</dd>")
+
+
+def _bloque(*adjudicatarios: str) -> str:
+    return f"<dl><dt>12. Adjudicatarios: </dt><dd><dl>{''.join(adjudicatarios)}</dl></dd></dl>"
+
+
+class TestElDomicilioDeUnaPersonaSeFabrica:
+    def test_solo_el_que_va_con_un_nif_enmascarado(self):
+        empresa = _adjudicatario("A08435356", "Calle de la Empresa, 3")
+        persona = _adjudicatario("****6603*", "Calle Real, 1, 2º B")
+        salida = Sustituidor().en_domicilios(_bloque(empresa, persona))
+        assert "Calle de la Empresa, 3." in salida
+        assert "Calle Real" not in salida
+        assert salida.count("Sitio.") == 1 and salida.count("28001.") == 1
+        # Ni el NIF ni el país se tocan.
+        assert "****6603*." in salida and salida.count("España.") == 2
+
+    def test_el_mismo_domicilio_da_el_mismo_y_otro_da_otro(self):
+        s = Sustituidor()
+        uno, igual, otro = (
+            s.en_domicilios(_bloque(_adjudicatario("****6603*", calle)))
+            for calle in ("Calle Real, 1", "Calle Real, 1", "Calle Nueva, 2"))
+        assert uno == igual != otro
+
+    def test_un_anuncio_entero_pasa_por_ahi(self):
+        salida = Sustituidor().en_anuncio(_bloque(_adjudicatario("****6603*", "Calle Real, 1")))
+        assert "Calle Real" not in salida
 
 
 class TestLaSustitucionNoFundeIdentidades:

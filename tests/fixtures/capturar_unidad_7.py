@@ -23,8 +23,9 @@ que `tests/fixtures/__init__.py` cerró.
 
 ## Lo que no entra en git
 
-Toda persona física, de los tres carriers que `sustitucion_boe` enumera:
-adjudicatarios, línea de firma y **títulos del sumario** -- este último no
+Toda persona física, de los carriers que `sustitucion_boe` enumera:
+adjudicatarios, el domicilio que va con un NIF enmascarado, línea de firma y
+**títulos del sumario** -- este último no
 estaba en el plan y se añadió al medir que la sección 2A del 2025-03-12 lleva
 10 nombres reales en 16 títulos. La 5A no lleva ninguno: la exposición está
 entera en las secciones que la unidad no lee pero sí almacena.
