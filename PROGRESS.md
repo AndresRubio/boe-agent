@@ -2196,6 +2196,8 @@ database's container, because §137 changed its healthcheck after it was created
 Every page answered 200, `/metricas` in 5.7 s and `/retrasos` in 14.6 to 20.1 s, at load average 5.7. The crafted link
 drew no measure, and one grants question and one contracts question each answered with rows. The pipeline was not run.
 The web image of `1b9adf8` stays under its own tag.
+Later the same day, with the Mac busier, `/retrasos` answered 503 twice in five requests. The query it runs did not change
+here, and the fix waits in `pendientes.md` (PUB-6).
 
 ---
 

@@ -360,10 +360,23 @@ The [plan](../plans/2026-12-29-repo-para-ensenar.md) holds the detail and the ow
   documents before changing it. The dot changes keys, so it needs a parser version and a re-projection.
 - PUB-3. Stage 5, the code clean-up: split `db/concesiones_versionadas.py`, share what `entidades`, `convocantes` and
   `organos` repeat, shorten the three longest functions and the comments.
+  Under way since 2026-12-29 on the branch `worktree-english-cleanup`: its commit `4e64408` splits that store and shares
+  the helpers. Claude recommends leaving the other items here until that branch is on `main`, since it also touches the
+  parsers, the sweeps and `comandos/retrasos.py`.
 - PUB-4. `barrido` and `barrido_boe` accept a day that has not ended. Only `cola` refuses one. The
   sweep then asks for a day that is still being published and records what it got.
 - PUB-5. `python -m boe_agent` as an index of the commands with their tags. It needs an exception to the rule that every
   entry point lives in `comandos/`.
+- PUB-6. `/retrasos` can answer 503 on the demo while the Mac is busy, and `/ficha` for one organisation is slower still.
+  On 2026-12-29, at load average 8 to 19, two of five requests to `/retrasos` failed and the others took 17.3 to 32.4 s.
+  `/ficha?q=Q2866001G` answered 200 after 65.9 s (one request). Both read their coverage rows from the live
+  `v_cobertura`, and the 30 s limit of the pages role cancelled that read in the two failures. As that role it took
+  37.0 s, and the same rows from the stored `mv_cobertura` took 0.09 s (one run each). The query is older than §138.
+  `leer_retrasos` can take `guardadas=True`, as `leer_cobertura` and `leer_metricas` do, with no migration, while the
+  command keeps the live view. `db/ficha.py` also reads `v_cobertura_paginas` live. The owner decides first, because
+  `AGENTS.md` allows the stored figures only for `/metricas` and `/cobertura`, and the
+  [design](2026-12-27-cifras-guardadas-design.md) leaves these two pages out. Claude recommends doing it before anyone
+  is shown the demo.
 
 ## 4. Older open decisions
 
