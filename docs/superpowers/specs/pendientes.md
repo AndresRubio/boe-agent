@@ -338,6 +338,13 @@ section on the RDS demo, and had no row here.
   permission, and only the test walker reads the watchdog's `Retry`. Closing the first needs a decision about what the
   test should demand, and the second needs AWS.
 
+### Left by §135 (the complexity limits of `ruff`)
+
+- CPL-1. Thirteen files are exempt from `C901`, `PLR0912` or `PLR0915` under `per-file-ignores` in `pyproject.toml`,
+  because their functions were over the limits when the rules went on. Splitting a function removes its line there.
+- CPL-2. `db/concesiones_versionadas.py` keeps its own `_exigir_transaccion`, while `db/convocantes.py`,
+  `db/entidades.py` and `db/organos.py` share the helpers of `db/cerrojo.py`.
+
 ## 4. Older open decisions
 
 | id | Question | Detail |
