@@ -29,6 +29,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 60
+      # La restauración con `0048` tardó unos 350 s (PROGRESS §137): los fallos de los
+      # primeros 10 min no cuentan.
+      start_period: 10m
 
   web:
     build:

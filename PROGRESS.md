@@ -2148,6 +2148,23 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 137. The demo database's healthcheck waits 10 minutes before a failure counts. Built 2026-12-28, branch `claude/healthcheck-demo` (on `main` `e7bf720`)
+
+The restore of 5434 with `0048` took about 350 s, and its healthcheck (5 s × 60) marked it `unhealthy` from about
+305 s to 350 s (§136). At the owner's word, `despliegue/docker-compose.demo.yml` gives the `db` healthcheck a
+`start_period: 10m`: a failed check in the first 10 minutes does not count, and a database that never answers is
+still `unhealthy` about 15 minutes in (about 18 if each check hangs to its timeout, inferred). AWS does not start this `db` service, and the pipeline restores its copy with
+its own `pg_restore` limit, so neither changes. `despliegue/LEEME.md`, `carga-de-meses.md` step 9 and O-30 record the change.
+
+`docker compose config` reads `start_period: 10m0s`, alone and with `compose.aws.yml`. Two throwaway containers, each
+ready at 20 s with a check every second and 3 retries, showed what the setting does: without a start period one was
+`unhealthy` at 3 s, and with 30 s the other went straight to `healthy` at 20 s. The demo copy was not rebuilt to try it.
+
+The full offline suite passed (6461, `uv run pytest -n auto`), and so did `scripts/check.sh`. One agent reviewed the diff
+and found no blocker; its two nits are fixed.
+
+---
+
 ## 136. `/metricas` and `/cobertura` read stored figures when no period is given. Built 2026-12-28, branch `claude/cifras-guardadas` (on `main` `94e7155`, then `main` `b8df11b` merged in)
 
 The demo's `/metricas` page recomputed every figure from the grants table on each load. On a quiet Mac it took 27 to
