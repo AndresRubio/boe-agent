@@ -69,7 +69,7 @@ evidence, and each needs a failing test before its fix.
    re-projection, which is a separate decision.
 10. GitHub settings. The description reads "Real system to show and control government". Suggested: "Audits Spanish
     public spending (BDNS grants, BOE contracts) with figures that state their own coverage". Add topics, turn on
-    Dependabot alerts, turn off the empty wiki, delete the merged branch `factory/audit-fixes`, and correct the CI comment that calls the
+    Dependabot alerts, turn off the empty wiki, and correct the CI comment that calls the
     repository private. Add the `docker` and `uv` ecosystems to Dependabot.
 
 ## Stage 2: pages a stranger can read
