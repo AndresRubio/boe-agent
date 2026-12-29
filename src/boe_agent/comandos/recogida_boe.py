@@ -40,6 +40,7 @@ import sys
 from datetime import date
 from typing import NamedTuple
 
+from boe_agent.comandos.argumentos import leer_dia
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db.escritura import abrir
 from boe_agent.fuentes import boe
@@ -90,7 +91,8 @@ def recoger_dia(
     y `boe.SumarioIlegible` si es JSON con una forma que no conocemos. Sale a la
     red: una petición por el sumario y una por cada anuncio pendiente.
 
-    Transacción: un commit por documento guardado.
+    Transacción: un commit por documento guardado, y ninguna abierta mientras
+    se descarga.
     """
     ventana = dia.isoformat()
 
@@ -149,6 +151,7 @@ def recoger_dia(
     # no se ve en la base (el almacén no escribe cuando el documento no cambió),
     # así que «cero INSERT» no lo habría delatado.
     ya_en_disco = docs.documentos_de(conn, ventana)
+    conn.rollback()  # la lectura se cierra antes de descargar nada
     pendientes = (
         list(declarados) if re_observar
         else [i for i in declarados if i not in ya_en_disco]
@@ -184,6 +187,17 @@ def recoger_dia(
     )
 
 
+USO = (
+    "uso: python -m boe_agent.comandos.recogida_boe AAAA-MM-DD\n"
+    "     python -m boe_agent.comandos.recogida_boe --re-observar"
+    " AAAA-MM-DD\n"
+    "  (--re-observar vuelve a pedirle al BOE los anuncios que ya"
+    " están en disco;"
+    " exporta BOE_AGENT_DSN: no hay valor por defecto, y la"
+    " base de desarrollo escucha en 5433)"
+)
+
+
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes y recoge un día del BOE
     contra la base configurada en `BOE_AGENT_DSN`. Antes de aplicar toma el
@@ -198,16 +212,8 @@ def _main() -> None:
     """
     re_observar = len(sys.argv) == 3 and sys.argv[1] == "--re-observar"
     if not re_observar and len(sys.argv) != 2:
-        raise SystemExit(
-            "uso: python -m boe_agent.comandos.recogida_boe AAAA-MM-DD\n"
-            "     python -m boe_agent.comandos.recogida_boe --re-observar"
-            " AAAA-MM-DD\n"
-            "  (--re-observar vuelve a pedirle al BOE los anuncios que ya"
-            " están en disco;"
-            " exporta BOE_AGENT_DSN: no hay valor por defecto, y la"
-            " base de desarrollo escucha en 5433)"
-        )
-    dia = date.fromisoformat(sys.argv[-1])
+        raise SystemExit(USO)
+    dia = leer_dia(sys.argv[-1], USO)
 
     conn = abrir()
     try:
@@ -255,4 +261,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("recogida_boe", _main, argumentos=sys.argv[1:])
+    registro.correr("recogida_boe", _main, uso=USO, argumentos=sys.argv[1:])

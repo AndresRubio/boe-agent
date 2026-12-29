@@ -445,7 +445,7 @@ The caller decides which outcome fits a day. The database enforces the coherence
 
 The comparison covers every column of `_COLUMNAS_OBSERVADAS`, the outcome among them: a day that goes from 41-of-42 to 20-of-42 is still `incompleto` and has really changed. `observado_en` is not part of the comparison.
 
-The function opens its transaction and commits it, like `guardar_documento` and unlike `conteos.registrar_observacion`. That is deliberate: a day's verdict has to survive whatever happens next, and a rollback of the next day that took yesterday's row with it would be the hole again. For the same reason this module does the `rollback` after a rejection: the next day has to be able to write its row without the conductor remembering any rule.
+The function opens its transaction and commits it, or rolls it back when there is nothing to write *(2026-12-29, §138: until then `sin_cambios` left the read open)*, like `guardar_documento` and unlike `conteos.registrar_observacion`. That is deliberate: a day's verdict has to survive whatever happens next, and a rollback of the next day that took yesterday's row with it would be the hole again. For the same reason this module does the `rollback` after a rejection: the next day has to be able to write its row without the conductor remembering any rule.
 
 ### Coverage of a range of days
 

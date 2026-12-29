@@ -35,11 +35,11 @@ from boe_agent.dominio.errores import (
     RespuestaInvalida,
 )
 
-#: Identifica el proyecto ante una API pública de la administración, sin
-#: datos personales: esta cabecera se envía en cada petición y este
-#: repositorio puede ser público. Solo ASCII: httpx exige codificar las
-#: cabeceras como ASCII y rechaza con UnicodeEncodeError si no lo son.
-USER_AGENT = "boe-agent/0.1 (+https://github.com/boe-agent; auditoria de gasto publico)"
+#: Identifica el proyecto ante una API pública de la administración con la
+#: dirección de su repositorio, sin correo ni teléfono: va en cada petición.
+#: Solo ASCII: httpx codifica así las cabeceras y rechaza el resto con
+#: `UnicodeEncodeError`.
+USER_AGENT = "boe-agent/0.1 (+https://github.com/AndresRubio/boe-agent; auditoria de gasto publico)"
 
 #: Ambos contratos de fuente piden JSON explícitamente
 #: (docs/superpowers/specs/ingestion/02-api-bdns.md y 03-api-boe.md). El 404 de
@@ -61,6 +61,13 @@ PAUSA_POR_DEFECTO = 1.0
 #: petición sólo insiste contra el bloqueo (diseño 2026-11-11-unidad-t1-endurecimiento §2.1). Tampoco
 #: `ClienteParado`, que es la negativa de un cliente ya parado.
 _REINTENTABLES = (RespuestaInvalida, httpx.TransportError)
+
+#: Los 4xx que hablan del momento y no de la petición: se repiten, como un 5xx.
+_RECHAZOS_TEMPORALES = frozenset({408, 429})
+
+#: Lo más que se espera por un `Retry-After`, en segundos. Si la fuente pide
+#: más, la petición se da por fallida: repetirla antes sería no hacerle caso.
+ESPERA_MAXIMA_PEDIDA = 60.0
 
 #: Los dos motivos de `Parada`: una página de bloqueo del WAF, o el tope de
 #: peticiones con el que nació el cliente.
@@ -115,6 +122,26 @@ def _ritmo(pausa: float | None, *, va_a_la_fuente: bool) -> float:
             f"inyecta un transport; para ir más despacio, sube la pausa"
         )
     return pausa
+
+
+def _espera_pedida(response: httpx.Response) -> float | None:
+    """Los segundos de la cabecera `Retry-After`, o `None` si no viene o no es
+    un entero. La forma de fecha no se lee, y manda la espera propia: no está
+    medido si BDNS o el BOE mandan alguna de las dos."""
+    pedida = response.headers.get("Retry-After", "").strip()
+    return float(pedida) if pedida.isascii() and pedida.isdigit() else None
+
+
+def _espera_para_repetir(exc: Exception, propia: float) -> float | None:
+    """Los segundos que hay que esperar para repetir la petición que acabó en
+    `exc`: `propia`, o los que pidió la fuente si son más. `None` si no se
+    repite."""
+    if not isinstance(exc, RespuestaInvalida):
+        return propia
+    pedida = exc.espera_pedida or 0.0
+    if not exc.repetible or pedida > ESPERA_MAXIMA_PEDIDA:
+        return None
+    return max(propia, pedida)
 
 
 def _espera_pendiente(pausa: float, ultima: float | None, ahora: float) -> float:
@@ -239,19 +266,20 @@ class Cliente:
         """Ejecuta `intentar` reintentando los fallos transitorios o de
         forma. Un sobre truncado y un 500 reciben el mismo trato, se
         detecten en get_json o en total_elements. Un bloqueo del WAF no está
-        entre ellos: para el cliente (`_REINTENTABLES`)."""
+        entre ellos: para el cliente (`_REINTENTABLES`). Un rechazo de la
+        petición misma sube al primer intento (`_espera_para_repetir`)."""
         for intento in range(1, self._reintentos + 1):
             try:
                 return intentar()
             except _REINTENTABLES as exc:
                 motivo = {"motivo": type(exc).__name__, "intento": intento,
                           "reintentos": self._reintentos}
-                if intento == self._reintentos:
+                espera = _espera_para_repetir(exc, self._espera_base * (2 ** (intento - 1)))
+                if intento == self._reintentos or espera is None:
                     log.error("http.agotado", extra={"campos": motivo})
                     raise
-                espera = self._espera_base * (2 ** (intento - 1))
                 log.warning("http.reintento", extra={"campos": {**motivo, "espera_s": espera}})
-                if self._espera_base:
+                if espera:
                     time.sleep(espera)
         raise AssertionError("inalcanzable: __init__ exige reintentos >= 1")
 
@@ -350,9 +378,15 @@ class Cliente:
         if response.status_code == 404:
             raise AusenciaEsperada(f"{url} no existe (404)")
 
-        # 4. Cualquier otro error HTTP.
+        # 4. Cualquier otro error HTTP. Un 4xx rechaza esta petición y no se repite,
+        #    salvo los dos que hablan del momento.
         if response.status_code >= 400:
-            raise RespuestaInvalida(f"{url} devolvió el status {response.status_code}")
+            raise RespuestaInvalida(
+                f"{url} devolvió el status {response.status_code}",
+                repetible=response.status_code >= 500
+                or response.status_code in _RECHAZOS_TEMPORALES,
+                espera_pedida=_espera_pedida(response),
+            )
 
         # 5. Cuerpo vacío con status que no es de error (`?vpd=ZZZ` en
         #    /finalidades devuelve 204, JSON, cero bytes). Más traicionero que

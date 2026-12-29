@@ -19,6 +19,12 @@ from boe_agent.db.taxonomias import cargar
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import Cliente
 
+USO = (
+    "uso: python -m boe_agent.comandos.taxonomias\n"
+    "  (sin argumentos; pide las 8 taxonomías a BDNS, aplica las migraciones pendientes "
+    "y las guarda en la base de BOE_AGENT_DSN)"
+)
+
 
 def cargar_todas(
     conn: psycopg.Connection,
@@ -73,4 +79,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("taxonomias", _main)
+    registro.correr("taxonomias", _main, uso=USO, sin_argumentos=True)

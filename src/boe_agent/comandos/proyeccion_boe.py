@@ -34,6 +34,8 @@ from collections.abc import Callable
 from datetime import date
 from typing import NamedTuple, NoReturn
 
+from boe_agent.comandos.argumentos import leer_dia, leer_rango
+
 # Un auxiliar puro y privado de `comandos.proyeccion`: se importa en vez de copiarse, porque dos
 # copias de la regla que deja el mensaje de un fallo fuera de un evento divergen. Importar
 # `proyeccion` no carga `httpx`.
@@ -1024,6 +1026,9 @@ def _ventanas_proyectadas(desde: date, hasta: date, resumen: dict) -> list[str]:
     ]
 
 
+USO = "uso: python -m boe_agent.comandos.proyeccion_boe AAAA-MM-DD [AAAA-MM-DD]"
+
+
 def _main() -> None:
     """Punto de entrada.
 
@@ -1035,19 +1040,21 @@ def _main() -> None:
     corrida y aplica las migraciones pendientes; si otra corrida tiene el cerrojo,
     sale con 3 (`registro.correr`)."""
     if len(sys.argv) not in (2, 3):
-        print("uso: python -m boe_agent.comandos.proyeccion_boe AAAA-MM-DD "
-              "[AAAA-MM-DD]",
-              file=sys.stderr)
+        print(USO, file=sys.stderr)
         raise SystemExit(2)
-    desde, *resto = (date.fromisoformat(fecha) for fecha in sys.argv[1:])
+    es_un_rango = len(sys.argv) == 3
+    if es_un_rango:
+        desde, hasta = leer_rango(sys.argv[1], sys.argv[2], USO)
+    else:
+        desde = hasta = leer_dia(sys.argv[1], USO)
 
     conn = abrir()
     try:
         # Los dos caminos leen la cuarentena con la conexión viva y sólo después
         # imprimen y salen: el `finally` cierra, también en el camino del
         # `SystemExit`.
-        if resto:
-            _main_un_rango(conn, desde, resto[0])
+        if es_un_rango:
+            _main_un_rango(conn, desde, hasta)
         else:
             _main_una_ventana(conn, desde.isoformat())
     finally:
@@ -1057,4 +1064,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("proyeccion_boe", _main, argumentos=sys.argv[1:])
+    registro.correr("proyeccion_boe", _main, uso=USO, argumentos=sys.argv[1:])

@@ -18,6 +18,12 @@ Spec: `docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md` (DP5b-6).
 from boe_agent.db.escritura import abrir
 from boe_agent.db.rutas import ResultadoRutas, clasificar_rutas
 
+USO = (
+    "uso: python -m boe_agent.comandos.rutas\n"
+    "  (sin argumentos; aplica las migraciones pendientes y clasifica las convocatorias en la base "
+    "de BOE_AGENT_DSN)"
+)
+
 
 def _informar(resultado: ResultadoRutas) -> None:
     """Imprime lo que hizo la pasada: cuántas convocatorias, cuántas filas
@@ -61,4 +67,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("rutas", _main)
+    registro.correr("rutas", _main, uso=USO, sin_argumentos=True)

@@ -51,6 +51,10 @@ BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:lates
 `cobertura` and `metricas` always read the live views. The web's `/cobertura` and `/metricas` without a
 period read the figures stored by `0048` ([`04-metricas.md`](postproceso/04-metricas.md)).
 
+`--help` (or `-h`) alone prints the usage of any command and exits 0 without connecting, asking for anything or
+writing. `entidades`, `convocantes`, `organos`, `rutas` and `taxonomias` take no arguments, and one that is passed
+stops them with exit 1. A day that does not exist or a range written backwards stops a command before it connects.
+
 ## Migrations and the run lock
 
 Every command applies pending migrations first, **except `--completitud`, `conciliacion`,

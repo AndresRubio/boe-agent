@@ -22,6 +22,13 @@ than 4,300 digits, which Python refuses to convert. The client retries both, exc
 is read after the client returns; there the day fails and the queue tries it again. A gzip body cut short is not
 one of them: `httpx` returns the part that arrived. Whether BDNS or BOE has ever sent any of these is unmeasured.
 
+*(Added 2026-12-29, PROGRESS.md §138.)* The client asks only once when the source refuses the request itself: any 4xx
+except 408 and 429 (a 404 was already an `AusenciaEsperada`). It is still a `RespuestaInvalida`, so the sweeps and the
+queue treat the day as before. Status 408, 429 and 5xx are retried. When the answer carries `Retry-After` in seconds, the
+client waits that long if it is more than its own wait, up to 60 s (`ESPERA_MAXIMA_PEDIDA`). If the source asks for
+more, the request fails there. The date form of `Retry-After` is not read. Whether BDNS or BOE sends either form is
+unmeasured.
+
 ## Invariants
 
 Violation means **quarantine**, never best-effort admission.

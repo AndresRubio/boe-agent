@@ -12,6 +12,12 @@ Spec: `docs/superpowers/specs/storage/03-entidades.md`.
 from boe_agent.db.entidades import ResultadoEntidades, proyectar_entidades
 from boe_agent.db.escritura import abrir
 
+USO = (
+    "uso: python -m boe_agent.comandos.entidades\n"
+    "  (sin argumentos; aplica las migraciones pendientes y recalcula los beneficiarios en la base "
+    "de BOE_AGENT_DSN)"
+)
+
 
 def _informar(resultado: ResultadoEntidades) -> None:
     """Imprime el reparto y las ocho cuotas del resultado, cada una con su
@@ -76,4 +82,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("entidades", _main)
+    registro.correr("entidades", _main, uso=USO, sin_argumentos=True)

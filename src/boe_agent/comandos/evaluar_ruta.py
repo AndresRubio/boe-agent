@@ -26,6 +26,12 @@ from boe_agent.dominio.ruta_concesion import (
     ConjuntoSinEtiquetar, Par, cargar_etiquetas, cargar_prueba, cargar_prueba_febrero,
 )
 
+USO = (
+    "uso: python -m boe_agent.comandos.evaluar_ruta\n"
+    "  (sin argumentos; puntúa la regex de la ruta con sus tres "
+    "ficheros de etiquetas; ni base ni red)"
+)
+
 
 def formatear_par(p: Par) -> str:
     """`n/d = x.x%`, o `0/0 = sin filas`: el par siempre delante."""
@@ -95,4 +101,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("evaluar_ruta", _main)
+    registro.correr("evaluar_ruta", _main, uso=USO)

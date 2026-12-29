@@ -1,7 +1,8 @@
 """Fixtures compartidas para los tests que ejercitan una Postgres real.
 
-Los tests que las usan llevan @pytest.mark.db. Si Docker no está disponible en
-esta máquina, las fixtures hacen pytest.skip en vez de fallar toda la tanda.
+Los tests que las usan llevan la marca `db`; a uno que se la deje se la pone la
+recogida, para que la capa sin Docker no lo corra. Si Docker no está disponible
+en esta máquina, las fixtures hacen pytest.skip en vez de fallar toda la tanda.
 
 Dos bases por test, según lo que pida su cierre de fixtures:
 - `conexion_bd` sola: una base nueva y **vacía**, para lo que prueba las
@@ -63,8 +64,14 @@ def pytest_configure() -> None:
         raise pytest.UsageError(str(exc)) from exc
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Con `BOE_AGENT_TEST_TROZO=N/M`, deja sólo el trozo N de M (`tests/apoyo/trozos.py`)."""
+    """Marca `db` lo que llega al contenedor por sus fixtures, antes de que pytest
+    aplique `-m`. Con `BOE_AGENT_TEST_TROZO=N/M`, deja sólo el trozo N de M
+    (`tests/apoyo/trozos.py`)."""
+    for item in items:
+        if "contenedor_postgres" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.db)
     trozo = leer_trozo(os.environ.get(VARIABLE))
     if trozo is None:
         return
@@ -89,14 +96,16 @@ def contenedor_postgres() -> Iterator[PostgresContainer]:
     Lo piden `dsn_contenedor` (su DSN) e `id_contenedor` (su id, para las pruebas
     que corren las herramientas de Postgres dentro de él con `docker exec`).
     """
-    contenedor = PostgresContainer(IMAGEN_POSTGRES, driver=None).with_command(
-        ARRANQUE_SIN_DISCO
-    )
+    contenedor: PostgresContainer | None = None
     # start() y el resto comparten un único try/finally: si start() falla a
     # medias (p. ej. llegó a crear el contenedor pero el wait-strategy da
     # timeout), stop() se llama igualmente y no se fuga un contenedor huérfano.
     try:
         try:
+            # Sin Docker, ya lanza al construirse: abre el cliente ahí.
+            contenedor = PostgresContainer(IMAGEN_POSTGRES, driver=None).with_command(
+                ARRANQUE_SIN_DISCO
+            )
             contenedor.start()
         except docker.errors.APIError:
             # Docker SÍ respondió (imagen mal escrita, fallo de la API...):
@@ -112,7 +121,8 @@ def contenedor_postgres() -> Iterator[PostgresContainer]:
             pytest.skip(f"Docker no disponible para levantar Postgres: {exc}")
         yield contenedor
     finally:
-        contenedor.stop()
+        if contenedor is not None:
+            contenedor.stop()
 
 
 @pytest.fixture(scope="session")

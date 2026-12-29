@@ -117,6 +117,7 @@ def _terminar(senal: int, _marco) -> None:
 
 
 def correr(componente: str, principal: Callable[[], None], *,
+           uso: str | None, sin_argumentos: bool = False,
            argumentos: list[str] | None = None,
            reloj: Callable[[], float] = time.monotonic) -> None:
     """Configura el registro, emite `comando.inicio`, corre `principal` y
@@ -124,9 +125,18 @@ def correr(componente: str, principal: Callable[[], None], *,
     `principal` lance, también `SystemExit`. Un `CorridaEnCurso` que suba de
     `principal` sale con `SALIDA_CORRIDA_EN_CURSO` y su texto por stderr.
 
+    Con `-h` o `--help` como único argumento imprime `uso` y vuelve sin correr
+    ni registrar nada; `uso=None` es del comando que ya da su ayuda (`web`, con
+    argparse). Con `sin_argumentos`, cualquier argumento sale con 1 y `uso`
+    sin correr `principal`: quien escribe `entidades 2025-01` no pidió
+    recalcular la tabla entera.
+
     `argumentos` sólo lo dan los comandos cuyos argumentos son fechas, nombres
     de fuente y opciones (`barrido`, `cola`...): `buscar` o `ficha` reciben lo
     que alguien tecleó, y eso no se registra."""
+    if uso is not None and sys.argv[1:] in (["-h"], ["--help"]):
+        print(uso)
+        return
     configurar(componente)
     # SIGTERM (`docker stop`, un `kill`) como `SystemExit(143)`: sin esto el proceso
     # muere sin pasar por el `finally` y un panel cuenta cada parada como una caída.
@@ -140,6 +150,8 @@ def correr(componente: str, principal: Callable[[], None], *,
     inicio = reloj()
     salida: int | str = 0
     try:
+        if sin_argumentos and sys.argv[1:]:
+            raise SystemExit(uso)
         principal()
     except CorridaEnCurso as otra:
         salida = SALIDA_CORRIDA_EN_CURSO

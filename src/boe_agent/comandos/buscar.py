@@ -194,4 +194,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("buscar", _main)
+    registro.correr("buscar", _main, uso=USO)

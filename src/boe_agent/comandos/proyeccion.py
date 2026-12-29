@@ -28,6 +28,7 @@ from typing import NamedTuple
 
 import psycopg
 
+from boe_agent.comandos.argumentos import leer_dia, leer_rango
 from boe_agent.db import conteos, mermas, paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.concesiones_versionadas import ProcedenciaL0
 from boe_agent.db.escritura import abrir
@@ -1220,9 +1221,11 @@ def _informar(resultado: ResultadoVentana) -> None:
     )
 
 
-_USO_ACEPTAR_MERMA = (
-    'uso: python -m boe_agent.comandos.proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo" '
-    "(TOTAL: el total que declara la fuente para el día, o 0 si lo declara vacío)"
+USO = (
+    "uso: python -m boe_agent.comandos.proyeccion AAAA-MM-DD AAAA-MM-DD\n"
+    "     python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena\n"
+    '     python -m boe_agent.comandos.proyeccion --aceptar-merma AAAA-MM-DD TOTAL "motivo"\n'
+    "  (TOTAL: el total que declara la fuente para el día, o 0 si lo declara vacío)"
 )
 
 
@@ -1235,20 +1238,13 @@ def _argumentos_de_aceptar_merma(argumentos: Sequence[str]) -> tuple[str, int, s
     if not argumentos or argumentos[0] != "--aceptar-merma":
         return None
     if len(argumentos) != 4:
-        raise SystemExit(_USO_ACEPTAR_MERMA)
+        raise SystemExit(USO)
     _, texto_del_dia, texto_del_total, motivo = argumentos
-    try:
-        ventana = date.fromisoformat(texto_del_dia).isoformat()
-    except ValueError:
-        raise SystemExit(
-            f"{texto_del_dia!r} no es una fecha AAAA-MM-DD. {_USO_ACEPTAR_MERMA}"
-        ) from None
+    ventana = leer_dia(texto_del_dia, USO).isoformat()
     if not (texto_del_total.isascii() and texto_del_total.isdigit()):
-        raise SystemExit(
-            f"{texto_del_total!r} no es un total (un entero, 0 o más). {_USO_ACEPTAR_MERMA}"
-        )
+        raise SystemExit(f"{texto_del_total!r} no es un total (un entero, 0 o más)\n{USO}")
     if not motivo.strip():
-        raise SystemExit(f"el motivo no puede estar en blanco. {_USO_ACEPTAR_MERMA}")
+        raise SystemExit(f"el motivo no puede estar en blanco\n{USO}")
     return ventana, int(texto_del_total), motivo.strip()
 
 
@@ -1276,12 +1272,8 @@ def _main() -> None:
     reprocesar = sys.argv[1:] == ["--reprocesar-cuarentena"]
     if aceptar is None and not reprocesar:
         if len(sys.argv) != 3:
-            raise SystemExit(
-                "uso: python -m boe_agent.comandos.proyeccion AAAA-MM-DD AAAA-MM-DD "
-                '[o --reprocesar-cuarentena, o --aceptar-merma AAAA-MM-DD TOTAL "motivo"]'
-            )
-        desde = date.fromisoformat(sys.argv[1])
-        hasta = date.fromisoformat(sys.argv[2])
+            raise SystemExit(USO)
+        desde, hasta = leer_rango(sys.argv[1], sys.argv[2], USO)
 
     conn = abrir()
     try:
@@ -1338,4 +1330,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("proyeccion", _main, argumentos=sys.argv[1:])
+    registro.correr("proyeccion", _main, uso=USO, argumentos=sys.argv[1:])

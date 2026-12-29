@@ -73,6 +73,9 @@ and switches the copy on 5434 with two renames. It opens connections, to `postgr
 socket itself, in the one layer that may (`tests/apoyo/test_escaner_red.py`): it says whether anything accepts a TCP connection on a host and
 port, and the run uses it to tell a stopped 5434 from a failing one.
 
+`comandos.argumentos` has no `__main__` either: it reads the dates the sweeps, the projections and the queue
+receive, and stops a wrong one before the command opens the database.
+
 > *Until 2026-09-23 this paragraph read "**fifteen of them**" and the list stopped at
 > `comandos.metricas` (15). Unit O1 added `comandos.cola` (16) the same day and never
 > updated this file, so it was already a unit behind when F1 added `comandos.ficha` (17)

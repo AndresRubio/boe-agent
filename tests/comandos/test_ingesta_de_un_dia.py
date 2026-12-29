@@ -117,11 +117,11 @@ class TestElEngancheDeUnDia:
             )
 
     def test_una_fecha_que_no_es_iso_no_migra_nada(self, cli, monkeypatch):
-        """`date.fromisoformat` valida antes de `conectar()`, y tiene que
-        seguir siendo así por el mismo motivo que el test de arriba."""
+        """La fecha se lee antes de `abrir()`, y tiene que seguir siendo así
+        por el mismo motivo que el test de arriba."""
         monkeypatch.setattr(sys, "argv", ["ingesta_de_un_dia", "32/13/2025"])
 
-        with pytest.raises(ValueError):
+        with pytest.raises(SystemExit):
             ingesta_de_un_dia._main()
 
         with cli.cursor() as cur:

@@ -30,6 +30,7 @@ from typing import NamedTuple
 import httpx
 import psycopg
 
+from boe_agent.comandos.argumentos import leer_rango
 from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
 from boe_agent.db import conteos, mermas, paginas_redactadas
 from boe_agent.db.conexion import conectar
@@ -599,6 +600,13 @@ def _informar_completitud(completitud: dict) -> None:
     print(f"  completo: {completitud['completo']}")
 
 
+USO = (
+    "uso: python -m boe_agent.comandos.barrido AAAA-MM-DD AAAA-MM-DD\n"
+    "     python -m boe_agent.comandos.barrido --completitud "
+    "AAAA-MM-DD AAAA-MM-DD"
+)
+
+
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes y barre un rango de
     días contra la base configurada en `BOE_AGENT_DSN`. Antes de aplicar toma
@@ -617,13 +625,8 @@ def _main() -> None:
     qué la salida mira el rango: spec, «The command line»."""
     modo_completitud = len(sys.argv) == 4 and sys.argv[1] == "--completitud"
     if not modo_completitud and len(sys.argv) != 3:
-        raise SystemExit(
-            "uso: python -m boe_agent.comandos.barrido AAAA-MM-DD AAAA-MM-DD\n"
-            "     python -m boe_agent.comandos.barrido --completitud "
-            "AAAA-MM-DD AAAA-MM-DD"
-        )
-    desde = date.fromisoformat(sys.argv[-2])
-    hasta = date.fromisoformat(sys.argv[-1])
+        raise SystemExit(USO)
+    desde, hasta = leer_rango(sys.argv[-2], sys.argv[-1], USO)
 
     conn = conectar() if modo_completitud else abrir()
     try:
@@ -668,4 +671,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("barrido", _main, argumentos=sys.argv[1:])
+    registro.correr("barrido", _main, uso=USO, argumentos=sys.argv[1:])

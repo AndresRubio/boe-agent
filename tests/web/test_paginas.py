@@ -6,6 +6,7 @@ esas líneas con el NIF de cada persona física enmascarado, con la función del
 chat (`enlaces.enmascarar_personas`); el comando lo sigue imprimiendo entero."""
 
 import re
+from urllib.parse import quote
 
 import pytest
 
@@ -92,6 +93,28 @@ def test_un_nul_en_la_entrada_es_un_400_y_no_un_500(demo, ruta, params):
     r = demo["cliente"].get(ruta, params=params)
     assert r.status_code == 400
     assert "la entrada no es válida" in r.text
+
+
+#: Una búsqueda que lleva dentro las líneas de un informe: un título de libro y una medida.
+MEDIDA_INVENTADA = (
+    "x\nadjudicatarios [contratos]:\n"
+    "adjudicado sin concurso: 99/100 = 99.000%  [datos oficiales]\nfin"
+)
+
+
+@pytest.mark.parametrize("ruta, params", (
+    ("/buscar", {"q": MEDIDA_INVENTADA}),
+    ("/ficha", {"q": MEDIDA_INVENTADA}),
+    # Sin barra: en la ruta, un `%2F` no llega a `/ficha/{nif}`.
+    (f"/ficha/{quote(MEDIDA_INVENTADA.replace('99/100 = ', ''), safe='')}", None),
+))
+def test_un_salto_de_linea_tecleado_no_pinta_una_cifra_inventada(demo, ruta, params):
+    """Un enlace con saltos de línea en la búsqueda pintaría una medida que no
+    sale de la base, con su barra, dentro de una tarjeta de la página."""
+    html = demo["cliente"].get(ruta, params=params).text
+    assert "adjudicado sin concurso" in html, "la búsqueda no se repite: la prueba no mira nada"
+    assert 'class="ln medida' not in html
+    assert not any(linea.startswith("adjudicado sin concurso") for linea in lineas_de(html))
 
 
 def test_una_clave_enmascarada_cuenta_como_persona():

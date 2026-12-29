@@ -49,6 +49,11 @@ updates this section together with its `PROGRESS.md` section.
 - `web.listo` says how long the boot took (§91, merged into `main` on 2026-11-04):
   `arranque_s` and `listas_s`, both in the saved query `boe-demo/arranques`, and `periodo_lineas` in
   place of the period block, so the event holds no text from `v_cobertura`. Checked on 5434, never on AWS.
+- Eight small faults found by the review of 2026-12-29 are fixed (§138), before the repository is shown to anyone. A
+  line break in a search can no longer draw an invented figure on `/buscar` or `/ficha`, `--help` works on every
+  command without touching a database, the client asks once for a request the source refuses, and the suite skips
+  its database tests when there is no Docker. The demo's web and the pipeline image still run the code from before
+  (O-31). What comes next is the [plan](../plans/2026-12-29-repo-para-ensenar.md).
 - 5433 holds BOE for the whole of 2025 and for 2026-01-01..2026-12-20, and BDNS for the whole of 2025 and for
   2026-01-01..2026-12-20 (1,684,100 current grants, 23,820 contracts, 927 grants and 35 announcements quarantined).
   January and February 2025 came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26

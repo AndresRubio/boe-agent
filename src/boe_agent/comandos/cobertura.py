@@ -344,4 +344,4 @@ if __name__ == "__main__":
 
     from boe_agent.comandos import registro
 
-    registro.correr("cobertura", _main, argumentos=sys.argv[1:])
+    registro.correr("cobertura", _main, uso=USO, argumentos=sys.argv[1:])

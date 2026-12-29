@@ -227,4 +227,4 @@ def _main(argv: list[str] | None = None, *,
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("web", _main, argumentos=sys.argv[1:])
+    registro.correr("web", _main, uso=None, argumentos=sys.argv[1:])

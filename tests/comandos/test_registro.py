@@ -79,10 +79,10 @@ def correr(monkeypatch):
         with capturado() as eventos, monkeypatch.context() as parche:
             parche.setattr(registro, "configurar", lambda componente: "prueba")
             if lanza is None:
-                registro.correr("prueba", principal, **opciones)
+                registro.correr("prueba", principal, uso="uso: prueba", **opciones)
             else:
                 with pytest.raises(lanza):
-                    registro.correr("prueba", principal, **opciones)
+                    registro.correr("prueba", principal, uso="uso: prueba", **opciones)
         return eventos.todos()
 
     return correr_
@@ -123,6 +123,30 @@ def test_una_excepcion_sin_capturar_deja_su_clase_y_salida_1(correr):
     assert lineas[1]["excepcion"] == "KeyError" and lineas[2]["salida"] == 1
 
 
+def _no_corre():
+    raise AssertionError("corrió el comando")
+
+
+@pytest.mark.parametrize("opcion", ["-h", "--help"])
+def test_pedir_la_ayuda_imprime_el_uso_y_no_corre_ni_registra_nada(
+        correr, monkeypatch, capsys, opcion):
+    monkeypatch.setattr("sys.argv", ["prueba", opcion])
+    assert correr(_no_corre) == []
+    assert capsys.readouterr().out == "uso: prueba\n"
+
+
+def test_un_argumento_de_mas_ensena_el_uso_y_no_corre(correr, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["prueba", "2025-01"])
+    lineas = correr(_no_corre, lanza=SystemExit, sin_argumentos=True)
+    assert [e["evento"] for e in lineas] == ["comando.inicio", "comando.fin"]
+    assert lineas[-1]["salida"] == 1
+
+
+def test_un_comando_con_argumentos_recibe_los_suyos(correr, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["prueba", "2025-01"])
+    assert [e["evento"] for e in correr(lambda: None)] == ["comando.inicio", "comando.fin"]
+
+
 def test_una_corrida_en_curso_sale_con_3_lo_dice_y_no_es_una_caida(correr, capsys):
     """Diseño T1 §2.8: un comando a mano que encuentra el cerrojo tomado sale
     con 3 y dice por qué. No es una caída: WARNING, como una parada pedida."""
@@ -144,7 +168,7 @@ def test_una_corrida_en_curso_sale_con_el_codigo_de_salida_3(monkeypatch):
     with capturado(), monkeypatch.context() as parche:
         parche.setattr(registro, "configurar", lambda componente: "prueba")
         with pytest.raises(SystemExit) as salida:
-            registro.correr("prueba", principal)
+            registro.correr("prueba", principal, uso=None)
     assert salida.value.code == registro.SALIDA_CORRIDA_EN_CURSO == 3
 
 
@@ -201,7 +225,7 @@ def test_un_sigterm_deja_su_comando_fin_con_143():
     import sys
 
     guion = ("import time\nfrom boe_agent.comandos import registro\n"
-             "registro.correr('prueba', lambda: (print('listo', flush=True), time.sleep(30)))\n")
+             "registro.correr('prueba', lambda: (print('listo', flush=True), time.sleep(30)), uso=None)\n")
     proceso = subprocess.Popen([sys.executable, "-c", guion], stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True)
     try:

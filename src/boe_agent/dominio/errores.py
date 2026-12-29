@@ -45,7 +45,17 @@ class AusenciaEsperada(ErrorFuente):
 
 
 class RespuestaInvalida(ErrorFuente):
-    """Hubo respuesta, pero el cuerpo no tiene la forma que exigimos."""
+    """Hubo respuesta, pero el cuerpo no tiene la forma que exigimos.
+
+    `repetible` es `False` cuando la fuente rechazó la petición misma (un 400,
+    un 403): repetirla igual no cambia la respuesta. `espera_pedida` son los
+    segundos de su cabecera `Retry-After`, o `None`."""
+
+    def __init__(self, mensaje: str, *, repetible: bool = True,
+                 espera_pedida: float | None = None) -> None:
+        super().__init__(mensaje)
+        self.repetible = repetible
+        self.espera_pedida = espera_pedida
 
 
 class ClienteParado(ErrorFuente):

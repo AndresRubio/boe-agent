@@ -1,5 +1,9 @@
-"""Las etiquetas a mano de la ruta de concesión: carga el CSV y comprueba que
-el conjunto basta para medir.
+"""Las etiquetas de la ruta de concesión: carga el CSV y comprueba que el
+conjunto basta para medir.
+
+Las puso un modelo leyendo cada título (`etiquetador` dice cuál) y ninguna
+persona las ha revisado: una precisión medida contra ellas dice cuánto coincide
+la regex con ese modelo.
 
 Sólo librería estándar y `boe_agent.dominio.errores` (dominio -> dominio): no
 abre conexiones, no sale a la red y no importa `db/`.

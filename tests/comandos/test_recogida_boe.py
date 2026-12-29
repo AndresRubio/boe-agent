@@ -30,6 +30,7 @@ import sys
 from datetime import date
 
 import httpx
+import psycopg
 import pytest
 
 from tests.apoyo.conexiones import abrir_sin_cerrojo
@@ -261,6 +262,30 @@ class TestLoQueYaEstaNoSeVuelveAPedir:
             r = recogida_boe.recoger_dia(conn, c, MIERCOLES)
         assert segunda.pedidos == ["BOE-B-2025-2"]
         assert (r.almacenados, r.faltan, r.omitidos) == (3, [], 2)
+
+    def test_ninguna_descarga_espera_con_una_transaccion_abierta(self, conn):
+        """Con el día a medias y con `--re-observar`, que vuelve a traer
+        documentos que no cambian: ninguna petición sale con una lectura
+        abierta en la base."""
+        ids = ["BOE-B-2025-1", "BOE-B-2025-2", "BOE-B-2025-3"]
+        with _cliente(_con_cuaderno(ids, fallan=frozenset({"BOE-B-2025-2"}))) as c:
+            recogida_boe.recoger_dia(conn, c, MIERCOLES)
+        conn.commit()
+
+        estados = []
+        cuaderno = _con_cuaderno(ids)
+
+        def anota(request):
+            estados.append(conn.info.transaction_status)
+            return cuaderno(request)
+
+        for re_observar in (False, True):
+            with _cliente(anota) as c:
+                recogida_boe.recoger_dia(conn, c, MIERCOLES, re_observar=re_observar)
+            conn.commit()
+
+        # Un sumario y el que faltaba; un sumario y los tres.
+        assert estados == [psycopg.pq.TransactionStatus.IDLE] * 6
 
     def test_re_observar_vuelve_a_pedirlos_todos(self, conn):
         ids = ["BOE-B-2025-1", "BOE-B-2025-2"]

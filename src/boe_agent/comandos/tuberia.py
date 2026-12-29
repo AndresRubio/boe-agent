@@ -1264,4 +1264,4 @@ def _main() -> None:
 if __name__ == "__main__":
     from boe_agent.comandos import registro
 
-    registro.correr("tuberia", _main, argumentos=sys.argv[1:])
+    registro.correr("tuberia", _main, uso=_USO, argumentos=sys.argv[1:])

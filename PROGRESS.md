@@ -2148,6 +2148,49 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 138. Eight small faults fixed before the repository is shown. Built 2026-12-29, branch `worktree-arreglos-antes-de-ensenar` (on `main` `4a9f1a6`)
+
+A review of the whole repository on 2026-12-29 ended in a [plan](docs/superpowers/plans/2026-12-29-repo-para-ensenar.md)
+for getting it ready to show. The owner asked for the small code fixes of its first stage. Each began with a failing test.
+
+**What changed**
+
+- `web/app.py`: `/buscar` and `/ficha` turn every run of whitespace in what was typed into one space. The page
+  repeats the search inside a report line and splits the report by line breaks, so a crafted link could draw a figure
+  that no command printed.
+- `comandos/registro.py`, `comandos/argumentos.py` and the 23 commands: `--help` prints the usage and stops there. Before,
+  `entidades`, `convocantes`, `organos`, `rutas` and `taxonomias` ignored it, applied pending migrations and wrote. They
+  now refuse any argument. An impossible day or a range written backwards stops a command before it connects.
+- `red/cliente.py`: a 4xx other than 404, 408 and 429 is asked once, where it used to be asked three times. `Retry-After`
+  in seconds is honoured up to 60 s. The `User-Agent` carried an address that returns 404 and now points to this repository.
+- `db/documentos_integros.py`, `db/observaciones_boe.py` and `comandos/recogida_boe.py`: no read stays open while a BOE
+  announcement downloads. `fetched_at` is the start of the transaction, so an open one dated the next document before
+  its own download. Rows already stored keep their dates.
+- `tests/conftest.py`: without Docker the database tests are skipped, where they used to fail, and a test that reaches
+  the container is marked `db` when it is collected.
+- `tests/fixtures/`: the address beside a masked tax ID is fabricated in three BOE announcements, as the names were.
+- `dominio/ruta_concesion.py` no longer calls the route labels handmade. A model wrote all 571, and `etiquetador` says which.
+
+The plan had asked for `argparse` in every command. The commands parse by hand on purpose, so they still do, and the only
+exit codes that changed are 0 for `--help` and 1 for an extra argument to those five commands.
+
+**Evidence.** Nineteen breakages made on purpose, one at a time, each turned a test red; one of them first survived, and
+its test was corrected. The layer that needs no Docker ran with `DOCKER_HOST` pointing at a closed port: 3,149 passed
+and none was skipped. Two tests that send Ctrl-C failed in that run because it had been started with `&`, which makes the
+shell ignore the signal, and they pass in the foreground (`pruebas.md`). The full
+offline suite passed (6,547, run as two halves with `BOE_AGENT_TEST_TROZO`).
+
+On the demo's data (5434, with the read-only pages role), the crafted link drew the invented measure on `/buscar` and
+`/ficha` of the running demo, built from `1b9adf8`, and on neither page of this branch served on port 8010.
+
+One agent reviewed the diff and found no blocker. It found that an extra argument stopped those five commands before the
+event log started, so such a run left no `comando.fin`. It does now. The other fixes were to comments and docs.
+
+**Not done.** The parser's three doubtful readings, the GitHub page and everything from stage 2 on wait in `pendientes.md`
+(O-31, O-32, PUB-1 to PUB-5). Nothing ran against 5433, BDNS or BOE, and nothing was written to 5434.
+
+---
+
 ## 137. The demo database's healthcheck waits 10 minutes before a failure counts. Built 2026-12-28, branch `claude/healthcheck-demo` (on `main` `e7bf720`)
 
 The restore of 5434 with `0048` took about 350 s, and its healthcheck (5 s × 60) marked it `unhealthy` from about
