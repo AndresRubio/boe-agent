@@ -139,6 +139,8 @@ class TestCabeceras:
         assert vistos["accept"] == "application/json"
         # La cabecera de identificación no debe perderse al añadir Accept.
         assert vistos["user-agent"].startswith("boe-agent/")
+        # Quien administre la API tiene que poder llegar al proyecto desde su registro.
+        assert "+https://github.com/AndresRubio/boe-agent;" in vistos["user-agent"]
 
 
 class TestCodificacion:
@@ -424,6 +426,58 @@ class TestReintentos:
             with pytest.raises(RespuestaInvalida):
                 c.get_json("https://example.test/api")
         assert llamadas == [0.5, 1.0, 2.0]
+
+
+    @pytest.mark.parametrize("estado", [400, 401, 403, 410, 422])
+    def test_un_rechazo_se_pide_una_sola_vez(self, estado):
+        """La fuente ya dijo que no a esa petición: repetirla igual sólo le
+        cuesta dos peticiones más a un servicio público."""
+        with cliente_con(lambda _: httpx.Response(estado, content=b"{}"),
+                         reintentos=3, espera_base=0) as c:
+            with pytest.raises(RespuestaInvalida, match=str(estado)):
+                c.get_json("https://example.test/api")
+            assert c.peticiones == 1
+
+    @pytest.mark.parametrize("estado", [408, 429, 500, 503])
+    def test_un_fallo_temporal_si_se_repite(self, estado):
+        with cliente_con(lambda _: httpx.Response(estado, content=b"{}"),
+                         reintentos=3, espera_base=0) as c:
+            with pytest.raises(RespuestaInvalida, match=str(estado)):
+                c.get_json("https://example.test/api")
+            assert c.peticiones == 3
+
+    @pytest.mark.parametrize("estado, pedida, esperas", [
+        (429, "7", [7.0, 7.0]),
+        (503, "7", [7.0, 7.0]),
+        # Menos que la espera propia: manda la propia.
+        (429, "1", [2.0, 4.0]),
+        # La forma de fecha no se lee, ni un valor sin sentido.
+        (429, "Wed, 21 Oct 2026 07:28:00 GMT", [2.0, 4.0]),
+        (429, "-5", [2.0, 4.0]),
+        (429, None, [2.0, 4.0]),
+    ])
+    def test_espera_lo_que_pide_retry_after(self, monkeypatch, estado, pedida, esperas):
+        llamadas = []
+        monkeypatch.setattr("boe_agent.red.cliente.time.sleep", llamadas.append)
+        cabeceras = {} if pedida is None else {"Retry-After": pedida}
+        with cliente_con(lambda _: httpx.Response(estado, content=b"{}", headers=cabeceras),
+                         reintentos=3, espera_base=2.0) as c:
+            with pytest.raises(RespuestaInvalida):
+                c.get_json("https://example.test/api")
+        assert llamadas == esperas
+
+    def test_una_espera_pedida_demasiado_larga_no_se_acorta(self, monkeypatch):
+        """Repetir antes de lo que la fuente pide sería no hacerle caso: el
+        cliente deja la petición por fallida."""
+        llamadas = []
+        monkeypatch.setattr("boe_agent.red.cliente.time.sleep", llamadas.append)
+        with cliente_con(lambda _: httpx.Response(429, content=b"{}",
+                                                  headers={"Retry-After": "3600"}),
+                         reintentos=3, espera_base=0.5) as c:
+            with pytest.raises(RespuestaInvalida, match="429"):
+                c.get_json("https://example.test/api")
+            assert c.peticiones == 1
+        assert llamadas == []
 
 
 class _RelojFalso:
