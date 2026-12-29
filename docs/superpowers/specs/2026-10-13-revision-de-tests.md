@@ -4,7 +4,7 @@
 > (med): 267 tests out, 74 in, 4,101 → 3,908 collected. **Two claims below were wrong.** §1.5: `9bd0e4f` removed the two
 > scanner classes on purpose, so only the stale docstring was fixed. §4, `test_convocantes::test_una_poblacion_vacia_da_none_y_no_cero`:
 > not a copy, since `db/convocantes.py` has its own `Cuota`; it is kept, in `tests/db/test_cuotas.py`.
-> *(Changed 2026-12-27, software factory audit: `db/convocantes.py` and `db/organos.py` now import the `Cuota` of
+> *(Changed 2026-12-27, PROGRESS §135: `db/convocantes.py` and `db/organos.py` now import the `Cuota` of
 > `db/entidades.py`, and the file tests that one.)* **§3 is not
 > applied; it is the owner's decision.** The review below is otherwise kept as written.
 >

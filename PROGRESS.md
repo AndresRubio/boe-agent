@@ -2227,10 +2227,11 @@ and 5.1 s. One grants question and one contracts question each answered with row
 
 ---
 
-## 135. ruff now limits function complexity, and the three longest functions are split. Built 2026-12-27, branch `factory/audit-fixes` (on `main` `94e7155`)
+## 135. ruff now limits function complexity, and the three most complex functions are split. Built 2026-12-27, branch `factory/audit-fixes` (on `main` `94e7155`)
 
 An audit of the repository on 2026-12-27 found that nothing stopped a function from growing: `ruff` checked defects
-only, and `crear_app`, `formar` and `preguntar` had each grown past what one reading holds.
+only, and `crear_app`, `formar` and `preguntar` had each grown past what one reading holds. They were the top three by
+ruff's complexity and statement counts. By lines `crear_app` was the longest and the other two were sixth and ninth.
 
 **What changed**
 
@@ -2243,15 +2244,23 @@ only, and `crear_app`, `formar` and `preguntar` had each grown past what one rea
   `noqa: B023`, so the positive control of `tests/guardas/test_supresiones.py` names `comandos/conciliacion.py`.
 - `db/cerrojo.py` holds the lock helpers that `db/convocantes.py`, `db/entidades.py` and `db/organos.py` each repeated.
   The lock keys are the same.
+- `db/entidades.py` holds the one `Cuota`. `db/convocantes.py` and `db/organos.py` each had a copy with the same code
+  and now import it, so `tests/db/test_cuotas.py` tests one class where it had a case for each of two.
 - `comandos/ficha.py`: `_cobertura` is gone, since nothing called it.
 
 No behaviour changes. A review compared the old and the new code on the same inputs before `main` was merged in:
-460,000 inputs to `formar`, 7,260 cases of `preguntar` and 3,120 web requests gave the same output.
+460,000 inputs to `formar`, 7,260 cases of `preguntar` and 3,120 web requests gave the same output. The scripts of
+that comparison were not kept, so the figures are the reviewer's report and cannot be rerun.
+
+A second review on 2026-12-29, after the merge, read the old and the new code of the three functions side by side on
+the merged tree and found every exit, handler and log event unchanged. It also ran the three rules over `src` and
+`tests` without the list and got the same 25 findings in the same 13 files.
 
 Merging `main` (§133 and §134) into the branch needed one fix that git did not flag: the `base_a_medias` handler that
 §133 added to `crear_app` called `pagina`, which on this branch is `sitio.pagina`.
 
-**Left open**: the 13 files in the list. `db/concesiones_versionadas.py` also keeps its own `_exigir_transaccion`.
+**Left open**: the 13 files in the list (CPL-1 in `pendientes.md`). `db/concesiones_versionadas.py` also keeps its own
+`_exigir_transaccion` (CPL-2).
 
 **Suite**: 6421 passed with `uv run pytest -n auto`, `db` tests included. `scripts/check.sh` passes.
 
