@@ -13,7 +13,7 @@ State on 2026-12-29. This page tells what works, what is loaded, what would anno
 | Reconciliation with BDNS's official list | built; last run against January 2025 data only |
 | Daily pipeline on a Mac | built and tested; its daily job is not installed |
 | Web demo and chat | built; run locally |
-| AWS deployment | written and tested on local stand-ins; never verified on AWS |
+| AWS deployment | deployed on 2026-11-30 and switched off during its first boot; its pages and chat have never been checked there |
 
 Not built: ingestion of calls, a model-based award-route classifier, a comparison with the legal publication deadline, and the pipeline on AWS.
 
@@ -94,7 +94,7 @@ It is wrong most of the time. On its last blind set it got 3 of 25 at the first 
 | One disputed lot | BOE gives two amounts for lot 1 of `BOE-B-2025-1075`, €26,174,725 and €26,255,000. Choose one or keep the current treatment. |
 | Parser fixes | Count the malformed amounts and dropped dots, and then correct them. The dots change stored names, so all contracts would be projected again. |
 | Unused `chunk` table | Drop it with the `vector` extension, or keep excluding it from each dump. |
-| First AWS deployment | Run it with a monthly limit of 12 USD and do its six checks, or stay local. |
+| AWS deployment | Deploy the English version with a monthly limit of 12 USD and do its six checks, or stay local. |
 | Size of the AWS database | If pages pass 30 seconds on the smallest class, keep it with those failures or run Postgres in Docker on the instance. |
 | Memory on that database | Accept that one chat query can restart it, or refuse the functions known to cause it. Refusing them does not cover every case. |
 | Repository page on GitHub | Set its description, topics and security alerts. |
