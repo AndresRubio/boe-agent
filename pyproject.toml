@@ -1,7 +1,7 @@
 [project]
 name = "boe-agent"
 version = "0.1.0"
-description = "Auditoría del gasto público español: subvenciones (BDNS) y contratos (BOE)"
+description = "Audit of Spanish public spending: grants (BDNS) and contracts (BOE)"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
@@ -15,22 +15,20 @@ dev = [
     "pytest-bdd>=8.1.0",
     "testcontainers[postgres]>=4",
     "boe-agent[web]",
-    "boe-agent[trazas]",
+    "boe-agent[traces]",
     "ruff==0.14.0",
     "mypy==1.18.2",
     "pytest-xdist>=3",
 ]
-# La demo (diseño 2026-10-01-demo-web §2): sólo la usan `web/` y
-# `comandos/web.py`; el resto del proyecto sigue con httpx y psycopg.
+# The web demo: only `web/` and `commands/web.py` use it. The rest stays on httpx and psycopg.
 web = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "jinja2>=3.1",
-    "markupsafe>=2.1",  # web/enlaces.py la importa directamente; jinja2 ya la trae
+    "markupsafe>=2.1",  # web/links.py imports it directly; jinja2 already brings it
 ]
-# Trazas de las llamadas al modelo (diseño 2026-10-28-trazas-phoenix): sólo
-# las usa `comandos/trazas.py`, y sólo con `BOE_TRAZAS_ENDPOINT` puesto.
-trazas = [
+# Traces of the model calls: only `commands/traces.py` uses it, and only with `BOE_TRACES_ENDPOINT` set.
+traces = [
     "opentelemetry-sdk>=1.27",
     "opentelemetry-exporter-otlp-proto-http>=1.27",
     "openinference-semantic-conventions>=0.1.12",
@@ -46,63 +44,56 @@ packages = ["src/boe_agent"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "red: hits the live API",
+    "network: hits the live API",
     "db: needs postgres",
-    "modelo: talks to a real local Ollama",
-    "imagen: builds the container image (network for its base and apt)",
+    "model: talks to a real local Ollama",
+    "image: builds the container image (network for its base and apt)",
 ]
-# Un `pytest` pelado -- el botón "run all" de un IDE, un CI por defecto, un
-# contribuidor nuevo -- no debe disparar contra una API pública de la
-# administración que además está tras un WAF que bloquea de verdad. Los
-# tests `red` se piden explícitamente: `-m red` en la línea de órdenes gana
-# sobre este addopts. Los tests `modelo` se deseleccionan por lo mismo que los
-# `red`: necesitan un servicio que un `pytest` pelado no tiene. Los `imagen`
-# construyen una imagen de contenedor: piden Docker y red hacia los registros
-# y los espejos de apt, y tardan minutos.
-addopts = "-m 'not red and not modelo and not imagen'"
+# A bare `pytest` (an IDE's "run all", a default CI, a new contributor) must not hit a public API of
+# the administration, which sits behind a WAF that does block. `network` tests are asked for with
+# `-m network`, which wins over these addopts. `model` tests need a local model, and `image` tests
+# need Docker and the registries and take minutes.
+# `--strict-markers` also covers Gherkin tags: a misspelt `@network` would otherwise run live.
+addopts = "--strict-markers -m 'not network and not model and not image'"
 
-# `uv run ruff check` y `uv run mypy`. Sin formateador: ruff sólo busca
-# defectos y funciones demasiado complejas, no impone estilo (ni E501 ni el
-# orden de los imports).
+# `uv run ruff check` and `uv run mypy`. No formatter: ruff looks for defects and functions that
+# are too complex, and imposes no style (no E501, no import order).
 [tool.ruff]
 target-version = "py312"
 src = ["src", "tests"]
-# Los guiones de docs/ son registros de lo que se ejecutó una vez, no código vivo.
+# docs/ holds pages, not live code.
 extend-exclude = ["docs"]
 
 [tool.ruff.lint]
-# RUF100: un `noqa` que no suprime nada (código sin activar, o sin aviso que callar) es un error.
-# C901, PLR0912 y PLR0915: complejidad, ramas y sentencias por función, con los umbrales de ruff.
+# RUF100: a `noqa` that suppresses nothing is an error.
+# C901, PLR0912 and PLR0915: complexity, branches and statements per function, at ruff's thresholds.
 select = ["E4", "E7", "E9", "F", "W", "B", "RUF100", "C901", "PLR0912", "PLR0915"]
 ignore = [
-    "E741",  # `l` por línea es idiomático aquí
-    "B905",  # zip(strict=...): añadirlo cambia el comportamiento; se decide caso a caso
+    "E741",  # `l` for a line is idiomatic here
+    "B905",  # zip(strict=...): adding it changes behaviour, so it is decided case by case
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Una fixture importada se redefine como parámetro del test que la usa.
+# An imported fixture is redefined as a parameter of the test that uses it.
 "tests/**" = ["F811"]
-# Deuda de la auditoría del 2026-12-27: ya pasaban de los umbrales. Al partir una función
-# se borra su línea, y aquí no entran ficheros nuevos.
-"src/boe_agent/comandos/evaluar_preguntas.py" = ["C901", "PLR0912", "PLR0915"]
-"src/boe_agent/comandos/proyeccion_boe.py" = ["C901", "PLR0912", "PLR0915"]
-"src/boe_agent/comandos/web.py" = ["C901", "PLR0915"]
-"tests/apoyo/migracion_texto.py" = ["C901"]
-"tests/apoyo/seleccion.py" = ["C901"]
-"tests/fixtures/capturar_unidad_5.py" = ["C901"]
+# Functions already over the thresholds. Splitting one removes its line, and no new file goes here.
+"src/boe_agent/commands/evaluate_questions.py" = ["C901", "PLR0912", "PLR0915"]
+"src/boe_agent/commands/project_boe.py" = ["C901", "PLR0912", "PLR0915"]
+"src/boe_agent/commands/web.py" = ["C901", "PLR0915"]
+"tests/support/migration_text.py" = ["C901"]
+"tests/fixtures/capture_grant_populations.py" = ["C901"]
 
 [tool.mypy]
 python_version = "3.12"
 files = ["src", "tests"]
 warn_unused_ignores = true
 warn_redundant_casts = true
-# Sin las notas `annotation-unchecked`: los cuerpos sin tipos de tests/ lo son
-# a propósito, y las ~55 notas por pasada ahogaban el resultado en el gancho
-# de cada commit (retro de 2026-10-28). No oculta ningún error: sólo la nota.
+# No `annotation-unchecked` notes: the untyped bodies of tests/ are on purpose, and the notes buried
+# the result in the commit hook. It hides no error.
 disable_error_code = ["annotation-unchecked"]
 
-# docker no trae tipos ni hay stubs instalados; sólo lo importa
-# tests/conftest.py para distinguir sus excepciones.
+# docker ships no types and has no stubs installed. Only tests/conftest.py imports it, to tell its
+# exceptions apart.
 [[tool.mypy.overrides]]
 module = ["docker", "docker.*"]
 ignore_missing_imports = true

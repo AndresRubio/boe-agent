@@ -12,4 +12,4 @@ __pycache__/
 !.claude/skills/
 !.claude/settings.json
 .DS_Store
-despliegue/datos/
+deploy/data/

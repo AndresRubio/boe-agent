@@ -1,0 +1,216 @@
+#!/bin/bash
+# The first boot of the demo on AWS. infra.render_startup fills in the marks and cloud-init runs
+# it once per instance. Running it again finishes what is missing: each step first checks whether
+# it is already done.
+# Code revision: @@REVISION@@
+set -euo pipefail
+exec >>/var/log/boe-demo.log 2>&1
+echo "== $(date -u +%FT%TZ) boot"
+# cloud-init's PATH may lack /snap/bin, and `aws` comes from a snap.
+export PATH="$PATH:/snap/bin"
+
+# Runs the command up to 5 times, 30 s apart: the network, apt, S3 and Ollama's registry fail now
+# and then on a first boot. Inside an `if`, `set -e` does not cut the script at the first failure.
+# The notice goes to stderr so that $(retry ...) only collects the command's output.
+retry() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if "$@"; then
+      return 0
+    fi
+    echo "failed ($attempt/5): $*" >&2
+    if [ "$attempt" -lt 5 ]; then sleep 30; fi
+  done
+  return 1
+}
+
+BUCKET="@@BUCKET@@"
+REGION="@@REGION@@"
+MODEL="@@MODEL@@"
+BASE_MODEL="@@BASE_MODEL@@"
+DB_HOST="@@DB_HOST@@"
+DB_ID="@@DB_ID@@"
+SECRET="@@SECRET@@"
+ROOT=/opt/boe-demo
+REPO="$ROOT/repo"
+KEYS="$ROOT/keys.env"
+DUMP="$REPO/deploy/data/boe_demo.dump"
+RDS_CA="$ROOT/rds-ca.pem"
+
+export DEBIAN_FRONTEND=noninteractive
+# unattended-upgrades holds apt's lock on the first boot. The timeout only works for `install`:
+# `update` does not wait for the lock (apt 2.7), and `retry` covers that.
+if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 \
+    || ! command -v git >/dev/null || ! command -v psql >/dev/null; then
+  retry apt-get update -q
+  retry apt-get -o DPkg::Lock::Timeout=600 install -y -q docker.io docker-compose-v2 git \
+    postgresql-client-16
+fi
+systemctl enable --now docker
+if ! command -v aws >/dev/null; then
+  # `snap wait` has no timeout of its own.
+  if ! timeout 600 snap wait system seed.loaded; then
+    echo "snap did not load its seed in 10 min"
+    exit 1
+  fi
+  retry snap install aws-cli --classic
+fi
+
+mkdir -p "$ROOT"
+# The S3 keys stay in Spanish, as infra.py declares them.
+if [ ! -d "$REPO/.git" ]; then
+  retry aws s3 cp --only-show-errors --region "$REGION" \
+    "s3://$BUCKET/codigo/boe-agent.bundle" "$ROOT/boe-agent.bundle"
+  git -c advice.detachedHead=false clone -q "$ROOT/boe-agent.bundle" "$REPO"
+fi
+mkdir -p "$REPO/deploy/data"
+if [ ! -f "$DUMP" ]; then
+  retry aws s3 cp --only-show-errors --region "$REGION" \
+    "s3://$BUCKET/datos/boe_demo.dump" "$DUMP"
+fi
+
+# The web's passwords are born here and never leave the instance: neither Pulumi nor user_data
+# sees them. The administrator's is not here: it lives in the secret RDS manages.
+if [ ! -f "$KEYS" ]; then
+  (
+    umask 077
+    {
+      echo "BOE_DEMO_PAGES_PASSWORD=$(openssl rand -hex 24)"
+      echo "BOE_DEMO_CHAT_PASSWORD=$(openssl rand -hex 24)"
+      echo "BOE_DEMO_MODEL=$MODEL"
+      echo "BOE_DEMO_DB_HOST=$DB_HOST"
+      # For compose.cloudwatch.yml.
+      echo "BOE_DEMO_REGION=$REGION"
+    } >"$KEYS"
+  )
+fi
+
+# psql and pg_restore read these variables: TLS, checking the certificate against RDS's authority.
+if [ ! -s "$RDS_CA" ]; then
+  retry curl -fsS -o "$RDS_CA" \
+    "https://truststore.pki.rds.amazonaws.com/$REGION/$REGION-bundle.pem"
+fi
+export PGHOST="$DB_HOST" PGPORT=5432 PGUSER=boe PGSSLMODE=verify-full PGSSLROOTCERT="$RDS_CA"
+# The administrator's password only goes to this script's environment: no file keeps it.
+SECRET_JSON=$(retry aws secretsmanager get-secret-value --region "$REGION" \
+  --secret-id "$SECRET" --query SecretString --output text)
+export PGPASSWORD
+PGPASSWORD=$(printf '%s' "$SECRET_JSON" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["password"])')
+unset SECRET_JSON
+
+# `aws rds wait` does not start a stopped database, and one that is stopping has to finish before
+# it can start. 60 rounds of 30 s: 30 min.
+database_available() {
+  local state round
+  for round in $(seq 1 60); do
+    state=$(aws rds describe-db-instances --region "$REGION" --db-instance-identifier "$DB_ID" \
+      --query 'DBInstances[0].DBInstanceStatus' --output text) || state="no answer"
+    case "$state" in
+      available) return 0 ;;
+      stopped)
+        aws rds start-db-instance --region "$REGION" --db-instance-identifier "$DB_ID" \
+          >/dev/null || true ;;
+    esac
+    echo "the database is '$state' ($round/60)"
+    sleep 30
+  done
+  return 1
+}
+if ! database_available; then
+  echo "the database did not become available in 30 min"
+  exit 1
+fi
+
+# The copy is restored only if the database does not already hold it. Its checksum goes in a
+# comment on the database `boe`, written last, so a restore cut halfway leaves no checksum and the
+# next boot starts from zero.
+CHECKSUM="boe-demo dump sha256 $(sha256sum "$DUMP" | cut -d' ' -f1)"
+STORED=$(psql -d postgres -v ON_ERROR_STOP=1 -Atc \
+  "SELECT coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = 'boe'")
+RESTORED=""
+if [ "$STORED" != "$CHECKSUM" ]; then
+  echo "== $(date -u +%FT%TZ) restoring the copy into the database"
+  psql -d postgres -v ON_ERROR_STOP=1 \
+    -c 'DROP DATABASE IF EXISTS boe WITH (FORCE)' -c 'CREATE DATABASE boe'
+  pg_restore --exit-on-error -d boe "$DUMP"
+  # A dump of unfilled views restores without an error, and the web would answer 503.
+  psql -d boe -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF EXISTS (SELECT FROM pg_matviews WHERE schemaname = 'public' AND NOT ispopulated) THEN RAISE EXCEPTION 'unfilled materialized views after the restore'; END IF; END \$\$"
+  # pg_restore leaves no statistics and no visibility map, and the coverage page is slow without
+  # them. No parallel workers, as in deploy/initdb/10-restore.sh; the time here is unmeasured.
+  psql -d boe -v ON_ERROR_STOP=1 -c 'SET max_parallel_maintenance_workers = 0' -c 'VACUUM (ANALYZE)'
+  echo "== $(date -u +%FT%TZ) copy restored and analyzed"
+  RESTORED=1
+fi
+# The roles and their passwords, on every new instance: keys.env belongs to this instance.
+(
+  set -a
+  # shellcheck source=/dev/null
+  . "$KEYS"
+  set +a
+  POSTGRES_USER=boe POSTGRES_DB=boe bash "$REPO/deploy/demo_roles.sh"
+)
+# On RDS the REVOKEs on pg_catalog only warn, and the chat's guard (chat/guard.py) refuses those
+# functions instead. This says how many are left.
+psql -d boe -v ON_ERROR_STOP=1 -At -F ' of ' -c "
+  SELECT count(*) FILTER (WHERE has_function_privilege('public', oid, 'EXECUTE')), count(*)
+  FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace
+    AND (proname IN ('set_config', 'pg_terminate_backend', 'pg_cancel_backend',
+                     'pg_logical_emit_message')
+         OR proname LIKE '%\_to\_xml' OR proname LIKE '%\_to\_xmlschema'
+         OR proname LIKE '%\_to\_xml\_and\_xmlschema'
+         OR proname LIKE 'pg\_advisory%' OR proname LIKE 'pg\_try\_advisory%')" \
+  | sed 's/^/pg_catalog functions PUBLIC can still execute: /'
+if [ -n "$RESTORED" ]; then
+  psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE boe IS '$CHECKSUM'"
+fi
+# Nothing below talks to the database as its administrator.
+unset PGPASSWORD
+
+# The CloudWatch switch: a new instance starts out sending. An existing file is respected.
+if [ ! -f "$ROOT/cloudwatch" ]; then
+  echo on >"$ROOT/cloudwatch"
+fi
+C="$REPO/deploy/aws/compose.sh"
+retry "$C" build web
+# `up --wait` is not retried: another attempt would wait another 15 min. Running the boot again
+# covers it (README, "If the first boot stops"). `db` does not start here: the database is RDS.
+"$C" up -d --wait --wait-timeout 900 ollama
+retry "$C" exec -T ollama ollama pull "$BASE_MODEL"
+
+# awk reads to the end. `grep -q` would leave at the first match, the writer would get SIGPIPE
+# and, with pipefail, the `if` would be false.
+baked() {
+  "$C" exec -T ollama ollama list \
+    | awk -v m="$MODEL" 'NR > 1 && $1 == m {found = 1} END {exit !found}'
+}
+if ! baked; then
+  if ! "$C" run --rm --no-deps -T web \
+      uv run --no-sync python -m boe_agent.commands.modelfile "$BASE_MODEL" \
+      >"$ROOT/Modelfile" 2>"$ROOT/modelfile.err"; then
+    echo "commands.modelfile failed; its error output:"
+    cat "$ROOT/modelfile.err"
+    exit 1
+  fi
+  NAME=$(awk '/^ollama create / {print $3}' "$ROOT/modelfile.err")
+  if [ "$NAME" != "$MODEL" ]; then
+    echo "the prompt changed: modelfile gives '$NAME' and the configuration asks for '$MODEL'"
+    cat "$ROOT/modelfile.err"
+    exit 1
+  fi
+  "$C" cp "$ROOT/Modelfile" ollama:/tmp/Modelfile
+  "$C" exec -T ollama ollama create "$MODEL" -f /tmp/Modelfile
+fi
+
+# --no-deps: the base file makes web depend on db, which does not exist on AWS.
+"$C" up -d --no-deps web
+for _ in $(seq 1 90); do
+  if "$C" logs web 2>/dev/null | awk '/model .* ready/ {found = 1} END {exit !found}'; then
+    touch "$ROOT/READY"
+    echo "== $(date -u +%FT%TZ) ready"
+    exit 0
+  fi
+  sleep 10
+done
+echo "web did not say 'ready' in 15 min: $C logs web"
+exit 1

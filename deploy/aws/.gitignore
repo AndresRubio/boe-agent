@@ -1,0 +1,5 @@
+# The bundle and the revision that prepare.sh leaves.
+output/
+# Each stack's settings, state/ included, hold the salt of its secrets. The demo's also hold the
+# alerts' email address.
+Pulumi.*.yaml

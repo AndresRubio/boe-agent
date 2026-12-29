@@ -1,88 +1,73 @@
-"""Las dos guardas de lote de las dimensiones derivadas (`entidad`,
-`convocante`, `organo`): una pasada vacía o menguada no se escribe.
+"""The two batch guards of the derived dimensions (`entities`, `grantors`, `buyers`):
+an empty or shrunken pass is not written.
 
-Invariantes:
-- No hay bandera para saltárselas.
-- Son puras y corren antes de escribir: tras lanzar, la transacción del
-  llamante sigue viva y la dimensión intacta.
-- El mensaje dice de qué dimensión habla: las clases son las mismas para las
-  tres, y el texto es lo único que las distingue.
-
-Spec: `docs/superpowers/specs/storage/03-entidades.md`.
+Invariants:
+- No flag skips them.
+- They run before any write, so after they raise the caller's transaction is usable
+  and the dimension intact.
+- The message names the dimension: all three share these classes.
 """
 
 from __future__ import annotations
 
-from boe_agent.dominio.errores import ParadaDura
+from boe_agent.domain.errors import HardStop
 
 
-class DimensionVacia(ParadaDura):
-    """La proyección salió vacía y aplicarla pondría a cero una dimensión que
-    sostiene recuentos. No se escribe nada.
-
-    Proyectar sobre una base recién migrada no es este error: no hay nada que
-    destruir, y sin esa distinción la primera ejecución de todas no tendría
-    camino de vuelta."""
+class EmptyDimension(HardStop):
+    """The projection came out empty and applying it would zero a dimension that holds
+    counts. A freshly migrated database is not this error, or the first run of all
+    could never happen."""
 
 
-class DimensionMenguada(ParadaDura):
-    """La pasada conservaría menos recuentos vigentes de los que permite el
-    umbral de su dimensión. No se escribe nada.
+class ShrunkDimension(HardStop):
+    """The pass would keep fewer current counts than the dimension's threshold allows.
 
-    `DimensionVacia` sólo ve el extremo: una pasada que trae parte de las
-    claves no está vacía pero pone el resto a cero. Si la desaparición fuera
-    real, hay que comprobarla contra la fuente y aplicarla como cambio
-    deliberado, nunca bajando el umbral."""
+    If the loss is real, check it against the source and apply it as a deliberate
+    change, never by lowering the threshold."""
 
 
-def verificar_no_vacia(
-    claves: int,
+def verify_not_empty(
+    keys: int,
     *,
-    vigentes: int,
-    sostenidos: int,
-    con_vigentes: str,
-    sin_vigentes: str,
+    current_rows: int,
+    sustained: int,
+    with_current: str,
+    without_current: str,
 ) -> None:
-    """Lanza `DimensionVacia` si la pasada no trae ninguna clave y el libro
-    tiene filas vigentes (mensaje `con_vigentes`) o la dimensión sostiene
-    recuentos (mensaje `sin_vigentes`).
-
-    Son dos mensajes porque el arreglo es distinto: un fallo de la proyección,
-    o un libro enterrado."""
-    if claves:
+    """Raises `EmptyDimension` if the pass brings no key and either the ledger has
+    current rows (`with_current`: the projection failed) or the dimension holds
+    counts (`without_current`: the ledger was buried)."""
+    if keys:
         return
-    if vigentes > 0:
-        raise DimensionVacia(con_vigentes)
-    if sostenidos > 0:
-        raise DimensionVacia(sin_vigentes)
+    if current_rows > 0:
+        raise EmptyDimension(with_current)
+    if sustained > 0:
+        raise EmptyDimension(without_current)
 
 
-def recuentos_supervivientes(antes: dict[str, int], despues: dict[str, int]) -> dict[str, int]:
-    """Por clave, lo que queda de lo que había: `min(antes, después)`.
+def surviving_counts(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
+    """Per key, what is left of what there was: `min(before, after)`.
 
-    No basta con que la clave siga en el lote: dejar viva una sola fila de
-    cada una hundiría los recuentos sin que la guarda dijera nada. Y una clave
-    nueva no compensa a otra que se hunde."""
-    return {clave: min(veces, despues.get(clave, 0)) for clave, veces in antes.items()}
+    A key merely staying in the batch is not enough, and a new key does not make up
+    for one that sinks."""
+    return {key: min(occurrences, after.get(key, 0)) for key, occurrences in before.items()}
 
 
-def verificar_no_menguada(
-    supervivientes: int,
-    anteriores: int,
+def verify_not_shrunk(
+    survivors: int,
+    previous: int,
     *,
-    umbral: float,
-    nombre_del_umbral: str,
-    conserva: str,
-    detalle: str = "",
+    threshold: float,
+    threshold_name: str,
+    keeps: str,
+    detail: str = "",
 ) -> None:
-    """Lanza `DimensionMenguada` si `supervivientes` baja de `umbral` por
-    `anteriores`. `conserva` abre el mensaje: qué recuentos conserva la
-    pasada y de qué dimensión."""
-    if supervivientes >= umbral * anteriores:
+    """Raises `ShrunkDimension` if `survivors` is below `threshold` of `previous`.
+    `keeps` opens the message: which counts the pass keeps, of which dimension."""
+    if survivors >= threshold * previous:
         return
-    raise DimensionMenguada(
-        f"{conserva}, por debajo del {umbral:.0%} que exige "
-        f"{nombre_del_umbral}.{detalle} No se escribe nada: dejar la "
-        f"dimensión desactualizada es preferible a dejarla vaciada. No hay "
-        f"ninguna bandera para saltarse esto"
+    raise ShrunkDimension(
+        f"{keeps}, below the {threshold:.0%} that {threshold_name} requires."
+        f"{detail} Nothing is written: a stale dimension is better than an emptied "
+        f"one. No flag skips this"
     )

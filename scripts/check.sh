@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs the offline checks of .github/workflows/comprobaciones.yml, for work not yet pushed.
+# Runs the offline checks of .github/workflows/checks.yml, for work not yet pushed.
 # Every step runs even after one fails, and the failed ones are listed last.
 #
 # Not covered, because it needs Docker, a database or the network:
 #   - the `suite` job runs `uv run pytest -n auto`, which includes the `db` tests (Docker).
-#     Here only the smoke layer runs: not db, not red, not modelo, not imagen.
-#   - the `aws` job (`docker pull ubuntu:latest`, then the despliegue/aws suite) needs Docker.
+#     Here only the smoke layer runs: not db, not network, not model, not image.
+#   - the `aws` job (`docker pull ubuntu:latest`, then the deploy/aws suite) needs Docker.
 #   - `uv sync --locked` is replaced by `uv run --locked --extra dev`, which also fails on a stale uv.lock.
 #
 # A pass is recorded against the hash of the working tree, in the git directory, so a second
@@ -96,7 +96,7 @@ step() {
 trap 'exit 130' INT
 step uv run --locked --extra dev ruff check
 step uv run --locked --extra dev mypy
-step uv run --locked --extra dev pytest -n auto -m "not db and not red and not modelo and not imagen"
+step uv run --locked --extra dev pytest -n auto -m "not db and not network and not model and not image"
 if [ -n "$failed" ]; then
   say "==> failed:$failed"
   # A forced run that fails takes back an earlier pass on this tree.

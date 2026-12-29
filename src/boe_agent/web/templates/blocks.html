@@ -1,0 +1,195 @@
+{#- A macro per block shape (`web/shape.py`) and per piece of the layout (`web/layout.py`).
+
+    The rule that does not move: each line of a command is ONE element of class `ln` (a `<tr>` for a
+    table row, else a `<div>`) whose text is the exact line. Its children are its fragments, and a
+    separator goes in `<span class="visually-hidden">`, unseen but copied and read aloud. So inside an `.ln`
+    there is no space or newline outside the fragments: every tag carries Jinja's `-`. Whatever is
+    drawn on top (bars, icons, captions) has no text or sits outside the `.ln`.
+
+    Every fragment goes through `link(without_link)`, which also masks natural persons. -#}
+
+{%- macro icon(name, css_class="icon") -%}
+<svg class="{{ css_class }}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+{%- if name == "search" -%}<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+{%- elif name == "ask" -%}<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>
+{%- elif name == "metrics" -%}<path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/>
+{%- elif name == "coverage" -%}<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>
+{%- elif name == "delays" -%}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+{%- elif name == "dossier" -%}<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>
+{%- elif name == "grants" -%}<circle cx="12" cy="12" r="9"/><path d="M15 8.5a4 4 0 1 0 0 7M7.5 11h5M7.5 13h5"/>
+{%- elif name == "contracts" -%}<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M3 13h18"/>
+{%- elif name == "warning" -%}<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>
+{%- elif name == "error" -%}<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>
+{%- elif name == "quality" -%}<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>
+{%- elif name == "arrow" -%}<path d="M5 12h14M13 6l6 6-6 6"/>
+{%- elif name == "copy" -%}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>
+{%- elif name == "done" -%}<path d="m5 12.5 4.5 4.5L19 7.5"/>
+{%- elif name == "collapse" -%}<path d="m6 9 6 6 6-6"/>
+{%- elif name == "code" -%}<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/>
+{%- elif name == "info" -%}<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>
+{%- endif -%}
+</svg>
+{%- endmacro -%}
+
+{%- macro ledger_source(ledger) -%}
+{{ {"grants": "BDNS", "contracts": "BOE"}.get(ledger, "") }}
+{%- endmacro -%}
+
+{#- The fragments of a line, each in its `<span>`. `hide` names roles that are also hidden, such as
+    the `ledger/` of a measure under its caption. -#}
+{%- macro fragments(l, hide=()) -%}
+{%- for p in l.fragments -%}
+{%- if p.role == "sep" -%}
+<span class="visually-hidden">{{ p.text | link(without_link) }}</span>
+{%- else -%}
+<span class="{{ p.role }}
+{%- if p.role in hide %} visually-hidden{% endif %}
+{%- if p.role == 'title' and '_' in p.text %} code{% endif %}
+{%- if p.role == 'counter' and p.text.startswith('0 ') %} zero{% endif -%}
+">{{ p.text | link(without_link) }}</span>
+{%- endif -%}
+{%- endfor -%}
+{%- endmacro -%}
+
+{#- A line that is not a measure, table, list or warning. -#}
+{%- macro line(l, x) -%}
+{%- if x.kind in ("title", "section") -%}
+<div class="ln {{ x.kind }}" role="heading" aria-level="2">{{ fragments(l) }}</div>
+{%- elif x.kind == "group" -%}
+<div class="ln group{% if x.extra.get('empty') %} group-empty{% endif %}" role="heading" aria-level="3">{{ fragments(l) }}</div>
+{%- elif x.kind == "text" -%}
+<div class="ln text n{{ l.level }}">{{ fragments(l) }}</div>
+{%- else -%}
+<div class="ln {{ x.kind }}">{{ fragments(l) }}</div>
+{%- endif -%}
+{%- endmacro -%}
+
+{#- A measure: label, bar, fraction and percentage. The bar draws the percentage the line carries and
+    has no text. Its colour: where low is good, green under 1 %, amber under 10 % and red from 10 %;
+    where high is good, the same on the distance to 100 %. A neutral measure is slate grey, and one
+    without a percentage (`no denominator`, `no key`) gets an empty neutral bar. -#}
+{%- macro measure(x) -%}
+{%- set pct = x.extra.get("pct") -%}
+{%- if pct is none -%}
+{%- set tone = "tone-none" -%}
+{%- set width = 0 -%}
+{%- elif x.extra.get("sense") == "neutral" -%}
+{%- set tone = "tone-neutral" -%}
+{%- set width = [[pct, 100] | min, 0] | max -%}
+{%- else -%}
+{%- set bad = (100 - pct) if x.extra.get("sense") == "high_is_good" else pct -%}
+{%- set tone = "tone-good" if bad < 1 else ("tone-fair" if bad < 10 else "tone-bad") -%}
+{%- set width = [[pct, 100] | min, 0] | max -%}
+{%- endif -%}
+{%- for l in x.lines -%}
+<div class="ln measure {{ tone }}">{{ fragments(l, hide=("ledger",)) }}<span class="bar" aria-hidden="true"><span class="bar-fill" style="width: {% if width > 0 %}max(3px, {{ '%.3f' | format(width) }}%){% else %}0{% endif %}"></span></span></div>
+{%- endfor -%}
+{%- endmacro -%}
+
+{#- Consecutive measures in one grid, so bars, fractions and percentages line up. -#}
+{%- macro measures(part) -%}
+{%- if part.caption -%}
+<div class="caption-ledger">{{ icon(part.caption) }}{{ part.caption | capitalize }}<span class="tag">{{ ledger_source(part.caption) }}</span></div>
+{%- endif -%}
+<div class="measures">{% for x in part.blocks %}{{ measure(x) }}{% endfor %}</div>
+{%- endmacro -%}
+
+{#- A cell: `num` if its whole column is figures (header and cells alike). `long` if its text is
+    over 48 characters: only that one wraps, and a wide table scrolls inside its card. -#}
+{%- macro open_cell(tag, p, i, figure_columns) -%}
+<{{ tag }}
+{%- if i in figure_columns %} class="num"
+{%- elif tag == "td" and p is defined and p and p.role == "cell" and p.text | length > 48 %} class="long"
+{%- endif %}>
+{%- endmacro -%}
+
+{#- A table row: a `<tr class="ln">`. Each ` · ` closes its cell from inside, hidden, and opens the
+    next, and the indentation goes hidden in the first. Nothing sits between `<tr>` and `<td>`, or a
+    browser would move it out of the table. -#}
+{%- macro table_row(l, tag, figure_columns) -%}
+{%- set ns = namespace(i=0) -%}
+{%- set cells = l.fragments | rejectattr("role", "equalto", "indentation") | list -%}
+<tr class="ln">{{ open_cell(tag, cells[0] if cells else none, 0, figure_columns) }}
+{%- for p in l.fragments -%}
+{%- if p.role == "sep" -%}
+{%- set ns.i = ns.i + 1 -%}
+<span class="visually-hidden">{{ p.text | link(without_link) }}</span></{{ tag }}>{{ open_cell(tag, loop.nextitem, ns.i, figure_columns) }}
+{%- else -%}
+<span class="{{ p.role }}">{{ p.text | link(without_link) }}</span>
+{%- endif -%}
+{%- endfor -%}
+</{{ tag }}></tr>
+{%- endmacro -%}
+
+{%- macro table(x) -%}
+{%- set e = x.extra -%}
+<div class="table-block">
+{%- if e.get("legend") %}<div class="ln legend">{{ fragments(e.legend) }}</div>{% endif -%}
+{%- if e.get("header") or e.get("rows") -%}
+{%- set numeric = figure_columns(x) -%}
+<div class="table-scroll"><table class="table">
+{%- if e.get("header") %}<thead>{{ table_row(e.header, "th", numeric) }}</thead>{% endif -%}
+<tbody>{% for row in e.rows %}{{ table_row(row, "td", numeric) }}{% endfor %}</tbody></table></div>
+{%- endif -%}
+{%- if e.get("footer") %}<div class="ln table-footer">{{ fragments(e.footer) }}</div>{% endif -%}
+{%- if not (e.get("legend") or e.get("header") or e.get("rows") or e.get("footer")) -%}
+{%- for l in x.lines %}<div class="ln without-rows">{{ fragments(l) }}</div>{% endfor -%}
+{%- endif -%}
+</div>
+{%- endmacro -%}
+
+{%- macro listing(x) -%}
+<div class="listing">{% for l in x.lines %}<div class="ln item">{{ fragments(l) }}</div>{% endfor %}</div>
+{%- endmacro -%}
+
+{%- macro warning(x) -%}
+<div class="warning" role="note">{{ icon("warning") }}<div>{% for l in x.lines %}<div class="ln warning-line">{{ fragments(l) }}</div>{% endfor %}</div></div>
+{%- endmacro -%}
+
+{#- Any block on its own. -#}
+{%- macro block(x) -%}
+{%- if x.kind == "measure" -%}<div class="measures">{{ measure(x) }}</div>
+{%- elif x.kind == "table" -%}{{ table(x) }}
+{%- elif x.kind == "listing" -%}{{ listing(x) }}
+{%- elif x.kind == "warning" -%}{{ warning(x) }}
+{%- else -%}{% for l in x.lines %}{{ line(l, x) }}{% endfor %}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- A piece of a card's body (`layout.Part`). -#}
+{%- macro part(p) -%}
+{%- if p.kind == "measures" -%}{{ measures(p) }}
+{%- elif p.kind == "panel" -%}
+<div class="panel">{{ block(p.blocks[0]) }}{% for child in p.children %}{{ measures(child) }}{% endfor %}</div>
+{%- else -%}{% for x in p.blocks %}{{ block(x) }}{% endfor %}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- A card (`layout.Card`): its header, if any, is the line that opens it; a ledger's card carries
+    the ledger's name. -#}
+{%- macro card(c) -%}
+{%- set is_empty = c.header and c.header.kind == "group" and c.header.extra.get("empty") and not c.parts -%}
+{%- set entity = not c.header and c.parts and c.parts[0].kind == "title" -%}
+<section class="card{% if is_empty %} is_empty{% endif %}{% if entity %} entity{% endif %}"{% if c.ledger %} id="ledger-{{ c.ledger }}"{% endif %}>
+{%- if c.header -%}
+<header class="card-header">{{ block(c.header) }}</header>
+{%- elif c.ledger -%}
+<header class="card-header">{{ icon(c.ledger) }}<h2>{{ c.ledger | capitalize }}</h2><span class="tag">{{ ledger_source(c.ledger) }}</span></header>
+{%- endif -%}
+{%- if c.parts -%}
+<div class="card-body">{% for p in c.parts %}{{ part(p) }}{% endfor %}</div>
+{%- endif -%}
+</section>
+{%- endmacro -%}
+
+{#- The cards of a page. A first card without a header that only holds the summary of `search` is
+    drawn bare. -#}
+{%- macro cards(page_cards) -%}
+{%- for c in page_cards -%}
+{%- if not c.header and not c.ledger and c.parts and (c.parts | rejectattr("kind", "in", ["summary", "empty"]) | list | length) == 0 -%}
+{% for p in c.parts %}{{ part(p) }}{% endfor %}
+{%- else -%}
+{{ card(c) }}
+{%- endif -%}
+{%- endfor -%}
+{%- endmacro -%}

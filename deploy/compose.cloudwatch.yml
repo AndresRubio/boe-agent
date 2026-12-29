@@ -1,0 +1,14 @@
+# The web's log in CloudWatch Logs. deploy/aws/compose.sh adds this file after compose.aws.yml when
+# the switch (/opt/boe-demo/cloudwatch) says `on`. The group is infra.LOG_GROUP.
+# The region is written here because Docker would otherwise ask the metadata service, and the web
+# would not start if that failed. non-blocking: by default the web would wait for CloudWatch on
+# every line. This way, with the buffer full, lines are lost and the web still answers.
+services:
+  web:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /boe-demo/web
+        awslogs-region: ${BOE_DEMO_REGION:?BOE_DEMO_REGION is missing from keys.env}
+        mode: non-blocking
+        max-buffer-size: 1m

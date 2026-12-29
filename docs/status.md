@@ -1,0 +1,108 @@
+# Status
+
+State on 2026-12-29. This page tells what works, what is loaded, what would annoy you to find out alone, and which decisions wait for the owner.
+
+## What is built
+
+| Part | State |
+|---|---|
+| Ingestion of grants (BDNS) and contracts (BOE) | built and in use |
+| Storage with history, quarantine and dimensions | built and in use |
+| Coverage, metrics, delays, search, dossier | built and in use |
+| Award-route classifier | built; its scores rest on unchecked labels |
+| Reconciliation with BDNS's official list | built; last run against January 2025 data only |
+| Daily pipeline on a Mac | built and tested; its daily job is not installed |
+| Web demo and chat | built; run locally |
+| AWS deployment | written and tested on local stand-ins; never verified on AWS |
+
+Not built: ingestion of calls, a model-based award-route classifier, a comparison with the legal publication deadline, and the pipeline on AWS.
+
+## Data loaded
+
+Both ledgers cover 2025-01-01 to 2026-12-20: 1,684,100 current grants and 23,820 current contracts. 927 grant records and 35 notices are in quarantine. Every BDNS day was asked for again up to 180 days back on 2026-12-27. More figures are in [measurements.md](measurements.md#what-is-loaded).
+
+Migrations `0001` to `0048` are applied. The demo copy was rebuilt on 2026-12-28 and matches the ingest database. The running web and the pipeline image are those of commit `45ea4e7`, from before the rename to English, so both need a rebuild once migration `0049` is applied.
+
+Nothing refreshes the data by itself today. Until the daily job is installed, or someone launches a run, the last day stays where it is.
+
+## Known limits
+
+### The figures
+
+- Grants have no purpose. BDNS publishes it with the call, and calls are not ingested.
+- Grants to natural persons are left out and only counted. The money they received is unknown here.
+- The amounts are commitments. Nothing shows what was paid.
+- 35 days hold an old copy of one to four grants that BDNS later moved to another date. They wait for the weekly deep pass.
+- 10.170% of the contract money has no awardee key, because BOE printed no usable tax ID.
+- Lots that nobody won are not stored, and neither are bids.
+- A contract announced in BOE under `Otros` or `Adjudicación` never becomes a contract here. Two such notices with awardees are known.
+
+### The award-route labels
+
+A language model wrote all 571 labels that the classifier is scored against. A second reading by a model agreed on 199 of 200, which says the guide is clear. No person has checked any of them, and a sheet of 30 titles prepared for that is empty.
+
+### The chat
+
+It is wrong most of the time. On its last blind set it got 3 of 25 at the first attempt and 5 of 25 with the retry. The prompt in use today has no score at all. A wrong answer usually returns plausible rows. See [chat.md](chat.md).
+
+### The sources
+
+- BDNS can block the client with a page that says "Página Rechazada" and status 200. The program stops asking BDNS for that day, keeps what it has and continues with BOE. The block has come after as few as 7 requests, and its cause is unknown.
+- BDNS can move records between pages while a day is being read. The totals still add up, and a record can be missed until the day is read again.
+- Three days that BDNS declared empty show as not swept.
+
+### The parser and the names
+
+- A malformed BOE amount such as `1.23,45` is read as 123.45. A second name in the same awardee block replaces the first. Both have only been seen in invented examples.
+- The final dot of a name such as `ACME, S.A.` is dropped.
+- A name longer than a Postgres index entry allows, 2,704 bytes, would stop the recomputation of grantors.
+- The sweep commands accept a day that has not ended, and its count will be short.
+
+### The demo
+
+- `/delays` and `/dossier` read their coverage lines from the live view, close to the 30 seconds the pages are allowed. On 2026-12-29, on a busy machine, `/delays` answered 503 to two of five requests and the dossier of one organisation took 65.9 seconds. The stored view gave the same lines in 0.09 seconds.
+- `/metrics` shows raw figures and the names of database views.
+- Search has no period and does not forgive spelling mistakes.
+- On the pages, a person's tax ID that starts with `K`, `L` or `M` stays readable if it was written with a separator. Three such names were known on 2026-11-17.
+- A visitor can confirm some hidden digits of a person's tax ID when the source stored it in groups. This was accepted while the demo is private.
+- There are no accounts. It should not face the internet as it is.
+
+## Open owner decisions
+
+| Subject | The choice |
+|---|---|
+| Daily job | Install it and let it contact BDNS and BOE every morning, or keep launching runs by hand and accept stale data. |
+| Move to English names | Apply migration `0049` to the ingest database, then rebuild the demo copy, the web and the pipeline image. Until then the code on `main` and the ingest database do not match. |
+| Slow pages | Let `/delays` and `/dossier` read the stored coverage, as `/metrics` and `/coverage` do, or keep them live and accept the 503s. |
+| Checking the labels | Have a person fill in the sheet of 30 titles, or publish the scores with their warning. |
+| Reconciliation for 2025 | Spend about 15 requests to compare the full year with the official list, or keep the January result. |
+| Ingesting calls | Add them and gain the purpose of each grant, or leave that question unanswered. It means more requests and new tables. |
+| A better award-route classifier | Try a model, extend the patterns and score them on an unseen month, or keep the current misses. |
+| Future of the chat | Keep it as a draft, pay for a stronger hosted model, use a larger local one (the Mac has 16 GB), or put the effort into more pages. |
+| Mixed ledgers in the chat | Refuse a second attempt that puts grants and contracts in one column, or keep showing it with a warning. |
+| Text of the questions | Keep masked questions in the production log to learn from them, or keep only their length and a hash. |
+| Money of natural persons | Store the total that goes to them, which means a new column and asking BDNS again, or keep only the count. |
+| Quarantined company grants | Relax the check that holds company records whose name contains an asterisk, or keep them out. On 2026-12-22 this was the case of all 724 grant records then in quarantine. |
+| Legal deadline | Say which deadline applies and from which day, so that delays can be compared with it, or keep showing days alone. |
+| Lots without a winner | Store them, which means changing the contracts table, or leave them out of every figure. |
+| Search by period | Add a period to the search, or keep it over everything. |
+| Empty days | Count a day that BDNS declared empty as swept, or keep it apart. |
+| Withdrawn records | Settle whether a grant that disappears from BDNS was cancelled or corrected. Today it is closed, counted and left unexplained. |
+| Tax IDs starting with `V` | Give them an entity kind, or leave them unclassified. |
+| Buyers' policy domain | Extend the map from buyers to domains, or accept that most have none. |
+| `Otros` notices | Read the ones that name awardees, or keep leaving them out. |
+| One disputed lot | BOE gives two amounts for lot 1 of `BOE-B-2025-1075`, €26,174,725 and €26,255,000. Choose one or keep the current treatment. |
+| Parser fixes | Count the malformed amounts and dropped dots, and then correct them. The dots change stored names, so all contracts would be projected again. |
+| Unused `chunk` table | Drop it with the `vector` extension, or keep excluding it from each dump. |
+| First AWS deployment | Run it with a monthly limit of 12 USD and do its six checks, or stay local. |
+| Size of the AWS database | If pages pass 30 seconds on the smallest class, keep it with those failures or run Postgres in Docker on the instance. |
+| Memory on that database | Accept that one chat query can restart it, or refuse the functions known to cause it. Refusing them does not cover every case. |
+| Repository page on GitHub | Set its description, topics and security alerts. |
+
+## Next steps
+
+1. Apply migration `0049` and rebuild the demo copy, the web and the pipeline image.
+2. Make the pages readable for a stranger: plain titles, names in place of codes, Spanish number format. The commands would hand typed data to the web, where today they hand text.
+3. Let `/delays` and `/dossier` read stored coverage before anyone is shown the demo.
+4. Offer something to run: screenshots and a small sample database.
+5. Decide on the daily job and on the AWS deployment.

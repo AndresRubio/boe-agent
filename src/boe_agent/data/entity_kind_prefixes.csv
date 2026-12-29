@@ -1,0 +1,15 @@
+prefix,kind,note
+A,company,public limited company (Orden EHA/451/2008 art. 2)
+B,company,private limited company (Orden EHA/451/2008 art. 2)
+C,company,general partnership (Orden EHA/451/2008 art. 3); art. 3 of the Orden assigns it to a commercial company
+D,company,limited partnership (Orden EHA/451/2008 art. 3); art. 3 of the Orden assigns it to a commercial company
+E,company,joint ownership (Orden EHA/451/2008 art. 3)
+F,company,cooperative (Orden EHA/451/2008 art. 3)
+J,company,civil partnership (Orden EHA/451/2008 art. 4)
+U,company,temporary joint venture (Orden EHA/451/2008 art. 4)
+G,nonprofit,association or foundation (Orden EHA/451/2008 art. 4)
+R,nonprofit,religious congregation or institution (Orden EHA/451/2008 art. 5)
+P,administration,local authority (Orden EHA/451/2008 art. 4)
+S,administration,body of the State or regional administration (Orden EHA/451/2008 art. 4)
+H,other,community of property owners (Orden EHA/451/2008 art. 5)
+V,unclassified,other types not defined; unclassified by the owner's decision

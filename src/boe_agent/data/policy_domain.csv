@@ -1,0 +1,8 @@
+department_code,department_name,purpose,note
+4335,Ministerio de Sanidad,9,"a contract of the health ministry is health spending, whatever it buys"
+4110,Ministerio de Cultura,11,CULTURA. Seen in the BOE of 2025-01-15 (Biblioteca Nacional)
+6110,Ministerio de Defensa,2,DEFENSA. Seen in the BOE of 2025-01-15 (Sección Económico-Administrativa)
+7320,Ministerio del Interior,3,SEGURIDAD CIUDADANA E INSTITUCIONES PENITENCIARIAS. Seen in the BOE of 2025-01-15 (Policía Nacional)
+9575,Ministerio para la Transición Ecológica y el Reto Demográfico,16,"INFRAESTRUCTURAS. The most debatable row: the ministry is also energy (13); the contract seen is from a river basin authority, a water works"
+9586,Ministerio de Transportes y Movilidad Sostenible,16,"INFRAESTRUCTURAS and not 15 (transport subsidies): ADIF buys railway works and services, it does not subsidise"
+9590,"Ministerio de Educación, Formación Profesional y Deportes",10,EDUCACIÓN. Seen in the BOE of 2025-01-15 (Consejo Superior de Deportes)

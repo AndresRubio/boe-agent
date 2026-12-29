@@ -1,0 +1,10 @@
+name: boe-demo-aws
+description: The boe-agent demo on a free plan AWS VM with no inbound port.
+runtime:
+  name: python
+  options:
+    toolchain: uv
+# The stack's state, in the bucket that state/ creates (README, "Once: the account and the
+# Mac"). A PULUMI_BACKEND_URL in the environment overrides this, and a `pulumi login` does not.
+backend:
+  url: s3://boe-agent-estado-pulumi-448703133709?region=eu-west-1
