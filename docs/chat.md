@@ -7,7 +7,7 @@ The model writes the query and a short explanation. It never sees a row and neve
 ## The path of a question
 
 1. The question is limited to 500 characters and has to pass the quota.
-2. The model receives the fixed instructions, the schema and 24 worked examples, and returns JSON with an explanation and the SQL, in that order. It may return no SQL when the data cannot answer.
+2. The model receives the fixed instructions, the schema and 25 worked examples, and returns JSON with an explanation and the SQL, in that order. It may return no SQL when the data cannot answer.
 3. The guard checks the text of the query.
 4. The review looks for known mistakes.
 5. Postgres estimates the cost. Above 10,000,000 planner units the query is refused.
@@ -24,7 +24,8 @@ The review knows the mistakes the model has made:
 
 | Mistake | First attempt | Second attempt |
 |---|---|---|
-| Compares a name with `=` or `LIKE`, where the search functions are needed | sent back | runs with a warning |
+| Compares a name or a department with `=`, `LIKE` or `IN`, where a search is needed | sent back | runs with a warning |
+| Adds up the money of a lot once per awardee, through a join, in the query or in a subquery | sent back | runs with a warning |
 | Puts grants and contracts in one column with `UNION` | sent back | runs with a warning |
 | Adds a figure of grants to one of contracts with `+` | sent back | runs with a warning |
 | Uses a value that does not exist in a closed list | sent back | runs with a warning |
@@ -41,7 +42,7 @@ An answer with no rows, or with only zeros and nulls, is marked as empty. That m
 | `boe_demo_pages` | the pages | 30 s per statement |
 | `boe_demo_definer` | owns the masked objects | cannot log in |
 
-The chat role sees only the schema `demo_chat`. It has 32 relations that repeat the project's tables and views, the seven flat ones the prompt shows, and search functions that look through the masked text. Every text column has the NIF of natural persons masked. The flat relations are written in `demo_flat`, a schema the chat cannot open, and `demo_chat` holds their masked copy. They join and group by the real NIF, because two persons can share a mask, and the rows of the totals come out in the order of the masked one. It leaves out the row hashes, since a hash of the full row would let a reader confirm a guessed NIF. It also leaves out two money columns that invite wrong sums.
+The chat role sees only the schema `demo_chat`. It has 32 relations that repeat the project's tables and views, the seven flat ones the prompt shows, and search functions that look through the masked text. Every text column has the NIF of natural persons masked. The flat relations are written in `demo_flat`, a schema the chat cannot open, and `demo_chat` holds their masked copy. They join and group by the real NIF, because two persons can share a mask, and the rows of the totals and of the awards come out in the order of the masked one. `v_award` has its own copy there for the same reason: the database's view orders the awardees of a lot by the real NIF. The schema leaves out the row hashes, since a hash of the full row would let a reader confirm a guessed NIF. It also leaves out two money columns that invite wrong sums.
 
 The coverage figures are read under their own limit of 30 seconds. If they do not arrive, the answer appears without them and says so.
 
@@ -60,11 +61,15 @@ The other four are the overlap between the two ledgers, the month-end figures, t
 
 `awardee_totals` and any ranking of awardees leave out the contracts whose notice gives no usable NIF, which are 78 of the 1,648 of January and February 2025 and add up to 272.1 million euros. A search by name does find them. It can also bring in a UTE that carries the name of one of its members.
 
-They add no information. A contract's subject and budget, the size of the company and the bids it received stay out of the chat, so it cannot answer questions about them. Showing them is an [open decision](status.md#open-owner-decisions).
+Beneficiaries are counted by `beneficiary_id`, BDNS's own number, because some have no NIF: 85 of the 58,620 of January and February 2025. A search by name goes by the NIF and does not find those. A buyer's NIF is put in capitals, since the gazette wrote one of them both ways and it came out as two buyers. The metric behind `/metrics` still shows those two. A notice without lots has `-` as its lot, so that joining the two contract relations keeps it.
+
+The totals of grantors, beneficiaries and buyers read the stored figures, so they are as old as the copy.
+
+The flat relations add no information. A contract's subject and budget, the size of the company and the bids it received stay out of the chat, so it cannot answer questions about them. Showing them is an [open decision](status.md#open-owner-decisions).
 
 ## Prompt and model
 
-The prompt is baked into an Ollama model, and the model's name ends with the prompt's fingerprint: the first 12 characters of a SHA-256 over the instructions, the schema and the examples. The current one is `758626389159`. The web refuses to start if the model carries a different prompt.
+The prompt is baked into an Ollama model, and the model's name ends with the prompt's fingerprint: the first 12 characters of a SHA-256 over the instructions, the schema and the examples. The current one is `8491e7a547c4`. The web refuses to start if the model carries a different prompt.
 
 Settings: temperature 0, 8,192 tokens of context, at most 512 tokens of output, and a JSON schema that the output has to follow. The model stays in memory. The demo runs `gemma4` (8.0B parameters, Q4_K_M) through a local Ollama, and no question leaves the machine.
 
@@ -101,23 +106,26 @@ The rename to English changed the prompt, so three prompts were scored on the sa
 
 Most questions are in Spanish. With English names alone, the model answered questions about "convocantes" (grantors) with the buyers of contracts. The last of the three has one more rule that says which English name each Spanish word stands for. `unseen4` is no longer blind, because this is its fourth prompt.
 
-Today's prompt came with the flat relations, on 2026-12-30. Same two months, same model:
+The flat relations came on 2026-12-30, and a code review the same day led to today's prompt. Same two months, same model:
 
-| Slice | Before, `81f5f46e7994` | Today, `758626389159` |
-|---|---|---|
-| development | 14/22, 16/22 | 15/22, 20/22 |
-| held_out | 5/10, 5/10 | 8/10, 8/10 |
-| unseen | 2/10, 2/10 | 8/10, 8/10 |
-| unseen2 | 3/10, 3/10 | 8/10, 8/10 |
-| unseen3 | 4/10, 5/10 | 6/10, 6/10 |
-| unseen4 | 2/25, 4/25 | 11/25, 12/25 |
-| unseen5, new | 8/40, 10/40 | 21/40, 24/40 |
+| Slice | Before, `81f5f46e7994` | Flat relations, `758626389159` | Today, `8491e7a547c4` |
+|---|---|---|---|
+| development | 14/22, 16/22 | 15/22, 20/22 | 14/22, 18/22 |
+| held_out | 5/10, 5/10 | 8/10, 8/10 | 8/10, 8/10 |
+| unseen | 2/10, 2/10 | 8/10, 8/10 | 8/10, 8/10 |
+| unseen2 | 3/10, 3/10 | 8/10, 8/10 | 8/10, 8/10 |
+| unseen3 | 4/10, 5/10 | 6/10, 6/10 | 7/10, 7/10 |
+| unseen4 | 2/25, 4/25 | 11/25, 12/25 | 13/25, 13/25 |
+| unseen5 | 8/40, 10/40 | 21/40, 24/40 | 21/40, 25/40 |
+| unseen6, blind | not scored | 22/40, 27/40 | 23/40, 28/40 |
 
-`unseen5` is the fair measure. Its 40 questions, 32 of them with an answer in the data, were written for this change by an author who saw neither the prompt nor the earlier questions, and whoever improved the prompt did not see them. The first version scored on it, `dcc89d2784e6`, got 23 at the first attempt and 25 with the retry. A review then found that an awardee searched by its NIF loses the contracts that give none. Today's prompt fixes that by searching the written name, so its 24 is a second look at the same questions. The change was made for the figures, and no rule or example was written from those answers.
+`unseen6` is the fair measure of today's prompt. Its 40 questions, 32 of them with an answer in the data, were written after the review by an author who saw neither the prompt nor the earlier questions, and the prompt has not changed since they were scored. Today's prompt and the one before differ by one question there, so the fixes of the review neither raised nor lowered the score. They were made because the relations gave some wrong figures.
+
+`unseen5` was written the same way for the flat relations. The first version scored on it, `dcc89d2784e6`, got 23 at the first attempt and 25 with the retry. A review then found that an awardee searched by its NIF loses the contracts that give none. `758626389159` fixed that by searching the written name, so its 24 is a second look at the same questions. The change was made for the figures, and no rule or example was written from those answers.
 
 The first four slices were read while the prompt was changed, so their gain is flattered. `unseen3` and `unseen4` were only counted. Across them, three nearly equal prompts got 21, 17 and 18 of 35 with the retry, so a difference of four questions between two prompts says nothing.
 
-In `unseen5` the wrong answers that show rows went from 23 to 16, and the questions without an answer in the data that still got SQL from 4 to 3, of 8. In `unseen4` those are still 4 of 5: when a column looks close to what is asked, the model uses it. The median answer took 3.6 seconds in `unseen5`, against 4.9 before.
+With the flat relations, the wrong answers of `unseen5` that show rows went from 23 to 16, and the questions without an answer in the data that still got SQL from 4 to 3, of 8. In `unseen6` today's prompt gives 11 wrong answers with rows, and SQL for 4 of the 8 questions without an answer. In `unseen4` those are still 4 of 5: when a column looks close to what is asked, the model uses it. The median answer took 3.6 seconds in `unseen5`, against 4.9 before.
 
 These were tried the same day over the first four slices (52 questions, first attempt and then retry), each on top of the one it is compared with:
 

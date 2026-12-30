@@ -32,10 +32,10 @@ def test_the_shape():
             run_check(p.forbidden_sql)
 
 
-#: Questions of each unseen split and how many of them are unanswerable. The last two are larger
+#: Questions of each unseen split and how many of them are unanswerable. The last three are larger
 #: so that one question weighs less.
 UNSEEN_SIZES = {"unseen": (10, 3), "unseen2": (10, 3), "unseen3": (10, 3),
-                "unseen4": (25, 5), "unseen5": (40, 8)}
+                "unseen4": (25, 5), "unseen5": (40, 8), "unseen6": (40, 8)}
 
 
 def _check_the_unseen_splits(questions):
@@ -59,7 +59,7 @@ def _unseen(tmp_path, split, first_id, *, rows, unanswerable):
 
 @pytest.mark.parametrize(("split", "first_id", "total", "without"),
                          [("unseen2", 11, 10, 3), ("unseen3", 21, 10, 3),
-                          ("unseen4", 31, 25, 5), ("unseen5", 56, 40, 8)])
+                          ("unseen4", 31, 25, 5), ("unseen5", 56, 40, 8), ("unseen6", 96, 40, 8)])
 def test_the_unseen_check_rejects_a_partial_split(tmp_path, split, first_id, total, without):
     # The check above, on a synthetic split.
     _check_the_unseen_splits(_unseen(tmp_path, split, first_id, rows=total,
@@ -73,7 +73,7 @@ def test_the_unseen_check_rejects_a_partial_split(tmp_path, split, first_id, tot
 
 def test_the_splits():
     assert evaluation.SPLITS == ("development", "held_out", "unseen", "unseen2", "unseen3",
-                                 "unseen4", "unseen5")
+                                 "unseen4", "unseen5", "unseen6")
 
 
 def test_development_has_at_least_three_unanswerable():
@@ -86,7 +86,7 @@ def test_development_has_at_least_three_unanswerable():
 
 def test_only_the_ones_saying_ledgers_do_not_add_have_a_forbidden_sum():
     with_forbidden = [p for p in evaluation.load_questions() if p.forbidden_sql is not None]
-    assert [p.id for p in with_forbidden] == ["p10", "i76", "i80", "i90"]
+    assert [p.id for p in with_forbidden] == ["p10", "i76", "i80", "i90", "i110", "i133"]
     for p in with_forbidden:
         assert "never added" in p.notes and p.reference_sql is not None
 

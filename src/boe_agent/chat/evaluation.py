@@ -29,7 +29,7 @@ _COLUMNS = ["id", "split", "question", "reference_sql", "ordered", "decimals", "
             "forbidden_sql"]
 #: The `unseen*` splits were each written without sight of the prompt and are scored once.
 SPLITS = ("development", "held_out", "unseen", "unseen2", "unseen3", "unseen4",
-          "unseen5")
+          "unseen5", "unseen6")
 
 
 @dataclass(frozen=True)

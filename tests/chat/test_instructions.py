@@ -113,6 +113,23 @@ def test_no_example_groups_or_orders_by_position():
                for e in instructions.load_examples())
 
 
+def test_every_ranking_leaves_the_nulls_last():
+    # Postgres puts them first with DESC, and `own_amount` is null in every shared lot: a ranking
+    # of awards listed those before the largest one.
+    rankings = [e.sql for e in instructions.load_examples() if re.search(r"\bDESC\b", e.sql or "")]
+    assert len(rankings) > 5
+    assert [sql for sql in rankings if re.search(r"\bDESC\b(?! NULLS LAST)", sql)] == []
+    # One of them ranks awards one by one, where the nulls are.
+    assert any("own_amount DESC" in sql and "GROUP BY" not in sql for sql in rankings)
+
+
+def test_the_lots_of_a_ministry_are_not_only_of_works():
+    # The one example with a ministry also asked for works, and the model copied that filter into
+    # questions that did not.
+    ministries = [e.sql for e in instructions.load_examples() if "(department)" in (e.sql or "")]
+    assert ministries and not [sql for sql in ministries if "contract_type" in sql]
+
+
 def test_a_part_carries_its_total():
     assert ("How many of a total, or which part of it, takes two columns over the same rows:"
             " count(*) FILTER (WHERE condition) AS part, count(*) AS total, or the same with"
@@ -125,8 +142,8 @@ def test_a_name_is_searched_with_a_filter():
     (rule,) = [r for r in instructions.RULES if "search function" in r]
     for kind, form in instructions.HOW_TO_SEARCH.items():
         assert form in rule
-        if kind == "awardee":
-            assert form == "normalize_search(awardee) LIKE '%' || normalize_search('text') || '%'"
+        if kind in ("awardee", "department"):
+            assert form == f"normalize_search({kind}) LIKE '%' || normalize_search('text') || '%'"
         else:
             assert re.fullmatch(r"(\w+) IN \(SELECT \w+ FROM search_\w+\('text'\)\)", form)
 

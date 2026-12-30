@@ -42,12 +42,14 @@ COVERAGE_FIGURES = {
 #: How each kind of name is searched. A filter, not a join: a join repeats rows when a name
 #: matches twice. `sql_review` repeats these forms when it sends back a query that compares a
 #: name as it is. An awardee goes by its written name: `search_awardees` would lose the contracts
-#: that give no NIF, among them those of many UTEs.
+#: that give no NIF, among them those of many UTEs. A department has no search function, and a
+#: visitor writes it without its capitals.
 HOW_TO_SEARCH = {
     "grantors": "grantor_id IN (SELECT id FROM search_grantors('text'))",
     "beneficiary": "beneficiary_nif IN (SELECT nif FROM search_entities('text'))",
     "buyers": "buyer_nif IN (SELECT buyer_nif FROM search_buyers('text'))",
     "awardee": "normalize_search(awardee) LIKE '%' || normalize_search('text') || '%'",
+    "department": "normalize_search(department) LIKE '%' || normalize_search('text') || '%'",
 }
 
 #: What a question in Spanish calls the things the schema names in English, as in
@@ -85,10 +87,11 @@ RULES = (
     f" Beneficiary: {HOW_TO_SEARCH['beneficiary']}."
     " Call: call_id IN (SELECT call_id FROM search_calls('text'))."
     f" Buyer: {HOW_TO_SEARCH['buyers']}. Awardee: {HOW_TO_SEARCH['awardee']}."
+    f" Department: {HOW_TO_SEARCH['department']}."
     " Words inside a name or a title: ILIKE '%word%'.",
     "To rank organisations over all the data, use their *_totals relation. With a filter,"
-    " group by their id or NIF, show max(name), leave out the null NIF, and order with"
-    " DESC NULLS LAST and LIMIT.",
+    " group by their id or NIF, show max(name) and leave out the null NIF. Order every"
+    " ranking with DESC NULLS LAST and LIMIT.",
     "How many of a total, or which part of it, takes two columns over the same rows:"
     " count(*) FILTER (WHERE condition) AS part, count(*) AS total, or the same with sum.",
     "A question about one figure returns one row: no GROUP BY, ORDER BY or LIMIT.",
@@ -105,7 +108,7 @@ RULES = (
 #: Today's prompt: `fingerprint` of the schema text the chat reads on a migrated database with
 #: `demo_roles.sql`, and the examples. A database test fails when a rule, a description, a
 #: column of a chat view or an example changes it. The baked model's name carries it.
-FINGERPRINT = "758626389159"
+FINGERPRINT = "8491e7a547c4"
 
 _DATA_PACKAGE = "boe_agent.data"
 _EXAMPLES_NAME = "prompt_examples.csv"

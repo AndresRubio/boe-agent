@@ -43,7 +43,7 @@ A language model wrote all 571 labels that the classifier is scored against. A s
 
 ### The chat
 
-It is wrong about four times in ten. On 2026-12-30, of 40 new questions whose author never saw the prompt, it got 21 at the first attempt and 24 with the retry, where the prompt before got 8 and 10. A wrong answer usually returns plausible rows. On the full copy, with 1.68 million grants, every example of the prompt ran within the 10-second limit on the Mac on 2026-12-30. The totals per beneficiary take 6 to 8 seconds, so a small AWS instance may not finish them. See [chat.md](chat.md).
+It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions whose author never saw the prompt, it got 23 at the first attempt and 28 with the retry. Before the flat relations, another 40 written the same way gave 8 and 10. A wrong answer usually returns plausible rows. On the full copy, with 1.68 million grants, every example of the prompt ran within the 10-second limit on the Mac on 2026-12-30. The slowest took 6.1 seconds, and ranking every company by its grants in one query took 8.8 on a busy machine, so a small AWS instance may not finish those. See [chat.md](chat.md).
 
 ### The sources
 
@@ -61,7 +61,8 @@ It is wrong about four times in ten. On 2026-12-30, of 40 new questions whose au
 ### The demo
 
 - `/delays` and `/dossier` read their coverage lines from the live view, close to the 30 seconds the pages are allowed. On 2026-12-29, on a busy machine, `/delays` answered 503 to two of five requests and the dossier of one organisation took 65.9 seconds. The stored view gave the same lines in 0.09 seconds.
-- `/metrics` shows raw figures and the names of database views.
+- `/metrics` shows raw figures and the names of database views. It also shows one buyer twice, because the gazette wrote its tax ID in both cases.
+- Three metric views the chat can query (`v_metric_beneficiary_dependency`, `v_metric_overlap` and `v_metric_repeated_pairs`) can return rows in the order of the hidden tax IDs.
 - Search has no period and does not forgive spelling mistakes.
 - On the pages, a person's tax ID that starts with `K`, `L` or `M` stays readable if it was written with a separator. Three such names were known on 2026-11-17.
 - A visitor can confirm some hidden digits of a person's tax ID when the source stored it in groups. This was accepted while the demo is private.

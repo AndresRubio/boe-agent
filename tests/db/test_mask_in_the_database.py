@@ -18,6 +18,7 @@ from boe_agent.db.grantors import project_grantors
 from boe_agent.chat import schema
 from boe_agent.web.links import mask_persons
 from tests.support.demo_database import ROLES_SQL, apply_roles, query_as, role_dsn
+from tests.support.stored_figures import recompute
 from tests.db.test_metrics import _grant
 from tests.db.test_views import _seed_grants, _seed_contracts, _seed_entity
 from tests.web import test_links
@@ -54,7 +55,7 @@ def base(migrated_connection, container_dsn):
          "awardee_raw": "AUTONOMO DE PRUEBA"},
         {"document_id": "BOE-B-2025-9200"},
     ])
-    conn.commit()
+    recompute(conn)
     apply_roles(conn)
     name = conn.info.dbname
     return {
@@ -324,7 +325,7 @@ class TestTheFlatRelations:
         _seed_entity(admin, other, "OTRA PERSONA", "unclassified")
         _seed_grants(admin, [_grant(5, beneficiary_nif=other, beneficiary_raw="OTRA PERSONA",
                                     aid_equivalent=Decimal("7.00"))])
-        admin.commit()
+        recompute(admin)
         assert sorted(query_as(
             base["chat"], "SELECT beneficiary, grants FROM beneficiary_totals"
                           " WHERE beneficiary_nif = '****5678*'")) == [
@@ -347,11 +348,32 @@ class TestTheFlatRelations:
         base["admin"].execute(
             "INSERT INTO buyer_spellings (buyer_nif, buyer_raw, occurrences) VALUES"
             " ('Q2826000H', '11119999H PEREZ', 1), ('Q2826000H', '22221111J PEREZ', 1)")
-        base["admin"].commit()
+        recompute(base["admin"])
         assert query_as(base["chat"], "SELECT buyer FROM buyer_totals") == [("****1111* PEREZ",)]
         rows = query_as(base["chat"], "SELECT awardee_nif, awardee FROM awardee_totals"
                                       " WHERE awardee_nif LIKE '*%'")
         assert rows == [("****4567*", "AUTONOMO DE PRUEBA"), ("****5678*", "****1111* PEREZ")]
+
+    @pytest.mark.parametrize("query", (
+        "SELECT awardee_nif FROM contract_awards WHERE notice_id = 'BOE-B-2025-9310'",
+        "SELECT awardee_nif FROM v_award WHERE document_id = 'BOE-B-2025-9310'",
+        "SELECT awardee_nif FROM v_award WHERE document_id = 'BOE-B-2025-9310'"
+        " ORDER BY represents_lot DESC",
+    ))
+    def test_the_awardees_of_a_lot_do_not_follow_the_hidden_digits(self, base, query):
+        # By the raw NIF they go in this order, and `represents_lot` marks the first.
+        persons = ("11199999H", "22211111J", "33355555K")
+        for number, nif in enumerate(persons):
+            base["admin"].execute(
+                "INSERT INTO contracts (document_id, awardee_raw, awardee_nif, award_amount,"
+                " row_hash, source_url, parser_version)"
+                " VALUES ('BOE-B-2025-9310', %s, %s, 1, repeat(%s, 64), 'u', 'p')",
+                (f"PERSONA {number}", nif, str(number)))
+        base["admin"].commit()
+        rows = [nif for (nif,) in query_as(base["chat"], query)]
+        assert rows[0] == "****1111*" and sorted(rows) == ["****1111*", "****5555*", "****9999*"]
+        if "ORDER BY" not in query:
+            assert rows == sorted(rows)
 
     def test_the_beneficiary_totals_do_not_follow_the_hidden_digits(self, base):
         # By the raw NIF these go first, second and third.
@@ -359,7 +381,7 @@ class TestTheFlatRelations:
         for number, nif in enumerate(persons, start=20):
             _seed_entity(base["admin"], nif, f"PERSONA {number}", "unclassified")
             _seed_grants(base["admin"], [_grant(number, beneficiary_nif=nif)])
-        base["admin"].commit()
+        recompute(base["admin"])
         rows = query_as(base["chat"], "SELECT beneficiary_nif FROM beneficiary_totals"
                                       " WHERE beneficiary LIKE 'PERSONA 2_'")
         assert rows == [("****1111*",), ("****5555*",), ("****9999*",)]

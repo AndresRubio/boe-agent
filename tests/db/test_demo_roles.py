@@ -17,7 +17,6 @@ from boe_agent.db.connection import connect_db
 from boe_agent.chat import schema
 from tests.support import demo_attacks
 from tests.support.demo_database import ROLES_SQL, apply_roles, query_as, role_dsn
-from tests.support.stored_figures import remove
 from tests.db.test_period import _add_notice
 from tests.db.test_views import _seed_contracts
 
@@ -232,7 +231,9 @@ class TestTheOwnerOfTheRedacted:
             base["admin"],
             "SELECT relname, pg_get_userbyid(relowner) FROM pg_class"
             " WHERE relnamespace = 'demo_flat'::regnamespace", None)
-        assert dict(views) == dict.fromkeys(schema.FLAT_RELATIONS, schema.DEFINER_ROLE)
+        # And `v_award`, which the chat reads in the order of the mask.
+        assert dict(views) == dict.fromkeys(
+            (*schema.FLAT_RELATIONS, "v_award"), schema.DEFINER_ROLE)
 
     def test_everything_in_demo_chat_belongs_to_the_definer(self, base):
         owners = _privileges(
@@ -381,14 +382,6 @@ class TestTheWebRun:
         assert row == (None,)
 
 
-def test_demo_roles_runs_on_a_copy_without_stored_figures(base):
-    admin = base["admin"]
-    remove(admin)
-    apply_roles(admin)  # an unconditional GRANT on an `mv_` would stop here
-    (row,) = _privileges(admin, "SELECT to_regclass('public.mv_coverage')", ())
-    assert row == (None,)
-
-
 class TestNothingMoreThanTheLists:
     """No role sees a relation or a function its list does not name."""
 
@@ -396,7 +389,7 @@ class TestNothingMoreThanTheLists:
         (schema.PAGES_ROLE,
          (*schema.PAGE_RELATIONS, *schema.STORED_PAGE_RELATIONS)),
         (schema.CHAT_ROLE, ()),
-        (schema.DEFINER_ROLE, (*schema.CHAT_RELATIONS, "contracts")),
+        (schema.DEFINER_ROLE, (*schema.CHAT_RELATIONS, *schema.DEFINER_RELATIONS)),
     ))
     def test_relations(self, base, role, allowed):
         extras = _privileges(

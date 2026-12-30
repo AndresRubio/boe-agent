@@ -99,6 +99,11 @@ def test_an_unremovable_group_by_over_an_aggregate_is_returned(sql, number):
     ("SELECT 1 FROM contract_lots WHERE buyer like '%Defensa%'", "buyer", "buyers"),
     ("SELECT 1 FROM current_grants WHERE lower(beneficiary) LIKE '%granada%'",
      "beneficiary", "beneficiary"),
+    # `ministerio de defensa` finds nothing with `=`, and the empty total looks like no money.
+    ("SELECT sum(lot_amount) FROM contract_lots WHERE department = 'ministerio de defensa'",
+     "department", "department"),
+    ("SELECT 1 FROM contract_lots WHERE department IN ('ministerio de defensa', 'x')",
+     "department", "department"),
     # After an E'…' string with an escaped quote, what follows is SQL again.
     ("SELECT 1 FROM current_grants WHERE call_title ILIKE E'%d\\'hebron%' AND administration = 'x'",
      "administration", "grantors"),
@@ -239,6 +244,88 @@ def test_what_the_two_ledgers_added_check_lets_through(sql):
     assert _clean(sql)
 
 
+# --- The money of a lot repeated by a join ----------------------------------------------
+
+@pytest.mark.parametrize("sql", (
+    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a"
+    " ON l.notice_id = a.notice_id AND l.lot = a.lot",
+    "SELECT a.awardee_nif, avg(T1.lot_amount) FILTER (WHERE T1.lot_amount > 0) FROM contract_awards a"
+    " JOIN contract_lots AS T1 USING (notice_id, lot) GROUP BY a.awardee_nif",
+    "SELECT round(sum(coalesce(l.lot_amount, 0)), 2) FROM contract_lots l,"
+    " (SELECT notice_id, lot FROM contract_awards) a WHERE a.notice_id = l.notice_id",
+    # Inside a subquery, and with nothing wrong outside.
+    "SELECT t.euros FROM (SELECT sum(lot_amount) AS euros FROM contract_lots JOIN contract_awards"
+    " USING (notice_id, lot)) t",
+    # The join one level down, in a subquery or a CTE.
+    "SELECT avg(t.lot_amount) FROM (SELECT l.lot_amount FROM contract_lots l JOIN contract_awards a"
+    " USING (notice_id, lot)) t",
+    "WITH t AS (SELECT l.lot_amount FROM contract_lots l JOIN contract_awards a"
+    " USING (notice_id, lot)) SELECT sum(lot_amount) FROM t",
+    "WITH a AS (SELECT * FROM contract_awards), b AS (SELECT * FROM a)"
+    " SELECT sum(lot_amount) FROM contract_lots JOIN b USING (notice_id, lot)",
+    "SELECT sum(t.euros) FROM (SELECT l.lot_amount AS euros FROM contract_lots l"
+    " JOIN contract_awards a USING (notice_id, lot)) t",
+    "WITH a (notice_id, lot) AS MATERIALIZED (SELECT notice_id, lot FROM contract_awards)"
+    " SELECT sum(l.lot_amount) FROM contract_lots l JOIN a USING (notice_id, lot)",
+    "SELECT sum(l.lot_amount) FROM contract_lots l CROSS JOIN LATERAL"
+    " (SELECT a.awardee FROM contract_awards a WHERE a.notice_id = l.notice_id) w",
+    # The mark of the lot filters another figure.
+    "SELECT sum(lot_amount), count(*) FILTER (WHERE represents_lot) FROM v_award",
+    # `v_award` repeats the money on each awardee by itself.
+    "SELECT sum(lot_amount) FROM v_award",
+))
+def test_the_money_of_a_lot_repeated_per_awardee_is_returned(sql):
+    r = review(sql)
+    assert (r.sql, r.triggered) == (sql, (sql_review.LOT_MONEY_REPEATED,))
+    assert r.problems == (sql_review.LOT_MONEY_REPEATED_MESSAGE,)
+    assert sql_review.caveats(r) == r.problems
+
+
+@pytest.mark.parametrize("sql", (
+    "SELECT sum(lot_amount) FROM contract_lots",
+    # A filter does not repeat a lot, and each figure in its own subquery neither.
+    "SELECT sum(lot_amount) FROM contract_lots WHERE (notice_id, lot) IN"
+    " (SELECT notice_id, lot FROM contract_awards WHERE awardee ILIKE '%indra%')",
+    "SELECT sum(lot_amount) FILTER (WHERE notice_id IN (SELECT notice_id FROM contract_awards"
+    " WHERE lot_is_shared)) FROM contract_lots",
+    "SELECT (SELECT sum(lot_amount) FROM contract_lots) AS lots,"
+    " (SELECT sum(own_amount) FROM contract_awards) AS own",
+    # The filter one level down.
+    "SELECT avg(t.lot_amount) FROM (SELECT lot_amount FROM contract_lots WHERE (notice_id, lot) IN"
+    " (SELECT notice_id, lot FROM contract_awards WHERE lot_is_shared)) t",
+    "WITH won AS (SELECT notice_id, lot FROM contract_awards) SELECT sum(lot_amount)"
+    " FROM contract_lots WHERE (notice_id, lot) IN (SELECT notice_id, lot FROM won)",
+    # Joined to something with one row per lot, or one row in all.
+    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN (SELECT DISTINCT notice_id, lot"
+    " FROM contract_awards) a USING (notice_id, lot)",
+    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN (SELECT notice_id, lot"
+    " FROM contract_awards GROUP BY notice_id, lot) a USING (notice_id, lot)",
+    "SELECT sum(l.lot_amount), max(a.n) FROM contract_lots l"
+    " CROSS JOIN (SELECT count(*) AS n FROM contract_awards) a",
+    # One lot with its awardees: nothing is added up.
+    "SELECT l.lot_amount, a.awardee FROM contract_lots l JOIN contract_awards a"
+    " USING (notice_id, lot) ORDER BY l.lot_amount DESC NULLS LAST LIMIT 1",
+    "SELECT sum(a.own_amount), max(l.lot_amount) FROM contract_lots l JOIN contract_awards a"
+    " USING (notice_id, lot)",
+    "SELECT sum(lot_amount) FROM v_award WHERE represents_lot",
+    "SELECT sum(lot_amount) FILTER (WHERE represents_lot) FROM v_award",
+    "SELECT sum(t.lot_amount) FROM (SELECT * FROM v_award WHERE represents_lot) t",
+    # The awards in a condition, and in the other branch of a UNION.
+    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN buyer_totals b ON b.buyer_nif = l.buyer_nif"
+    " AND l.notice_id IN (SELECT notice_id FROM contract_awards)",
+    "SELECT sum(lot_amount) FROM contract_lots"
+    " WHERE lot = coalesce((SELECT lot FROM contract_awards LIMIT 1), '-')",
+    "SELECT sum(own_amount) FROM contract_awards"
+    " UNION ALL SELECT sum(lot_amount) FROM contract_lots",
+    # An awardee is once in each lot.
+    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
+    " WHERE a.awardee_nif = 'A08435356'",
+    "SELECT 'sum(lot_amount)' FROM contract_awards",
+))
+def test_what_the_repeated_lot_money_check_lets_through(sql):
+    assert _clean(sql)
+
+
 # --- Together ----------------------------------------------------------------------------
 
 def test_two_problems_fit_together_in_the_retry_message():
@@ -248,6 +335,13 @@ def test_two_problems_fit_together_in_the_retry_message():
             r = review(f"{sql} AND {column_name} = 'x'")
             assert len(r.problems) == 2
             assert len(sql_review.hint(r)) <= instructions.MAX_ERROR_LENGTH, column_name
+
+
+def test_the_lot_money_message_arrives_whole_with_two_names():
+    sql = ("SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
+           " WHERE l.department = 'x' AND a.awardee = 'y'")
+    text = instructions.retry("", sql_review.hint(review(sql)))[1].content
+    assert sql_review.LOT_MONEY_REPEATED_MESSAGE in text
 
 
 def test_no_reference_or_example_triggers_anything():
@@ -388,7 +482,8 @@ def test_the_references_that_search_a_nif_their_question_does_not_give():
     example does it."""
     with_nif = [p.id for p in evaluation.load_questions() if p.reference_sql
                 and sql_review.NIF_NOT_ASKED in review(p.reference_sql, question=p.question).triggered]
-    assert with_nif == ["i26", "i39", "i41", "i62", "i69", "i81", "i82"]
+    assert with_nif == ["i26", "i39", "i41", "i62", "i69", "i81", "i82",
+                        "i115", "i120", "i123", "i126", "i127"]
     assert [e.sql for e in instructions.load_examples() if e.sql
             and review(e.sql, question=e.question).triggered] == []
 

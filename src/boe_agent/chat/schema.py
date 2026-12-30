@@ -125,13 +125,23 @@ PAGE_RELATIONS = (
     "v_call_route", "v_swept_windows",
 )
 
-#: The stored figures (`mv_`) the pages read without a period. Their `GRANT` is conditional:
-#: `demo_roles.sql` also runs on copies that predate them.
+#: The stored figures (`mv_`) the pages read without a period.
 STORED_PAGE_RELATIONS = stored_figures.STORED_RELATIONS
 
 #: Tables the pages read only some columns of. `runs` also holds `alerts` and `tallies`,
-#: which the web does not show. The `GRANT` is conditional, as above.
+#: which the web does not show. The `GRANT` is conditional: a copy may lack the table.
 PAGE_COLUMNS = {"runs": runs.WEB_COLUMNS}
+
+#: What the owner of `demo_chat` reads beyond `CHAT_RELATIONS`, for `search_awardees` and the
+#: flat relations.
+DEFINER_RELATIONS = (
+    "contracts",
+    "v_award",
+    "mv_metric_grantor_concentration",
+    "mv_metric_beneficiary_dependency",
+    "mv_metric_buyer_concentration",
+    "mv_metric_buyer_awardee_pairs",
+)
 
 #: The functions that the allowed views and the pages call; a test compares them with what
 #: `pg_depend` says the views call.
@@ -161,7 +171,7 @@ END_MARKER = "-- end of the generated block"
 DESCRIPTIONS = {
     "current_grants": (
         "one row per current grant (BDNS). Grants: count(*). Beneficiaries:"
-        " count(DISTINCT beneficiary_nif). Calls: count(DISTINCT call_id)"
+        " count(DISTINCT beneficiary_id). Calls: count(DISTINCT call_id)"
     ),
     "grantor_totals": (
         "one row per grantor with the totals of all its grants, without dates"
@@ -220,9 +230,11 @@ COLUMN_NOTES = {
     "administration_level": _one_of(sorted(award_route.LEVELS)),
     "administration": "the ministry, the autonomous community, or the province or town",
     "granting_body": "the body inside it that grants",
+    "beneficiary_id": "never null, unlike the NIF",
     "beneficiary_kind": _one_of(sorted(entity_kind.KINDS)),
     "award_route": _one_of(sorted(award_route.CLASSES)),
     "publication_date": "day of the notice in the BOE",
+    "lot": "'-' if the notice has no lots",
     "lot_amount": "euros",
     "own_amount": "euros won alone; null in a shared lot",
     "awardee_without_key": "the BOE gives no usable NIF",
@@ -256,21 +268,20 @@ COLUMNS_QUERY = (
 
 
 def permissions_block() -> str:
-    """The `GRANT` lines of the pages and of the functions the chat views call, and a `SET`
+    """The `GRANT` lines of the pages, of what the owner of `demo_chat` reads besides the chat's
+    list and of the functions the chat views call, and a `SET`
     of `CHAT_RELATIONS_SETTING` with the chat list of `public`, one relation per line followed by each
     column of `NON_CHAT_COLUMNS` after a `-`. Fixed order, ending in `\\n`. Pure.
 
     Generated so that the list the tests check is the one the role grants."""
     lines = [f"GRANT SELECT ON public.{r} TO {PAGES_ROLE};"
-             for r in sorted(PAGE_RELATIONS)]
+             for r in sorted(PAGE_RELATIONS + STORED_PAGE_RELATIONS)]
+    lines.extend(f"GRANT SELECT ON public.{r} TO {DEFINER_ROLE};"
+                 for r in DEFINER_RELATIONS)
     lines.extend(
         f"DO $$ BEGIN IF to_regclass('public.{t}') IS NOT NULL THEN"
         f" GRANT SELECT ({', '.join(c)}) ON public.{t} TO {PAGES_ROLE}; END IF; END $$;"
         for t, c in sorted(PAGE_COLUMNS.items()))
-    lines.extend(
-        f"DO $$ BEGIN IF to_regclass('public.{r}') IS NOT NULL THEN"
-        f" GRANT SELECT ON public.{r} TO {PAGES_ROLE}; END IF; END $$;"
-        for r in sorted(STORED_PAGE_RELATIONS))
     lines.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {PAGES_ROLE};"
                  for f in FUNCTIONS)
     lines.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {CHAT_ROLE};"

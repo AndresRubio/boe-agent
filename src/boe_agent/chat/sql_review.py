@@ -24,6 +24,7 @@ LEDGERS_IN_ONE_COLUMN = "two ledgers in one column"
 LEDGERS_ADDED = "two ledgers added"
 VALUE_NOT_IN_LIST = "value outside the closed list"
 NIF_NOT_ASKED = "nif the question does not give"
+LOT_MONEY_REPEATED = "lot money repeated per awardee"
 
 #: The closed lists, column -> values, as `schema.closed_lists` reads them.
 Lists = Mapping[str, frozenset[str]]
@@ -38,6 +39,11 @@ LEDGERS_ADDED_MESSAGE = (
     "the query adds with + in a text that reads grants and contracts, and the two ledgers are"
     " never added: give each figure in its own column, without the sum")
 
+LOT_MONEY_REPEATED_MESSAGE = (
+    "lot_amount is added once per awardee of each lot: add it up from contract_lots alone, and"
+    " filter its lots with (notice_id, lot) IN (SELECT notice_id, lot FROM contract_awards"
+    " WHERE ...)")
+
 #: The columns of the prompt that hold names, and how each is searched (`HOW_TO_SEARCH`).
 NAME_COLUMNS = {
     "awardee": "awardee",
@@ -45,6 +51,7 @@ NAME_COLUMNS = {
     "administration": "grantors",
     "granting_body": "grantors",
     "buyer": "buyers",
+    "department": "department",
 }
 
 _AGGREGATES = (
@@ -62,6 +69,19 @@ _MASK_PATTERN = re.compile(
 _SELECT = re.compile(r"\bselect\b", re.I)
 _SELECT_HEAD = re.compile(r"\s*(?:distinct\s+on\s*\(|distinct\b|all\b)?", re.I)
 _FROM = re.compile(r"\bfrom\b", re.I)
+#: What ends the FROM of a SELECT at its parenthesis level.
+_FROM_END = re.compile(
+    r"\b(?:where|group|having|order|limit|offset|fetch|window|union|intersect|except)\b", re.I)
+_ADDS_UP = re.compile(r"\b(?:sum|avg)\s*\(", re.I)
+_LOT_AMOUNT_ALIAS = re.compile(r"\blot_amount\s+as\s+(\w+)", re.I)
+_QUERY = re.compile(r"\s*(?:select|with)\b", re.I)
+_SET_OPERATOR = re.compile(r"\b(?:union|intersect|except)\b", re.I)
+_CTE_NAME = re.compile(
+    r"(\w+)\s*(?:\([^()]*\)\s*)?\bas\s+(?:(?:not\s+)?materialized\s*)?\Z", re.I)
+_FILTER = re.compile(r"\)\s*filter\s*\([^()]*\)", re.I)
+_REPRESENTS_LOT = re.compile(r"\brepresents_lot\b", re.I)
+#: What leaves one awardee per lot: the row marked in `v_award`, or one NIF.
+_ONE_ROW_PER_LOT = re.compile(r"\brepresents_lot\b|\bawardee_nif\s*=\s*'", re.I)
 _GROUP_BY = re.compile(r"\s*\bgroup\s+by\b", re.I)
 #: What ends the list of a GROUP BY at its parenthesis level.
 _GROUP_BY_END = re.compile(
@@ -69,7 +89,7 @@ _GROUP_BY_END = re.compile(
 _NUMBER = re.compile(r"\s*(\d+)\s*")
 _NAME_COLUMN = re.compile(
     rf"(?<![\w.\"])(?:\w+\.)?({'|'.join(NAME_COLUMNS)})\b", re.I)
-_LITERAL_COMPARISON = re.compile(r"\s*(=|like\b)\s*'", re.I)
+_LITERAL_COMPARISON = re.compile(r"\s*(=|like\b|in\b(?=\s*\())\s*\(?\s*'", re.I)
 _WRAPPER = re.compile(r"\b(?:lower|upper|unaccent|trim|btrim)\s*\(\s*\Z", re.I)
 _CLOSURE = re.compile(r"\s*\)")
 #: Only `UNION` stacks rows of both branches: `INTERSECT` and `EXCEPT` give values of one side.
@@ -182,7 +202,7 @@ def _group_by(mask: str, depth: list[int]) -> tuple[list[tuple[int, int]], list[
 
 
 def _names(mask: str) -> list[str]:
-    """A message per search form with a column compared by `=` or `LIKE` with a literal.
+    """A message per search form with a column compared by `=`, `LIKE` or `IN` with a literal.
     Columns of one form share a message, or the retry would cut it."""
     views: dict[str, str] = {}
     for m in _NAME_COLUMN.finditer(mask):
@@ -205,6 +225,67 @@ def _names(mask: str) -> list[str]:
         messages.append(f"{subject} compared as is with {ops}, and a source writes a name many"
                         f" ways: filter with {HOW_TO_SEARCH[shape]} instead")
     return messages
+
+
+def _repeats_lot_money(mask: str) -> bool:
+    """`True` if a `sum` or `avg` of `lot_amount` reads a FROM with a row per awardee.
+
+    Each subquery is replaced, from the inside out, by the name of a relation that repeats lots
+    or of one that does not, so every query is read as if it had none."""
+    repeating = {"contract_awards", "v_award"}
+    money = {"lot_amount", *(m.group(1).lower() for m in _LOT_AMOUNT_ALIAS.finditer(mask))}
+    open_texts = [""]
+    for c in mask:
+        if c == "(":
+            open_texts.append("")
+        elif c == ")" and len(open_texts) > 1:
+            inner = open_texts.pop()
+            if not _QUERY.match(inner):
+                open_texts[-1] += f"({inner})"
+                continue
+            adds_up, repeats = _reads_lots(inner, repeating, money)
+            if adds_up:
+                return True
+            cte = _CTE_NAME.search(open_texts[-1])
+            if cte is not None and repeats:
+                repeating.add(cte.group(1).lower())
+            open_texts[-1] += " contract_awards " if repeats else " contract_lots "
+        else:
+            open_texts[-1] += c
+    return _reads_lots("(".join(open_texts), repeating, money)[0]
+
+
+def _reads_lots(query: str, repeating: set[str], money: set[str]) -> tuple[bool, bool]:
+    """Of a query without subqueries: whether it adds up the money of a lot once per awardee,
+    and whether its own rows repeat a lot."""
+    relation = re.compile(rf"(?:\b(?:from|join)\b|[,(])\s*(?:lateral\s+)?(?:\w+\.)?"
+                          rf"(?:{'|'.join(map(re.escape, sorted(repeating)))})\b", re.I)
+    amount = re.compile(rf"\b(?:{'|'.join(map(re.escape, sorted(money)))})\b", re.I)
+    repeats = False
+    for branch in _SET_OPERATOR.split(query):
+        depth = _depths(branch)
+        select = _SELECT.search(branch)
+        start = None if select is None else _first_at_level(
+            _FROM, branch, select.end(), len(branch), depth, 0)
+        if select is None or start is None:
+            continue
+        end_at = _first_at_level(_FROM_END, branch, start, len(branch), depth, 0)
+        if (not relation.search(branch, start, len(branch) if end_at is None else end_at)
+                or _ONE_ROW_PER_LOT.search(branch, start)):
+            continue
+        for call in _ADDS_UP.finditer(branch):
+            closing = next((i for i in range(call.end(), len(branch))
+                            if depth[i] <= depth[call.start()]), len(branch))
+            only = _FILTER.match(branch, closing)
+            until = closing if only is None else only.end()
+            if amount.search(branch, call.end(), closing) and not _REPRESENTS_LOT.search(
+                    branch, call.end(), until):
+                return True, True
+        head = _SELECT_HEAD.match(branch, select.end())
+        items = _split(branch, select.end(), start, depth, 0)
+        repeats |= not (head is not None and "distinct" in head.group().lower()
+                        or _GROUP_BY.search(branch, start) or all(map(_is_aggregate, items)))
+    return False, repeats
 
 
 def _literal(sql: str, m: re.Match) -> str:
@@ -304,8 +385,8 @@ def review(sql: str, *, question: str = "", lists: Lists | None = None) -> Revie
     if is_grouped:
         triggered.append(GROUPS_AGGREGATE)
         problems += is_grouped
-    # Closed-list values and NIFs go before names and UNION: `instructions.retry` cuts the
-    # hint at the end, and these are short and say which value to use.
+    # Closed-list values, NIFs and lot money go before names and UNION: `instructions.retry` cuts the
+    # hint at the end, and these are short and say what to write.
     outside = _outside_values(mask, sql, lists or {})
     if outside:
         triggered.append(VALUE_NOT_IN_LIST)
@@ -314,6 +395,9 @@ def review(sql: str, *, question: str = "", lists: Lists | None = None) -> Revie
     if foreign_entries:
         triggered.append(NIF_NOT_ASKED)
         problems += foreign_entries
+    if _repeats_lot_money(mask):
+        triggered.append(LOT_MONEY_REPEATED)
+        problems.append(LOT_MONEY_REPEATED_MESSAGE)
     names = _names(mask)
     if names:
         triggered.append(NAME)

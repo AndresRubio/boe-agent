@@ -65,11 +65,6 @@ def _column_privilege(table_name: str, columns: tuple[str, ...]) -> str:
             f" TO {schema.PAGES_ROLE}; END IF; END $$;")
 
 
-def _stored_privilege(relation: str) -> str:
-    return (f"DO $$ BEGIN IF to_regclass('public.{relation}') IS NOT NULL THEN"
-            f" GRANT SELECT ON public.{relation} TO {schema.PAGES_ROLE}; END IF; END $$;")
-
-
 def test_the_web_reads_its_columns_of_runs_and_no_others():
     assert schema.PAGE_COLUMNS["runs"] == runs.WEB_COLUMNS
     assert set(schema.PAGE_COLUMNS) == {"runs"}
@@ -79,10 +74,7 @@ def test_the_web_reads_its_columns_of_runs_and_no_others():
 def test_the_block_has_a_conditional_line_per_column_table():
     grants, _ = _privileges_and_list(schema.permissions_block())
     lines = [l for l in grants if l.startswith("DO $$")]
-    assert lines == [
-        *(_column_privilege(t, c) for t, c in schema.PAGE_COLUMNS.items()),
-        *(_stored_privilege(r) for r in sorted(schema.STORED_PAGE_RELATIONS)),
-    ]
+    assert lines == [_column_privilege(t, c) for t, c in schema.PAGE_COLUMNS.items()]
     assert "IF to_regclass('public.runs') IS NOT NULL" in lines[0]
     assert "GRANT SELECT (id, today, finished_at, result) ON public.runs" in lines[0]
 
@@ -91,9 +83,11 @@ def test_the_block_grants_nothing_outside_the_lists():
     grants, _ = _privileges_and_list(schema.permissions_block())
     allowed = {
         *(f"GRANT SELECT ON public.{r} TO {schema.PAGES_ROLE};"
-          for r in schema.PAGE_RELATIONS),
+          for r in (*schema.PAGE_RELATIONS, *schema.STORED_PAGE_RELATIONS)),
+        # What the flat relations and the searches read beyond the chat's list.
+        *(f"GRANT SELECT ON public.{r} TO {schema.DEFINER_ROLE};"
+          for r in schema.DEFINER_RELATIONS),
         *(_column_privilege(t, c) for t, c in schema.PAGE_COLUMNS.items()),
-        *(_stored_privilege(r) for r in schema.STORED_PAGE_RELATIONS),
         *(f"GRANT EXECUTE ON FUNCTION public.{f} TO {schema.PAGES_ROLE};"
           for f in schema.FUNCTIONS),
         # The chat reads nothing of public: it only executes what its views call.

@@ -44,7 +44,7 @@ services:
       BOE_DEMO_MODEL_URL: http://host.docker.internal:11434
       # The tag is `instructions.FINGERPRINT`. If the Mac's Ollama lacks the model, `commands.web`
       # exits 2 and names it; the README says how to create it.
-      BOE_DEMO_MODEL: ${BOE_DEMO_MODEL:-boe-demo-gemma4:758626389159}
+      BOE_DEMO_MODEL: ${BOE_DEMO_MODEL:-boe-demo-gemma4:8491e7a547c4}
       # The chat's limits (README): unset, they arrive empty and `commands.web` uses its defaults.
       BOE_DEMO_MAX_COST: ${BOE_DEMO_MAX_COST:-}
       BOE_DEMO_QUESTIONS_PER_MINUTE: ${BOE_DEMO_QUESTIONS_PER_MINUTE:-}

@@ -16,6 +16,7 @@ from tests.db.test_metrics import _grant
 from tests.db.test_period import _add_notice
 from tests.db.test_views import _seed_contracts, _seed_entity, _seed_grants
 from tests.support.demo_database import apply_roles, query_as, role_dsn
+from tests.support.stored_figures import recompute
 
 pytestmark = pytest.mark.db
 
@@ -57,7 +58,7 @@ def ask(migrated_connection, container_dsn):
     project_buyers(conn)
     _add_notice(conn, SHARED, "2025-02-03", downloads=2)
     _add_notice(conn, ALONE, "2025-02-04")
-    conn.commit()
+    recompute(conn)
     apply_roles(conn)
     dsn = role_dsn(container_dsn, conn.info.dbname, schema.CHAT_ROLE)
     return lambda query: query_as(dsn, query)
@@ -103,7 +104,7 @@ def test_a_level_with_non_breaking_spaces_is_found_with_the_ones_a_visitor_types
     _seed_grants(conn_of, [_grant(9, level1="ESTADO", level2="MINISTERIO\u00a0DE\u00a0PRUEBA",
                                   level3="ORGANISMO\u00a0DE PRUEBA")])
     project_grantors(conn_of)
-    conn_of.commit()
+    recompute(conn_of)
     for relation in ("current_grants", "grantor_totals"):
         assert ask(f"SELECT administration, granting_body FROM {relation}"
                    " WHERE administration ILIKE '%ministerio de prueba%'") == [
@@ -183,3 +184,78 @@ def test_an_award_without_a_usable_nif_has_a_row_and_no_totals(ask, conn_of):
 def test_a_buyer_has_its_most_used_spelling(ask):
     assert ask("SELECT buyer_nif, buyer, contracts FROM buyer_totals") == [
         ("Q2826000H", "ORGANO DE PRUEBA", 3)]
+
+
+def test_a_beneficiary_is_counted_once_with_or_without_a_nif(ask, conn_of):
+    assert ask("SELECT beneficiary_id, beneficiary_nif FROM current_grants"
+               " WHERE beneficiary = 'SIN NIF'") == [(3003, None)]
+    # BDNS gives a few NIFs a second number. The entity has one, and the totals show it.
+    conn_of.execute("UPDATE grants SET person_id = 777 WHERE beneficiary_nif IS NOT NULL"
+                    " AND id = (SELECT min(id) FROM grants WHERE beneficiary_nif IS NOT NULL)")
+    conn_of.execute("UPDATE entities SET person_id = 555 WHERE nif = 'Q2866001G'")
+    conn_of.commit()
+    assert ask("SELECT count(DISTINCT beneficiary_id) FROM current_grants") == [(2,)]
+    assert ask("SELECT beneficiary_id FROM beneficiary_totals WHERE beneficiary_nif = 'Q2866001G'"
+               ) == ask("SELECT DISTINCT beneficiary_id FROM current_grants"
+                        " WHERE beneficiary_nif = 'Q2866001G'") == [(555,)]
+
+
+def test_the_totals_come_from_the_stored_figures(ask, conn_of):
+    # The live views take seconds on the full copy. A grant added after the figures were stored
+    # is not in them.
+    _seed_grants(conn_of, [_grant(9, aid_equivalent=Decimal("50.00"))])
+    conn_of.commit()
+    assert ask("SELECT sum(aid_equivalent) FROM current_grants") == [(Decimal("137.00"),)]
+    for relation in ("grantor_totals", "beneficiary_totals"):
+        assert ask(f"SELECT sum(aid_equivalent) FROM {relation}") == [(Decimal("87.00"),)]
+
+
+def test_a_buyer_whose_nif_has_two_cases_is_one_buyer(ask, conn_of):
+    _seed_contracts(conn_of, [
+        {"document_id": "BOE-B-2025-9500", "row_hash": "e" * 64, "buyer_nif": "q2826000h",
+         "buyer_raw": "SUBSECRETARIA DE PRUEBA", "awardee_nif": AWARDEE,
+         "award_amount": Decimal("60.00")}])
+    project_buyers(conn_of)
+    recompute(conn_of)
+    # 40 euros won alone before and 60 now, all by the same awardee; the shared lot was 100.
+    assert ask("SELECT buyer_nif, contracts, lot_amount, awardees, largest_awardee_euros, hhi"
+               " FROM buyer_totals") == [
+        ("Q2826000H", 4, Decimal("200.00"), 2, Decimal("100.00"), Decimal("10000.00"))]
+    search = instructions.HOW_TO_SEARCH["buyers"].replace("'text'", "'subsecretaria'")
+    for relation, rows in (("contract_awards", 4), ("contract_lots", 3), ("buyer_totals", 1),
+                           ("v_award", 4)):
+        assert ask(f"SELECT count(*) FROM {relation} WHERE {search}") == [(rows,)], relation
+    assert ask(f"SELECT buyers FROM awardee_totals WHERE awardee_nif = '{AWARDEE}'") == [(1,)]
+
+
+def test_the_buyer_totals_are_those_of_the_metric(ask, conn_of):
+    # `buyer_totals` groups the stored figures again, so its concentration is worked out twice.
+    # With 40 euros to one awardee and 60 to the other it is 5200.
+    _seed_contracts(conn_of, [{"document_id": "BOE-B-2025-9501", "row_hash": "e" * 64,
+                               "awardee_nif": "B96863766", "awardee_raw": "DOS, S.L.",
+                               "award_amount": Decimal("60.00")}])
+    recompute(conn_of)
+    assert ask("SELECT hhi FROM buyer_totals") == [(Decimal("5200.00"),)]
+    assert ask("SELECT contracts, lot_amount, awardees, largest_awardee_euros, hhi"
+               " FROM buyer_totals") == ask(
+        "SELECT contracts, euros, awardees, top1_euros, hhi FROM v_metric_buyer_concentration")
+
+
+def test_a_nif_the_source_masked_is_no_key(ask, conn_of):
+    # BOE prints `****6112*` for companies too, and two of them can share it.
+    _seed_contracts(conn_of, [
+        {"document_id": f"BOE-B-2025-960{n}", "row_hash": str(n) * 64,
+         "awardee_nif": "****6112*", "awardee_raw": name}
+        for n, name in enumerate(("SUPEIM, S.L.", "OTRA, S.L."))])
+    conn_of.commit()
+    assert ask("SELECT awardee, awardee_nif, awardee_without_key FROM contract_awards"
+               " WHERE notice_id LIKE 'BOE-B-2025-960%' ORDER BY awardee") == [
+        ("OTRA, S.L.", None, True), ("SUPEIM, S.L.", None, True)]
+
+
+def test_the_two_contract_relations_join_on_a_notice_without_lots(ask):
+    assert ask("SELECT l.lot, l.lot_amount, a.awardee FROM contract_lots l JOIN contract_awards a"
+               " ON l.notice_id = a.notice_id AND l.lot = a.lot"
+               " ORDER BY l.lot_amount DESC, a.awardee") == [
+        ("-", Decimal("100.00"), "DOS, S.L."), ("-", Decimal("100.00"), "UNO, S.A."),
+        ("-", Decimal("40.00"), "UNO, S.A.")]
