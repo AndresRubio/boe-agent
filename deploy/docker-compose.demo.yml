@@ -1,0 +1,57 @@
+# The demo on the Mac. Its database is a COPY of 5433 made with pg_dump: nothing here reads or
+# writes 5433. It listens on 127.0.0.1 only.
+name: boe-demo
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: boe
+      POSTGRES_USER: boe
+      POSTGRES_PASSWORD: ${BOE_DEMO_ADMIN_PASSWORD:-boe_demo_admin}
+      BOE_DEMO_PAGES_PASSWORD: ${BOE_DEMO_PAGES_PASSWORD:-boe_demo_pages}
+      BOE_DEMO_CHAT_PASSWORD: ${BOE_DEMO_CHAT_PASSWORD:-boe_demo_chat}
+    ports:
+      - "127.0.0.1:5434:5432"
+    mem_limit: 2g
+    volumes:
+      - boe_demo_pgdata:/var/lib/postgresql/data
+      - ./data:/data:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      # The whole folder: a mount of a single file keeps showing the old one once git rewrites it.
+      - .:/deploy:ro
+    healthcheck:
+      # -h 127.0.0.1: during initdb the server listens on its socket only, so the database is not
+      # "healthy" until the restore has finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U boe -d boe"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      # The restore took about 350 s (README), so failures in the first 10 min do not count.
+      start_period: 10m
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Only the two roles' connection strings: the web never sees POSTGRES_PASSWORD.
+      BOE_DEMO_PAGES_DSN: postgresql://boe_demo_pages:${BOE_DEMO_PAGES_PASSWORD:-boe_demo_pages}@db:5432/boe
+      BOE_DEMO_CHAT_DSN: postgresql://boe_demo_chat:${BOE_DEMO_CHAT_PASSWORD:-boe_demo_chat}@db:5432/boe
+      # Docker on macOS does not see the GPU: the model is the Mac's Ollama.
+      BOE_DEMO_MODEL_URL: http://host.docker.internal:11434
+      # The tag is `instructions.FINGERPRINT`. If the Mac's Ollama lacks the model, `commands.web`
+      # exits 2 and names it; the README says how to create it.
+      BOE_DEMO_MODEL: ${BOE_DEMO_MODEL:-boe-demo-gemma4:81f5f46e7994}
+      # The chat's limits (README): unset, they arrive empty and `commands.web` uses its defaults.
+      BOE_DEMO_MAX_COST: ${BOE_DEMO_MAX_COST:-}
+      BOE_DEMO_QUESTIONS_PER_MINUTE: ${BOE_DEMO_QUESTIONS_PER_MINUTE:-}
+      BOE_DEMO_QUESTIONS_PER_DAY: ${BOE_DEMO_QUESTIONS_PER_DAY:-}
+      BOE_DEMO_IP_HEADER: ${BOE_DEMO_IP_HEADER:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  boe_demo_pgdata:

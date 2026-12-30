@@ -1,0 +1,51 @@
+{%- import "blocks.html" as b with context -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · boe-agent</title>
+<style>{% include "demo.css" %}</style>
+</head>
+<body class="page-{{ key | default('another') }}">
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="header">
+  <div class="header-row">
+    <a class="marker" href="/"><span class="logo" aria-hidden="true">B</span><span>boe-agent<small>Grants (BDNS) and contracts (BOE)</small></span></a>
+    <nav class="nav" aria-label="Sections">
+      {%- for nav_key, nav_name, nav_route in [
+          ("start", "Home", "/"), ("metrics", "Metrics", "/metrics"),
+          ("coverage", "Coverage", "/coverage"), ("delays", "Delays", "/delays"),
+          ("dossier", "Dossier", "/dossier"), ("ask", "Ask", "/ask")] %}
+      <a href="{{ nav_route }}"{% if active is defined and active == nav_key %} aria-current="page"{% endif %}>{{ nav_name }}</a>
+      {%- endfor %}
+    </nav>
+    <form class="search-box" role="search" action="/search" method="get">
+      {{- b.icon("search") -}}
+      <input id="search-box-q" name="q" type="search" placeholder="Search for an entity, NIF or call…" aria-label="Search entities, NIFs or calls" autocomplete="off">
+      <kbd aria-hidden="true" title="Press / to search">/</kbd>
+    </form>
+  </div>
+</header>
+<main id="content">
+<p class="commitments" role="note">{{ commitments_label }}</p>
+{% block content %}{% endblock %}
+</main>
+<footer class="footer-page">
+  <div><span><span class="dot" aria-hidden="true"></span>Read-only copy: no page writes to the database.</span><span>Every figure appears as boe-agent computes it, with none added.</span></div>
+</footer>
+<script>
+// `/` focuses the search box, unless a field already has the typing.
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+  var t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  var q = document.getElementById("search-box-q");
+  if (q) { e.preventDefault(); q.focus(); q.select(); }
+});
+// On a narrow screen the navigation scrolls: keep the active entry in view.
+var current = document.querySelector('.nav [aria-current="page"]');
+if (current) current.parentNode.scrollLeft = current.offsetLeft - 16;
+</script>
+</body>
+</html>

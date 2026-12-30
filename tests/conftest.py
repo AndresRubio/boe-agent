@@ -1,21 +1,9 @@
-"""Fixtures compartidas para los tests que ejercitan una Postgres real.
+"""Shared fixtures for the tests that use a real PostgreSQL (docs/testing.md#database-tests).
 
-Los tests que las usan llevan la marca `db`; a uno que se la deje se la pone la
-recogida, para que la capa sin Docker no lo corra. Si Docker no está disponible
-en esta máquina, las fixtures hacen pytest.skip en vez de fallar toda la tanda.
-
-Dos bases por test, según lo que pida su cierre de fixtures:
-- `conexion_bd` sola: una base nueva y **vacía**, para lo que prueba las
-  migraciones mismas (aplicar parte, aplicar sobre datos, el orden).
-- `conexion_migrada` (en cualquier punto del cierre): una copia de una plantilla
-  con `migraciones/` entero aplicado una vez por sesión. `conexion_bd` es
-  entonces esa misma copia, así que un test que pide las dos ve una sola base,
-  como cuando la fixture migraba `conexion_bd` a mano.
-
-Por qué: migrar una base desde cero cuesta ~380 ms y copiar la plantilla ~65 ms
-(mediana de 15, medido el 2026-10-16), y unos 1.700 tests lo hacían.
-
-Aparte, los dos ganchos que parten la suite en trozos para el CI (`tests/apoyo/trozos.py`).
+`db_connection` alone is a new, empty database. With `migrated_connection` anywhere in the
+test's fixtures it is a copy of a template migrated once per session, and both give the same
+connection: migrating takes about 380 ms and copying 65 ms (median of 15, 2026-10-16).
+Without Docker these tests skip. The two collection hooks also split the suite into shards.
 """
 
 import os
@@ -28,180 +16,148 @@ import pytest
 from psycopg import sql
 
 with warnings.catch_warnings():
-    # El paquete real vive en testcontainers.community.postgres; el módulo
-    # testcontainers.postgres es un alias que solo emite un aviso de
-    # deprecación al importarse, sin cambio de comportamiento.
+    # `testcontainers.postgres` is an alias that only warns about its deprecation on import.
     warnings.simplefilter("ignore", DeprecationWarning)
     from testcontainers.postgres import PostgresContainer
 
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from tests.apoyo.conexiones import dsn_de_la_base
-from tests.apoyo.trozos import VARIABLE, leer_trozo, pertenece
+from boe_agent.db.connection import connect_db
+from boe_agent.db.migrations import DEFAULT_DIRECTORY, apply
+from tests.support.connections import database_dsn
+from tests.support.chunks import SHARD_VARIABLE, read_shard, belongs
 
-# La imagen oficial de Postgres, en su variante alpine: es la más ligera de las
-# que sirven Postgres de verdad (411 MB frente a los 640 MB de pgvector/pgvector,
-# que es lo que este valor apuntaba mientras un corte temporal de acceso al
-# registro impedía descargar nada). BOE_AGENT_TEST_IMAGE permite apuntar a otra
-# imagen sin tocar código: útil en una máquina sin acceso al registro pero con
-# alguna Postgres ya cacheada.
-IMAGEN_POSTGRES = os.environ.get("BOE_AGENT_TEST_IMAGE", "postgres:16-alpine")
+# The alpine variant is the lightest image that serves a real Postgres. The variable points at
+# another, for a machine that cannot reach the registry but has one cached.
+POSTGRES_IMAGE = os.environ.get("BOE_AGENT_TEST_IMAGE", "postgres:16-alpine")
 
-#: El arranque del contenedor de los tests: sin esperar al disco. Sus bases se
-#: tiran al acabar cada test y el contenedor al acabar la sesión, así que la
-#: durabilidad no protege nada aquí. Nunca se aplica a 5433 ni a 5434.
-ARRANQUE_SIN_DISCO = (
+#: No waiting for the disk: these databases are thrown away, so durability protects nothing.
+#: Never applied to 5433 or 5434.
+DISKLESS_STARTUP = (
     "postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
 )
 
 
 def pytest_configure() -> None:
-    """Un `BOE_AGENT_TEST_TROZO` mal escrito para la corrida aquí, antes de lanzar los workers:
-    si fallara al recoger, cada worker se caería y xdist acabaría en un `INTERNALERROR`."""
+    """A malformed `BOE_AGENT_TEST_SHARD` stops the run here: at collection every xdist worker
+    would crash into an `INTERNALERROR`."""
     try:
-        leer_trozo(os.environ.get(VARIABLE))
+        read_shard(os.environ.get(SHARD_VARIABLE))
     except ValueError as exc:
         raise pytest.UsageError(str(exc)) from exc
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Marca `db` lo que llega al contenedor por sus fixtures, antes de que pytest
-    aplique `-m`. Con `BOE_AGENT_TEST_TROZO=N/M`, deja sólo el trozo N de M
-    (`tests/apoyo/trozos.py`)."""
+    """Marks `db` whatever reaches the container through its fixtures, before `-m` applies,
+    then keeps only the shard asked for."""
     for item in items:
-        if "contenedor_postgres" in getattr(item, "fixturenames", ()):
+        if "postgres_container" in getattr(item, "fixturenames", ()):
             item.add_marker(pytest.mark.db)
-    trozo = leer_trozo(os.environ.get(VARIABLE))
-    if trozo is None:
+    chunk = read_shard(os.environ.get(SHARD_VARIABLE))
+    if chunk is None:
         return
-    config.hook.pytest_deselected(items=[item for item in items if not pertenece(item.nodeid, *trozo)])
-    items[:] = [item for item in items if pertenece(item.nodeid, *trozo)]
+    config.hook.pytest_deselected(items=[item for item in items if not belongs(item.nodeid, *chunk)])
+    items[:] = [item for item in items if belongs(item.nodeid, *chunk)]
 
 
-def _administrar(dsn_contenedor: str, orden: sql.Composed) -> None:
-    """Corre `orden` (CREATE/DROP DATABASE) fuera de toda transacción."""
-    admin = conectar(dsn_contenedor)
+def _administer(container_dsn: str, statement: sql.Composed) -> None:
+    """Runs a CREATE or DROP DATABASE outside any transaction."""
+    admin = connect_db(container_dsn)
     admin.autocommit = True
     try:
-        admin.execute(orden)
+        admin.execute(statement)
     finally:
         admin.close()
 
 
 @pytest.fixture(scope="session")
-def contenedor_postgres() -> Iterator[PostgresContainer]:
-    """El contenedor Postgres real de la sesión, ya arrancado, y se para al acabar.
-
-    Lo piden `dsn_contenedor` (su DSN) e `id_contenedor` (su id, para las pruebas
-    que corren las herramientas de Postgres dentro de él con `docker exec`).
-    """
-    contenedor: PostgresContainer | None = None
-    # start() y el resto comparten un único try/finally: si start() falla a
-    # medias (p. ej. llegó a crear el contenedor pero el wait-strategy da
-    # timeout), stop() se llama igualmente y no se fuga un contenedor huérfano.
+def postgres_container() -> Iterator[PostgresContainer]:
+    """The session's Postgres container, started, and stopped at the end."""
+    container: PostgresContainer | None = None
+    # One try/finally covers start(): one that fails halfway, say on the wait strategy,
+    # must not leak the container.
     try:
         try:
-            # Sin Docker, ya lanza al construirse: abre el cliente ahí.
-            contenedor = PostgresContainer(IMAGEN_POSTGRES, driver=None).with_command(
-                ARRANQUE_SIN_DISCO
+            # Without Docker the constructor already raises, since it opens the client.
+            container = PostgresContainer(POSTGRES_IMAGE, driver=None).with_command(
+                DISKLESS_STARTUP
             )
-            contenedor.start()
+            container.start()
         except docker.errors.APIError:
-            # Docker SÍ respondió (imagen mal escrita, fallo de la API...):
-            # el problema es nuestro, no que falte Docker en esta máquina.
-            # APIError es una subclase de DockerException, así que tiene que
-            # comprobarse primero: si no, el except de abajo se la come.
+            # Docker answered, so the fault is ours. APIError subclasses DockerException,
+            # so it must be caught first.
             raise
         except docker.errors.DockerException as exc:
-            # Esto sí significa "Docker no está disponible": ni siquiera se
-            # pudo hablar con el daemon. Cualquier otro fallo (OOM, un bug de
-            # la fixture) debe seguir siendo un error visible, no desaparecer
-            # de la tanda como si faltara Docker.
-            pytest.skip(f"Docker no disponible para levantar Postgres: {exc}")
-        yield contenedor
+            # The daemon could not be reached. Any other failure stays a visible error.
+            pytest.skip(f"Docker is not available to start Postgres: {exc}")
+        yield container
     finally:
-        if contenedor is not None:
-            contenedor.stop()
+        if container is not None:
+            container.stop()
 
 
 @pytest.fixture(scope="session")
-def dsn_contenedor(contenedor_postgres: PostgresContainer) -> str:
-    """DSN de un contenedor Postgres real, vivo durante toda la sesión de tests."""
-    return contenedor_postgres.get_connection_url()
+def container_dsn(postgres_container: PostgresContainer) -> str:
+    """The DSN of the session's container."""
+    return postgres_container.get_connection_url()
 
 
 @pytest.fixture(scope="session")
-def id_contenedor(contenedor_postgres: PostgresContainer) -> str:
-    """El id del contenedor de la sesión, el que `docker exec` recibe."""
-    return str(contenedor_postgres.get_wrapped_container().id)
+def container_id(postgres_container: PostgresContainer) -> str:
+    """The id of the session's container, for `docker exec`."""
+    return str(postgres_container.get_wrapped_container().id)
 
 
 @pytest.fixture(scope="session")
-def plantilla_migrada(dsn_contenedor) -> Iterator[str]:
-    """El nombre de una base con `migraciones/` entero aplicado, una vez por
-    sesión, de la que `conexion_bd` copia cuando el test pide `conexion_migrada`.
-
-    Nadie queda conectado a ella: `CREATE DATABASE ... TEMPLATE` se niega a
-    copiar una base con sesiones abiertas.
-    """
-    nombre = f"plantilla_{uuid.uuid4().hex}"
-    _administrar(dsn_contenedor, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre)))
+def migrated_template(container_dsn) -> Iterator[str]:
+    """The name of a database with every migration applied. Nobody stays connected to it,
+    because `CREATE DATABASE ... TEMPLATE` refuses a database with open sessions."""
+    name = f"template_{uuid.uuid4().hex}"
+    _administer(container_dsn, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     try:
-        conn = conectar(dsn_de_la_base(dsn_contenedor, nombre))
+        conn = connect_db(database_dsn(container_dsn, name))
         try:
-            aplicar(conn, DIRECTORIO_POR_DEFECTO)
+            apply(conn, DEFAULT_DIRECTORY)
         finally:
             conn.close()
-        yield nombre
+        yield name
     finally:
-        _administrar(dsn_contenedor, sql.SQL("DROP DATABASE {}").format(sql.Identifier(nombre)))
+        _administer(container_dsn, sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
 
 
 @pytest.fixture
-def conexion_bd(request, dsn_contenedor):
-    """Conexión a una base de datos nueva, exclusiva de este test.
-
-    Vacía, salvo que el cierre de fixtures del test incluya `conexion_migrada`:
-    entonces es una copia de `plantilla_migrada`, y las dos fixtures dan la misma
-    conexión. Se crea con nombre único para que ningún test vea el esquema dejado
-    por otro, y se borra al terminar.
-    """
-    nombre_bd = f"test_{uuid.uuid4().hex}"
-    crear = sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre_bd))
-    if "conexion_migrada" in request.fixturenames:
-        plantilla = request.getfixturevalue("plantilla_migrada")
-        crear = sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
-            sql.Identifier(nombre_bd), sql.Identifier(plantilla)
+def db_connection(request, container_dsn):
+    """A connection to a database of this test's own, dropped at the end: empty, or a copy of
+    the template when the test's fixtures include `migrated_connection`."""
+    db_name = f"test_{uuid.uuid4().hex}"
+    create = sql.SQL("CREATE DATABASE {}").format(sql.Identifier(db_name))
+    if "migrated_connection" in request.fixturenames:
+        template = request.getfixturevalue("migrated_template")
+        create = sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+            sql.Identifier(db_name), sql.Identifier(template)
         )
-    _administrar(dsn_contenedor, crear)
+    _administer(container_dsn, create)
 
-    conn = conectar(dsn_de_la_base(dsn_contenedor, nombre_bd))
+    conn = connect_db(database_dsn(container_dsn, db_name))
     try:
         yield conn
     finally:
         conn.close()
-        _administrar(dsn_contenedor, sql.SQL("DROP DATABASE {}").format(sql.Identifier(nombre_bd)))
+        _administer(container_dsn, sql.SQL("DROP DATABASE {}").format(sql.Identifier(db_name)))
 
 
 @pytest.fixture
-def conexion_migrada(conexion_bd):
-    """Conexión a una base con `migraciones/` entero aplicado: la copia de la
-    plantilla que `conexion_bd` hizo al ver este nombre en el cierre del test.
+def migrated_connection(db_connection):
+    """A connection to a fully migrated database, the copy `db_connection` made.
 
-    Falla, en vez de migrar en silencio, si la copia no está al día: una
-    `conexion_migrada` pedida con `request.getfixturevalue` no está en el cierre,
-    `conexion_bd` ya es entonces una base vacía, y migrarla aquí escondería el
-    coste que esta fixture existe para quitar. Es el caso de los pasos de
-    pytest-bdd, que piden sus fixtures así: por eso `tests/bdd/` sigue migrando
-    `conexion_bd` en su propia fixture `conn`. `aplicar` sobre una base al día
-    sólo compara sumas de comprobación y no escribe nada.
+    Fails instead of migrating when it got an empty one, which happens through
+    `request.getfixturevalue`, as in a pytest-bdd step. `apply` on an up to date database
+    only compares checksums and writes nothing.
     """
-    pendientes = aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    if pendientes:
+    pending = apply(db_connection, DEFAULT_DIRECTORY)
+    if pending:
         pytest.fail(
-            f"conexion_migrada recibió una base sin {len(pendientes)} migraciones "
-            f"({pendientes[0]}...): pídela como parámetro de la fixture o del test, "
-            f"no con request.getfixturevalue (ni desde un paso de pytest-bdd)"
+            f"migrated_connection got a database missing {len(pending)} migrations "
+            f"({pending[0]}...): ask for it as a parameter of the fixture or the test, "
+            f"not with request.getfixturevalue (nor from a pytest-bdd step)"
         )
-    return conexion_bd
+    return db_connection

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -58,7 +58,7 @@ dev = [
     { name = "testcontainers" },
     { name = "uvicorn" },
 ]
-trazas = [
+traces = [
     { name = "openinference-semantic-conventions" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
@@ -72,16 +72,16 @@ web = [
 
 [package.metadata]
 requires-dist = [
-    { name = "boe-agent", extras = ["trazas"], marker = "extra == 'dev'" },
+    { name = "boe-agent", extras = ["traces"], marker = "extra == 'dev'" },
     { name = "boe-agent", extras = ["web"], marker = "extra == 'dev'" },
     { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jinja2", marker = "extra == 'web'", specifier = ">=3.1" },
     { name = "markupsafe", marker = "extra == 'web'", specifier = ">=2.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = "==1.18.2" },
-    { name = "openinference-semantic-conventions", marker = "extra == 'trazas'", specifier = ">=0.1.12" },
-    { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'trazas'", specifier = ">=1.27" },
-    { name = "opentelemetry-sdk", marker = "extra == 'trazas'", specifier = ">=1.27" },
+    { name = "openinference-semantic-conventions", marker = "extra == 'traces'", specifier = ">=0.1.12" },
+    { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'traces'", specifier = ">=1.27" },
+    { name = "opentelemetry-sdk", marker = "extra == 'traces'", specifier = ">=1.27" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "pytest-bdd", marker = "extra == 'dev'", specifier = ">=8.1.0" },
@@ -90,7 +90,7 @@ requires-dist = [
     { name = "testcontainers", extras = ["postgres"], marker = "extra == 'dev'", specifier = ">=4" },
     { name = "uvicorn", marker = "extra == 'web'", specifier = ">=0.30" },
 ]
-provides-extras = ["dev", "web", "trazas"]
+provides-extras = ["dev", "web", "traces"]
 
 [[package]]
 name = "certifi"

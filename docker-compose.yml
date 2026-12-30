@@ -1,18 +1,13 @@
 services:
   db:
-    # pgvector y no un Postgres liso: fase 1 no usa vectores en absoluto --
-    # esta imagen se hereda de un proyecto anterior abandonado. Se mantiene
-    # tal cual porque cambiar de imagen forzaría recrear el contenedor (con
-    # riesgo para los datos ya cargados), y la búsqueda híbrida planeada
-    # para fase 2 sí la va a necesitar.
+    # Phase 1 uses no vectors. The image stays because changing it would recreate the container,
+    # which holds the loaded data.
     image: pgvector/pgvector:pg16
     ports:
-      # 5433, no 5432: los comandos no tienen dirección por defecto y la base
-      # de desarrollo se publica en 5433. Quien use este compose debe exportar
-      # BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe, o el comando
-      # se detiene con DsnAusente.
-      # Sólo en 127.0.0.1: el superusuario `boe`, clave `boe`, no debe contestar a la red. Un contenedor
-      # llega por host.docker.internal: medido en 5434 y en 5433 (2026-11-12-unidad-t2-tuberia-mac-design.md §1.7).
+      # Commands have no default address: export
+      # BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe, or they stop with MissingDsn.
+      # 127.0.0.1 only: the superuser `boe`, password `boe`, must not answer the network. A
+      # container still reaches it through host.docker.internal.
       - "127.0.0.1:5433:5432"
     environment:
       POSTGRES_DB: boe

@@ -1,0 +1,42 @@
+# The demo on AWS, applied on top of docker-compose.demo.yml by deploy/aws/compose.sh, which adds
+# compose.cloudwatch.yml when the log switch is on. It adds the instance's own Ollama, the restart
+# rules and the database in RDS: the base file's `db` does not start here, because the boot script
+# brings `web` up with --no-deps. Every port stays on 127.0.0.1, reached through an SSM tunnel.
+services:
+  ollama:
+    # The version measured on the Mac.
+    image: ollama/ollama:0.35.1
+    # Docker does not rotate its log by default. compose.cloudwatch.yml changes the web's.
+    logging: &rotated
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    volumes:
+      - ollama_models:/root/.ollama
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  web:
+    logging: *rotated
+    environment:
+      BOE_DEMO_MODEL_URL: http://ollama:11434
+      # The host and the two passwords come from keys.env. verify-full: the certificate has to be
+      # that database's and signed by RDS's authority.
+      BOE_DEMO_PAGES_DSN: postgresql://boe_demo_pages:${BOE_DEMO_PAGES_PASSWORD}@${BOE_DEMO_DB_HOST}:5432/boe?sslmode=verify-full&sslrootcert=/certificates/rds-ca.pem
+      BOE_DEMO_CHAT_DSN: postgresql://boe_demo_chat:${BOE_DEMO_CHAT_PASSWORD}@${BOE_DEMO_DB_HOST}:5432/boe?sslmode=verify-full&sslrootcert=/certificates/rds-ca.pem
+    volumes:
+      - /opt/boe-demo/rds-ca.pem:/certificates/rds-ca.pem:ro
+    depends_on:
+      ollama:
+        condition: service_healthy
+    mem_limit: 1g
+    # A web that starts before ollama or the database answer exits 2, and this starts it again.
+    restart: unless-stopped
+
+volumes:
+  ollama_models:

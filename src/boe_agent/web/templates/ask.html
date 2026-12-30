@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% import "blocks.html" as b with context %}
+{#- The chat: the box, the example questions, the wait, the response card and the quality of
+    the data it read.
+
+    Filters: `chat_text` (masks, never links) for SQL, errors, warnings and column names; `link`
+    (masks and links) for the explanation; `cell` for each value. The companion figures and the
+    period block are the only command lines on the page, each one a `.ln`. Everything works
+    without JavaScript. The answer is a draft, with the pages to check it on. -#}
+{% set key = "ask" %}
+{% set active = "ask" %}
+{% block content %}
+<h1>Ask the data</h1>
+<p class="sub">Write a question in English or Spanish. A language model running on this same machine proposes a database query, which runs read-only. What comes back is a draft: with new questions the model is often wrong, and a wrong answer can look right. Before using a figure, check the query or look the figure up on the pages, which compute each one with fixed rules.</p>
+<form class="page-form question-box" id="form-question" action="/ask" method="get">
+  {{- b.icon("ask") -}}
+  <input id="question-q" name="q" value="{{ value }}" required autofocus autocomplete="off" aria-label="Your question" placeholder="Write your question…">
+  <button class="button" type="submit"><span class="button-text">Ask</span>{{ b.icon("arrow") }}<span class="spinner" aria-hidden="true"></span></button>
+</form>
+<p id="thinking" class="thinking" role="status" hidden>the model is thinking…</p>
+<nav class="examples" aria-label="Example questions">
+  <span class="examples-caption">Try</span>
+  {%- for question in examples %}
+  <a class="example" href="/ask?q={{ question | urlencode }}" data-question="{{ question }}">{{ question }}</a>
+  {%- endfor %}
+</nav>
+{%- if not r %}
+<ol class="steps" aria-label="How it works">
+  <li>{{ b.icon("ask") }}<b>You write a question</b><span>In English or Spanish, about the grants or contracts that are loaded.</span></li>
+  <li>{{ b.icon("code") }}<b>The model proposes a query</b><span>A local model turns it into SQL, which runs read-only.</span></li>
+  <li>{{ b.icon("quality") }}<b>You check the draft</b><span>The query, its rows and the quality of the data it read, with links to the pages that give each figure by fixed rules.</span></li>
+</ol>
+{%- elif r.result in no_card %}
+<div class="call warning" role="alert">{{ b.icon("warning") }}<p>{{ r.error }}</p></div>
+{%- else %}
+<article class="card response">
+  <header class="r-header">
+    <span class="chip-draft">Draft</span>
+    <h2 class="r-question">{{ r.question }}</h2>
+    {%- if r.explanation %}
+    <p class="r-explanation"><span class="chip-model">The model</span><span>{{ r.explanation | link(without_link) }}</span></p>
+    {%- endif %}
+  </header>
+  {%- if r.sql %}
+  <details class="r-sql" open>
+    <summary>{{ b.icon("collapse", "icon collapse-mark") }}{{ b.icon("code") }}SQL query</summary>
+    <div class="sql-box">
+      <button class="copy" type="button" hidden>{{ b.icon("copy") }}{{ b.icon("done", "icon done") }}<span>Copy</span></button>
+      <pre class="report-sql">{{ r.sql | chat_text }}</pre>
+    </div>
+  </details>
+  {%- endif %}
+  {%- if r.warning or r.is_empty or r.caveats or (r.result == "rows" and (two_ledgers or ledgers_in_one_column)) or r.result != "rows" %}
+  <div class="r-calls">
+    {%- if r.warning %}
+    <div class="call warning" role="note">{{ b.icon("warning") }}<p>{{ r.warning | chat_text }}</p></div>
+    {%- endif %}
+    {#- The empty answer and the review's caveats go before the ledger warnings. -#}
+    {%- if r.is_empty %}
+    <div class="call warning r-empty" role="note">{{ b.icon("warning") }}<p>{{ only_zeros_warning if r.rows else no_rows_warning }}</p></div>
+    {%- endif %}
+    {%- for caveat in r.caveats %}
+    <div class="call warning r-caveat" role="note">{{ b.icon("warning") }}<p>{{ caveat_caption }}: {{ caveat | chat_text }}</p></div>
+    {%- endfor %}
+    {%- if r.result == "rows" and ledgers_in_one_column %}
+    <div class="call warning" role="note">{{ b.icon("warning") }}<p>{{ one_column_warning }}</p></div>
+    {%- elif r.result == "rows" and two_ledgers %}
+    <div class="call warning" role="note">{{ b.icon("warning") }}<p>{{ two_ledgers_warning }}</p></div>
+    {%- elif r.result == "without_sql" %}
+    <div class="call info" role="note">{{ b.icon("info") }}<p>the data cannot answer this question</p></div>
+    {%- elif r.result != "rows" %}
+    <div class="call bad" role="alert">{{ b.icon("error") }}<div>
+      <p>{{ result_titles[r.result] }}: </p>
+      {%- if r.error %}<pre class="output">{{ r.error | chat_text }}</pre>{% endif %}
+    </div></div>
+    {%- endif %}
+  </div>
+  {%- endif %}
+  {%- if r.result == "rows" %}
+  {#- A column whose non null values are all figures goes right, header included. -#}
+  {%- set figure_values = chat_figure_columns(r.rows) %}
+  <div class="table-scroll"><table class="table result">
+    <thead><tr>{% for c in r.columns %}<th{% if loop.index0 in figure_values %} class="num"{% endif %}>{{ c | chat_text }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {%- for row in r.rows %}
+    <tr>{% for v in row %}<td{% if loop.index0 in figure_values %} class="num"{% elif v is string and v | length > 48 %} class="long"{% endif %}>{{ v | cell(without_link) }}</td>{% endfor %}</tr>
+    {%- endfor %}
+    </tbody>
+  </table></div>
+  {%- endif %}
+  {%- if r.result != "without_sql" %}
+  {#- The pages give the figure without a model. None when the model declines: what the data
+      lacks, no page has either. -#}
+  <aside class="r-check" aria-labelledby="check-title">
+    <h3 id="check-title">Check on the pages</h3>
+    <p>The pages do not use the model: each figure comes from fixed rules, with the quality of its data beside it.</p>
+    {%- if question_nifs %}
+    <p class="r-dossiers">{% for nif in question_nifs %}<a class="r-dossier" href="/dossier/{{ nif }}">Dossier of {{ nif }}</a>{% endfor %}</p>
+    {%- endif %}
+    <ul>
+      <li><a href="/dossier">Dossier</a><span>what an entity received in grants and won in contracts, by NIF or name</span></li>
+      <li><a href="/search">Search</a><span>entities, calls, buyers and awardees, by name or NIF</span></li>
+      <li><a href="/metrics">Metrics</a><span>concentration, procedures and make-up of spending, by month</span></li>
+      <li><a href="/coverage">Coverage</a><span>what is loaded and which problems it is known to have</span></li>
+    </ul>
+  </aside>
+  {%- endif %}
+  {%- if period %}
+  <div class="card-body r-period">{% for part in period_parts %}{{ b.part(part) }}{% endfor %}</div>
+  {%- endif %}
+  <footer class="r-footer">
+    <span class="dot{% if r.result not in ('rows', 'without_sql') %} bad{% elif r.is_empty %} is_empty{% endif %}" aria-hidden="true"></span>
+    {%- if r.model %}<span class="r-model">{{ r.model }}</span><span class="sep" aria-hidden="true">·</span>{% endif -%}
+    <span>attempt {{ r.attempt_number }}</span><span class="sep" aria-hidden="true">·</span><span>{{ r.seconds }} s</span>
+    {%- if r.result == "rows" and r.has_more %}<span class="tag r-more">more than 200 rows</span>{% endif %}
+  </footer>
+</article>
+{%- if lines %}
+<section class="card quality" aria-labelledby="quality-title">
+  <header class="card-header">{{ b.icon("quality") }}<h2 id="quality-title">Data quality</h2><p class="card-note">What is known to be missing or wrong in the tables the query read, ledger by ledger.</p></header>
+  <div class="card-body">{% for part in quality %}{{ b.part(part) }}{% endfor %}</div>
+</section>
+{%- endif %}
+{%- endif %}
+<script>
+(function () {
+  var form = document.getElementById("form-question"), q = document.getElementById("question-q");
+  var button = form.querySelector('button[type="submit"]'), status = document.getElementById("thinking");
+  // The model takes seconds: the button is disabled until the new page arrives.
+  function wait(on) {
+    status.hidden = !on;
+    document.body.classList.toggle("waiting", on);  // dims the previous answer
+    button.classList.toggle("spinning", on);
+    // Deferred, so disabling the button cannot cancel the submit.
+    setTimeout(function () { button.disabled = on; }, 0);
+  }
+  form.addEventListener("submit", function () { wait(true); });
+  // Going back can restore the page as it was left.
+  window.addEventListener("pageshow", function (e) { if (e.persisted) wait(false); });
+  // An example is a plain link; with JavaScript it also fills the box and waits.
+  document.querySelectorAll(".example[data-question]").forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+      q.value = a.getAttribute("data-question");
+      wait(true);
+    });
+  });
+  // Copies the SQL as shown (masked), if the browser allows it.
+  document.querySelectorAll(".r-sql .copy").forEach(function (c) {
+    if (!navigator.clipboard) return;
+    c.hidden = false;
+    c.addEventListener("click", function () {
+      var pre = c.parentNode.querySelector("pre"), label = c.querySelector("span");
+      navigator.clipboard.writeText(pre.textContent).then(function () {
+        c.classList.add("done"); label.textContent = "Copied";
+        setTimeout(function () { c.classList.remove("done"); label.textContent = "Copy"; }, 1600);
+      }, function () {  // Not allowed: leave it selected, to copy by hand.
+        var range = document.createRange(); range.selectNodeContents(pre);
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+      });
+    });
+  });
+})();
+</script>
+{% endblock %}

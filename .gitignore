@@ -12,4 +12,8 @@ __pycache__/
 !.claude/skills/
 !.claude/settings.json
 .DS_Store
-despliegue/datos/
+deploy/data/
+*.dump
+# The folder this was before the rename. A checkout from then still holds database dumps and Pulumi
+# settings there, which must never be committed.
+despliegue/

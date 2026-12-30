@@ -1,18 +1,13 @@
-"""La demo: las páginas de sólo lectura y el chat
-(diseño 2026-10-01-demo-web §4, §5).
+"""The demo web: read-only pages and the chat.
 
-Capa `web/`, a la altura de `comandos/`: importa `db/`, `dominio/`,
-`pregunta/` y los lectores y constructores de líneas de `comandos/`; nada
-la importa. Cada página abre su conexión como `boe_demo_paginas` y la
-cierra al acabar: ninguna conexión se comparte entre peticiones (§3, 4).
-Los endpoints son `def` (AGENTS.md: sin async); FastAPI los corre en su
-pool de hilos.
+It sits beside `commands/`: it imports `db/`, `domain/`, `chat/` and the readers and line
+builders of `commands/`, and only `commands/web.py` imports it. Every request opens its own
+connections and closes them. Endpoints are plain `def`, which FastAPI runs on its thread pool.
 
-Invariantes:
-- Una página pinta las líneas que imprime su comando, ni una más ni una menos
-  (§4.1), con el NIF de cada persona física enmascarado por la regla del
-  chat, `enlaces.enmascarar_personas`. El comando lo sigue imprimiendo entero.
-- Una persona física no tiene enlace ni ficha.
+Invariants:
+- A page draws the lines its command prints, no more and no fewer, with the NIF of every
+  natural person masked (`links.mask_persons`).
+- A natural person has no link and no dossier.
 """
 
 import json
@@ -32,34 +27,32 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import escape
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
-from boe_agent.db import corridas
-from boe_agent.db import ficha as db_ficha
-from boe_agent.db.conexion import conectar
-from boe_agent.db.lectura import leer, leer_varias
-from boe_agent.db.migraciones import EsquemaIncompleto
-from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
-from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
-from boe_agent.pregunta import coste, esquema, flujo, revision
-from boe_agent.web import cupo, enlaces, frescura, maqueta, recarga
-from boe_agent.web.cupo import Cupo
-from boe_agent.web.forma import formar
+from boe_agent.commands import search, coverage, dossier, metrics, delays
+from boe_agent.db import runs
+from boe_agent.db import dossier as db_dossier
+from boe_agent.db.connection import connect_db
+from boe_agent.db.reading import read, read_several
+from boe_agent.db.migrations import IncompleteSchema
+from boe_agent.domain.commitments import COMMITMENTS_LABEL
+from boe_agent.domain.dossier_input import Masked, Nif, Text, classify
+from boe_agent.chat import cost, schema, flow, sql_review
+from boe_agent.web import quota, links, freshness, layout, reload
+from boe_agent.web.quota import Quota
+from boe_agent.web.shape import LEDGERS, parse
 
-PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
+TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-#: Emite `web.peticion`, `web.error`, `chat.pregunta` y `chat.rechazo` (diseño
-#: 2026-10-20-registro). Ninguno lleva la consulta de la URL, la dirección del
-#: visitante ni una fila: el chat tapa lo suyo antes de emitirlo.
+#: Emits `web.request`, `web.error`, `chat.question` and `chat.rejection`. No event carries the
+#: URL query, the visitor's address or a database row, and typed text is masked first.
 log = logging.getLogger(__name__)
 
 
-class Cronometro:
-    """Middleware ASGI: emite `web.peticion` por cada petición HTTP, con el
-    método, la ruta de la plantilla (`/ficha/{nif}`: un NIF de persona tecleado
-    en la URL no llega al registro), el estado y los milisegundos.
+class Stopwatch:
+    """ASGI middleware that emits `web.request` for each HTTP request. It logs the route
+    template (`/dossier/{nif}`), so a person's NIF typed in the URL never reaches the log.
 
-    Es `async def` en un proyecto sin async (AGENTS.md) porque el estado de la
-    respuesta sólo se ve desde un middleware, y Starlette sólo los llama así."""
+    `async def` although the project has no async: only a middleware sees the response status,
+    and Starlette calls a middleware that way."""
 
     def __init__(self, app) -> None:
         self.app = app
@@ -68,874 +61,753 @@ class Cronometro:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        inicio = time.monotonic()
-        estado = {"codigo": 500}
+        start = time.monotonic()
+        state = {"code": 500}
 
-        async def enviar(mensaje) -> None:
-            if mensaje["type"] == "http.response.start":
-                estado["codigo"] = mensaje["status"]
-            await send(mensaje)
+        async def send_wrapper(message) -> None:
+            if message["type"] == "http.response.start":
+                state["code"] = message["status"]
+            await send(message)
 
         try:
-            await self.app(scope, receive, enviar)
+            await self.app(scope, receive, send_wrapper)
         finally:
-            ruta = scope.get("route")
-            codigo = estado["codigo"]
-            log.log(logging.ERROR if codigo >= 500 else logging.INFO, "web.peticion",
-                    extra={"campos": {
-                        "metodo": scope.get("method", ""),
-                        "ruta": getattr(ruta, "path", None) or "sin_ruta",
-                        "estado": codigo,
-                        "ms": round((time.monotonic() - inicio) * 1000)}})
+            route = scope.get("route")
+            code = state["code"]
+            log.log(logging.ERROR if code >= 500 else logging.INFO, "web.request",
+                    extra={"fields": {
+                        "method": scope.get("method", ""),
+                        "route": getattr(route, "path", None) or "unrouted",
+                        "status": code,
+                        "ms": round((time.monotonic() - start) * 1000)}})
 
 
-# El conjunto de órganos no tiene valor por defecto y ha de ser un `frozenset`:
-# una plantilla que lo olvide (o pase una variable ausente del contexto, un
-# `Undefined` que itera como vacío) enlazaría todos los órganos en silencio;
-# así falla en las pruebas.
-def _conjunto(sin_enlace) -> frozenset[str]:
-    if not isinstance(sin_enlace, frozenset):
-        raise TypeError(f"sin_enlace ha de ser un frozenset, no {type(sin_enlace).__name__}")
-    return sin_enlace
+# The set of buyers has no default and must be a `frozenset`: a template that forgets it, or
+# passes a missing variable (an `Undefined`, which iterates as empty), would link every buyer
+# without a word. This way it fails in the tests.
+def _require_frozenset(without_link) -> frozenset[str]:
+    if not isinstance(without_link, frozenset):
+        raise TypeError(f"without_link must be a frozenset, not {type(without_link).__name__}")
+    return without_link
 
 
-def _filtro_enlazar(texto, sin_enlace):
-    """Lo que pinta una parte de una línea: primero se tapan las personas
-    físicas y después se enlazan los NIF. Las líneas ya llegan tapadas enteras
-    (`_tapadas`): ésta es la segunda capa."""
-    return enlaces.para_el_chat(texto, sin_enlace=_conjunto(sin_enlace))
+def _link_filter(text, without_link):
+    """A part of a line: persons masked, then NIFs linked. Lines arrive already masked whole
+    (`_redacted`), so this is the second layer."""
+    return links.for_chat(text, without_link=_require_frozenset(without_link))
 
 
-def _filtro_chat(texto, sin_enlace):
-    return enlaces.para_el_chat(texto, sin_enlace=_conjunto(sin_enlace))
+#: The most one chat cell shows: a value can be 1 MB and the role's limits allow 201 rows.
+MAX_CELL = 500
 
 
-#: Lo más que una celda del chat enseña en pantalla: una fila puede traer un
-#: valor de 1 MB y caben 201 filas bajo los límites del rol.
-MAXIMO_DE_CELDA = 500
+def _chat_text_filter(text) -> str:
+    """What the model or Postgres wrote (SQL, an error, raw output, a warning), with persons
+    masked and nothing linked: it repeats data, inside a `<pre>`. Jinja escapes it."""
+    return links.mask_persons(text)
 
 
-def _filtro_chat_texto(texto) -> str:
-    """Lo que el modelo o Postgres escribieron (el SQL, un error, la salida
-    cruda, un aviso), con las personas físicas enmascaradas y nada enlazado.
+def _cell_filter(value, without_link):
+    """A chat cell, masked and linked, cut to `MAX_CELL` characters with `…`.
 
-    El SQL y los mensajes de Postgres repiten datos (`invalid input syntax for
-    type integer: "12345678Z"`), y un NIF en una ficha enlazada no tiene
-    sentido dentro de un `<pre>`. Jinja lo escapa."""
-    return enlaces.enmascarar_personas(texto)
-
-
-def _filtro_celda(valor, sin_enlace):
-    """Una celda del chat: `para_el_chat`, cortada a `MAXIMO_DE_CELDA`
-    caracteres con `…`.
-
-    Se corta después de enmascarar y se vuelve a enmascarar: cortar antes
-    podría partir un DNI y dejar ocho de sus nueve caracteres a la vista,
-    mientras que cortar después sólo parte una máscara (`****5`, nada que
-    ocultar). Y un corte puede dejar al final una palabra de nueve caracteres
-    que antes era la cabeza de una más larga (`12345678Z999` → `12345678Z`).
-    Una celda cortada no se enlaza: lo que queda es el principio de un texto
-    largo, no un NIF."""
-    conjunto = _conjunto(sin_enlace)
-    texto = enlaces.enmascarar_personas(valor)
-    if len(texto) <= MAXIMO_DE_CELDA:
-        return enlaces.enlazar(texto, sin_enlace=conjunto)
-    return escape(enlaces.enmascarar_personas(texto[:MAXIMO_DE_CELDA]) + "…")
+    Mask, cut, mask again: cutting first could split a DNI and leave eight of its characters
+    visible, and a cut can leave at the end a nine character word that was the head of a longer
+    one (`12345678Z999`). A cut cell is not linked."""
+    buyers = _require_frozenset(without_link)
+    text = links.mask_persons(value)
+    if len(text) <= MAX_CELL:
+        return links.link(text, without_link=buyers)
+    return escape(links.mask_persons(text[:MAX_CELL]) + "…")
 
 
-PLANTILLAS.env.filters["enlazar"] = _filtro_enlazar
-PLANTILLAS.env.filters["chat"] = _filtro_chat
-PLANTILLAS.env.filters["chat_texto"] = _filtro_chat_texto
-PLANTILLAS.env.filters["celda"] = _filtro_celda
+TEMPLATES.env.filters["link"] = _link_filter
+TEMPLATES.env.filters["chat_text"] = _chat_text_filter
+TEMPLATES.env.filters["cell"] = _cell_filter
 
-#: Una celda que es una cifra tal cual la imprime el comando (`2010449.44`,
-#: `-3`, `100.000%`) o una razón con su cuenta (`top1 = 28223.34/28223.34 =
-#: 100.000%`) se alinea a la derecha.
-_CIFRA = re.compile(r"^-?[0-9][0-9.,]*%?$")
-_RAZON = re.compile(r"^[a-z0-9_]+ = -?[0-9][0-9.,]*/-?[0-9][0-9.,]* = [0-9][0-9.]*%$")
+#: A cell that is a figure as the command prints it (`2010449.44`, `-3`, `100.000%`), or a ratio
+#: with its count (`top1 = 28223.34/28223.34 = 100.000%`), is aligned right.
+_FIGURE_VALUE = re.compile(r"^-?[0-9][0-9.,]*%?$")
+_RATIO = re.compile(r"^[a-z0-9_]+ = -?[0-9][0-9.,]*/-?[0-9][0-9.,]* = [0-9][0-9.]*%$")
 
 
-def _es_cifra(texto) -> bool:
-    texto = str(texto)
-    return bool(_CIFRA.match(texto) or _RAZON.match(texto))
+def _is_figure_value(text) -> bool:
+    text = str(text)
+    return bool(_FIGURE_VALUE.match(text) or _RATIO.match(text))
 
 
-def _cifras_por_columna(celdas) -> frozenset[int]:
-    """Los índices de columna en los que todas las celdas de `celdas`, pares
-    `(índice, texto)`, son cifras: así se alinea también la cabecera."""
-    columnas: dict[int, bool] = {}
-    for i, texto in celdas:
-        columnas[i] = columnas.get(i, True) and _es_cifra(texto)
-    return frozenset(i for i, todas in columnas.items() if todas)
+def _figure_columns_of(cells) -> frozenset[int]:
+    """The column indexes where every cell of `cells`, pairs of `(index, text)`, is a figure.
+    The header is aligned by the same set."""
+    columns: dict[int, bool] = {}
+    for i, text in cells:
+        columns[i] = columns.get(i, True) and _is_figure_value(text)
+    return frozenset(i for i, figures_only in columns.items() if figures_only)
 
 
-def _columnas_de_cifras(bloque) -> frozenset[int]:
-    """Los índices de las columnas de una `tabla` cuyas celdas son todas
-    cifras. El índice cuenta los separadores, como la plantilla. Un `-` es el
-    hueco que imprime el comando (el NULL del chat): no decide la columna."""
-    def celdas():
-        for fila in bloque.extra.get("filas", ()):
+def _figure_columns(block) -> frozenset[int]:
+    """The figure columns of a `table` block; the index counts separators, as the template
+    does. A `-` is the gap the command prints and does not decide its column."""
+    def cells():
+        for row in block.extra.get("rows", ()):
             i = 0
-            for parte in fila.partes:
-                if parte.papel == "sep":
+            for fragment in row.fragments:
+                if fragment.role == "sep":
                     i += 1
-                elif parte.papel == "celda" and parte.texto != "-":
-                    yield i, parte.texto
-    return _cifras_por_columna(celdas())
+                elif fragment.role == "cell" and fragment.text != "-":
+                    yield i, fragment.text
+    return _figure_columns_of(cells())
 
 
-def _columnas_de_cifras_del_chat(filas) -> frozenset[int]:
-    """Lo mismo para las filas que devuelve una consulta del chat. Un NULL no
-    decide: una columna de sumas con huecos sigue siendo de cifras."""
-    return _cifras_por_columna(
-        (i, valor) for fila in filas for i, valor in enumerate(fila) if valor is not None)
+def _chat_figure_columns(rows) -> frozenset[int]:
+    """The same for the rows of a chat query, where a NULL does not decide its column."""
+    return _figure_columns_of(
+        (i, value) for row in rows for i, value in enumerate(row) if value is not None)
 
 
-PLANTILLAS.env.globals["columnas_de_cifras"] = _columnas_de_cifras
-PLANTILLAS.env.globals["columnas_de_cifras_del_chat"] = _columnas_de_cifras_del_chat
-# `base.html` la pone en toda página, así que una página con cifras no puede
-# omitirla. Los constructores de líneas de los comandos no la llevan: no sale
-# dos veces.
-PLANTILLAS.env.globals["etiqueta_compromisos"] = ETIQUETA_COMPROMISOS
+TEMPLATES.env.globals["figure_columns"] = _figure_columns
+TEMPLATES.env.globals["chat_figure_columns"] = _chat_figure_columns
+# `base.html` prints it on every page, so no page with figures can leave it out. The commands'
+# line builders do not carry it, so it never shows twice.
+TEMPLATES.env.globals["commitments_label"] = COMMITMENTS_LABEL
 
-#: Cómo se reparten los bloques de cada página en tarjetas (diseño de la
-#: interfaz §3).
-_TARJETAS = {
-    "inicio": maqueta.por_libro,
-    "cobertura": maqueta.por_libro,
-    "metricas": lambda bloques: maqueta.por_cabecera(bloques, frozenset({"seccion"})),
-    "ficha": lambda bloques: maqueta.por_cabecera(bloques, frozenset({"seccion"})),
-    "buscar": lambda bloques: maqueta.por_cabecera(bloques, frozenset({"grupo"})),
+#: How the blocks of each page are grouped into cards.
+_CARDS = {
+    "start": layout.by_ledger,
+    "coverage": layout.by_ledger,
+    "metrics": lambda blocks: layout.by_header(blocks, frozenset({"section"})),
+    "dossier": lambda blocks: layout.by_header(blocks, frozenset({"section"})),
+    "search": lambda blocks: layout.by_header(blocks, frozenset({"group"})),
 }
 
 
-def _tapadas(lineas) -> list[str]:
-    """`lineas` con cada persona física enmascarada, línea a línea.
+def _redacted(lines) -> list[str]:
+    """`lines` with every natural person masked, one whole line at a time.
 
-    Tapa la línea entera, y antes de `formar`: `forma` parte una línea en
-    piezas por espacios y signos (`## 12345678 Z` da `12345678` y ` Z`), y
-    ninguna pieza, sola, es un NIF; tapada entera, la forma con espacio o con
-    guiones no se escapa. La máscara no cambia la forma de una línea: sólo
-    cambia caracteres de un NIF por `*`."""
-    return [enlaces.enmascarar_personas(linea) for linea in lineas]
+    It runs before `parse`: `shape` splits a line at spaces and signs (`## 12345678 Z` gives
+    `12345678` and ` Z`) and no piece alone is a NIF. The mask only swaps characters of a NIF
+    for `*`, so the shape of the line does not change."""
+    return [links.mask_persons(line) for line in lines]
 
 
-def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formulario=None,
-                       valor="", estado=200, linea_de_frescura=None) -> dict:
-    """Lo que `lineas.html` pinta: las líneas del comando, con las personas
-    físicas tapadas (`_tapadas`), en bloques (`forma`) y en tarjetas
-    (`maqueta`), la clave de la página y la entrada activa de la navegación.
-    `valor`, lo tecleado que vuelve a la caja, sale tapado también: un DNI
-    buscado no se repite en pantalla.
+def page_context(title, lines, *, key, without_link, active=None, form=None,
+                 value="", state=200, freshness_line=None) -> dict:
+    """What `lines.html` draws: the command's lines masked, shaped into blocks and grouped
+    into cards. `value`, the typed text that goes back into the box, is masked too.
 
-    Es función aparte porque las pruebas pintan la plantilla sin base ni
-    petición y han de ver el mismo contexto que la app. `sin_enlace` no tiene
-    valor por defecto: olvidarlo enlazaría los órganos en silencio.
-
-    `linea_de_frescura` es la de `web.frescura.linea` de `/` y `/cobertura`
-    (diseño 2026-11-12-unidad-t2-tuberia-mac §12.4), o `None` en las demás. No es una línea del comando (§4.1):
-    no entra en `lineas`, ni se tapa ni se reparte en tarjetas."""
-    lineas = _tapadas(lineas)
-    valor = enlaces.enmascarar_personas(valor)
-    bloques = formar(lineas)
-    reparto = _TARJETAS.get(clave)
-    tarjetas = reparto(bloques) if reparto else maqueta.por_cabecera(bloques, frozenset())
-    return {"titulo": titulo, "lineas": lineas, "bloques": bloques, "tarjetas": tarjetas,
-            "clave": clave, "activo": activo, "formulario": formulario, "valor": valor,
-            "estado": estado, "sin_enlace": sin_enlace, "frescura": linea_de_frescura}
+    `without_link` has no default, since forgetting it would link the buyers. `freshness_line`
+    is page furniture and not a command line: it is neither masked nor grouped."""
+    lines = _redacted(lines)
+    value = links.mask_persons(value)
+    blocks = parse(lines)
+    arrange = _CARDS.get(key)
+    cards = arrange(blocks) if arrange else layout.by_header(blocks, frozenset())
+    return {"title": title, "lines": lines, "blocks": blocks, "cards": cards,
+            "key": key, "active": active, "form": form, "value": value,
+            "state": state, "without_link": without_link, "freshness": freshness_line}
 
 
-#: Lo más largo que puede ser una pregunta: el prompt fijo deja `MARGEN` fichas
-#: de holgura en `NUM_CTX`, y una pregunta de miles de caracteres lo desbordaría
-#: y Ollama truncaría por el principio, que es el esquema.
-LARGO_MAXIMO_PREGUNTA = 500
-MENSAJE_PREGUNTA_LARGA = (
-    f"la pregunta es demasiado larga: como mucho {LARGO_MAXIMO_PREGUNTA} caracteres")
+#: A longer question would overflow the margin left in `NUM_CTX`, and Ollama would truncate
+#: the start of the prompt, which is the schema.
+MAX_QUESTION_LENGTH = 500
+LONG_QUESTION_MESSAGE = (
+    f"the question is too long: at most {MAX_QUESTION_LENGTH} characters")
 
-AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros nunca se suman"
-#: El aviso de una respuesta con filas cuyo SQL apila los dos libros con `UNION`
-#: (`revision.junta_libros`): la revisión la devolvió al modelo y el segundo intento
-#: corrió tal cual (diseño 2026-10-18-unidad-c12-revision-del-sql §3, punto 5). Va en lugar de `AVISO_DOS_LIBROS`.
-AVISO_LIBROS_EN_UNA_COLUMNA = (
-    "esta consulta apila con UNION filas de concesiones y de contratos en una misma columna:"
-    " son cifras de dos libros, que nunca se suman, aunque compartan cabecera")
-#: Una respuesta `vacia` (diseño 2026-10-25): la consulta corrió y no encontró nada. La
-#: causa más vista en las corridas es un filtro que no casa con los datos tal como están
-#: escritos; la página lo dice para que un cero no se lea como un cero medido.
-AVISO_SIN_FILAS = (
-    "la consulta no encontró nada: ninguna fila. Suele ser un filtro que no casa con los datos"
-    " tal como están escritos (un nombre, un valor de una lista, un NIF): compruébalo en las"
-    " páginas antes de leerlo como un cero")
-AVISO_SOLO_CEROS = (
-    "la consulta no encontró nada: una fila de ceros y vacíos, que es lo que count y sum dan"
-    " cuando el filtro no casa con ninguna fila. Compruébalo en las páginas antes de leerlo"
-    " como un cero")
-#: Delante de cada `advertencias` de la respuesta: lo que la revisión del SQL dice de
-#: la consulta que corrió en el segundo intento. No dice que el primero lo tuviera: el
-#: segundo intento puede traer un problema nuevo.
-ROTULO_ADVERTENCIA = "la revisión del SQL avisa de esto, y la consulta corrió igual"
+TWO_LEDGERS_WARNING = (
+    "this query read tables of both ledgers; the two ledgers are never added together")
+#: Shown instead of `TWO_LEDGERS_WARNING` when the SQL that ran stacks both ledgers with
+#: `UNION` (`sql_review.joins_ledgers`).
+LEDGERS_IN_ONE_COLUMN_WARNING = (
+    "this query stacks rows of grants and of contracts in one column with UNION: they are"
+    " figures of two ledgers, which are never added together, even under one header")
+#: The usual cause of an empty answer is a filter that does not match the data as written, so
+#: the page says it, and a zero is not read as a measured zero.
+NO_ROWS_WARNING = (
+    "the query found nothing: no rows. The usual cause is a filter that does not match the data"
+    " as it is written (a name, a value from a list, a NIF): check it on the pages before"
+    " reading it as a zero")
+ONLY_ZEROS_WARNING = (
+    "the query found nothing: one row of zeros and blanks, which is what count and sum give"
+    " when the filter matches no row. Check it on the pages before reading it as a zero")
+#: Goes before each of the response's `caveats`. It does not say the first attempt had the
+#: problem: the second one can bring a new one.
+WARNING_CAPTION = "the SQL review warns about this, and the query ran anyway"
 
-#: Las preguntas de ejemplo del chat (diseño de la interfaz §3): p16, p14 y
-#: p25 de `datos/preguntas_demo.csv`, del tramo de desarrollo, que el gemma4
-#: horneado contesta bien al primer intento. Ninguna del tramo reservado: un
-#: ejemplo en pantalla no ha de ser una pregunta con la que se evalúa.
-EJEMPLOS_DE_PREGUNTA = (
-    "¿Cómo se llama el instrumento de ayuda con más concesiones vigentes?",
-    "¿Cuántos lotes se adjudicaron por procedimiento negociado sin publicidad y cuánto dinero suman?",
-    "¿Cuántos NIF son a la vez beneficiarios de concesiones y adjudicatarios de contratos?",
+#: p16, p14 and p25 of `data/demo_questions.csv`, in English. Development questions only: an
+#: example on screen must not be one the model is scored on. How well it answers them in
+#: English is unmeasured.
+QUESTION_EXAMPLES = (
+    "Which aid instrument has the most current grants?",
+    "How many lots were awarded by negotiated procedure without publication,"
+    " and how much money do they add up to?",
+    "How many NIFs are both grant beneficiaries and contract awardees?",
 )
 
-#: Qué dice la página de cada salida que no es una tabla (§9).
-TITULO_DEL_RESULTADO = {
-    "rechazada": "la comprobación previa la rechazó",
-    "error": "Postgres la rechazó",
-    "tiempo": "la consulta no acabó",
-    "modelo": "no hubo respuesta del modelo",
-    "salida_no_valida": "la salida del modelo no es el JSON pedido (sin interpretar)",
-    "cara": "la consulta no corrió: es demasiado cara",
-    "revisada": "la revisión del SQL la devolvió al modelo",
+#: What the page says for each outcome that is not a table.
+RESULT_TITLE = {
+    "refused": "the check before running it refused it",
+    "error": "Postgres rejected it",
+    "timeout": "the query did not finish",
+    "model": "the model did not answer",
+    "invalid_output": "the model's output is not the requested JSON (shown as it came)",
+    "too_expensive": "the query did not run: it is too expensive",
+    "sent_back": "the SQL review sent it back to the model",
 }
 
-#: Las salidas que no son una respuesta del modelo ni de la base y van sin tarjeta
-#: (una llamada de aviso con la pregunta en la caja): la pregunta larga y las del cupo.
-SIN_TARJETA = ("pregunta_larga", "cupo", "ocupado")
+#: Outcomes that come from neither the model nor the database, shown as a callout without a card.
+NO_CARD = ("question_too_long", "quota", "busy")
 
-#: Una demo en pantalla no hace fichas de personas.
-MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
-#: Lo que `/buscar` contesta a una entrada que `enlaces.es_busqueda_de_persona`
-#: da por un NIF de persona física, sin leer la base.
-MENSAJE_BUSQUEDA_DE_PERSONA = (
-    "la demo no busca NIF de personas físicas, ni nada con siete cifras seguidas,"
-    " que pueden ser parte de uno")
+PERSON_MESSAGE = "the demo shows no dossier of a natural person"
+#: What `/search` answers, without reading the database, when `links.is_person_search` takes
+#: the input for a person's NIF.
+PERSON_SEARCH_MESSAGE = (
+    "the demo does not search for the NIF of a natural person, nor for anything with seven"
+    " digits in a row, which could be part of one")
 
 
-def _es_de_persona(clave: str) -> bool:
-    """`True` si `clave` no tiene ficha en la demo: la de una persona física
-    (`nif:X`) o una `idp:N`.
+def _is_of_person(key: str) -> bool:
+    """`True` if the demo has no dossier for `key`: a natural person (`nif:X`) or an `idp:N`.
 
-    `idp:N` es un beneficiario al que BDNS ocultó el NIF, lo que hace con las
-    personas físicas: tratarlo como una persona evita un expediente de alguien
-    a quien no se puede identificar."""
-    # Una clave con `*` sería un NIF enmascarado: no llega a ficha aunque hoy
-    # ninguna se resuelva así (la 0029 les deja la clave en NULL).
-    if clave.startswith("idp:"):
+    `idp:N` is a beneficiary whose NIF BDNS hid, which it does for natural persons, so it is
+    treated as one rather than building a dossier of someone nobody can identify."""
+    # A key with `*` is a masked NIF. None resolves to one today.
+    if key.startswith("idp:"):
         return True
-    return clave.startswith("nif:") and (
-        "*" in clave or enlaces.es_nif_de_persona(clave[4:]))
+    return key.startswith("nif:") and (
+        "*" in key or links.is_person_nif(key[4:]))
 
 
-def contexto_del_chat(valor, r, lineas, *, sin_enlace, periodo) -> dict:
-    """Lo que `preguntar.html` pinta: la pregunta en la caja, la respuesta
-    (`r`, o `None` sin pregunta), el bloque del periodo de los datos con que
-    acaba su tarjeta (`periodo`, líneas de `metricas`) y las compañeras de
-    los libros que leyó, como líneas y en bloques (`forma`) repartidos en
-    tramos (`maqueta`). Unas y otras, con las personas tapadas (`_tapadas`).
+def chat_context(value, r, lines, *, without_link, period) -> dict:
+    """What `ask.html` draws: the question in the box, the response (`r`, or `None` without a
+    question), the period block that ends its card (`period`, lines of `metrics`) and the
+    companion figures of the ledgers it read. Lines and period are masked.
 
-    Es función aparte porque las pruebas pintan la plantilla con una
-    `Respuesta` hecha a mano, sin base ni modelo. `periodo` no tiene valor por
-    defecto: olvidarlo quitaría el periodo de cada tarjeta en silencio."""
-    lineas = _tapadas(lineas)
-    periodo = _tapadas(periodo)
+    `period` has no default: forgetting it would drop the period from every card."""
+    lines = _redacted(lines)
+    period = _redacted(period)
     return {
-        "titulo": "preguntar", "valor": valor, "r": r, "lineas": lineas,
-        "periodo": periodo, "tramos_del_periodo": maqueta.tramos(formar(periodo)),
-        "calidad": maqueta.tramos(formar(lineas)),
-        # La ficha de cada NIF de la pregunta, con las reglas de `enlazar`
-        # (nunca una persona ni un órgano de `sin_enlace`).
-        "fichas_de_la_pregunta": (
-            enlaces.nifs_enlazables(r.pregunta, sin_enlace=sin_enlace) if r is not None else ()),
-        "dos_libros": r is not None and len(r.libros) == 2,
-        "aviso_dos_libros": AVISO_DOS_LIBROS,
-        "libros_en_una_columna": (r is not None and r.sql is not None
-                                  and revision.junta_libros(r.sql)),
-        "aviso_libros_en_una_columna": AVISO_LIBROS_EN_UNA_COLUMNA,
-        "aviso_sin_filas": AVISO_SIN_FILAS,
-        "aviso_solo_ceros": AVISO_SOLO_CEROS,
-        "rotulo_advertencia": ROTULO_ADVERTENCIA,
-        "titulo_del_resultado": TITULO_DEL_RESULTADO,
-        "sin_tarjeta": SIN_TARJETA,
-        "ejemplos": EJEMPLOS_DE_PREGUNTA,
-        "sin_enlace": sin_enlace,
+        "title": "ask", "value": value, "r": r, "lines": lines,
+        "period": period, "period_parts": layout.parts(parse(period)),
+        "quality": layout.parts(parse(lines)),
+        # A dossier link for each NIF in the question, under the rules of `link`.
+        "question_nifs": (
+            links.linkable_nifs(r.question, without_link=without_link) if r is not None else ()),
+        "two_ledgers": r is not None and len(r.ledgers) == 2,
+        "two_ledgers_warning": TWO_LEDGERS_WARNING,
+        "ledgers_in_one_column": (r is not None and r.sql is not None
+                                  and sql_review.joins_ledgers(r.sql)),
+        "one_column_warning": LEDGERS_IN_ONE_COLUMN_WARNING,
+        "no_rows_warning": NO_ROWS_WARNING,
+        "only_zeros_warning": ONLY_ZEROS_WARNING,
+        "caveat_caption": WARNING_CAPTION,
+        "result_titles": RESULT_TITLE,
+        "no_card": NO_CARD,
+        "examples": QUESTION_EXAMPLES,
+        "without_link": without_link,
     }
 
 
-#: Lo que dice la página cuando una pregunta no entra, sin tarjeta.
-MENSAJE_CUPO_MINUTO = ("demasiadas preguntas seguidas desde esta dirección:"
-                       " vuelve a intentarlo en {segundos} s")
-MENSAJE_CUPO_DIA = "la demo ha agotado las preguntas de hoy: vuelve mañana"
-MENSAJE_OCUPADO = "hay otra pregunta en marcha: vuelve a intentarlo en unos segundos"
+#: What the page says when a question is not let in.
+MINUTE_QUOTA_MESSAGE = ("too many questions in a row from this address:"
+                        " try again in {seconds} s")
+DAY_QUOTA_MESSAGE = "the demo has used up today's questions: come back tomorrow"
+BUSY_MESSAGE = "another question is running: try again in a few seconds"
 
 
-def forma_del_periodo(ruta: str) -> str:
-    """Lo que dice la página `ruta` de un periodo mal pedido, debajo del
-    motivo."""
+def period_usage(route: str) -> str:
+    """What the page at `route` says about a badly given period, under the reason."""
     return (
-        f"el periodo se pide en meses AAAA-MM: {ruta}?desde=AAAA-MM (ese mes) o"
-        f" {ruta}?desde=AAAA-MM&hasta=AAAA-MM (de uno a otro, los dos incluidos)"
+        f"the period is given in YYYY-MM months: {route}?since=YYYY-MM (that month) or"
+        f" {route}?since=YYYY-MM&until=YYYY-MM (from one to the other, both included)"
     )
 
 
-FORMA_DEL_PERIODO = forma_del_periodo("/metricas")
+PERIOD_USAGE = period_usage("/metrics")
 
 
-def leer_filas_del_periodo(conn) -> list[tuple]:
-    """Las filas de `v_cobertura` que dicen qué días se miraron
-    (`db.ficha.CONSULTA_PERIODO`), por libro y ventana. Lanza
-    `EsquemaIncompleto` si a la copia le falta una tabla.
+def read_period_rows(conn) -> list[tuple]:
+    """The rows of `v_coverage` that say which days were looked at, by ledger and window. The
+    other figures are left out: several scan a whole ledger.
 
-    No lee las demás figuras: varias recorren un libro entero.
-
-    Transacción: la abre y la deshace al salir."""
-    return leer_varias(
-        conn, tablas=cobertura.TABLAS_EXIGIDAS,
-        consultas={"periodo": (db_ficha.CONSULTA_PERIODO,
-                               {"figuras": list(db_ficha.FIGURAS_DE_PERIODO)})},
-    )["periodo"]
+    Raises `IncompleteSchema` if the copy lacks a table. Transaction: rolled back."""
+    return read_several(
+        conn, tables=coverage.REQUIRED_TABLES,
+        queries={"period": (db_dossier.PERIOD_QUERY,
+                            {"figures": list(db_dossier.PERIOD_FIGURES)})},
+    )["period"]
 
 
-def leer_periodo_cargado(conn) -> tuple[str, ...]:
-    """El bloque del periodo que imprime `metricas` sin periodo
-    (`metricas.lineas_del_periodo`): `## periodo: …`, la línea de las fechas de
-    los dos libros y lo que dicen las filas con ventana de `v_cobertura`
-    (`db.ficha.CONSULTA_PERIODO`). Lanza `EsquemaIncompleto` si a la copia le
-    falta una tabla. No cierra `conn`; la transacción se deshace.
-
-    No se lee con cada pregunta: el chat no dice el periodo en el prompt. Lo
-    lee `leer_cargado` al arrancar y en cada recarga (la copia puede cambiar
-    bajo la web, `web.recarga`) y se sirve de `Recarga.actual`."""
-    return tuple(metricas.lineas_del_periodo(leer_filas_del_periodo(conn), None))
+def read_loaded_period(conn) -> tuple[str, ...]:
+    """The period block `metrics` prints without a period. It is read at startup and on each
+    reload, not per question. Raises `IncompleteSchema`; rolls its transaction back."""
+    return tuple(metrics.lines_of_period(read_period_rows(conn), None))
 
 
-def leer_cargado(conn_paginas, conn_chat, *,
-                 reloj: Callable[[], float] = time.monotonic) -> tuple[recarga.Cargado, float]:
-    """Lo que la web lee de la copia y puede cambiar, al arrancar
-    (`comandos.web`) y en cada recarga (`web.recarga`): el sello con las
-    páginas, el periodo con las páginas y las listas cerradas con el chat.
-    Devuelve el `Cargado` y los segundos que tardaron las listas, con tres
-    decimales. No cierra ninguna conexión; las transacciones se deshacen.
+def read_loaded(pages_conn, conn_chat, *,
+                clock: Callable[[], float] = time.monotonic) -> tuple[reload.Loaded, float]:
+    """What the web reads from the copy and a reload reads again: the stamp and the period with
+    the pages role, the closed lists with the chat role. Returns them with the seconds the
+    lists took. Closes no connection.
 
-    El sello va primero: lo que se lee después sólo puede ser más nuevo que él.
-    Si se leyera al final, un cambio entre las dos lecturas quedaría escondido
-    tras un sello nuevo y la web serviría datos viejos sin saberlo. El
-    `rollback` es porque el sello deja abierta la transacción de `conn_paginas`
-    y `leer_periodo_cargado` abre la suya, de sólo lectura y con la instantánea
-    fija.
-
-    Las dos lecturas se llaman por el nombre del módulo, para que las pruebas
-    las sustituyan."""
-    sello = corridas.sello(conn_paginas)
-    conn_paginas.rollback()
-    periodo = leer_periodo_cargado(conn_paginas)
-    antes = reloj()
-    listas = esquema.listas_cerradas(conn_chat)
-    listas_s = round(reloj() - antes, 3)
-    return recarga.Cargado(sello=sello, periodo=periodo, listas_cerradas=listas), listas_s
+    The stamp goes first, so the rest can only be newer; read last, a change in between would
+    hide behind a new stamp. The `rollback` closes the stamp's transaction before the period
+    opens its read-only one."""
+    stamp = runs.stamp(pages_conn)
+    pages_conn.rollback()
+    period = read_loaded_period(pages_conn)
+    before = clock()
+    lists = schema.closed_lists(conn_chat)
+    lists_s = round(clock() - before, 3)
+    return reload.Loaded(stamp=stamp, period=period, closed_lists=lists), lists_s
 
 
-def periodo_de_la_peticion(desde: str, hasta: str) -> metricas.Periodo | None:
-    """El periodo de `?desde=&hasta=`, con la regla del comando
-    (`metricas.leer_periodo`): ninguno, todo lo cargado; `desde` solo, ese
-    mes; los dos, de uno a otro. Un valor vacío es un valor ausente (un
-    formulario enviado sin rellenar). Lanza `metricas.PeriodoNoValido` con
-    `hasta` sin `desde` o con lo que el comando rechaza.
+def request_period(since: str, until: str) -> metrics.Period | None:
+    """The period of `?since=&until=` by the command's rule: none, everything loaded; `since`
+    alone, that month; both, a range. An empty value is absent (a form sent blank).
 
-    `hasta` solo se rechaza: no hay un primer mes del que contar, y "hasta
-    febrero" leído como "sólo febrero" o como "desde el principio" sería una
-    cifra de otro periodo que el pedido."""
-    if hasta and not desde:
-        raise metricas.PeriodoNoValido("hasta sin desde: el periodo empieza por desde")
-    return metricas.leer_periodo([valor for valor in (desde, hasta) if valor])
+    Raises `metrics.InvalidPeriod`, also for `until` alone: there is no first month to count
+    from, and any guess would give a figure for another period."""
+    if until and not since:
+        raise metrics.InvalidPeriod("until without since: a period starts with since")
+    return metrics.read_period([value for value in (since, until) if value])
 
 
-#: Los parámetros de libpq de las dos conexiones de una recarga: diez segundos
-#: para conectar, y una conexión muda se da por muerta tras unos 60 s (30 s sin
-#: tráfico y tres sondas de 10 s). La recarga corre en su hilo y no hay otra
-#: mientras dure: una red que pierde paquetes sin cortar (una conmutación de
-#: RDS) la tendría esperando el keepalive del sistema, unas dos horas, sin un
-#: evento. Una consulta lenta la cortan los `statement_timeout` de la base (30 s
-#: las páginas, `esquema.LIMITE_LISTAS` las listas), y un servidor vivo contesta
-#: a las sondas.
-CONEXION_DE_LA_RECARGA = {"connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30,
-                          "keepalives_interval": 10, "keepalives_count": 3}
+#: libpq settings of the reload's connections: 10 s to connect, and a silent connection is
+#: dropped after about 60 s. Without them a network that loses packets would hold the one reload
+#: for the system's keepalive. The database's `statement_timeout` cuts a slow query.
+RELOAD_CONNECTION = {"connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30,
+                     "keepalives_interval": 10, "keepalives_count": 3}
 
 
-def conectar_para_recargar(dsn: str) -> psycopg.Connection:
-    """Una conexión a `dsn` con `CONEXION_DE_LA_RECARGA` añadidos a lo que `dsn` traiga."""
-    return conectar(make_conninfo(dsn, **CONEXION_DE_LA_RECARGA))
+def connect_for_reload(dsn: str) -> psycopg.Connection:
+    """A connection to `dsn` with `RELOAD_CONNECTION` on top."""
+    return connect_db(make_conninfo(dsn, **RELOAD_CONNECTION))
 
 
 @dataclass(frozen=True)
-class Configuracion:
-    """Lo que la app necesita, leído del entorno por `comandos/web.py`.
+class Settings:
+    """What the app needs, read from the environment by `commands/web.py`.
 
-    `cupo` es un `cupo.Cupo`, o `None` para uno con los valores por defecto;
-    `cabecera_ip`, la cabecera de la que leer la dirección del cliente cuando
-    hay un proxy de confianza delante (vacía: la de la conexión, y un cliente
-    no elige la suya); `cargado`, lo leído de la copia con que arranca la app
-    (`leer_cargado`: el sello, el bloque del periodo con que acaba cada
-    tarjeta del chat y las listas cerradas de la revisión del SQL), que
-    `Recarga` sustituye si la copia cambia."""
+    `quota=None` takes the default limits. `ip_header` names the header with the visitor's
+    address behind a trusted proxy; empty uses the connection's, which a client cannot choose.
+    `loaded` is what the app starts with and `Reload` replaces when the copy changes."""
 
-    dsn_paginas: str
-    dsn_chat: str
-    traductor: object | None = None
-    esquema_texto: str = ""
-    ejemplos: tuple = ()
-    presupuesto: float = flujo.PRESUPUESTO
-    coste_maximo: float = coste.COSTE_MAXIMO
-    # `Cupo` y no `cupo.Cupo`: dentro de la clase, `cupo` es este campo.
-    cupo: Cupo | None = None
-    cabecera_ip: str = ""
-    #: Por defecto sin sello, sin periodo y sin listas (que entonces no se comprueban). Sin
-    #: sello la app no vigila la copia y sirve siempre lo de la configuración: un valor por
-    #: defecto que vigilara haría que cada app de prueba recargara su periodo de la base a
-    #: espaldas del test.
-    cargado: recarga.Cargado = field(default_factory=lambda: recarga.Cargado(
-        sello=None, periodo=(), listas_cerradas={}))
+    pages_dsn: str
+    chat_dsn: str
+    translator: object | None = None
+    schema_text: str = ""
+    examples: tuple = ()
+    budget: float = flow.BUDGET
+    max_cost: float = cost.MAX_COST
+    # `Quota` and not `quota.Quota`: inside the class, `quota` is this field.
+    quota: Quota | None = None
+    ip_header: str = ""
+    #: The default has no stamp, so the copy is not watched: otherwise every test app would
+    #: reload behind the test's back. It has no period and no lists to check either.
+    loaded: reload.Loaded = field(default_factory=lambda: reload.Loaded(
+        stamp=None, period=(), closed_lists={}))
 
 
-def _tapar_valores(valor):
-    """`valor` leído de una línea JSON, con cada valor de texto, a cualquier
-    profundidad, pasado por `enlaces.enmascarar_para_el_registro`. Las claves
-    de un objeto se quedan como están."""
-    if isinstance(valor, str):
-        return enlaces.enmascarar_para_el_registro(valor)
-    if isinstance(valor, dict):
-        return {clave: _tapar_valores(v) for clave, v in valor.items()}
-    if isinstance(valor, list):
-        return [_tapar_valores(v) for v in valor]
-    return valor
+def _redact_values(value):
+    """`value`, read from a JSON line, with every text at any depth passed through
+    `links.mask_for_log`. Object keys stay."""
+    if isinstance(value, str):
+        return links.mask_for_log(value)
+    if isinstance(value, dict):
+        return {key: _redact_values(v) for key, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_values(v) for v in value]
+    return value
 
 
-def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
-    """La línea de registro de `r` con cada valor de texto tapado: la pregunta que el
-    visitante tecleó, el SQL que el modelo copió de ella y cualquier campo nuevo que
-    llegue. Se tapan los NIF de personas físicas, los correos, los teléfonos y los
-    IBAN (`enlaces.enmascarar_para_el_registro`).
+def redacted_log_line(r: flow.Response) -> str:
+    """The log line of `r` with every text value masked: the question, the SQL the model copied
+    from it and any field added later.
 
-    Se tapan los valores y nunca el texto de la línea: `json.dumps` escribe un salto
-    de línea, un tabulador o un retorno como `\\n`, `\\t` o `\\r`. La `n` de
-    `\\n12345678Z` pega el DNI a una letra y la máscara ya no ve su borde izquierdo,
-    y en `\\n@x.es` el correo es `n@x.es`: su rótulo se comería la `n` y dejaría
-    `\\[correo]`, que no es JSON. Cada valor, leído de vuelta, es el texto tal cual."""
-    campos = _tapar_valores(json.loads(flujo.linea_de_registro(r)))
-    return json.dumps(campos, ensure_ascii=False)
+    Values are masked, never the written line: `json.dumps` writes a newline as `\\n`, whose `n`
+    would glue to the DNI after it and hide its left edge from the mask."""
+    fields = _redact_values(json.loads(flow.log_line(r)))
+    return json.dumps(fields, ensure_ascii=False)
 
 
-def registrar_pregunta(r: flujo.Respuesta) -> None:
-    """`chat.pregunta`: los campos de `linea_de_registro_tapada`, más las
-    revisiones, las advertencias y los libros leídos, que no llevan texto del
-    visitante. INFO sólo con filas que encontraron algo: una respuesta `vacia`
-    es un aviso, como las demás salidas."""
-    campos = json.loads(linea_de_registro_tapada(r))
-    campos["revisiones"] = len(r.revisiones)
-    campos["advertencias"] = len(r.advertencias)
-    campos["libros"] = sorted(r.libros)
-    nivel = logging.INFO if r.resultado == "filas" and not r.vacia else logging.WARNING
-    log.log(nivel, "chat.pregunta", extra={"campos": campos})
+def _in_page_order(ledgers: frozenset[str]) -> list[str]:
+    """`ledgers` in the order the pages show them: grants, then contracts."""
+    return [ledger for ledger in LEDGERS if ledger in ledgers]
 
 
-def registrar_rechazo(motivo: str, estado: int) -> None:
-    """`chat.rechazo`: una pregunta que no llegó al modelo, y por qué."""
-    log.warning("chat.rechazo", extra={"campos": {"motivo": motivo, "estado": estado}})
+def log_question(r: flow.Response) -> None:
+    """Emits `chat.question`: the masked log line plus reviews, caveats and ledgers, which carry
+    no visitor text. INFO only for rows that found something."""
+    fields = json.loads(redacted_log_line(r))
+    fields["reviews"] = len(r.reviews)
+    fields["caveats"] = len(r.caveats)
+    fields["ledgers"] = _in_page_order(r.ledgers)
+    level = logging.INFO if r.result == "rows" and not r.is_empty else logging.WARNING
+    log.log(level, "chat.question", extra={"fields": fields})
 
 
-class _Sitio:
-    """Lo que comparten las rutas de una app: su configuración, lo recargable de la
-    copia y los órganos leídos de ella. Crearlo no conecta."""
+def record_rejection(reason: str, status: int) -> None:
+    """Emits `chat.rejection`: a question that never reached the model, and why."""
+    log.warning("chat.rejection", extra={"fields": {"reason": reason, "status": status}})
 
-    def __init__(self, config: Configuracion, *, reloj: Callable[[], float],
-                 iniciar: Callable[[Callable[[], None]], None]) -> None:
+
+class _Site:
+    """What the routes of one app share: its settings, what a reload replaces and the buyers.
+    Creating it does not connect."""
+
+    def __init__(self, config: Settings, *, clock: Callable[[], float],
+                 start_up: Callable[[Callable[[], None]], None]) -> None:
         self.config = config
-        self._reloj = reloj
-        self.copia = recarga.Recarga(
-            config.cargado, leer_sello=self._leer_sello, leer=self._leer_todo,
-            reloj=reloj, iniciar=iniciar)
-        #: Los NIF de `organo` con el sello con que se leyeron (`sin_enlace`).
-        self._organos: tuple[corridas.Sello | None, frozenset[str]] | None = None
+        self._clock = clock
+        self.reloader = reload.Reload(
+            config.loaded, read_stamp=self._read_stamp, read=self._read_all,
+            clock=clock, start_up=start_up)
+        #: The buyers' NIFs with the stamp they were read under (`without_link`).
+        self._buyers: tuple[runs.Stamp | None, frozenset[str]] | None = None
 
     @contextmanager
-    def conexion(self):
-        conn = conectar(self.config.dsn_paginas)
+    def connection(self):
+        conn = connect_db(self.config.pages_dsn)
         try:
             yield conn
         finally:
             conn.close()
 
-    def _leer_sello(self) -> corridas.Sello:
-        conn = conectar_para_recargar(self.config.dsn_paginas)
+    def _read_stamp(self) -> runs.Stamp:
+        conn = connect_for_reload(self.config.pages_dsn)
         try:
-            return corridas.sello(conn)
+            return runs.stamp(conn)
         finally:
             conn.close()
 
-    def _leer_todo(self) -> tuple[recarga.Cargado, float]:
-        conn_paginas = conectar_para_recargar(self.config.dsn_paginas)
+    def _read_all(self) -> tuple[reload.Loaded, float]:
+        pages_conn = connect_for_reload(self.config.pages_dsn)
         try:
-            conn_chat = conectar_para_recargar(self.config.dsn_chat)
+            conn_chat = connect_for_reload(self.config.chat_dsn)
             try:
-                return leer_cargado(conn_paginas, conn_chat, reloj=self._reloj)
+                return read_loaded(pages_conn, conn_chat, clock=self._clock)
             finally:
                 conn_chat.close()
         finally:
-            conn_paginas.close()
+            pages_conn.close()
 
-    def sin_enlace(self) -> frozenset[str]:
-        """Los NIF de `organo`, leídos con el rol de las páginas la primera vez
-        que una página los pide y guardados mientras el sello que sirve la
-        recarga (`copia.actual.sello`) sea el mismo con que se leyeron (si no
-        salen vacíos).
-
-        El sello importa porque una recarga detecta que la copia cambió, y los
-        órganos de la copia vieja no valen para la nueva. Se lee el sello antes
-        que los NIF, y con él se guardan: si la recarga sustituye `actual`
-        mientras se leen, quedan etiquetados con el sello viejo y la página
-        siguiente los lee otra vez. Sin sello (`None`: la app no vigila la
-        copia) se leen una vez.
-
-        La lectura es perezosa: crear la app no conecta, y los 503 han de poder
-        pintarse con la copia caída. Si la lectura falla no se guarda nada, y
-        el error sigue su camino por los manejadores de abajo."""
-        sello = self.copia.actual.sello
-        guardado = self._organos
-        if guardado is not None and guardado[0] == sello:
-            return guardado[1]
-        with self.conexion() as conn:
-            filas = leer(
-                conn, tablas=("organo",), consulta="SELECT nif_organo FROM organo")
-        nifs = frozenset(fila[0].upper() for fila in filas if fila[0])
-        # Un `organo` vacío (la copia aún sin proyectar) no se guarda: si
-        # se guardara, todos los órganos saldrían enlazados mientras viva
-        # la app. Se vuelve a leer en la página siguiente.
+    def without_link(self) -> frozenset[str]:
+        """The NIFs of `buyers`, read on first use and kept while the reload serves the same
+        stamp. The stamp is taken before the read, so a reload in between makes the next page
+        read again. Lazy, because creating the app must not connect; a failed read keeps
+        nothing."""
+        stamp = self.reloader.current.stamp
+        saved = self._buyers
+        if saved is not None and saved[0] == stamp:
+            return saved[1]
+        with self.connection() as conn:
+            rows = read(
+                conn, tables=("buyers",), query="SELECT buyer_nif FROM buyers")
+        nifs = frozenset(row[0].upper() for row in rows if row[0])
+        # An empty result (a copy not yet projected) is not kept, or every buyer would be linked
+        # for as long as the app lives.
         if not nifs:
             return nifs
-        self._organos = (sello, nifs)
+        self._buyers = (stamp, nifs)
         return nifs
 
-    def pagina(self, request, titulo, lineas, *, clave, activo=None, formulario=None, valor="",
-               estado=200, con_enlaces=True, linea_de_frescura=None):
-        """`clave` elige la descripción fija y el reparto en tarjetas;
-        `activo`, la entrada de la navegación resaltada (ninguna en las de
-        error); `linea_de_frescura`, la de `/` y `/cobertura` (`web.frescura`)."""
-        # Las páginas de error no leen la base para decidir qué se enlaza: la
-        # copia puede ser justo lo que falla.
-        sin = self.sin_enlace() if lineas and con_enlaces else frozenset()
-        return PLANTILLAS.TemplateResponse(
+    def page(self, request, title, lines, *, key, active=None, form=None, value="",
+             state=200, with_links=True, freshness_line=None):
+        """Renders `lines.html`. `key` picks the description and the card layout; `active`, the
+        highlighted navigation entry (none on error pages)."""
+        # Error pages read nothing to decide what to link: the copy may be what failed.
+        buyers = self.without_link() if lines and with_links else frozenset()
+        return TEMPLATES.TemplateResponse(
             request,
-            "lineas.html",
-            contexto_de_pagina(titulo, lineas, clave=clave, activo=activo,
-                               formulario=formulario, valor=valor, estado=estado,
-                               sin_enlace=sin, linea_de_frescura=linea_de_frescura),
-            status_code=estado,
+            "lines.html",
+            page_context(title, lines, key=key, active=active,
+                         form=form, value=value, state=state,
+                         without_link=buyers, freshness_line=freshness_line),
+            status_code=state,
         )
 
 
-def _registrar_error(request: Request, exc: Exception) -> None:
-    # `web.error`: sólo la clase y la ruta de la plantilla, como la página.
-    ruta = request.scope.get("route")
-    log.error("web.error", extra={"campos": {
-        "ruta": getattr(ruta, "path", None) or "sin_ruta",
-        "excepcion": type(exc).__name__}})
+def _log_error(request: Request, exc: Exception) -> None:
+    # The class and the route template only, like the page.
+    route = request.scope.get("route")
+    log.error("web.error", extra={"fields": {
+        "route": getattr(route, "path", None) or "unrouted",
+        "exception": type(exc).__name__}})
 
 
-def _manejar_errores(app: FastAPI, sitio: _Sitio) -> None:
-    """Las páginas de error, que no leen la base (`con_enlaces=False`)."""
+def _handle_errors(app: FastAPI, site: _Site) -> None:
+    """The error pages, which do not read the database (`with_links=False`)."""
 
-    @app.exception_handler(EsquemaIncompleto)
-    def esquema_incompleto(request: Request, exc: EsquemaIncompleto):
-        _registrar_error(request, exc)
-        return sitio.pagina(
-            request, "a la copia le falta esquema", [str(exc)], clave="error", estado=503,
-            con_enlaces=False)
+    @app.exception_handler(IncompleteSchema)
+    def incomplete_schema(request: Request, exc: IncompleteSchema):
+        _log_error(request, exc)
+        return site.page(
+            request, "the copy is missing part of its schema", [str(exc)], key="error", state=503,
+            with_links=False)
 
     @app.exception_handler(psycopg.OperationalError)
-    def base_sin_respuesta(request: Request, exc: psycopg.OperationalError):
-        # Sólo el nombre de la clase: el mensaje puede llevar el DSN o datos.
-        # Cubre la copia parada o inalcanzable y `QueryCanceled` (el
-        # `statement_timeout` de 30 s de las páginas).
-        _registrar_error(request, exc)
-        return sitio.pagina(
-            request, "la base de la demo no responde", [type(exc).__name__], clave="error",
-            estado=503, con_enlaces=False)
+    def database_unresponsive(request: Request, exc: psycopg.OperationalError):
+        # The class only: the message can carry the DSN or data. Covers a stopped or unreachable
+        # copy and the pages' `statement_timeout`.
+        _log_error(request, exc)
+        return site.page(
+            request, "the demo database is not responding", [type(exc).__name__], key="error",
+            state=503, with_links=False)
 
     @app.exception_handler(psycopg.DataError)
-    def entrada_no_valida(request: Request, exc: psycopg.DataError):
-        # Lo que Postgres no acepta como texto (un NUL en `q`): culpa de la
-        # entrada, no de la base. Sólo la clase, por lo mismo que arriba.
-        _registrar_error(request, exc)
-        return sitio.pagina(
-            request, "la entrada no es válida", [type(exc).__name__], clave="error",
-            estado=400, con_enlaces=False)
+    def invalid_input(request: Request, exc: psycopg.DataError):
+        # Text Postgres will not take (a NUL in `q`): the input's fault. The class only.
+        _log_error(request, exc)
+        return site.page(
+            request, "the input is not valid", [type(exc).__name__], key="error",
+            state=400, with_links=False)
 
     @app.exception_handler(psycopg.Error)
-    def base_a_medias(request: Request, exc: psycopg.Error):
-        # Lo que no cubren los dos de arriba: un permiso, una columna o una
-        # función que faltan en la copia. Sólo la clase, por lo mismo.
-        _registrar_error(request, exc)
-        return sitio.pagina(
-            request, "la base de la demo no puede contestar", [type(exc).__name__],
-            clave="error", estado=503, con_enlaces=False)
+    def half_built_database(request: Request, exc: psycopg.Error):
+        # A missing permission, column or function in the copy. The class only.
+        _log_error(request, exc)
+        return site.page(
+            request, "the demo database cannot answer", [type(exc).__name__],
+            key="error", state=503, with_links=False)
 
     @app.exception_handler(StarletteHTTPException)
-    def ruta_desconocida(request: Request, exc: StarletteHTTPException):
-        # Sin esto, una URL desconocida contesta el JSON de FastAPI
-        # (`{"detail":"Not Found"}`) donde todo lo demás es una página. La
-        # línea es fija: la ruta tecleada es entrada del visitante y no se
-        # repite. Sin `web.error`: una URL desconocida es del visitante (o de
-        # un escáner), no un fallo de la app, y `web.peticion` ya la registra
-        # como `sin_ruta`.
+    def unknown_route(request: Request, exc: StarletteHTTPException):
+        # Without this an unknown URL answers FastAPI's JSON. The line is fixed because the typed
+        # path is visitor input, and there is no `web.error`: the app did not fail.
         if exc.status_code == 404:
-            return sitio.pagina(request, "esa página no existe",
-                                ["404: ninguna página tiene esa dirección"], clave="error",
-                                estado=404, con_enlaces=False)
-        return sitio.pagina(request, "la petición no se puede atender", [str(exc.status_code)],
-                            clave="error", estado=exc.status_code, con_enlaces=False)
+            return site.page(request, "that page does not exist",
+                             ["404: no page has that address"], key="error",
+                             state=404, with_links=False)
+        return site.page(request, "the request cannot be served", [str(exc.status_code)],
+                         key="error", state=exc.status_code, with_links=False)
 
 
-def _servir_libros(app: FastAPI, sitio: _Sitio) -> None:
-    """Las páginas que resumen los dos libros: `/`, `/cobertura`, `/retrasos` y `/metricas`."""
+def _serve_ledgers(app: FastAPI, site: _Site) -> None:
+    """The pages that summarise both ledgers: `/`, `/coverage`, `/delays` and `/metrics`."""
 
     @app.get("/", response_class=HTMLResponse)
-    def inicio(request: Request):
-        with sitio.conexion() as conn:
-            filas = leer_filas_del_periodo(conn)
-            ultima = corridas.ultima_corrida(conn)
-        return sitio.pagina(request, "qué hay cargado", cobertura.lineas(filas),
-                            clave="inicio", activo="inicio",
-                            linea_de_frescura=frescura.linea(ultima))
+    def start(request: Request):
+        with site.connection() as conn:
+            rows = read_period_rows(conn)
+            last = runs.last_run(conn)
+        return site.page(request, "what is loaded", coverage.lines(rows),
+                         key="start", active="start",
+                         freshness_line=freshness.line(last))
 
-    @app.get("/cobertura", response_class=HTMLResponse)
-    def pagina_cobertura(request: Request, desde: str = "", hasta: str = ""):
+    @app.get("/coverage", response_class=HTMLResponse)
+    def coverage_page(request: Request, since: str = "", until: str = ""):
         try:
-            periodo = periodo_de_la_peticion(desde, hasta)
-        except metricas.PeriodoNoValido as exc:
-            return sitio.pagina(request, "cobertura", [str(exc), forma_del_periodo("/cobertura")],
-                                clave="error", estado=400, con_enlaces=False)
-        with sitio.conexion() as conn:
-            filas = cobertura.leer_cobertura(conn, periodo, guardadas=True)
-            ultima = corridas.ultima_corrida(conn)
-        return sitio.pagina(request, "cobertura", cobertura.lineas_cobertura(filas, periodo),
-                            clave="cobertura", activo="cobertura",
-                            linea_de_frescura=frescura.linea(ultima))
+            period = request_period(since, until)
+        except metrics.InvalidPeriod as exc:
+            return site.page(request, "coverage", [str(exc), period_usage("/coverage")],
+                             key="error", state=400, with_links=False)
+        with site.connection() as conn:
+            rows = coverage.read_coverage(conn, period, saved=True)
+            last = runs.last_run(conn)
+        return site.page(request, "coverage", coverage.coverage_lines(rows, period),
+                         key="coverage", active="coverage",
+                         freshness_line=freshness.line(last))
 
-    @app.get("/retrasos", response_class=HTMLResponse)
-    def pagina_retrasos(request: Request):
-        with sitio.conexion() as conn:
-            filas = retrasos.leer_retrasos(conn)
-        return sitio.pagina(request, "retrasos de publicación", retrasos.lineas_retrasos(filas),
-                            clave="retrasos", activo="retrasos")
+    @app.get("/delays", response_class=HTMLResponse)
+    def delays_page(request: Request):
+        with site.connection() as conn:
+            rows = delays.read_delays(conn)
+        return site.page(request, "publication delays", delays.delay_lines(rows),
+                         key="delays", active="delays")
 
-    @app.get("/metricas", response_class=HTMLResponse)
-    def pagina_metricas(request: Request, desde: str = "", hasta: str = ""):
+    @app.get("/metrics", response_class=HTMLResponse)
+    def metrics_page(request: Request, since: str = "", until: str = ""):
         try:
-            periodo = periodo_de_la_peticion(desde, hasta)
-        except metricas.PeriodoNoValido as exc:
-            return sitio.pagina(request, "métricas", [str(exc), FORMA_DEL_PERIODO], clave="error",
-                                estado=400, con_enlaces=False)
+            period = request_period(since, until)
+        except metrics.InvalidPeriod as exc:
+            return site.page(request, "metrics", [str(exc), PERIOD_USAGE], key="error",
+                             state=400, with_links=False)
         try:
-            medidas = metricas.medidas()
-        except metricas.MedidaImposible as exc:
-            return sitio.pagina(request, "métricas", [str(exc)], clave="error", estado=503,
-                                con_enlaces=False)
-        with sitio.conexion() as conn:
-            leida = metricas.leer_metricas(conn, periodo, guardadas=True)
-        lineas = metricas.lineas_informe(leida.filas, leida.companeras, medidas,
-                                         del_periodo=leida.del_periodo,
-                                         companeras_paginas=leida.companeras_paginas,
-                                         periodo=periodo)
-        return sitio.pagina(request, "métricas", lineas, clave="metricas", activo="metricas")
+            measures = metrics.measures()
+        except metrics.ImpossibleMeasure as exc:
+            return site.page(request, "metrics", [str(exc)], key="error", state=503,
+                             with_links=False)
+        with site.connection() as conn:
+            report = metrics.read_metrics(conn, period, saved=True)
+        lines = metrics.report_lines(report.rows, report.companions, measures,
+                                     in_period=report.in_period,
+                                     page_companions=report.page_companions, period=period)
+        return site.page(request, "metrics", lines, key="metrics", active="metrics")
 
 
-def lineas_de_ficha(sitio: _Sitio, texto: str) -> tuple[list[str], int]:
-    """Lo que `comandos.ficha` imprimiría para `texto` (con el siguiente
-    paso de la web, `en_la_web`) y el estado HTTP, salvo las dos negativas
-    de la demo: lo enmascarado (como el comando, antes de conectar) y un NIF
-    de persona física, tecleado, dentro del texto buscado
-    (`enlaces.es_busqueda_de_persona`, antes de conectar) o resuelto.
-
-    El estado es 404 cuando nada coincide (`Ninguna`), porque esa dirección
-    no nombra ningún recurso; 200 en el resto, también las candidatas y la
-    ficha vacía (páginas con contenido) y las dos negativas (una política
-    de la demo, no un recurso ausente).
-
-    `LANZAROTE` va como `Texto`: `clasificar` lo da por `Nif` (las formas
-    K, L y M aceptan cuerpos sin dígitos); sin dígito no es una persona ni
-    un NIF, y se busca como un nombre."""
-    entrada = clasificar(texto)
-    if isinstance(entrada, Enmascarado):
-        return [ficha.MENSAJE_ENMASCARADO], 200
-    if enlaces.es_busqueda_de_persona(texto):
-        return [MENSAJE_PERSONA], 200
-    if isinstance(entrada, Nif) and not enlaces.es_enlazable(entrada.valor):
-        entrada = Texto(texto)
-    with sitio.conexion() as conn:
-        resolucion = db_ficha.resolver(conn, entrada)
-        leida = None
-        if isinstance(resolucion, db_ficha.Unica):
-            if _es_de_persona(resolucion.clave):
-                return [MENSAJE_PERSONA], 200
-            leida = db_ficha.leer_ficha(
-                conn, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
-    lineas, _codigo = ficha.lineas_salida(
-        texto, resolucion, leida, en_la_web=True, tapar=enlaces.enmascarar_personas)
-    return lineas, 404 if isinstance(resolucion, db_ficha.Ninguna) else 200
+def dossier_lines(site: _Site, text: str) -> tuple[list[str], int]:
+    """The lines of `commands.dossier` for `text` and the HTTP status. A masked input and a
+    person's NIF (typed, inside the text or resolved) are refused; the first two before
+    connecting. 404 only when nothing matches: candidates, an empty dossier and both refusals
+    are pages with content, so 200."""
+    entry = classify(text)
+    if isinstance(entry, Masked):
+        return [dossier.MASKED_MESSAGE], 200
+    if links.is_person_search(text):
+        return [PERSON_MESSAGE], 200
+    # `classify` takes `LANZAROTE` for a `Nif` (K, L and M allow a body without digits): what
+    # cannot be linked is searched as a name.
+    if isinstance(entry, Nif) and not links.is_linkable(entry.value):
+        entry = Text(text)
+    with site.connection() as conn:
+        resolution = db_dossier.resolve(conn, entry)
+        found = None
+        if isinstance(resolution, db_dossier.UniqueKey):
+            if _is_of_person(resolution.key):
+                return [PERSON_MESSAGE], 200
+            found = db_dossier.read_dossier(
+                conn, resolution.key, tables=dossier.REQUIRED_TABLES)
+    lines, _code = dossier.output_lines(
+        text, resolution, found, on_web=True, redact=links.mask_persons)
+    return lines, 404 if isinstance(resolution, db_dossier.NothingFound) else 200
 
 
-def _en_una_linea(tecleado: str) -> str:
-    """Lo tecleado con cada tramo de espacios y saltos de línea en un espacio.
+def _on_one_line(typed: str) -> str:
+    """The typed text with every run of spaces and line breaks as one space.
 
-    Las páginas repiten la búsqueda dentro de una línea del informe, y
-    `forma.formar` parte el informe por saltos de línea: uno tecleado abriría
-    una línea que el comando no imprime, con la cifra que quisiera el autor
-    del enlace."""
-    return " ".join(tecleado.split())
+    The pages repeat the search inside a report line, and `shape.parse` splits on line breaks:
+    a typed one would draw a line the command never printed, with any figure the link's author
+    wanted."""
+    return " ".join(typed.split())
 
 
-def _servir_fichas(app: FastAPI, sitio: _Sitio) -> None:
-    """`/buscar` y `/ficha`, las páginas que leen lo que teclea el visitante."""
+def _serve_dossiers(app: FastAPI, site: _Site) -> None:
+    """`/search` and `/dossier`, the pages that read what the visitor types."""
 
-    @app.get("/buscar", response_class=HTMLResponse)
-    def pagina_buscar(request: Request, q: str = ""):
-        texto = _en_una_linea(q)
-        if not texto:
-            return sitio.pagina(request, "buscar", [], clave="buscar", formulario="buscar")
-        # Antes de conectar, para que la cifra buena y la mala den lo mismo.
-        if enlaces.es_busqueda_de_persona(texto):
-            return sitio.pagina(request, "buscar", [MENSAJE_BUSQUEDA_DE_PERSONA], clave="buscar",
-                                formulario="buscar", valor=texto)
-        with sitio.conexion() as conn:
-            resultados = buscar.leer_busqueda(conn, texto)
-        return sitio.pagina(
-            request, "buscar", buscar.lineas_busqueda(texto, resultados),
-            clave="buscar", formulario="buscar", valor=texto)
+    @app.get("/search", response_class=HTMLResponse)
+    def search_page(request: Request, q: str = ""):
+        text = _on_one_line(q)
+        if not text:
+            return site.page(request, "search", [], key="search", form="search")
+        # Before connecting, so a right and a wrong digit give the same answer.
+        if links.is_person_search(text):
+            return site.page(request, "search", [PERSON_SEARCH_MESSAGE], key="search",
+                             form="search", value=text)
+        with site.connection() as conn:
+            results = search.read_search(conn, text)
+        return site.page(
+            request, "search", search.search_lines(text, results),
+            key="search", form="search", value=text)
 
-    def pagina_de_ficha(request: Request, tecleado: str):
-        texto = _en_una_linea(tecleado)
-        if not texto:  # `clasificar` lanza con una entrada vacía
-            return sitio.pagina(request, "ficha", [], clave="ficha", activo="ficha",
-                                formulario="ficha")
-        lineas, estado = lineas_de_ficha(sitio, texto)
-        return sitio.pagina(
-            request, "ficha", lineas, clave="ficha", activo="ficha",
-            formulario="ficha", valor=texto, estado=estado)
+    def dossier_page(request: Request, typed: str):
+        text = _on_one_line(typed)
+        if not text:  # `classify` raises on an empty input
+            return site.page(request, "dossier", [], key="dossier", active="dossier",
+                             form="dossier")
+        lines, state = dossier_lines(site, text)
+        return site.page(
+            request, "dossier", lines, key="dossier", active="dossier",
+            form="dossier", value=text, state=state)
 
-    @app.get("/ficha/{nif}", response_class=HTMLResponse)
-    def ficha_por_nif(request: Request, nif: str):
-        return pagina_de_ficha(request, nif)
+    @app.get("/dossier/{nif}", response_class=HTMLResponse)
+    def dossier_by_nif(request: Request, nif: str):
+        return dossier_page(request, nif)
 
-    @app.get("/ficha", response_class=HTMLResponse)
-    def ficha_por_texto(request: Request, q: str = ""):
-        return pagina_de_ficha(request, q)
+    @app.get("/dossier", response_class=HTMLResponse)
+    def dossier_by_text(request: Request, q: str = ""):
+        return dossier_page(request, q)
 
 
 class _Chat:
-    """`/preguntar`: el cupo de una app y lo que hace con cada pregunta."""
+    """`/ask`: the quota of one app and what it does with each question."""
 
-    def __init__(self, sitio: _Sitio) -> None:
-        self._sitio = sitio
-        self._config = sitio.config
-        self._cupo = self._config.cupo if self._config.cupo is not None else cupo.Cupo()
+    def __init__(self, site: _Site) -> None:
+        self._site = site
+        self._config = site.config
+        self._quota = self._config.quota if self._config.quota is not None else quota.Quota()
 
-    def _direccion(self, request: Request) -> str:
-        """De dónde viene la pregunta, para el cupo: la cabecera configurada
-        (su primer valor: tras un proxy, el cliente va primero) o la conexión."""
-        if self._config.cabecera_ip:
-            valor = request.headers.get(self._config.cabecera_ip, "")
-            if valor.strip():
-                return valor.split(",")[0].strip()
+    def _address(self, request: Request) -> str:
+        """The address the quota counts: the first value of the configured header (behind a
+        proxy the client comes first), or the connection's."""
+        if self._config.ip_header:
+            value = request.headers.get(self._config.ip_header, "")
+            if value.strip():
+                return value.split(",")[0].strip()
         return request.client.host if request.client else ""
 
-    def _responder(self, request, texto, r, *, cargado, sin=frozenset(), estado=200,
-                   espera=None):
-        lineas = []
-        # Sin cobertura (se pasó del límite) no hay compañeras: sólo la cabecera
-        # vacía de cada libro, y el aviso de la respuesta ya dice por qué.
-        if r is not None and r.cobertura:
-            for libro in sorted(r.libros):
-                lineas.extend(metricas.lineas_companeras(libro, r.cobertura))
-        cabeceras = {"Retry-After": str(espera)} if espera is not None else None
-        # La pregunta vuelve tapada: un DNI tecleado no se repite en pantalla.
-        valor = enlaces.enmascarar_personas(texto)
+    def _respond(self, request, text, r, *, loaded, without_link=frozenset(), state=200,
+                 wait=None):
+        lines = []
+        # Without coverage (the limit passed) there are no companion figures, not even headers:
+        # the response's warning says why.
+        if r is not None and r.coverage:
+            for ledger in _in_page_order(r.ledgers):
+                lines.extend(metrics.companion_lines(ledger, r.coverage))
+        headers = {"Retry-After": str(wait)} if wait is not None else None
+        # The question goes back masked: a typed DNI is not repeated on screen.
+        value = links.mask_persons(text)
         if r is not None:
-            r = replace(r, pregunta=enlaces.enmascarar_personas(r.pregunta))
-        return PLANTILLAS.TemplateResponse(
-            request, "preguntar.html",
-            contexto_del_chat(valor, r, lineas, sin_enlace=sin, periodo=cargado.periodo),
-            status_code=estado, headers=cabeceras)
+            r = replace(r, question=links.mask_persons(r.question))
+        return TEMPLATES.TemplateResponse(
+            request, "ask.html",
+            chat_context(value, r, lines, without_link=without_link, period=loaded.period),
+            status_code=state, headers=headers)
 
-    def preguntar(self, request: Request, q: str):
-        # Una sola lectura de lo recargable por petición: el periodo de la tarjeta y las
-        # listas de la revisión salen del mismo `Cargado`, aunque una recarga lo sustituya.
-        cargado = self._sitio.copia.actual
-        texto = q.strip()
-        if len(texto) > LARGO_MAXIMO_PREGUNTA:
-            # Ni modelo ni base: no hay nada que preguntar con eso.
-            registrar_rechazo("pregunta_larga", 200)
-            return self._responder(
-                request, texto, flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA),
-                cargado=cargado)
-        if not texto:
-            return self._responder(request, texto, None, cargado=cargado)
-        if self._config.traductor is None:
-            registrar_rechazo("sin_modelo", 200)
-            return self._responder(
-                request, texto, flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo"),
-                cargado=cargado)
-        # La plaza y el cupo, antes de tocar el modelo: lo que no entra no
-        # cuesta nada y lo sabe en el acto. La plaza primero: un 503, por plaza
-        # ocupada o por la copia caída, no gasta el minuto ni el día.
-        with self._cupo.plaza() as libre:
-            if not libre:
-                registrar_rechazo("ocupado", 503)
-                return self._responder(
-                    request, texto, flujo.Respuesta("", "ocupado", error=MENSAJE_OCUPADO),
-                    cargado=cargado, estado=503, espera=cupo.ESPERA_DE_LA_PLAZA)
-            # Antes de gastar el cupo y el tiempo del modelo: si la copia no
-            # responde, el 503 sale ya, y sólo cuenta lo que llegaría al modelo.
-            sin = self._sitio.sin_enlace()
-            rechazo = self._cupo.contar(self._direccion(request))
-            if rechazo is not None:
-                mensaje = (MENSAJE_CUPO_MINUTO.format(segundos=rechazo.espera)
-                           if rechazo.motivo == "minuto" else MENSAJE_CUPO_DIA)
-                registrar_rechazo(f"cupo_{rechazo.motivo}", 429)
-                return self._responder(
-                    request, texto, flujo.Respuesta("", "cupo", error=mensaje),
-                    cargado=cargado, estado=429, espera=rechazo.espera)
-            r = flujo.preguntar(
-                texto, traductor=self._config.traductor,
-                conectar_chat=lambda: conectar(self._config.dsn_chat),
-                esquema_texto=self._config.esquema_texto, ejemplos=self._config.ejemplos,
-                presupuesto=self._config.presupuesto, coste_maximo=self._config.coste_maximo,
-                listas_cerradas=cargado.listas_cerradas)
-            registrar_pregunta(r)
-        return self._responder(request, texto, r, cargado=cargado, sin=sin)
+    def ask(self, request: Request, q: str):
+        # Read once per request, so the card's period and the review's lists come from the same
+        # copy even if a reload replaces it.
+        loaded = self._site.reloader.current
+        text = q.strip()
+        if len(text) > MAX_QUESTION_LENGTH:
+            # Neither the model nor the database.
+            record_rejection("question_too_long", 200)
+            return self._respond(
+                request, text, flow.Response("", "question_too_long", error=LONG_QUESTION_MESSAGE),
+                loaded=loaded)
+        if not text:
+            return self._respond(request, text, None, loaded=loaded)
+        if self._config.translator is None:
+            record_rejection("without_model", 200)
+            return self._respond(
+                request, text, flow.Response(text, "model", error="the demo started without a model"),
+                loaded=loaded)
+        # Slot and quota come before the model. The slot first: a 503, for a busy slot or a copy
+        # that is down, must not spend the minute or the day.
+        with self._quota.slot() as is_free:
+            if not is_free:
+                record_rejection("busy", 503)
+                return self._respond(
+                    request, text, flow.Response("", "busy", error=BUSY_MESSAGE),
+                    loaded=loaded, state=503, wait=quota.SLOT_WAIT)
+            # Before counting: if the copy does not answer, the 503 goes out now.
+            without_link = self._site.without_link()
+            rejection = self._quota.count(self._address(request))
+            if rejection is not None:
+                message = (MINUTE_QUOTA_MESSAGE.format(seconds=rejection.wait)
+                           if rejection.reason == "minute" else DAY_QUOTA_MESSAGE)
+                record_rejection(f"quota_{rejection.reason}", 429)
+                return self._respond(
+                    request, text, flow.Response("", "quota", error=message),
+                    loaded=loaded, state=429, wait=rejection.wait)
+            r = flow.ask(
+                text, translator=self._config.translator,
+                connect_chat=lambda: connect_db(self._config.chat_dsn),
+                schema_text=self._config.schema_text, examples=self._config.examples,
+                budget=self._config.budget, max_cost=self._config.max_cost,
+                closed_lists=loaded.closed_lists)
+            log_question(r)
+        return self._respond(request, text, r, loaded=loaded, without_link=without_link)
 
 
-def _servir_chat(app: FastAPI, sitio: _Sitio) -> None:
-    chat = _Chat(sitio)
+def _serve_chat(app: FastAPI, site: _Site) -> None:
+    chat = _Chat(site)
 
-    @app.get("/preguntar", response_class=HTMLResponse)
-    def pagina_preguntar(request: Request, q: str = ""):
-        return chat.preguntar(request, q)
+    @app.get("/ask", response_class=HTMLResponse)
+    def ask_page(request: Request, q: str = ""):
+        return chat.ask(request, q)
 
 
-def crear_app(config: Configuracion, *, reloj: Callable[[], float] = time.monotonic,
-              iniciar: Callable[[Callable[[], None]], None] = recarga.en_hilo) -> FastAPI:
-    """La app con sus rutas. No conecta hasta la primera petición.
+def create_app(config: Settings, *, clock: Callable[[], float] = time.monotonic,
+               start_up: Callable[[Callable[[], None]], None] = reload.in_thread) -> FastAPI:
+    """The app with its routes. It does not connect until the first request.
 
-    `reloj` e `iniciar` son las costuras de la recarga (`web.recarga.Recarga`): las
-    pruebas dan un reloj que mueven ellas y un `iniciar` que corre la comprobación en
-    el acto; en producción son el reloj monótono y un hilo demonio.
-
-    Cada petición llama a `copia.tocar` (una dependencia global): la comprobación del
-    sello y la recarga corren en un hilo y la visita no espera. El chat y los órganos
-    leen lo que `copia.actual` sirve en ese momento."""
-    sitio = _Sitio(config, reloj=reloj, iniciar=iniciar)
+    `clock` and `start_up` are the reload's seams for tests. Every request calls
+    `reloader.touch`, which checks the copy on another thread: no visit waits for it."""
+    site = _Site(config, clock=clock, start_up=start_up)
     app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None,
-                  dependencies=[Depends(sitio.copia.tocar)])
-    app.add_middleware(Cronometro)
-    _manejar_errores(app, sitio)
-    _servir_libros(app, sitio)
-    _servir_fichas(app, sitio)
-    _servir_chat(app, sitio)
+                  dependencies=[Depends(site.reloader.touch)])
+    app.add_middleware(Stopwatch)
+    _handle_errors(app, site)
+    _serve_ledgers(app, site)
+    _serve_dossiers(app, site)
+    _serve_chat(app, site)
     return app

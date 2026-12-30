@@ -2,6 +2,6 @@
 .venv
 .claude
 .superpowers
-despliegue/datos
+deploy/data
 tests
 docs

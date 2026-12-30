@@ -1,1 +1,1 @@
-"""Tests de `boe_agent.db`, uno por módulo."""
+"""Tests of `boe_agent.db`, one per module."""

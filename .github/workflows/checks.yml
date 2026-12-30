@@ -1,0 +1,64 @@
+name: checks
+
+# `push` covers main only: `push` and `pull_request` have different refs, so the concurrency group
+# would not cancel one with the other and each commit of a pull request would run twice. For a
+# branch without a pull request: gh workflow run checks --ref <branch>
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+# Each action is pinned to a commit, with its version in a comment, because a tag can move.
+# Dependabot (.github/dependabot.yml) proposes the new ones. With `latest-known`, setup-uv installs
+# the newest uv its pinned version knows, so the uv here only changes when setup-uv does.
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+      - run: uv sync --extra dev --locked
+      - run: uv run ruff check
+      - run: uv run mypy
+
+  # The suite in four shards at once (docs/testing.md). Each test falls in exactly one
+  # (tests/support/chunks.py). To repeat one: BOE_AGENT_TEST_SHARD=2/4 uv run pytest -n 2
+  suite:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      BOE_AGENT_TEST_SHARD: ${{ matrix.shard }}/4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+      - run: uv sync --extra dev --locked
+      - run: uv run pytest -n auto
+
+  # deploy/aws is a separate uv project. Without the Ubuntu image its boot tests are skipped. Its
+  # uv cache has its own key: with the default one it would restore the other jobs' packages.
+  aws:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          cache-dependency-glob: deploy/aws/uv.lock
+      - run: docker pull ubuntu:latest
+      - run: uv --directory deploy/aws sync --locked
+      - run: uv --directory deploy/aws run pytest

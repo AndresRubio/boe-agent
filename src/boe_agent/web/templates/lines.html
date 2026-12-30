@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% import "blocks.html" as b with context %}
+{#- The fixed description of each page: no figure in it. -#}
+{% set descriptions = {
+  "coverage": "How much of each source is loaded, and how much of what is loaded has a known problem.",
+  "delays": "The days between the date of each grant and its publication in BDNS, by award month and by grantor, always with the observation horizon that bounds the measure and, at the end, the companion figures of grants.",
+  "metrics": "Indicators over the loaded data, each followed by the quality of the data behind it: what is missing is named, never counted as zero.",
+  "search": "Entities, grantors, buyers, calls and awardees that match the text, by name or by NIF.",
+  "dossier": "What one entity received in grants and won in contracts, each ledger on its own and never added together.",
+} %}
+{% set hints = {
+  "search": "Searches the names of entities, grantors and buyers, the titles of calls and the awardees of the BOE.",
+  "dossier": "With a NIF the dossier opens directly. With a name you get the matching keys, to choose one.",
+} %}
+{#- The pages come first, since they compute every figure with fixed rules, and the chat last, as a draft. -#}
+{% set entry_links = [
+  ("/search", "search", "Search", "Entities, grantors, buyers, calls and awardees, by name or NIF.", true),
+  ("/dossier", "dossier", "Dossier", "What an entity received in grants and won in contracts, each ledger on its own.", false),
+  ("/metrics", "metrics", "Metrics", "Concentration, dependency and make-up of the spending, each with the quality of its data.", false),
+  ("/coverage", "coverage", "Coverage", "How much of each source is loaded and which problems it is known to have.", false),
+  ("/delays", "delays", "Delays", "How long a grant takes to be published, by month and by grantor, within what has been observed.", false),
+  ("/ask", "ask", "Ask", "A local model proposes a query for your question. It is a draft: check it before using a figure.", false),
+] %}
+{% block content %}
+{%- if state >= 400 %}
+<div class="error-box" role="alert">
+  {{- b.icon("error") -}}
+  <div>
+    <span class="state">{{ state }}</span>
+    <h1>{{ title }}</h1>
+    <div class="lines-error">{% for x in blocks %}{{ b.block(x) }}{% endfor %}</div>
+    <p class="back-link"><a href="/">Back to the start</a></p>
+  </div>
+</div>
+{%- else %}
+{%- if key == "start" %}
+<section class="hero">
+  <h1>Public grants and contracts, as their sources publish them</h1>
+  <p class="sub">A read-only copy of the public grants that BDNS publishes and of the awarded contracts that the BOE publishes. Grants and contracts are always shown apart and never added together, and every figure comes with the warnings about the quality of the data behind it.</p>
+</section>
+<nav class="entry-links" aria-label="Pages">
+  {%- for route, icon_name, name, text, main in entry_links %}
+  <a class="entry-link{% if main %} main{% endif %}" href="{{ route }}"><span class="icon-box">{{ b.icon(icon_name) }}</span><b>{{ name }}{{ b.icon("arrow") }}</b><span>{{ text }}</span></a>
+  {%- endfor %}
+</nav>
+<div class="block-title">
+  <h2>{{ title }}</h2>
+  <p>The days and months of each source that are loaded. Outside them there are no zeros, only data not looked at.</p>
+  {%- if freshness %}
+  <p class="freshness">{{ freshness }}</p>
+  {%- endif %}
+</div>
+{%- else %}
+<h1>{{ title }}</h1>
+{%- if descriptions[key] %}
+<p class="sub">{{ descriptions[key] }}</p>
+{%- endif %}
+{%- if freshness %}
+<p class="freshness">{{ freshness }}</p>
+{%- endif %}
+{%- endif %}
+{%- if form %}
+<form class="page-form" action="/{{ form }}" method="get" role="search">
+  {{- b.icon("dossier" if form == "dossier" else "search") -}}
+  <input name="q" value="{{ value }}" autofocus aria-label="{{ 'NIF or name' if form == 'dossier' else 'Text to search' }}" placeholder="{{ 'NIF or name of the entity' if form == 'dossier' else 'Name, NIF or words of a call' }}">
+  <button class="button" type="submit">{{ b.icon("dossier" if form == "dossier" else "search") }}<span class="button-text">{{ "Open dossier" if form == "dossier" else "Search" }}</span></button>
+</form>
+{%- if not lines and hints[form] %}
+<p class="hint">{{ hints[form] }}</p>
+{%- endif %}
+{%- endif %}
+{%- if lines %}
+<div class="results">
+{%- if key in ("start", "coverage") and (cards | selectattr("ledger") | list | length) > 1 %}
+<nav class="jump-links" aria-label="Ledgers">
+  {%- for card in cards if card.ledger %}
+  <a href="#ledger-{{ card.ledger }}">{{ b.icon(card.ledger) }}{{ card.ledger | capitalize }} · {{ b.ledger_source(card.ledger) }}</a>
+  {%- endfor %}
+</nav>
+{%- endif %}
+{{ b.cards(cards) }}
+</div>
+{%- endif %}
+{%- endif %}
+{% endblock %}
