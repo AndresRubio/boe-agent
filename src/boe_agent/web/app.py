@@ -429,13 +429,18 @@ def redacted_log_line(r: flow.Response) -> str:
     return json.dumps(fields, ensure_ascii=False)
 
 
+def _in_page_order(ledgers: frozenset[str]) -> list[str]:
+    """`ledgers` in the order the pages show them: grants, then contracts."""
+    return [ledger for ledger in LEDGERS if ledger in ledgers]
+
+
 def log_question(r: flow.Response) -> None:
     """Emits `chat.question`: the masked log line plus reviews, caveats and ledgers, which carry
     no visitor text. INFO only for rows that found something."""
     fields = json.loads(redacted_log_line(r))
     fields["reviews"] = len(r.reviews)
     fields["caveats"] = len(r.caveats)
-    fields["ledgers"] = sorted(r.ledgers)
+    fields["ledgers"] = _in_page_order(r.ledgers)
     level = logging.INFO if r.result == "rows" and not r.is_empty else logging.WARNING
     log.log(level, "chat.question", extra={"fields": fields})
 
@@ -725,7 +730,7 @@ class _Chat:
         # Without coverage (the limit passed) there are no companion figures, not even headers:
         # the response's warning says why.
         if r is not None and r.coverage:
-            for ledger in (known for known in LEDGERS if known in r.ledgers):
+            for ledger in _in_page_order(r.ledgers):
                 lines.extend(metrics.companion_lines(ledger, r.coverage))
         headers = {"Retry-After": str(wait)} if wait is not None else None
         # The question goes back masked: a typed DNI is not repeated on screen.
