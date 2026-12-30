@@ -80,4 +80,4 @@ Most of the code was written by coding agents. A person made the decisions, and 
 
 The data comes from the Base de Datos Nacional de Subvenciones (IGAE, Ministerio de Hacienda) and from the Boletín Oficial del Estado, and is reused under their terms. If you publish a figure from this project, publish its coverage with it.
 
-Code is under the [MIT licence](LICENSE) and everything in `docs/` under [CC BY 4.0](docs/LICENSE). [NOTICE](NOTICE) explains the split.
+Code is under the [MIT licence](LICENSE) and everything in `docs/` under [CC BY 4.0](docs/LICENSE). [NOTICE](NOTICE) explains the split and the terms of the official data.
