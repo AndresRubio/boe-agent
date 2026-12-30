@@ -18,6 +18,7 @@ WORDS = {
     "sin_importe": "no_amount", "contrato_incoherente": "inconsistent_contract",
     "al_dia": "up_to_date", "incompleta": "incomplete", "fallida": "failed",
     "parada_dura": "hard_stop", "rechazada": "refused",
+    "bloqueo de hoy": "blocked today", "cola vacía": "empty queue",
     "bloqueo": "blocked", "tope": "cap", "fallos_seguidos": "consecutive_failures",
     "instrumento_desconocido": "unknown_instrument",
     "campo_obligatorio_ausente": "missing_required_field", "tipo_invalido": "invalid_type",
@@ -32,7 +33,8 @@ WORDS = {
     "convenio": "agreement", "sin_determinar": "undetermined",
     # Error names, at the start of a stored error, and the pieces of an alert key.
     "RespuestaInvalida: el cuerpo": "InvalidResponse: el cuerpo",
-    "VentanaVacia: x": "EmptyWindow: x", "VentanaMenguada (22P02): x": "ShrunkWindow (22P02): x",
+    "VentanaVacia: x": "EmptyWindow: x", "VentanaVaciaPorLaFuente: x": "SourceEmptiedWindow: x",
+    "VentanaMenguada (22P02): x": "ShrunkWindow (22P02): x",
     "SumarioIlegible: x": "UnreadableSummary: x", "PersonaFisicaEnL1": "NaturalPersonInL1",
     "organo_incoherente:S2800000A": "inconsistent_buyer:S2800000A",
     "cuarentena:bdns:tipo_invalido:beneficiario": "quarantine:bdns:invalid_type:beneficiario",
@@ -105,12 +107,13 @@ SEED = (
     " ('boe', '2025-01-04', 'fallido', NULL, 'ReadTimeout: x'),"
     " ('boe', '2025-01-05', 'dead_letter', NULL, 'RespuestaInvalida: el cuerpo')",
 
-    "INSERT INTO conteos_dia (fuente, endpoint, ventana, total_elements, error, accion) VALUES"
-    " ('bdns', 'e', '2025-01-01', 3, NULL, 'ingerida'),"
-    " ('bdns', 'e', '2025-01-02', 3, NULL, 'repaginada'),"
-    " ('bdns', 'e', '2025-01-03', 3, NULL, 'sin_cambios'),"
-    " ('bdns', 'e', '2025-01-04', NULL, 'VentanaVacia: x', 'vacia'),"
-    " ('bdns', 'e', '2025-01-05', NULL, 'VentanaMenguada (22P02): x', 'fallo')",
+    "INSERT INTO conteos_dia (fuente, endpoint, ventana, total_elements, error, accion, error_accion) VALUES"
+    " ('bdns', 'e', '2025-01-01', 3, NULL, 'ingerida', NULL),"
+    " ('bdns', 'e', '2025-01-02', 3, NULL, 'repaginada', NULL),"
+    " ('bdns', 'e', '2025-01-03', 3, NULL, 'sin_cambios', NULL),"
+    " ('bdns', 'e', '2025-01-04', NULL, 'VentanaVacia: x', 'vacia', NULL),"
+    " ('bdns', 'e', '2025-01-05', NULL, 'VentanaMenguada (22P02): x', 'fallo', NULL),"
+    " ('bdns', 'e', '2025-01-06', 3, NULL, 'fallo', 'VentanaVaciaPorLaFuente: x')",
 
     "INSERT INTO l0_documentos (fuente, endpoint, ventana, documento_id, content_hash, contenido,"
     " source_url, parser_version) VALUES"
@@ -130,10 +133,11 @@ SEED = (
     " FROM unnest(ARRAY['al_dia', 'incompleta', 'fallida', 'parada_dura', 'rechazada']) AS r",
 
     "INSERT INTO corrida_fuente (corrida_id, fuente, pasadas, peticiones, parada, dias_cerrados,"
-    " dias_hechos, proyeccion_terminada, sin_proyectar, parada_dura)"
-    " SELECT c.id, f, 1, 2, p, 3, 4, true, ARRAY['2025-01-01'], 'PersonaFisicaEnL1' FROM corrida c,"
-    " (VALUES ('al_dia', 'bdns', 'bloqueo'), ('al_dia', 'boe', 'tope'),"
-    " ('fallida', 'bdns', 'fallos_seguidos'), ('fallida', 'boe', NULL)) AS v(r, f, p)"
+    " dias_hechos, proyeccion_terminada, sin_proyectar, parada_dura, omitida)"
+    " SELECT c.id, f, 1, 2, p, 3, 4, true, ARRAY['2025-01-01'], 'PersonaFisicaEnL1', o"
+    " FROM corrida c, (VALUES ('al_dia', 'bdns', 'bloqueo', 'bloqueo de hoy'),"
+    " ('al_dia', 'boe', 'tope', 'cola vacía'), ('fallida', 'bdns', 'fallos_seguidos', NULL),"
+    " ('fallida', 'boe', NULL, NULL)) AS v(r, f, p, o)"
     " WHERE c.resultado = v.r",
 
     "INSERT INTO publicacion (corrida_id, destino, sha256, bytes)"
@@ -142,7 +146,7 @@ SEED = (
 
     "INSERT INTO l0_paginas (fuente, endpoint, ventana, pagina, contenido, content_hash,"
     " registros, registros_descartados, page_size, total_elements, source_url, parser_version)"
-    f" VALUES ('bdns', 'e', '2025-01-01', 0, '[]', {HASH}, 1, 0, 1, 1, 'u', 'p')",
+    f" VALUES ('bdns', 'concesiones/busqueda', '2025-01-01', 0, '[]', {HASH}, 1, 0, 1, 1, 'u', 'p')",
 
     "INSERT INTO cuarentena (fuente, endpoint, ventana, page_size, pagina, fetched_at, posicion,"
     " invariante, detalle, parser_version)"
@@ -166,7 +170,7 @@ SEED = (
     " ('2025-01-05', 'fallo', NULL, NULL, NULL, 'SumarioIlegible: x')",
 
     "INSERT INTO ruta_convocatoria (id_convocatoria, version, clase, regla, metodo)"
-    " SELECT n, 'v', c, 'ninguna', 'm' FROM unnest(ARRAY['concesion_directa',"
+    " SELECT n, 'regex-v1', c, 'ninguna', 'm' FROM unnest(ARRAY['concesion_directa',"
     " 'concurrencia_competitiva', 'convenio', 'sin_determinar']) WITH ORDINALITY AS v(c, n)",
 
     "INSERT INTO concesion (id, cod_concesion, fecha_concesion, fecha_alta, nif_beneficiario,"
@@ -180,6 +184,9 @@ SEED = (
 
     "INSERT INTO convocante (nivel1, nivel2, nivel3, concesiones_vigentes, ayuda_equivalente_vigente,"
     " grafias) VALUES ('ESTADO', 'MINISTERIO', NULL, 4, 100, 1)",
+
+    "INSERT INTO convocante_grafia (convocante_id, nivel1_raw, nivel2_raw, nivel3_raw, veces)"
+    " SELECT id, nivel1, nivel2, nivel3, 4 FROM convocante",
 
     "INSERT INTO contrato (documento_id, lote, adjudicatario_raw, nif_adjudicatario,"
     " importe_adjudicacion, nif_organo, organo_raw, procedimiento_codigo, procedimiento_raw,"

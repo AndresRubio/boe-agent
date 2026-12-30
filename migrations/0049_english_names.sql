@@ -3,7 +3,8 @@
 -- Renames every table, column, constraint and index to English, turns the stored status words, error
 -- names and alert keys into English, and creates the views and functions again under their new names.
 -- Free text stays in Spanish: the rest of an error, the notes in `detail`, the step names in
--- `runs.tallies`. No row is added or removed, and no amount, date or hash changes.
+-- `runs.tallies`, and so do the parser versions.
+-- No row is added or removed, and no amount, date or hash changes.
 --
 -- Hashes stay valid because the code computes them over the names used before this file
 -- (`parsing/grants.py`, `HASHED_AS`). Rights granted on views and functions are lost when they are
@@ -577,6 +578,10 @@ UPDATE run_sources SET stop_reason = CASE stop_reason
     WHEN 'tope' THEN 'cap'
     WHEN 'fallos_seguidos' THEN 'consecutive_failures'
     ELSE stop_reason END;
+UPDATE run_sources SET skipped = CASE skipped
+    WHEN 'bloqueo de hoy' THEN 'blocked today'
+    WHEN 'cola vacía' THEN 'empty queue'
+    ELSE skipped END;
 UPDATE quarantine SET invariant = CASE invariant
     WHEN 'instrumento_desconocido' THEN 'unknown_instrument'
     WHEN 'campo_obligatorio_ausente' THEN 'missing_required_field'

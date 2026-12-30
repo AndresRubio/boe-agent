@@ -72,7 +72,7 @@ It is wrong most of the time. On its last blind set it got 3 of 25 at the first 
 | Subject | The choice |
 |---|---|
 | Daily job | Install it and let it contact BDNS and BOE every morning, or keep launching runs by hand and accept stale data. |
-| Move to English names | Apply migration `0049` to the ingest database, then rebuild the demo copy, the web and the pipeline image. Until then the code on `main` and the ingest database do not match. In a checkout from before the rename, also move the untracked dumps and Pulumi settings from `despliegue/` to `deploy/`. |
+| Move to English names | Apply migration `0049` to the ingest database, then rebuild the demo copy, the web and the pipeline image. Until then the code on `main` and the ingest database do not match. In a checkout from before the rename, also move the untracked `despliegue/datos/*` to `deploy/data/` and `despliegue/aws/Pulumi.demo.yaml` to `deploy/aws/`. |
 | Slow pages | Let `/delays` and `/dossier` read the stored coverage, as `/metrics` and `/coverage` do, or keep them live and accept the 503s. |
 | Checking the labels | Have a person fill in the sheet of 30 titles, or publish the scores with their warning. |
 | Reconciliation for 2025 | Spend about 15 requests to compare the full year with the official list, or keep the January result. |

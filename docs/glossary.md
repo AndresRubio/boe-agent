@@ -1,6 +1,6 @@
 # Glossary
 
-One English word per concept, used in the code, the database, the tests and the docs. BDNS and BOE publish in Spanish, so two things stay exactly as the source wrote them: the field names inside its responses (`codConcesion`, `ayudaEquivalente`, `<materias_cpv>`) and any text it published. Migrations `0001` to `0048` are in Spanish because an applied migration cannot be edited; `0049` renamed every table and column.
+One English word per concept, used in the code, the database, the tests and the docs. BDNS and BOE publish in Spanish, so two things stay exactly as the source wrote them: the field names inside its responses (`codConcesion`, `ayudaEquivalente`, `<materias_cpv>`) and any text it published. Migrations `0001` to `0048` are in Spanish because an applied migration cannot be edited; `0049` renamed every table and column. Two kinds of identifier also keep their old names, because changing them has a cost: the parser versions stored with each row (`anuncios_l1/8`, `concesiones_l1/1`, `concesiones_l0/1`, `taxonomias/1`), and some resource names in `deploy/aws/`, where Pulumi replaces a resource whose name changes.
 
 ## The two ledgers
 

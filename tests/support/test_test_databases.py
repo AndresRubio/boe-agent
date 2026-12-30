@@ -13,7 +13,7 @@ def _exists(conn, relation: str) -> bool:
     return conn.execute("SELECT to_regclass(%s) IS NOT NULL", (relation,)).fetchone()[0]
 
 
-def test_conexion_bd_alone_is_an_empty_database(db_connection):
+def test_a_plain_connection_is_an_empty_database(db_connection):
     """A test of the migrations themselves needs a database without any."""
     assert not _exists(db_connection, "migrations")
 

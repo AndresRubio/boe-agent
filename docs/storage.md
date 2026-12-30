@@ -91,7 +91,7 @@ Files are named `NNNN_*.sql` and applied in filename order. Each file and its ro
 
 The table stores the sha256 of the whole file, comments included. If an applied file is edited or missing, the next run raises `AlteredMigration` and applies nothing. A change to the schema is always a new file. A test also pins the hash of every file already applied to the main database ([testing](testing.md)).
 
-Files 0001 to 0048 are written in Spanish and frozen. They create tables such as `concesion` and `contrato`. File 0049 renames every table, column and view to English, and with them the stored status words, error names and alert keys. Free text already stored, such as the notes of a quarantined record, stays in Spanish. To see an object as it is today, read its last definition and then its new name in 0049.
+Files 0001 to 0048 are written in Spanish and frozen. They create tables such as `concesion` and `contrato`. File 0049 renames every table, column and view to English, and with them the stored status words, error names and alert keys. Free text already stored, such as the notes of a quarantined record, stays in Spanish, and so do parser versions such as `anuncios_l1/8`. To see an object as it is today, read its last definition and then its new name in 0049.
 
 Commands that write apply pending migrations first. Read-only commands never do: they check that the tables they need exist and name the missing ones. [Commands](commands.md) says which is which.
 
