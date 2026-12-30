@@ -316,8 +316,9 @@ def test_a_connection_lost_in_coverage_is_still_database_down(ask, monkeypatch):
 
 # --- The SQL review before running ----------------------------------------------------------
 
-LOT = "SELECT sum(lot_amount) AS s FROM v_award"
-GOOD_LOT = "SELECT sum(lot_amount) FILTER (WHERE represents_lot) AS s FROM v_award"
+NAME = "SELECT count(*) AS n FROM current_grants WHERE administration = 'Barcelona'"
+GOOD_NAME = ("SELECT count(*) AS n FROM current_grants WHERE grantor_id IN"
+             " (SELECT id FROM search_grantors('barcelona'))")
 
 
 def test_aggregate_only_group_by_is_removed_and_runs_first_time(ask):
@@ -328,42 +329,42 @@ def test_aggregate_only_group_by_is_removed_and_runs_first_time(ask):
     assert len(fake.calls) == 1
 
 
-def test_an_unfiltered_lot_sum_goes_back_without_touching_the_db(ask):
-    fake = Fake(_t(LOT), _t(GOOD_LOT))
+def test_a_name_compared_as_is_goes_back_without_touching_the_db(ask):
+    fake = Fake(_t(NAME), _t(GOOD_NAME))
     opened = []
 
     def counted():
         opened.append(1)
         return connect_db(ask.dsn)
     r = ask(fake, connect_chat=counted)
-    assert (r.result, r.attempt_number, r.sql) == ("rows", 2, GOOD_LOT)
+    assert (r.result, r.attempt_number, r.sql) == ("rows", 2, GOOD_NAME)
     assert len(opened) == 1                         # only the second attempt connected
     hint = fake.calls[1][0][-1].content
-    assert "represents_lot" in hint
-    assert r.reviews == ("attempt 1: lot_amount without represents_lot",)
+    assert "search_grantors" in hint
+    assert r.reviews == ("attempt 1: name compared as is",)
 
 
 def test_on_the_second_attempt_flagged_sql_runs_anyway(ask):
-    fake = Fake(_t(LOT), _t(LOT))
+    fake = Fake(_t(NAME), _t(NAME))
     r = ask(fake)
-    assert (r.result, r.attempt_number, r.sql) == ("rows", 2, LOT)
-    assert r.reviews == ("attempt 1: lot_amount without represents_lot",
-                         "attempt 2: lot_amount without represents_lot")
+    assert (r.result, r.attempt_number, r.sql) == ("rows", 2, NAME)
+    assert r.reviews == ("attempt 1: name compared as is",
+                         "attempt 2: name compared as is")
 
 
 def test_without_time_to_retry_the_review_is_shown(ask):
-    fake = Fake(_t(LOT), _t(GOOD_LOT))
+    fake = Fake(_t(NAME), _t(GOOD_NAME))
     r = ask(fake, budget=120.0, clock=_clock(0.0, 0.0, 105.0, 105.0))
     assert len(fake.calls) == 1
-    assert (r.result, r.attempt_number, r.sql) == ("sent_back", 1, LOT)
-    assert "represents_lot" in r.error
+    assert (r.result, r.attempt_number, r.sql) == ("sent_back", 1, NAME)
+    assert "search_grantors" in r.error
     assert r.warning == flow.OUT_OF_TIME_MESSAGE.format(seconds=120.0)
 
 
 def test_if_the_model_does_not_answer_the_retry_the_review_shows(ask):
-    fake = Fake(_t(LOT), ModelNotResponding("http://x:1", "ReadTimeout"))
+    fake = Fake(_t(NAME), ModelNotResponding("http://x:1", "ReadTimeout"))
     r = ask(fake)
-    assert (r.result, r.attempt_number, r.sql) == ("sent_back", 1, LOT)
+    assert (r.result, r.attempt_number, r.sql) == ("sent_back", 1, NAME)
     assert r.warning == flow.FAILED_RETRY_MESSAGE.format(
         cause="the model does not respond at http://x:1 (ReadTimeout)")
 
@@ -416,14 +417,14 @@ def test_a_row_with_something_is_not_empty(ask, sql):
 
 
 def test_flagged_sql_run_on_the_second_attempt_says_so(ask):
-    r = ask(Fake(_t(LOT), _t(LOT)))
+    r = ask(Fake(_t(NAME), _t(NAME)))
     assert (r.result, r.attempt_number) == ("rows", 2)
-    assert r.caveats == sql_review.caveats(sql_review.review(LOT))
-    assert len(r.caveats) == 1 and "represents_lot" in r.caveats[0]
+    assert r.caveats == sql_review.caveats(sql_review.review(NAME))
+    assert len(r.caveats) == 1 and "search_grantors" in r.caveats[0]
 
 
 def test_what_runs_on_the_first_attempt_has_no_caveats(ask):
-    assert ask(Fake(_t(GOOD_LOT))).caveats == ()
+    assert ask(Fake(_t(GOOD_NAME))).caveats == ()
 
 
 def test_the_union_of_both_ledgers_does_not_repeat_its_warning(ask):
@@ -454,8 +455,8 @@ def test_a_declined_retry_after_invalid_output_is_no_sql(ask):
 
 
 def test_the_closed_lists_reach_the_review(ask):
-    fake = Fake(_t("SELECT count(*) AS n FROM grants WHERE level1 = 'MINISTERIO'"),
-                _t("SELECT count(*) AS n FROM grants WHERE level1 = 'ESTADO'"))
+    fake = Fake(_t("SELECT count(*) AS n FROM current_grants WHERE administration_level = 'MINISTERIO'"),
+                _t("SELECT count(*) AS n FROM current_grants WHERE administration_level = 'ESTADO'"))
     r = ask(fake, closed_lists=LISTS)
     assert (r.result, r.attempt_number) == ("rows", 2)
     assert r.reviews == ("attempt 1: value outside the closed list",)
@@ -463,7 +464,7 @@ def test_the_closed_lists_reach_the_review(ask):
 
 
 def test_without_lists_the_value_is_not_checked(ask):
-    fake = Fake(_t("SELECT count(*) AS n FROM grants WHERE level1 = 'MINISTERIO'"))
+    fake = Fake(_t("SELECT count(*) AS n FROM current_grants WHERE administration_level = 'MINISTERIO'"))
     r = ask(fake)
     assert (r.result, r.attempt_number, r.reviews, r.is_empty) == ("rows", 1, (), True)
 

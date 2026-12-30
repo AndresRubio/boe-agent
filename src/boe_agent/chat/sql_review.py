@@ -15,18 +15,18 @@ from dataclasses import dataclass
 
 from boe_agent.domain.nif import CIF, DNI, NIE
 from boe_agent.chat import lexicon, ledgers
-from boe_agent.chat.instructions import HOW_TO_SEARCH, LOTS_SUM
+from boe_agent.chat.instructions import HOW_TO_SEARCH
 
 REMOVED = "group by removed"
 GROUPS_AGGREGATE = "group by over an aggregate"
-LOT = "lot_amount without represents_lot"
 NAME = "name compared as is"
 LEDGERS_IN_ONE_COLUMN = "two ledgers in one column"
+LEDGERS_ADDED = "two ledgers added"
 VALUE_NOT_IN_LIST = "value outside the closed list"
 NIF_NOT_ASKED = "nif the question does not give"
 
-#: The closed lists, column -> relation -> values, as `schema.closed_lists` reads them.
-Lists = Mapping[str, Mapping[str, frozenset[str]]]
+#: The closed lists, column -> values, as `schema.closed_lists` reads them.
+Lists = Mapping[str, frozenset[str]]
 
 #: Sent back for a `UNION` of the two ledgers. Short, so that it fits in
 #: `instructions.MAX_ERROR_LENGTH` together with the message about a name.
@@ -34,19 +34,17 @@ LEDGERS_IN_ONE_COLUMN_MESSAGE = (
     "UNION stacks grant and contract figures in one column, and the two ledgers are never"
     " added: give each ledger its own column, with two subqueries and CROSS JOIN")
 
-#: The chat's columns that hold names, and how each is searched (`HOW_TO_SEARCH`).
-#: `level1` is not here: it is a closed list.
+LEDGERS_ADDED_MESSAGE = (
+    "the query adds with + in a text that reads grants and contracts, and the two ledgers are"
+    " never added: give each figure in its own column, without the sum")
+
+#: The columns of the prompt that hold names, and how each is searched (`HOW_TO_SEARCH`).
 NAME_COLUMNS = {
-    "awardee_raw": "awardee",
-    "preferred_name": "beneficiary",
-    "name_raw": "beneficiary",
-    "beneficiary_raw": "beneficiary",
-    "level2": "grantors",
-    "level3": "grantors",
-    "level2_raw": "grantors",
-    "level3_raw": "grantors",
-    "buyer_raw": "buyers",
-    "department_raw": "buyers",
+    "awardee": "awardee",
+    "beneficiary": "beneficiary",
+    "administration": "grantors",
+    "granting_body": "grantors",
+    "buyer": "buyers",
 }
 
 _AGGREGATES = (
@@ -69,7 +67,6 @@ _GROUP_BY = re.compile(r"\s*\bgroup\s+by\b", re.I)
 _GROUP_BY_END = re.compile(
     r"\b(?:having|order|limit|offset|fetch|window|union|intersect|except)\b", re.I)
 _NUMBER = re.compile(r"\s*(\d+)\s*")
-_LOT_SUM = re.compile(r"\bsum\s*\(\s*(?:distinct\s+)?(?:\w+\.)?lot_amount\s*\)", re.I)
 _NAME_COLUMN = re.compile(
     rf"(?<![\w.\"])(?:\w+\.)?({'|'.join(NAME_COLUMNS)})\b", re.I)
 _LITERAL_COMPARISON = re.compile(r"\s*(=|like\b)\s*'", re.I)
@@ -77,6 +74,10 @@ _WRAPPER = re.compile(r"\b(?:lower|upper|unaccent|trim|btrim)\s*\(\s*\Z", re.I)
 _CLOSURE = re.compile(r"\s*\)")
 #: Only `UNION` stacks rows of both branches: `INTERSECT` and `EXCEPT` give values of one side.
 _UNION = re.compile(r"\bunion\b", re.I)
+#: A sum of two figures. `day + 1`, `day + INTERVAL '7 days'`, `day + '7 days'::interval` and
+#: `day + make_interval(…)` move a date.
+_PLUS = re.compile(
+    r"\+(?!\s*(?:\d|(?:make_)?interval\b|'_*'\s*::\s*interval\b))", re.I)
 #: A literal in the mask (its quotes and the filler), and the two ways a list column is
 #: compared with literals: `= '…'` and `IN ('…', '…')`.
 _LITERAL = re.compile(r"'_*'")
@@ -186,8 +187,7 @@ def _names(mask: str) -> list[str]:
     views: dict[str, str] = {}
     for m in _NAME_COLUMN.finditer(mask):
         after = m.end()
-        # `lower(name) LIKE '…'` is still the name as it is; `normalize_search(name) LIKE …`
-        # is the prompt's form.
+        # `lower(name) LIKE '…'` is still the name as it is.
         closed = _CLOSURE.match(mask, after)
         if closed is not None and _WRAPPER.search(mask, 0, m.start()):
             after = closed.end()
@@ -203,7 +203,7 @@ def _names(mask: str) -> list[str]:
         subject = f"{', '.join(before)} and {last} are" if before else f"{last} is"
         ops = " and ".join(dict.fromkeys(columns.values()))
         messages.append(f"{subject} compared as is with {ops}, and a source writes a name many"
-                        f" ways: {HOW_TO_SEARCH[shape]}")
+                        f" ways: filter with {HOW_TO_SEARCH[shape]} instead")
     return messages
 
 
@@ -219,25 +219,9 @@ def _enumerate_names(field_values) -> str:
     return f"{', '.join(before)} or {last}" if before else last
 
 
-def _values_message(
-    name: str, field_values: list[str], by_relation: Mapping[str, frozenset[str]]
-) -> str:
-    """Which `field_values` the column `name` does not have, and the ones each relation has."""
-    # Relations with the same values go together: `grants` stores `level1` in capitals,
-    # `grantors` in lower case.
-    groups: dict[frozenset[str], list[str]] = {}
-    for relation, listing in by_relation.items():
-        if listing:
-            groups.setdefault(listing, []).append(relation)
-    lists_text = "; ".join(f"in {' and '.join(relations)}, {_enumerate_names(listing)}"
-                           for listing, relations in groups.items())
-    rejected = " or ".join(f"'{v}'" for v in field_values)
-    return f"{name} cannot be {rejected}: {lists_text}"
-
-
 def _outside_values(mask: str, sql: str, lists: Lists) -> list[str]:
-    """A message per closed-list column compared with `=` or `IN` to a literal that is a
-    value of none of its relations. A wrapped column (`lower(level1) = 'state'`) passes."""
+    """A message per closed-list column compared with `=` or `IN` to a literal that is not a
+    value of the column. A wrapped column (`lower(procedure) = 'abierto'`) passes."""
     if not lists:
         return []
     column_name = re.compile(rf"(?<![\w.\"])(?:\w+\.)?({'|'.join(map(re.escape, lists))})\b", re.I)
@@ -247,16 +231,20 @@ def _outside_values(mask: str, sql: str, lists: Lists) -> list[str]:
         comparison = _EQUALS_LITERAL.match(mask, m.end()) or _IN_LITERALS.match(mask, m.end())
         if comparison is None:
             continue
-        valid = frozenset().union(*lists[name].values())
+        valid = lists[name]
         if not valid:
-            # No rows in those relations (a ledger not loaded): nothing to compare with.
+            # A ledger that is not loaded: nothing to compare with.
             continue
         for lit in _LITERAL.finditer(mask, comparison.start(), comparison.end()):
             value = _literal(sql, lit)
             if value not in valid and value not in bad.setdefault(name, []):
                 bad[name].append(value)
-    return [_values_message(name, field_values, lists[name])
-            for name, field_values in bad.items() if field_values]
+    messages = []
+    for name, field_values in bad.items():
+        if field_values:
+            rejected = " or ".join(f"'{v}'" for v in field_values)
+            messages.append(f"{name} cannot be {rejected}: it is {_enumerate_names(lists[name])}")
+    return messages
 
 
 def _nif_of(literal: str) -> str | None:
@@ -286,12 +274,18 @@ def _foreign_nifs(mask: str, sql: str, question: str) -> list[str]:
             " give them: remove those NIFs and search by the name the question gives"]
 
 
-def joins_ledgers(sql: str) -> bool:
-    """`True` if `sql` has a `UNION` outside literals, quoted identifiers and comments, and
-    names relations of both ledgers (`ledgers.by_names`). The whole text is read, since a CTE
-    carries a ledger into a branch under another name; it errs towards warning too much."""
-    return (bool(_UNION.search(_mask(sql)))
+def _with_both_ledgers(pattern: re.Pattern, sql: str) -> bool:
+    """`True` if `pattern` is in `sql` outside literals, quoted identifiers and comments, and
+    `sql` names relations of both ledgers (`ledgers.by_names`). The whole text is read, since a
+    CTE carries a ledger into another part under another name; it errs towards warning too
+    much."""
+    return (bool(pattern.search(_mask(sql)))
             and ledgers.by_names(sql) == {ledgers.GRANTS, ledgers.CONTRACTS})
+
+
+def joins_ledgers(sql: str) -> bool:
+    """`True` if a `UNION` of `sql` can stack rows of the two ledgers."""
+    return _with_both_ledgers(_UNION, sql)
 
 
 def review(sql: str, *, question: str = "", lists: Lists | None = None) -> ReviewOutcome:
@@ -310,9 +304,6 @@ def review(sql: str, *, question: str = "", lists: Lists | None = None) -> Revie
     if is_grouped:
         triggered.append(GROUPS_AGGREGATE)
         problems += is_grouped
-    if _LOT_SUM.search(mask) and not re.search(r"\brepresents_lot\b", mask, re.I):
-        triggered.append(LOT)
-        problems.append(f"lot_amount repeats on every awardee of the lot: use {LOTS_SUM}")
     # Closed-list values and NIFs go before names and UNION: `instructions.retry` cuts the
     # hint at the end, and these are short and say which value to use.
     outside = _outside_values(mask, sql, lists or {})
@@ -330,6 +321,9 @@ def review(sql: str, *, question: str = "", lists: Lists | None = None) -> Revie
     if joins_ledgers(sql):
         triggered.append(LEDGERS_IN_ONE_COLUMN)
         problems.append(LEDGERS_IN_ONE_COLUMN_MESSAGE)
+    if _with_both_ledgers(_PLUS, sql):
+        triggered.append(LEDGERS_ADDED)
+        problems.append(LEDGERS_ADDED_MESSAGE)
     return ReviewOutcome(sql, tuple(triggered), tuple(problems))
 
 

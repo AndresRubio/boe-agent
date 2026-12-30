@@ -5,6 +5,7 @@ from pathlib import Path
 
 from boe_agent.db import runs
 from boe_agent.chat import schema
+from boe_agent.domain import award_route, entity_kind
 
 ROLES_SQL = Path(__file__).parents[2] / "deploy" / "demo_roles.sql"
 
@@ -16,11 +17,25 @@ def test_the_roles_file_holds_the_block_the_code_generates():
     assert text[start:end_at] == schema.permissions_block()
 
 
-def test_every_relation_the_model_sees_has_its_line():
-    for relation in schema.CHAT_RELATIONS:
-        line = schema.DESCRIPTIONS[relation]
+def test_every_relation_of_the_prompt_has_its_line():
+    assert set(schema.DESCRIPTIONS) == set(schema.PROMPT_RELATIONS)
+    for relation, line in schema.DESCRIPTIONS.items():
         assert line and len(line) <= 160 and "\n" not in line, relation
-    assert set(schema.DESCRIPTIONS) == set(schema.CHAT_RELATIONS)
+
+
+def test_the_prompt_shows_only_what_the_chat_reads():
+    assert set(schema.PROMPT_RELATIONS) <= {*schema.CHAT_RELATIONS, *schema.FLAT_RELATIONS}
+    # A flat relation nobody is told about would be dead.
+    assert set(schema.FLAT_RELATIONS) <= set(schema.PROMPT_RELATIONS)
+    assert set(schema.FLAT_RELATIONS).isdisjoint(schema.CHAT_RELATIONS)
+
+
+def test_the_closed_values_of_the_notes_are_those_of_the_code():
+    for column_name, values in (("administration_level", award_route.LEVELS),
+                                ("beneficiary_kind", entity_kind.KINDS),
+                                ("award_route", award_route.CLASSES)):
+        note = schema.COLUMN_NOTES[column_name]
+        assert set(re.findall(r"'([^']*)'", note)) == values, column_name
 
 
 def test_what_the_chat_does_not_see():
@@ -30,17 +45,9 @@ def test_what_the_chat_does_not_see():
                "runs", "run_sources", "publish", "projected_snapshots",
                "accepted_shrinkages"}
     assert outside.isdisjoint(schema.CHAT_RELATIONS)
-    assert "l0_documents" not in schema.DESCRIPTIONS
+    assert outside.isdisjoint(schema.FLAT_RELATIONS)
     assert "l0_documents" not in schema.permissions_block()
     assert "v_published_notice" in schema.VIEWS
-
-
-def test_the_composition_says_how_to_read_it():
-    # Each axis splits the same money of its ledger: adding axes or ledgers multiplies it.
-    line = schema.DESCRIPTIONS["v_metric_composition"]
-    for word in ("grants", "instrument", "level1", "entity_kind", "contracts",
-                 "policy_domain", "ledger", "axis", "do not add axes or ledgers"):
-        assert word in line, word
 
 
 def _privileges_and_list(block: str) -> tuple[list[str], list[str]]:
@@ -120,24 +127,9 @@ def test_the_columns_outside_the_chat():
     assert set(schema.NON_CHAT_COLUMNS) <= set(schema.CHAT_RELATIONS)
 
 
-def test_no_description_names_a_column_the_chat_cannot_see():
-    # No relation names its own, and `award_amount` appears in none (`buyers` names
-    # current_award_amount, another column). «the face amount» of v_grant_rollup is an idea,
-    # not a column.
-    for relation, columns in schema.NON_CHAT_COLUMNS.items():
+def test_the_prompt_names_no_column_the_chat_cannot_see():
+    text = "\n".join((*schema.DESCRIPTIONS.values(), *schema.COLUMN_NOTES.values(),
+                      *schema.COLUMN_NOTES_IN.values()))
+    for columns in schema.NON_CHAT_COLUMNS.values():
         for column_name in columns:
-            assert not re.search(rf"(?<!\w){column_name}(?!\w)", schema.DESCRIPTIONS[relation])
-    for name, line in schema.DESCRIPTIONS.items():
-        assert not re.search(r"(?<!\w)award_amount(?!\w)", line), name
-
-
-def test_the_buyer_one_says_its_total_counts_each_lot_once():
-    line = schema.DESCRIPTIONS["buyers"]
-    assert "current_award_amount" in line and "each lot once" in line
-
-
-def test_the_published_notice_says_some_notices_have_no_contract():
-    # The model counted v_published_notice alone, which has every downloaded notice.
-    line = schema.DESCRIPTIONS["v_published_notice"]
-    assert "with or without a current contract" in line
-    assert "to count contracts or notices with a contract, join it to v_award" in line
+            assert not re.search(rf"(?<!\w){column_name}(?!\w)", text), column_name

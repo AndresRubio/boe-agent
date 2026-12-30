@@ -1,6 +1,7 @@
 """The review of the model's SQL before it runs.
 
-The queries of the cases are what the model wrote in real runs, named by question id."""
+The queries named by question id are what the model wrote in real runs; the ones on `v_award` and
+`grants` are older than the relations the prompt shows today."""
 
 import pytest
 
@@ -16,21 +17,11 @@ I10 = ("SELECT count(DISTINCT a.document_id) AS anuncios_publicados, sum(a.own_a
 I01 = ("SELECT '2025-02' AS month, count(DISTINCT id) AS grants, sum(aid_equivalent) AS"
        " aid_equivalent FROM grants WHERE valid_to IS NULL AND level1 = 'COMUNIDAD AUTONOMA'"
        " GROUP BY 1")
-P11 = ("WITH anuncios_febrero AS (SELECT document_id FROM v_published_notice WHERE day >="
-       " DATE '2025-02-01' AND day < DATE '2025-03-01') SELECT sum(a.lot_amount) FROM"
-       " v_award a JOIN anuncios_febrero af ON a.document_id = af.document_id")
-I14 = ("SELECT COUNT(DISTINCT lot) AS lotes_adjudicados, SUM(lot_amount) AS"
-       " total_dinero_adjudicado FROM v_award WHERE lot_amount > 10000000 GROUP BY lot"
-       " ORDER BY total_dinero_adjudicado DESC")
-P20 = ("SELECT count(t1.id) AS grants, sum(t1.aid_equivalent) AS aid_equivalent FROM"
-       " grants AS t1 JOIN v_grant_rollup AS t2 ON t1.id = t2.id WHERE t2.level2 ="
-       " 'Diputación Provincial de Barcelona' AND t1.valid_to IS NULL")
-P28 = ("SELECT count(t1.id) AS current_grants, max(t1.aid_equivalent) AS"
-       " mayor_ayuda_equivalente FROM grants AS t1 JOIN entities AS t2 ON t1.beneficiary_nif ="
-       " t2.nif WHERE t1.valid_to IS NULL AND t2.preferred_name LIKE '%Universidad de Granada%'")
+P20 = ("SELECT count(*) AS grants, sum(aid_equivalent) AS aid_equivalent FROM current_grants"
+       " WHERE administration = 'Diputación Provincial de Barcelona'")
 I07 = ("SELECT count(DISTINCT a.document_id) AS lotes_adjudicados, sum(a.lot_amount) FILTER"
        " (WHERE a.represents_lot) AS total_dinero_lotes FROM v_award a JOIN"
-       " v_published_notice ap ON a.document_id = ap.document_id WHERE a.awardee_raw LIKE"
+       " v_published_notice ap ON a.document_id = ap.document_id WHERE a.awardee LIKE"
        " '%ADIF%' GROUP BY 1")
 
 
@@ -93,49 +84,24 @@ def test_an_unremovable_group_by_over_an_aggregate_is_returned(sql, number):
     assert f"GROUP BY {number}" in problem and "aggregate" in problem
 
 
-# --- sum(lot_amount) without represents_lot ------------------------------------------
-
-@pytest.mark.parametrize("sql", (
-    P11, I14,
-    "SELECT sum(lot_amount) FROM v_award WHERE unkeyed_lot = FALSE",   # p21
-    "SELECT sum(DISTINCT a.lot_amount) AS s FROM v_award a",
-))
-def test_a_lot_sum_without_the_filter_is_returned(sql):
-    r = review(sql)
-    assert (r.sql, r.triggered) == (sql, (sql_review.LOT,))
-    (problem,) = r.problems
-    assert "represents_lot" in problem and instructions.LOTS_SUM in problem
-
-
-@pytest.mark.parametrize("sql", (
-    "SELECT sum(lot_amount) FILTER (WHERE represents_lot) AS euros FROM v_award",
-    "SELECT sum(lot_amount) AS euros FROM v_award WHERE represents_lot",
-    "SELECT sum(own_amount) AS euros FROM v_award",
-    "SELECT 'sum(lot_amount)' AS text",
-))
-def test_what_the_lot_sum_check_lets_through(sql):
-    assert _clean(sql)
-
-
 # --- A name compared as is -----------------------------------------------------------
 
 @pytest.mark.parametrize("sql, column_name, shape", (
-    (P20, "level2", "grantors"),
-    (P28, "preferred_name", "beneficiary"),
-    ("SELECT 1 FROM v_award a WHERE a.awardee_raw LIKE '%Indra Sistemas, S.A.%'",
-     "awardee_raw", "awardee"),                                       # i19
-    ("SELECT 1 FROM v_grant_rollup WHERE beneficiary_raw = 'CRUZ ROJA'",
-     "beneficiary_raw", "beneficiary"),
-    ("SELECT 1 FROM entity_names WHERE name_raw like '%once%'", "name_raw", "beneficiary"),
-    ("SELECT 1 FROM grantors WHERE level3='AYUNTAMIENTO DE VIGO'", "level3", "grantors"),
-    ("SELECT 1 FROM grantor_spellings WHERE level2_raw = 'x'", "level2_raw", "grantors"),
-    ("SELECT 1 FROM v_award WHERE buyer_raw LIKE '%Defensa%'", "buyer_raw", "buyers"),
-    ("SELECT 1 FROM buyer_spellings WHERE department_raw = 'x'", "department_raw", "buyers"),
-    ("SELECT 1 FROM entities WHERE lower(preferred_name) LIKE '%granada%'",
-     "preferred_name", "beneficiary"),
+    (P20, "administration", "grantors"),
+    ("SELECT 1 FROM current_grants g WHERE g.beneficiary LIKE '%Universidad de Granada%'",
+     "beneficiary", "beneficiary"),
+    ("SELECT 1 FROM contract_awards a WHERE a.awardee LIKE '%Indra Sistemas, S.A.%'",
+     "awardee", "awardee"),
+    ("SELECT 1 FROM beneficiary_totals WHERE beneficiary = 'CRUZ ROJA'",
+     "beneficiary", "beneficiary"),
+    ("SELECT 1 FROM grantor_totals WHERE granting_body='AYUNTAMIENTO DE VIGO'",
+     "granting_body", "grantors"),
+    ("SELECT 1 FROM contract_lots WHERE buyer like '%Defensa%'", "buyer", "buyers"),
+    ("SELECT 1 FROM current_grants WHERE lower(beneficiary) LIKE '%granada%'",
+     "beneficiary", "beneficiary"),
     # After an E'…' string with an escaped quote, what follows is SQL again.
-    ("SELECT 1 FROM grants WHERE description ILIKE E'%d\\'hebron%' AND level2 = 'x'",
-     "level2", "grantors"),
+    ("SELECT 1 FROM current_grants WHERE call_title ILIKE E'%d\\'hebron%' AND administration = 'x'",
+     "administration", "grantors"),
 ))
 def test_a_name_compared_verbatim_is_returned(sql, column_name, shape):
     r = review(sql)
@@ -145,36 +111,31 @@ def test_a_name_compared_verbatim_is_returned(sql, column_name, shape):
 
 
 def test_two_names_of_the_same_column_give_one_problem():
-    r = review("SELECT 1 FROM entities WHERE preferred_name LIKE '%a%' OR preferred_name = 'b'")
+    r = review("SELECT 1 FROM current_grants WHERE beneficiary LIKE '%a%' OR beneficiary = 'b'")
     assert len(r.problems) == 1
 
 
-@pytest.mark.parametrize("shape", ("beneficiary", "grantors", "buyers"))  # several columns
-def test_columns_of_the_same_shape_give_one_problem(shape):
-    # level2 and level3 each repeating the grantor form would push the message with a lot sum
-    # past MAX_ERROR_LENGTH, and the retry would cut it.
-    columns = [c for c, f in sql_review.NAME_COLUMNS.items() if f == shape]
-    location = " AND ".join(f"{c} {'LIKE' if i % 2 else '='} 'x'" for i, c in enumerate(columns))
-    r = review(f"SELECT sum(lot_amount) FROM t WHERE {location}")
-    assert r.triggered == (sql_review.LOT, sql_review.NAME)
-    (lot, name) = r.problems
-    assert all(c in name for c in columns)
-    assert name.count(instructions.HOW_TO_SEARCH[shape]) == 1
-    assert len(sql_review.hint(r)) <= instructions.MAX_ERROR_LENGTH
+def test_columns_of_the_same_shape_give_one_problem():
+    # Two columns each repeating the form would push another problem past MAX_ERROR_LENGTH.
+    r = review("SELECT 1 FROM current_grants WHERE administration = 'x' AND granting_body LIKE 'y'")
+    (problem,) = r.problems
+    assert problem.startswith("administration and granting_body are compared as is with = and LIKE")
+    assert problem.count(instructions.HOW_TO_SEARCH["grantors"]) == 1
 
 
 @pytest.mark.parametrize("sql", (
-    "SELECT 1 FROM v_award WHERE " + instructions.AWARDEE_PREDICATE,
-    "SELECT sum(own_amount) FROM v_award WHERE awardee_raw ILIKE '%acciona%'",  # p23
-    "SELECT 1 FROM grants WHERE level1 = 'ESTADO'",                           # closed list
-    "SELECT 1 FROM grants c JOIN grantors v ON v.level2 = c.level2",       # a join
-    "SELECT 1 FROM grants WHERE level2 <> 'x' AND level3 >= 'y' AND level2 != 'z'",
-    "SELECT 1 FROM entities WHERE preferred_name NOT LIKE '%x%'",
-    "SELECT 'level2 = ''a''' AS t",
-    "SELECT 1 FROM t WHERE xlevel2 = 'a'",
-    "SELECT $$ level2 = 'x' $$ AS t",                                            # dollar quoted
-    "SELECT $q$level2 LIKE 'x'$q$ AS t",
-    "SELECT E'l\\'hospitalet' AS t, 'level2 = ' AS u",                          # escaped E'…'
+    *(f"SELECT 1 FROM t WHERE {form}" for form in instructions.HOW_TO_SEARCH.values()),
+    "SELECT sum(own_amount) FROM contract_awards WHERE awardee ILIKE '%acciona%'",
+    "SELECT 1 FROM current_grants WHERE administration_level = 'ESTADO'",      # closed list
+    "SELECT 1 FROM contract_awards WHERE awardee_nif = 'A08435356'",           # not a name
+    "SELECT 1 FROM current_grants c JOIN grantor_totals v ON v.administration = c.administration",
+    "SELECT 1 FROM t WHERE administration <> 'x' AND granting_body >= 'y' AND buyer != 'z'",
+    "SELECT 1 FROM current_grants WHERE beneficiary NOT LIKE '%x%'",
+    "SELECT 'administration = ''a''' AS t",
+    "SELECT 1 FROM t WHERE xadministration = 'a'",
+    "SELECT $$ administration = 'x' $$ AS t",                                    # dollar quoted
+    "SELECT $q$administration LIKE 'x'$q$ AS t",
+    "SELECT E'l\\'hospitalet' AS t, 'administration = ' AS u",                   # escaped E'…'
 ))
 def test_what_the_name_check_lets_through(sql):
     assert _clean(sql)
@@ -236,19 +197,57 @@ def test_what_the_two_ledgers_in_one_column_check_lets_through(sql):
     assert not sql_review.joins_ledgers(sql)
 
 
+# --- Two ledgers added with + ----------------------------------------------------------
+
+#: What gemma4 answered to p10, with each ledger in its subquery and the two added up.
+P10_ADDED = ("SELECT (SELECT sum(aid_equivalent) FROM current_grants WHERE beneficiary_nif ="
+             " 'A28006104') + (SELECT sum(own_amount) FROM contract_awards WHERE awardee_nif ="
+             " 'A28006104') AS total")
+
+
+@pytest.mark.parametrize("sql", (
+    P10_ADDED,
+    P10_ADDED.replace(") + (", ")+("),
+    "SELECT grants_euros + contracts_euros AS total FROM v_metric_overlap",
+    "WITH g AS (SELECT sum(aid_equivalent) AS e FROM current_grants),"
+    " k AS (SELECT sum(lot_amount) AS e FROM contract_lots) SELECT g.e + k.e FROM g, k",
+))
+def test_a_sum_of_both_ledgers_is_returned(sql):
+    r = review(sql)
+    assert (r.sql, r.triggered) == (sql, (sql_review.LEDGERS_ADDED,))
+    assert r.problems == (sql_review.LEDGERS_ADDED_MESSAGE,)
+    assert sql_review.caveats(r) == r.problems     # the card has no other warning for it
+
+
+@pytest.mark.parametrize("sql", (
+    P10_ADDED.replace(") + (", "), ("),
+    # A sum inside one ledger.
+    "SELECT sum(own_amount) + sum(own_amount) FROM contract_awards",
+    # A date moved, by a number or an interval, while both ledgers are read.
+    "SELECT DATE '2025-02-01' + 7, (SELECT count(*) FROM current_grants),"
+    " (SELECT count(*) FROM contract_lots)",
+    "SELECT DATE '2025-02-01' + '7 days'::interval, (SELECT count(*) FROM current_grants),"
+    " (SELECT count(*) FROM contract_lots)",
+    "SELECT DATE '2025-02-01' + make_interval(days => 7), (SELECT count(*) FROM current_grants),"
+    " (SELECT count(*) FROM contract_lots)",
+    "SELECT DATE '2025-02-01' + INTERVAL '7 days', (SELECT count(*) FROM current_grants),"
+    " (SELECT count(*) FROM contract_lots)",
+    # The sign in a literal or a comment.
+    "SELECT 'a+b', g.grants, c.contracts FROM grantor_totals g, buyer_totals c -- g + c\n",
+))
+def test_what_the_two_ledgers_added_check_lets_through(sql):
+    assert _clean(sql)
+
+
 # --- Together ----------------------------------------------------------------------------
 
-def test_several_problems_fit_together_in_the_retry_message():
-    # The retry cuts at MAX_ERROR_LENGTH: a lot sum and a name of each form must arrive whole.
-    for shape, column_name in (("grantors", "level2"), ("beneficiary", "preferred_name"),
-                               ("buyers", "buyer_raw"), ("awardee", "awardee_raw")):
-        r = review(f"SELECT sum(lot_amount) FROM t WHERE {column_name} = 'x'")
-        assert len(r.problems) == 2
-        assert len(sql_review.hint(r)) <= instructions.MAX_ERROR_LENGTH, shape
-        # And the UNION of the two ledgers with a name of each form.
-        r = review(f"{P10_UNION} AND {column_name} = 'x'")
-        assert len(r.problems) == 2
-        assert len(sql_review.hint(r)) <= instructions.MAX_ERROR_LENGTH, shape
+def test_two_problems_fit_together_in_the_retry_message():
+    # The retry cuts at MAX_ERROR_LENGTH: a name of each form must arrive whole with another.
+    for column_name in sql_review.NAME_COLUMNS:
+        for sql in (P10_UNION, P10_ADDED + " FROM contract_awards WHERE true"):
+            r = review(f"{sql} AND {column_name} = 'x'")
+            assert len(r.problems) == 2
+            assert len(sql_review.hint(r)) <= instructions.MAX_ERROR_LENGTH, column_name
 
 
 def test_no_reference_or_example_triggers_anything():
@@ -261,78 +260,73 @@ def test_no_reference_or_example_triggers_anything():
 
 # --- A value outside a closed list -----------------------------------------------------
 
-#: The lists as `schema.closed_lists` reads them; `grantors` stores `level1` in lower case.
-LEVELS = frozenset({"AUTONOMICA", "ESTADO", "LOCAL", "OTROS"})
-PROCEDURES = frozenset({"Abierto", "Negociado sin publicidad", "Negociado con publicidad",
-                        "Restringido"})
+#: The lists as `schema.closed_lists` reads them.
 LISTS = {
-    "level1": {"grants": LEVELS, "v_grant_rollup": LEVELS,
-               "grantors": frozenset(v.lower() for v in LEVELS)},
-    "procedure_raw": {"v_award": PROCEDURES},
-    "procedures_raw": {"v_metric_procedure": PROCEDURES},
-    "contract_type_raw": {"v_award": frozenset({
+    "administration_level": frozenset({"AUTONOMICA", "ESTADO", "LOCAL", "OTROS"}),
+    "procedure": frozenset({"Abierto", "Negociado sin publicidad", "Negociado con publicidad",
+                            "Restringido"}),
+    "contract_type": frozenset({
         "Servicios", "Suministros", "Obras", "Mixto - Suministros", "Mixto - Servicios",
-        "Mixto - Obras"})},
+        "Mixto - Obras"}),
 }
 
-#: What the model wrote in real runs (i41, I01 above and one of unseen4).
-I41 = "SELECT count(*) AS calls FROM v_grant_rollup WHERE level1 = 'MINISTERIO'"
-I48 = ("SELECT count(DISTINCT document_id) AS n FROM v_award WHERE contract_type_raw ="
-       " 'Negociado sin publicidad'")
+#: The mistakes of real runs, on today's columns.
+WRONG_LEVEL = "SELECT count(*) AS calls FROM current_grants WHERE administration_level = 'MINISTERIO'"
+WRONG_TYPE = ("SELECT count(DISTINCT notice_id) AS n FROM contract_lots WHERE contract_type ="
+              " 'Negociado sin publicidad'")
 
 
 @pytest.mark.parametrize("sql, column_name, value", (
-    (I41, "level1", "MINISTERIO"),
-    (I01, "level1", "COMUNIDAD AUTONOMA"),
-    (I48, "contract_type_raw", "Negociado sin publicidad"),
-    ("SELECT 1 FROM v_grant_rollup r WHERE r.level1 = 'Estado'", "level1", "Estado"),
-    ("SELECT 1 FROM v_award WHERE procedure_raw IN ('Abierto', 'Directo')",
-     "procedure_raw", "Directo"),
-    ("SELECT 1 FROM v_metric_procedure WHERE procedures_raw = 'Menor'",
-     "procedures_raw", "Menor"),
+    (WRONG_LEVEL, "administration_level", "MINISTERIO"),
+    (WRONG_TYPE, "contract_type", "Negociado sin publicidad"),
+    ("SELECT 1 FROM current_grants r WHERE r.administration_level = 'Estado'",
+     "administration_level", "Estado"),
+    ("SELECT 1 FROM contract_lots WHERE procedure IN ('Abierto', 'Directo')",
+     "procedure", "Directo"),
 ))
 def test_a_value_not_in_the_list_is_returned(sql, column_name, value):
     r = review(sql, lists=LISTS)
     assert (r.sql, r.triggered) == (sql, (sql_review.VALUE_NOT_IN_LIST,))
     (problem,) = r.problems
     assert problem.startswith(f"{column_name} cannot be '{value}'")
-    for relation, field_values in LISTS[column_name].items():
-        assert relation in problem and all(v in problem for v in field_values)
+    assert all(v in problem for v in LISTS[column_name])
 
 
-def test_the_message_groups_relations_with_the_same_values():
-    (problem,) = review(I41, lists=LISTS).problems
-    assert problem == ("level1 cannot be 'MINISTERIO': in grants and v_grant_rollup,"
-                       " AUTONOMICA, ESTADO, LOCAL or OTROS; in grantors, autonomica, estado,"
-                       " local or otros")
+def test_the_message_gives_the_values_of_the_list():
+    (problem,) = review(WRONG_LEVEL, lists=LISTS).problems
+    assert problem == ("administration_level cannot be 'MINISTERIO': it is AUTONOMICA, ESTADO,"
+                       " LOCAL or OTROS")
 
 
 def test_two_bad_values_of_one_column_go_in_one_message():
-    sql = "SELECT 1 FROM grants WHERE level1 = 'MINISTERIO' OR level1 IN ('AUTONOMA', 'LOCAL')"
+    sql = ("SELECT 1 FROM current_grants WHERE administration_level = 'MINISTERIO'"
+           " OR administration_level IN ('AUTONOMA', 'LOCAL')")
     (problem,) = review(sql, lists=LISTS).problems
-    assert problem.startswith("level1 cannot be 'MINISTERIO' or 'AUTONOMA':")
+    assert problem.startswith("administration_level cannot be 'MINISTERIO' or 'AUTONOMA':")
 
 
 def test_a_doubled_quote_in_the_literal_is_read_whole():
-    (problem,) = review("SELECT 1 FROM grants WHERE level1 = 'O''HARA'", lists=LISTS).problems
+    sql = "SELECT 1 FROM current_grants WHERE administration_level = 'O''HARA'"
+    (problem,) = review(sql, lists=LISTS).problems
     assert "'O'HARA'" in problem
 
 
 @pytest.mark.parametrize("sql", (
-    I41, I48,                                                   # without lists, no check
-    "SELECT 1 FROM grants WHERE level1 = 'ESTADO'",
-    "SELECT 1 FROM grantors WHERE level1 = 'estado'",        # valid in one relation
-    "SELECT 1 FROM v_award WHERE contract_type_raw IN ('Obras', 'Mixto - Obras')",
-    "SELECT 1 FROM grants WHERE lower(level1) = 'estado'",  # wrapped: let Postgres say
-    "SELECT 1 FROM grants WHERE level1 ILIKE '%estado%'",
-    "SELECT 1 FROM grants WHERE level1 <> 'MINISTERIO'",
-    "SELECT 1 FROM grantors WHERE level1_raw = 'MINISTERIO'",  # another column
-    "SELECT level1, count(*) FROM grants GROUP BY level1",
-    "SELECT 1 FROM grants WHERE 'MINISTERIO' = level1",     # a literal on the left is not read
-    "SELECT 1 FROM grants WHERE description = 'level1 = ''MINISTERIO'''",
+    WRONG_LEVEL, WRONG_TYPE,                                                   # without lists, no check
+    "SELECT 1 FROM current_grants WHERE administration_level = 'ESTADO'",
+    "SELECT 1 FROM contract_lots WHERE contract_type IN ('Obras', 'Mixto - Obras')",
+    # Wrapped: let Postgres say.
+    "SELECT 1 FROM current_grants WHERE lower(administration_level) = 'estado'",
+    "SELECT 1 FROM current_grants WHERE administration_level ILIKE '%estado%'",
+    "SELECT 1 FROM current_grants WHERE administration_level <> 'MINISTERIO'",
+    "SELECT 1 FROM grantors WHERE administration_level_raw = 'MINISTERIO'",      # another column
+    "SELECT administration_level, count(*) FROM current_grants GROUP BY administration_level",
+    # A literal on the left is not read.
+    "SELECT 1 FROM current_grants WHERE 'MINISTERIO' = administration_level",
+    "SELECT 1 FROM current_grants WHERE call_title = 'administration_level = ''MINISTERIO'''",
 ))
 def test_what_the_closed_list_check_lets_through(sql):
-    assert _clean(sql, lists=None if sql in (I41, I48) else LISTS)
+    assert _clean(sql, lists=None if sql in (WRONG_LEVEL, WRONG_TYPE) else LISTS)
 
 
 # --- A NIF the question does not give ----------------------------------------------------
@@ -374,17 +368,10 @@ def test_what_the_nif_check_lets_through(sql, question):
 
 
 def test_the_caveats_are_the_problems_minus_the_union():
-    r = review(f"{P10_UNION} AND level1 = 'MINISTERIO'", lists=LISTS)
+    r = review(f"{P10_UNION} AND administration_level = 'MINISTERIO'", lists=LISTS)
     assert r.triggered == (sql_review.VALUE_NOT_IN_LIST, sql_review.LEDGERS_IN_ONE_COLUMN)
     assert sql_review.caveats(r) == (r.problems[0],)
     assert sql_review.caveats(review("SELECT 1")) == ()
-
-
-def test_a_list_and_the_lot_sum_fit_together_in_the_retry():
-    r = review("SELECT sum(lot_amount) FROM v_award WHERE contract_type_raw = 'Abierto'",
-               lists=LISTS)
-    assert len(r.problems) == 2
-    assert len(sql_review.hint(r)) <= instructions.MAX_ERROR_LENGTH
 
 
 def test_no_reference_or_example_triggers_the_lists():
@@ -395,34 +382,29 @@ def test_no_reference_or_example_triggers_the_lists():
             if sql_review.VALUE_NOT_IN_LIST in review(sql, lists=LISTS).triggered] == []
 
 
-def test_three_references_search_a_nif_their_question_does_not_give():
-    """A person wrote these with the database open: i26, i39 and i41 put the NIF they searched.
-    The model has nowhere to look it up, so a NIF the question does not give is what the check
-    sends back. No prompt example does it."""
+def test_the_references_that_search_a_nif_their_question_does_not_give():
+    """Their authors had the database open and wrote the NIF they had found. The model has nowhere
+    to look it up, so a NIF the question does not give is what the check sends back. No prompt
+    example does it."""
     with_nif = [p.id for p in evaluation.load_questions() if p.reference_sql
                 and sql_review.NIF_NOT_ASKED in review(p.reference_sql, question=p.question).triggered]
-    assert with_nif == ["i26", "i39", "i41"]
+    assert with_nif == ["i26", "i39", "i41", "i62", "i69", "i81", "i82"]
     assert [e.sql for e in instructions.load_examples() if e.sql
             and review(e.sql, question=e.question).triggered] == []
 
 
 # --- Edges ---------------------------------------------------------------------------
 
-def test_a_relation_without_rows_has_no_list_and_does_not_raise():
-    # A copy with a ledger not loaded: `closed_lists` gives empty sets.
-    without_contracts = {"contract_type_raw": {"v_award": frozenset()}}
-    assert _clean("SELECT 1 FROM v_award WHERE contract_type_raw = 'Obras'",
-                  lists=without_contracts)
-    halfway = {"level1": {"grants": frozenset(), "grantors": frozenset({"estado"})}}
-    (problem,) = review("SELECT 1 FROM grants WHERE level1 = 'MINISTERIO'", lists=halfway).problems
-    assert problem == "level1 cannot be 'MINISTERIO': in grantors, estado"
+def test_a_ledger_without_rows_has_no_list_and_does_not_raise():
+    # `closed_lists` gives an empty set for a ledger that is not loaded.
+    assert _clean(WRONG_TYPE, lists={"contract_type": frozenset()})
 
 
 def test_list_and_nif_go_before_the_name_and_arrive_whole():
     # `instructions.retry` cuts the hint at the end: with the three problems at once, what is
     # cut is the message about the name, the longest.
-    sql = ("SELECT sum(own_amount) FROM v_award WHERE awardee_raw = 'Cruz Roja'"
-           " AND awardee_nif = 'A08435356' AND contract_type_raw = 'Abierto'")
+    sql = ("SELECT sum(own_amount) FROM contract_awards WHERE awardee = 'Cruz Roja'"
+           " AND awardee_nif = 'A08435356' AND contract_type = 'Abierto' AND granting_body = 'x'")
     r = review(sql, question="¿cuánto ganó Cruz Roja?", lists=LISTS)
     assert r.triggered == (sql_review.VALUE_NOT_IN_LIST, sql_review.NIF_NOT_ASKED, sql_review.NAME)
     hint = sql_review.hint(r)

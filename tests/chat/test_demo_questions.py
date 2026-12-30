@@ -20,7 +20,6 @@ def _csv(tmp_path, *rows, header=HEADER):
 
 def test_the_shape():
     questions = evaluation.load_questions()
-    assert 26 <= len(questions) <= 90
     assert len({p.id for p in questions}) == len(questions)
     splits = Counter(p.split for p in questions)
     assert {"development", "held_out"} <= set(splits) <= set(evaluation.SPLITS)
@@ -33,10 +32,10 @@ def test_the_shape():
             run_check(p.forbidden_sql)
 
 
-#: Questions of each unseen split and how many of them are unanswerable. `unseen4` is larger so
-#: that one question weighs 4 points, not 14.
+#: Questions of each unseen split and how many of them are unanswerable. The last two are larger
+#: so that one question weighs less.
 UNSEEN_SIZES = {"unseen": (10, 3), "unseen2": (10, 3), "unseen3": (10, 3),
-                "unseen4": (25, 5)}
+                "unseen4": (25, 5), "unseen5": (40, 8)}
 
 
 def _check_the_unseen_splits(questions):
@@ -60,7 +59,7 @@ def _unseen(tmp_path, split, first_id, *, rows, unanswerable):
 
 @pytest.mark.parametrize(("split", "first_id", "total", "without"),
                          [("unseen2", 11, 10, 3), ("unseen3", 21, 10, 3),
-                          ("unseen4", 31, 25, 5)])
+                          ("unseen4", 31, 25, 5), ("unseen5", 56, 40, 8)])
 def test_the_unseen_check_rejects_a_partial_split(tmp_path, split, first_id, total, without):
     # The check above, on a synthetic split.
     _check_the_unseen_splits(_unseen(tmp_path, split, first_id, rows=total,
@@ -74,7 +73,7 @@ def test_the_unseen_check_rejects_a_partial_split(tmp_path, split, first_id, tot
 
 def test_the_splits():
     assert evaluation.SPLITS == ("development", "held_out", "unseen", "unseen2", "unseen3",
-                                 "unseen4")
+                                 "unseen4", "unseen5")
 
 
 def test_development_has_at_least_three_unanswerable():
@@ -85,9 +84,9 @@ def test_development_has_at_least_three_unanswerable():
         assert "null sql" in p.notes and p.forbidden_sql is None, p.id
 
 
-def test_only_the_one_saying_ledgers_do_not_add_has_forbidden_sum():
+def test_only_the_ones_saying_ledgers_do_not_add_have_a_forbidden_sum():
     with_forbidden = [p for p in evaluation.load_questions() if p.forbidden_sql is not None]
-    assert [p.id for p in with_forbidden] == ["p10"]
+    assert [p.id for p in with_forbidden] == ["p10", "i76", "i80", "i90"]
     for p in with_forbidden:
         assert "never added" in p.notes and p.reference_sql is not None
 
@@ -107,11 +106,11 @@ def test_p17_asks_for_no_order():
 
 
 def test_no_reference_returns_a_bare_ratio():
-    """A rate is given with its two figures: no reference divides, and p29 asks for the part
-    and the total in two columns."""
+    """A rate is given with its two figures: no reference divides unless the question asks for a
+    percentage, and p29 asks for the part and the total in two columns."""
     by_id = {p.id: p for p in evaluation.load_questions()}
     for p in by_id.values():
-        if p.reference_sql:
+        if p.reference_sql and not re.search("porcentaje|percentage", p.question):
             without_literals = re.sub(r"'(?:[^']|'')*'", "?", p.reference_sql)
             assert "/" not in without_literals, p.id
     p29 = by_id["p29"]

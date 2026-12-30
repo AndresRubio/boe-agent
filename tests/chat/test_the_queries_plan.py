@@ -8,18 +8,12 @@ from psycopg import errors
 from boe_agent.db.connection import connect_db
 from boe_agent.chat import schema, evaluation, instructions
 from tests.support.demo_database import apply_roles, role_dsn
-from tests.db.test_views import _seed_contracts
 
 pytestmark = pytest.mark.db
 
 
 @pytest.fixture
 def chat(migrated_connection, container_dsn):
-    _seed_contracts(migrated_connection, [
-        {"awardee_raw": "TELEFÓNICA DE ESPAÑA, S.A.U."},
-        {"awardee_raw": "UTE ACCIONA-INDRA", "awardee_nif": "U12345678"},
-    ])
-    migrated_connection.commit()
     apply_roles(migrated_connection)
     conn = connect_db(role_dsn(container_dsn, migrated_connection.info.dbname, schema.CHAT_ROLE))
     try:
@@ -64,19 +58,4 @@ def test_the_test_sees_what_the_chat_does_not(chat, sql):
     # If EXPLAIN did not fail on what the chat lacks, the test above would prove nothing.
     with pytest.raises(errors.Error):
         chat.execute(f"EXPLAIN {sql}")
-    chat.rollback()
-
-
-def test_the_awardee_predicate_ignores_accents_and_case(chat):
-    # The rule, as it is, as a chat query over v_award.
-    query = ("SELECT awardee_raw FROM v_award WHERE "
-             + instructions.AWARDEE_PREDICATE.replace("%", "%%")
-             .replace("'text'", "%s"))
-    chat.execute(f"EXPLAIN {query}", ("telefonica",))
-    for text in ("telefonica", "TELEFÓNICA", "Telefónica de España", "indra"):
-        rows = chat.execute(query, (text,)).fetchall()
-        assert len(rows) == 1, text
-    # ILIKE does not find «telefonica» without the accent.
-    assert chat.execute("SELECT count(*) FROM v_award"
-                        " WHERE awardee_raw ILIKE '%telefonica%'").fetchone() == (0,)
     chat.rollback()

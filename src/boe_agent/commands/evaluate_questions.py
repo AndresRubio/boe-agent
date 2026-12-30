@@ -26,9 +26,8 @@ from boe_agent.chat.translator import ModelNotResponding, OllamaTranslator
 
 DEFAULT_URL = "http://localhost:11434"
 QUESTIONS_PATH = None  # `None`: the packaged questions; tests set another
-SPLITS = ("development", "held_out", "unseen", "unseen2", "unseen3", "unseen4")
 USAGE = ("usage: python -m boe_agent.commands.evaluate_questions <model>"
-         f" [{'|'.join(SPLITS)}]")
+         f" [{'|'.join(evaluation.SPLITS)}]")
 
 
 def _translator(url: str, model: str, skip: int = 0):
@@ -65,7 +64,8 @@ def _download(url: str, model: str, *, client: httpx.Client | None = None,
 
 def _main(argv: list[str] | None = None) -> None:
     arguments = sys.argv[1:] if argv is None else argv
-    if not 1 <= len(arguments) <= 2 or (len(arguments) == 2 and arguments[1] not in SPLITS):
+    if (not 1 <= len(arguments) <= 2
+            or (len(arguments) == 2 and arguments[1] not in evaluation.SPLITS)):
         print(USAGE, file=sys.stderr)
         raise SystemExit(2)
     model = arguments[0]

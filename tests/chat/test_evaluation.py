@@ -131,6 +131,11 @@ def test_an_answer_without_rows_does_not_read_the_forbidden_one():
     assert not p.hit and not p.forbidden_sum and rows_read == []
 
 
+def test_a_non_breaking_space_in_a_name_is_a_space():
+    assert matches([("MINISTERIO DE\N{NO-BREAK SPACE}CULTURA",)],
+                   [("MINISTERIO DE CULTURA",)], ordered=False, decimals=2)
+
+
 def test_an_empty_candidate_does_not_match_an_empty_forbidden_one():
     assert not forbidden_sum_column([], [], decimals=2)
 

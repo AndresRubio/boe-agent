@@ -57,6 +57,9 @@ LEDGER_OF: dict[str, frozenset[str]] = {
     "contracts": _K, "contract_quarantine": _K, "buyers": _K,
     "buyer_spellings": _K,
     "l0_documents": _K, "boe_observations": _K,
+    # The flat relations of `demo_chat`.
+    "current_grants": _C, "grantor_totals": _C, "beneficiary_totals": _C,
+    "contract_lots": _K, "contract_awards": _K, "buyer_totals": _K, "awardee_totals": _K,
     # The searches.
     "search_entities": _C, "search_grantors": _C,
     "search_calls": _C,

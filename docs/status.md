@@ -43,7 +43,7 @@ A language model wrote all 571 labels that the classifier is scored against. A s
 
 ### The chat
 
-It is wrong most of the time. On its last blind set it got 3 of 25 at the first attempt and 5 of 25 with the retry. The prompt in use today got 2 and 4 on the same questions, which are no longer blind. A wrong answer usually returns plausible rows. See [chat.md](chat.md).
+It is wrong about four times in ten. On 2026-12-30, of 40 new questions whose author never saw the prompt, it got 21 at the first attempt and 24 with the retry, where the prompt before got 8 and 10. A wrong answer usually returns plausible rows. On the full copy, with 1.68 million grants, every example of the prompt ran within the 10-second limit on the Mac on 2026-12-30. The totals per beneficiary take 6 to 8 seconds, so a small AWS instance may not finish them. See [chat.md](chat.md).
 
 ### The sources
 
@@ -79,6 +79,7 @@ It is wrong most of the time. On its last blind set it got 3 of 25 at the first 
 | Ingesting calls | Add them and gain the purpose of each grant, or leave that question unanswered. It means more requests and new tables. |
 | A better award-route classifier | Try a model, extend the patterns and score them on an unseen month, or keep the current misses. |
 | Future of the chat | Keep it as a draft, pay for a stronger hosted model, use a larger local one (the Mac has 16 GB), or put the effort into more pages. |
+| Columns the chat sees | Show it what each contract buys, its budget, the bids and whether the winner is an SME, or keep leaving those questions unanswered. |
 | Mixed ledgers in the chat | Refuse a second attempt that puts grants and contracts in one column, or keep showing it with a warning. |
 | Text of the questions | Keep masked questions in the production log to learn from them, or keep only their length and a hash. |
 | Money of natural persons | Store the total that goes to them, which means a new column and asking BDNS again, or keep only the count. |

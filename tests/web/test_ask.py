@@ -466,17 +466,17 @@ def test_an_answer_with_something_stays_at_info_without_warning(demo):
 def test_flagged_sql_run_on_second_attempt_is_noted_on_the_card(demo):
     # The fake answers the same twice: the review sends it back and then it runs as it is.
     with captured() as events:
-        html = _ask(demo, "SELECT sum(lot_amount) AS s FROM v_award")
-    assert f"{WARNING_CAPTION}: lot_amount repeats" in html
-    assert "represents_lot" in html and "attempt 2" in html
+        html = _ask(demo, "SELECT count(*) AS n FROM buyer_totals WHERE buyer = 'x'")
+    assert f"{WARNING_CAPTION}: buyer is compared as is" in html
+    assert "search_buyers" in html and "attempt 2" in html
     [record] = events.named("chat.question")
     assert record["caveats"] == 1 and record["reviews"] == 2
 
 
 def test_the_closed_lists_from_settings_reach_the_review(demo):
-    sql = "SELECT count(*) AS n FROM grants WHERE level1 = 'MINISTERIO'"
+    sql = "SELECT count(*) AS n FROM current_grants WHERE administration_level = 'MINISTERIO'"
     html = _ask(demo, sql, closed_lists=LISTS)
-    assert f"{WARNING_CAPTION}: level1 cannot be &#39;MINISTERIO&#39;" in html
+    assert f"{WARNING_CAPTION}: administration_level cannot be &#39;MINISTERIO&#39;" in html
     assert "AUTONOMICA, ESTADO, LOCAL or OTROS" in html and ONLY_ZEROS_WARNING in html
     assert WARNING_CAPTION not in _ask(demo, sql)   # without lists there is nothing to warn of
 

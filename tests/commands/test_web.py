@@ -86,7 +86,7 @@ def environment(monkeypatch):
     connection = _Connection()
     monkeypatch.setattr(web, "connect_db", lambda dsn: connection)
     monkeypatch.setattr(web.schema, "schema_text_of", lambda conn: "E")
-    monkeypatch.setattr(web.schema, "closed_lists", lambda conn: {"level1": {"grants": frozenset({"ESTADO"})}})
+    monkeypatch.setattr(web.schema, "closed_lists", lambda conn: {"procedure": frozenset({"Abierto"})})
     monkeypatch.setattr(web, "model_prompt", lambda url, model: ("", ()))  # nothing baked
     from boe_agent.web import app as web_app
     monkeypatch.setattr(web_app, "read_loaded_period", lambda conn: ("## period: x",))
@@ -178,7 +178,7 @@ def test_main_says_in_web_ready_how_long_startup_and_lists_took(environment, mon
     clock = _Clock()
     monkeypatch.setattr(web, "connect_db", clock.step(1.0, environment))   # twice: chat and pages
     monkeypatch.setattr(web.schema, "schema_text_of", clock.step(4.0, "E"))
-    monkeypatch.setattr(web.schema, "closed_lists", clock.step(8.1254, {"level1": {}}))
+    monkeypatch.setattr(web.schema, "closed_lists", clock.step(8.1254, {"procedure": frozenset()}))
     monkeypatch.setattr(web_app, "read_loaded_period", clock.step(16.0, ("## period: x",)))
     monkeypatch.setattr(web, "warm_up", clock.step(32.0, 6000))
     monkeypatch.setattr(web_app, "create_app", clock.step(64.0, object()))   # after the event
@@ -218,7 +218,7 @@ def test_main_passes_the_environment_limits_to_the_app(environment, monkeypatch)
     assert (config.max_cost, config.ip_header) == (5.0, "X-Real-IP")
     assert (config.quota.per_minute, config.quota.per_day) == (2, 3)
     # The closed lists read from the copy at startup reach the app.
-    assert config.loaded.closed_lists == {"level1": {"grants": frozenset({"ESTADO"})}}
+    assert config.loaded.closed_lists == {"procedure": frozenset({"Abierto"})}
 
 
 def test_the_default_limits_and_a_malformed_one():

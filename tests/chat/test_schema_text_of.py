@@ -8,31 +8,67 @@ from psycopg.sql import SQL, Literal
 from boe_agent.db.connection import connect_db
 from boe_agent.db.migrations import IncompleteSchema
 from boe_agent.chat import execution, schema, instructions
+from boe_agent.domain import award_route, entity_kind
 from tests.support.demo_database import apply_roles, role_dsn
 
 pytestmark = pytest.mark.db
 
 
-@pytest.mark.usefixtures("migrated_connection")
-def test_the_text(db_connection, container_dsn):
-    apply_roles(db_connection)
-    conn = connect_db(role_dsn(container_dsn, db_connection.info.dbname, schema.CHAT_ROLE))
+@pytest.fixture
+def text(migrated_connection, container_dsn):
+    """The schema text the chat role reads."""
+    apply_roles(migrated_connection)
+    conn = connect_db(role_dsn(container_dsn, migrated_connection.info.dbname, schema.CHAT_ROLE))
     try:
-        text = schema.schema_text_of(conn)
+        return schema.schema_text_of(conn)
     finally:
         conn.close()
-    for relation in schema.CHAT_RELATIONS:
-        assert f"\n{relation} — " in f"\n{text}", relation
-    assert "\nl0_documents — " not in f"\n{text}"     # the day is in v_published_notice
-    assert "own_amount" in text and "aid_equivalent" in text
-    assert not re.search(r"\bcontent\b", text)     # not the text of a notice (content_hash is fine)
-    assert "\ncontracts — " not in f"\n{text}"       # the table only the definer reads
-    # Columns left out of the chat are not among their relation's.
-    lines = text.split("\n")
-    for relation, outside in schema.NON_CHAT_COLUMNS.items():
-        (i,) = [n for n, line in enumerate(lines) if line.startswith(f"{relation} — ")]
-        columns = {c.split(" ")[0] for c in lines[i + 1].strip().split(", ")}
-        assert columns and columns.isdisjoint(outside), relation
+
+
+def _columns_of(text: str) -> dict[str, dict[str, str]]:
+    """The lines of `text` as relation -> column -> what follows its name."""
+    columns: dict[str, dict[str, str]] = {}
+    relation = ""
+    for line in text.split("\n"):
+        if line.startswith("  "):
+            name, rest = line.strip().split(" ", 1)
+            columns[relation][name] = rest
+        else:
+            relation, description = line.split(" — ")
+            assert description == schema.DESCRIPTIONS[relation]
+            columns[relation] = {}
+    return columns
+
+
+def test_the_text(text):
+    columns = _columns_of(text)
+    assert tuple(columns) == schema.PROMPT_RELATIONS
+    assert all(columns.values())
+    assert columns["current_grants"]["aid_equivalent"] == "numeric -- euros"
+    assert columns["current_grants"]["has_project"] == "boolean"
+    # A column that means something else in one relation.
+    assert columns["contract_awards"]["own_amount"].endswith("null in a shared lot")
+    assert columns["awardee_totals"]["own_amount"].endswith("euros won alone")
+    assert "ledger" not in columns["v_metric_overlap"] and "ledger" in columns["v_coverage"]
+
+
+def test_every_note_and_untold_column_is_of_a_column_that_exists(text):
+    columns = _columns_of(text)
+    written = "\n".join(rest for of_one in columns.values() for rest in of_one.values())
+    for name, note in schema.COLUMN_NOTES.items():
+        assert any(name in of_one for of_one in columns.values()), name
+        assert note in written, name
+    for (relation, name), note in schema.COLUMN_NOTES_IN.items():
+        assert note in columns[relation][name]
+    assert set(schema.UNTOLD_COLUMNS) <= set(columns)
+
+
+def test_the_prompt_shows_nothing_the_chat_did_not_already_read(text):
+    # CPV, SME, bids and the two moneys that overstate stay out until the owner decides.
+    for relation, columns in _columns_of(text).items():
+        for name in columns:
+            assert not re.search(r"cpv|sme|bids|face_amount|award_amount|subject|hash", name), (
+                relation, name)
 
 
 def test_without_schema_it_says_so(db_connection):
@@ -40,41 +76,10 @@ def test_without_schema_it_says_so(db_connection):
         schema.schema_text_of(db_connection)
 
 
-@pytest.mark.usefixtures("migrated_connection")
-def test_the_fingerprint_is_the_pinned_one(db_connection, container_dsn):
-    # A rule, description, chat view column or example that changes moves the fingerprint: pin the
-    # new value in FINGERPRINT, and bake the model again.
-    apply_roles(db_connection)
-    conn = connect_db(role_dsn(container_dsn, db_connection.info.dbname, schema.CHAT_ROLE))
-    try:
-        text = schema.schema_text_of(conn)
-    finally:
-        conn.close()
+def test_the_fingerprint_is_the_pinned_one(text):
+    # A rule, description, note, column or example that changes moves the fingerprint: pin the new
+    # value in FINGERPRINT, and bake the model again.
     assert instructions.fingerprint(text, instructions.load_examples()) == instructions.FINGERPRINT
-
-
-@pytest.mark.usefixtures("migrated_connection")
-def test_the_month_rule_names_every_month_column_of_the_chat(db_connection, container_dsn):
-    # The 'YYYY-MM' rule names every chat relation with a month column, all of them text, and
-    # day_window of v_coverage is text too.
-    apply_roles(db_connection)
-    conn = connect_db(role_dsn(container_dsn, db_connection.info.dbname, schema.CHAT_ROLE))
-    try:
-        text = schema.schema_text_of(conn)
-    finally:
-        conn.close()
-    lines = text.split("\n")
-    columns = {
-        lines[i].split(" — ")[0]: lines[i + 1].strip().split(", ")
-        for i in range(0, len(lines), 2)
-    }
-    (rule,) = [r for r in instructions.RULES if r.startswith("A month in text")]
-    with_month = {r for r, cs in columns.items() if any(c.split(" ")[0] == "month" for c in cs)}
-    assert with_month == {"v_publication_delay", "v_metric_month_end", "v_swept_windows"}
-    for relation in with_month:
-        assert "month text" in columns[relation], relation
-        assert relation in rule, relation
-    assert "day_window text" in columns["v_coverage"] and "v_coverage" in rule
 
 
 # --- The closed lists come from the database ------------------------------------------
@@ -97,14 +102,15 @@ def test_the_closed_lists_come_from_the_copy(db_connection, container_dsn):
         assert conn.info.transaction_status == conn.info.transaction_status.IDLE
     finally:
         conn.close()
-    assert list(lists) == list(schema.CLOSED_LISTS) == [
-        "level1", "procedure_raw", "procedures_raw", "contract_type_raw"]
-    assert lists["procedure_raw"] == {"v_award": frozenset({"Abierto"})}  # without the NULL
-    assert lists["procedures_raw"] == {"v_metric_procedure": frozenset({"Abierto"})}
-    assert lists["contract_type_raw"] == {"v_award": frozenset({"Obras"})}
-    assert set(lists["level1"]) == {"grants", "v_grant_rollup", "grantors"}
+    assert lists == {
+        "administration_level": frozenset(),                       # no grants loaded
+        "procedure": frozenset({"Abierto"}),                       # without the NULL
+        "contract_type": frozenset({"Obras"}),
+        "beneficiary_kind": entity_kind.KINDS,
+        "award_route": award_route.CLASSES,
+    }
     # And the review uses them as they are: a type the copy lacks goes back to the model.
-    r = sql_review.review("SELECT 1 FROM v_award WHERE contract_type_raw = 'Servicios'",
+    r = sql_review.review("SELECT 1 FROM contract_lots WHERE contract_type = 'Servicios'",
                           lists=lists)
     assert r.triggered == (sql_review.VALUE_NOT_IN_LIST,) and "Obras" in r.problems[0]
 
@@ -135,10 +141,11 @@ def chat(migrated_connection, container_dsn):
 
 
 def test_the_closed_lists_have_their_own_limit(chat, monkeypatch):
-    # After some idle time `grants.level1` took over the role's 10 s and the web did not start.
+    # After some idle time the levels of the grants took over the role's 10 s and the web did not
+    # start.
     monkeypatch.setattr(schema, "LIST_QUERY", _SLOW_LIST)
     lists = schema.closed_lists(chat)
-    assert lists["level1"]["grants"] == frozenset({"waited"})
+    assert lists["administration_level"] == frozenset({"waited"})
     assert chat.info.transaction_status == chat.info.transaction_status.IDLE
 
 
@@ -152,7 +159,7 @@ def test_the_list_limit_does_not_reach_the_model_sql(chat):
 
 
 def test_the_list_limit_does_not_stay_if_the_read_fails(chat, monkeypatch):
-    monkeypatch.setitem(schema.CLOSED_LISTS, "level1", ("no_such_relation",))
+    monkeypatch.setitem(schema.CLOSED_LISTS, "procedure", "no_such_relation")
     with pytest.raises(IncompleteSchema):
         schema.closed_lists(chat)
     assert chat.execute("SHOW statement_timeout").fetchone() == ("200ms",)
