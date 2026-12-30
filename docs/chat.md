@@ -47,7 +47,7 @@ The coverage figures are read under their own limit of 30 seconds. If they do no
 
 ## Prompt and model
 
-The prompt is baked into an Ollama model, and the model's name ends with the prompt's fingerprint: the first 12 characters of a SHA-256 over the instructions and the examples. The current one is `dff07ba652ba`. The web refuses to start if the model carries a different prompt.
+The prompt is baked into an Ollama model, and the model's name ends with the prompt's fingerprint: the first 12 characters of a SHA-256 over the instructions and the examples. The current one is `81f5f46e7994`. The web refuses to start if the model carries a different prompt.
 
 Settings: temperature 0, 8,192 tokens of context, at most 512 tokens of output, and a JSON schema that the output has to follow. The model stays in memory. The demo runs `gemma4` (8.0B parameters, Q4_K_M) through a local Ollama, and no question leaves the machine.
 
@@ -74,7 +74,15 @@ Scores of `gemma4` with prompt `27f0f04ff1fd`, on a copy holding January and Feb
 
 In `unseen4`, 20 questions had an answer and the chat got 1 at the first attempt and 3 with the retry. The other two hits were questions it rightly declined, of five. The median answer took 10.4 seconds and the longest 45.5.
 
-The prompt before the rename to English, `a4e4116658fd`, was scored on the same two months on 2026-12-29: 15/22 and 17/22 on development, 4/10 and 5/10 on held_out, 2/25 and 3/25 on unseen4. The prompt in use today, `dff07ba652ba`, names the tables and columns in English and has no score yet.
+The rename to English changed the prompt, so three prompts were scored on the same two months, on 2026-12-29 and 2026-12-30. Each cell gives the first attempt and then the retry:
+
+| Slice | Spanish names, `a4e4116658fd` | English names, `dff07ba652ba` | English names and vocabulary, `81f5f46e7994` |
+|---|---|---|---|
+| development | 15/22, 17/22 | 9/22, 13/22 | 14/22, 16/22 |
+| held_out | 4/10, 5/10 | 4/10, 5/10 | 5/10, 5/10 |
+| unseen4 | 2/25, 3/25 | 2/25, 4/25 | 2/25, 4/25 |
+
+Most questions are in Spanish. With English names alone, the model answered questions about "convocantes" (grantors) with the buyers of contracts. The last prompt, in use today, has one more rule that says which English name each Spanish word stands for. `unseen4` is no longer blind, because this is its fourth prompt.
 
 For the same 20 answerable questions, the ordinary pages held every figure asked for in 11, and part of it in one. That is why the page points there.
 

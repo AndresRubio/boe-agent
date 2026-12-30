@@ -95,11 +95,11 @@ docker compose -f deploy/docker-compose.demo.yml logs web | tail -5   # wait for
 
 ### The model
 
-The model is `boe-demo-gemma4:dff07ba652ba`: gemma4 with the demo's prompt baked in, so the web sends only the question. `BOE_DEMO_MODEL` changes it. If the model does not exist in the Mac's Ollama, `web` exits 2 and names it. Create it with the copy running:
+The model is `boe-demo-gemma4:81f5f46e7994`: gemma4 with the demo's prompt baked in, so the web sends only the question. `BOE_DEMO_MODEL` changes it. If the model does not exist in the Mac's Ollama, `web` exits 2 and names it. Create it with the copy running:
 
 ```bash
 BOE_DEMO_CHAT_DSN=postgresql://boe_demo_chat:boe_demo_chat@localhost:5434/boe uv run python -m boe_agent.commands.modelfile gemma4:latest > "$TMPDIR/Modelfile"
-ollama create boe-demo-gemma4:dff07ba652ba -f "$TMPDIR/Modelfile"
+ollama create boe-demo-gemma4:81f5f46e7994 -f "$TMPDIR/Modelfile"
 ```
 
 The tag is the fingerprint of the prompt. When the schema, the rules or the examples change, the fingerprint changes, `web` refuses to start with the old model (exit 2) and you have to bake a new one. With an empty volume, the first `up` restores the dump and applies the roles before `web` starts.
@@ -135,7 +135,7 @@ The home and coverage pages show when the last run ended, with what result and u
 `docker compose -f deploy/docker-compose.demo.yml down` (no `-v`) removes the containers and keeps the copy. `stop web` stops only the web. To unload the model from Ollama:
 
 ```bash
-curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:dff07ba652ba","keep_alive":0}'
+curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:81f5f46e7994","keep_alive":0}'
 ```
 
 ## On AWS

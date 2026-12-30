@@ -58,12 +58,33 @@ HOW_TO_SEARCH = {
     "awardee": f"{AWARDEE_PREDICATE}, which ignores case and accents",
 }
 
+#: What a question in Spanish calls the things the schema names in English, as in
+#: `docs/glossary.md`.
+QUESTION_WORDS = {
+    "subvención": "grant",
+    "concesión": "grant",
+    "contrato": "contract",
+    "convocante": "grantor",
+    "órgano de contratación": "buyer",
+    "beneficiario": "beneficiary",
+    "adjudicatario": "awardee",
+    "entidad": "entity",
+    "convocatoria": "call",
+    "anuncio": "notice",
+    "lote": "lot",
+    "procedimiento": "procedure",
+    "vigente": "current",
+}
+
 RULES = (
     'Answer only with a JSON object {"sql": ..., "explanation": ...}.',
     "sql is ONE PostgreSQL 16 query that starts with SELECT or WITH, or null if the data"
     " cannot answer the question.",
     "explanation says what the query does, in the language of the question; it never gives"
     " figures, because you write it before the rows exist.",
+    "In a question in Spanish,"
+    f" {', '.join(f'{spanish} is {english}' for spanish, english in QUESTION_WORDS.items())}."
+    " Grantors and beneficiaries belong to grants; buyers and awardees, to contracts.",
     "The current rows are those with valid_to IS NULL; the views already apply that.",
     "The money of a grant is aid_equivalent.",
     "The contract money of an awardee is sum(own_amount); that of a set of lots (by buyer,"
@@ -106,7 +127,7 @@ RULES = (
 #: Today's prompt: `fingerprint` of the schema text the chat reads on a migrated database with
 #: `demo_roles.sql`, and the examples. A database test fails when a rule, a description, a
 #: column of a chat view or an example changes it. The baked model's name carries it.
-FINGERPRINT = "dff07ba652ba"
+FINGERPRINT = "81f5f46e7994"
 
 _DATA_PACKAGE = "boe_agent.data"
 _EXAMPLES_NAME = "prompt_examples.csv"

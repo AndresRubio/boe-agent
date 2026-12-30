@@ -43,7 +43,7 @@ A language model wrote all 571 labels that the classifier is scored against. A s
 
 ### The chat
 
-It is wrong most of the time. On its last blind set it got 3 of 25 at the first attempt and 5 of 25 with the retry. The prompt in use today has no score at all. A wrong answer usually returns plausible rows. See [chat.md](chat.md).
+It is wrong most of the time. On its last blind set it got 3 of 25 at the first attempt and 5 of 25 with the retry. The prompt in use today got 2 and 4 on the same questions, which are no longer blind. A wrong answer usually returns plausible rows. See [chat.md](chat.md).
 
 ### The sources
 

@@ -2,6 +2,7 @@
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -39,6 +40,18 @@ def test_the_rules_for_money_and_dates():
     for word in ("aid_equivalent", "own_amount", "lot_amount", "represents_lot",
                  "v_published_notice.day", "grant_date", "valid_to IS NULL"):
         assert word in text, word
+
+
+def test_the_spanish_words_of_a_question_are_those_of_the_glossary():
+    # A visitor asks in Spanish and the tables are in English: without these words the model
+    # answered a question about grantors with the buyers of contracts.
+    glossary = (Path(__file__).parents[2] / "docs/glossary.md").read_text(encoding="utf-8")
+    rows = [[cell.strip() for cell in line.split("|")[1:3]]
+            for line in glossary.splitlines() if line.startswith("|")]
+    text = "\n".join(instructions.RULES)
+    for spanish, english in instructions.QUESTION_WORDS.items():
+        assert f"{spanish} is {english}" in text
+        assert any(spanish in re.sub(r"[()]", "", s) and e == english for s, e in rows), spanish
 
 
 def test_no_rule_names_a_column_the_chat_cannot_see():

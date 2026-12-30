@@ -39,7 +39,7 @@ For a refactor, compare old with new: check out the base in a second worktree, r
 
 ## Web demo
 
-`preview_start` reads `.claude/launch.json` of the main checkout, which is local and not in git. From a worktree, add this entry to it, start `demo-web-worktree`, and restore the file when you finish:
+`preview_start` reads `.claude/launch.json` of the checkout the session works in, which is local and not in git. In a worktree, create it with this entry under `configurations`, start `demo-web-worktree`, and delete it when you finish:
 
 ```json
 {
@@ -57,7 +57,7 @@ For a refactor, compare old with new: check out the base in a second worktree, r
 }
 ```
 
-`<fingerprint>` is `instructions.FINGERPRINT` as the copy on 5434 gives it. With another one the web exits with 2. The server listens some seconds after the tool says it started. Before reading a page, check that `ps -o command= -p $(lsof -ti tcp:8000 -sTCP:LISTEN)` shows the worktree's `.venv`.
+`<fingerprint>` is `instructions.FINGERPRINT` as the copy on 5434 gives it. With another one the web exits with 2. The server listens some seconds after the tool says it started. If it never listens and logs nothing, macOS may be waiting for someone to allow the app into the Desktop folder: run the same command from the shell instead. Before reading a page, check that `ps -o command= -p $(lsof -ti tcp:8000 -sTCP:LISTEN)` shows the worktree's `.venv`.
 
 Pages: `/`, `/metrics`, `/coverage`, `/delays`, `/search?q=`, `/dossier?q=`, `/ask?q=`. Ask through the form and read the result in the `chat.question` log line. A line with `"sql": null` proves nothing about SQL, so ask at least one plain data question.
 
