@@ -278,23 +278,21 @@ def test_what_the_two_ledgers_added_check_lets_through(sql):
     "SELECT sum(lot_amount), count(*) FILTER (WHERE represents_lot) FROM v_award",
     # `v_award` repeats the money on each awardee by itself.
     "SELECT sum(lot_amount) FROM v_award",
-    # Joined by the notice alone, a lot comes back once per award of its notice, so one awardee per
-    # lot is not enough.
-    *(f"SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a"
-      f" ON a.notice_id = l.notice_id WHERE {condition}"
-      for condition in ("NOT a.lot_is_shared", "l.awardees = 1", "a.awardee_nif = 'A08435356'",
-                        "NOT a.lot_is_shared AND l.lot = '1'")),
-    "SELECT sum(l.lot_amount) FILTER (WHERE NOT a.lot_is_shared) FROM contract_lots l"
-    " JOIN contract_awards a USING (notice_id)",
-    "SELECT sum(l.lot_amount) FROM contract_lots l, contract_awards a"
-    " WHERE a.notice_id = l.notice_id AND NOT a.lot_is_shared",
-    # An OR lets the shared lots back in.
-    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
-    " WHERE l.awardees = 1 OR l.lot_amount > 50",
-    "SELECT sum(l.lot_amount) FILTER (WHERE l.awardees = 1 OR l.lot_amount > 50)"
+    # A filter that leaves one awardee per lot changes nothing, though some of these are right: a
+    # join without the lot, an OR, a NOT or the other branch of a CASE undoes it.
+    *(f"SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a {rest}"
+      for rest in ("USING (notice_id, lot) WHERE NOT a.lot_is_shared",
+                   "USING (notice_id, lot) WHERE a.awardee_nif = 'A08435356'",
+                   "USING (notice_id) WHERE NOT a.lot_is_shared",
+                   "USING (notice_id, lot) WHERE (l.awardees = 1 OR l.lot_amount > 50)")),
+    "SELECT sum(l.lot_amount) FILTER (WHERE NOT l.awardees = 1) FROM contract_lots l"
+    " JOIN contract_awards a USING (notice_id, lot)",
+    "SELECT sum(CASE WHEN NOT a.lot_is_shared THEN a.own_amount ELSE l.lot_amount END)"
     " FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)",
-    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
-    " WHERE l.awardees = 10",
+    "WITH t AS (SELECT l.lot_amount, a.lot_is_shared FROM contract_lots l JOIN contract_awards a"
+    " USING (notice_id)) SELECT sum(lot_amount) FROM t WHERE NOT lot_is_shared",
+    "WITH m AS (SELECT notice_id FROM contract_awards WHERE NOT lot_is_shared)"
+    " SELECT sum(l.lot_amount) FROM contract_lots l JOIN m USING (notice_id)",
     "SELECT sum(t.euros) FROM (SELECT l.lot_amount AS euros, a.awardee FROM contract_lots l"
     " JOIN contract_awards a USING (notice_id, lot)) t",
 ))
@@ -341,25 +339,8 @@ def test_the_money_of_a_lot_repeated_per_awardee_is_returned(sql):
     " WHERE lot = coalesce((SELECT lot FROM contract_awards LIMIT 1), '-')",
     "SELECT sum(own_amount) FROM contract_awards"
     " UNION ALL SELECT sum(lot_amount) FROM contract_lots",
-    # An awardee is once in each lot.
-    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
-    " WHERE a.awardee_nif = 'A08435356'",
-    # Nor a lot won alone.
-    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
-    " WHERE NOT a.lot_is_shared",
-    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
-    " WHERE l.awardees = 1",
-    "SELECT sum(lot_amount) FROM contract_lots JOIN contract_awards USING (notice_id, lot)"
-    " WHERE NOT lot_is_shared AND (buyer_nuts = 'ES300' OR buyer_nuts = 'ES511')",
-    *(f"SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a ON {join}"
-      " WHERE NOT a.lot_is_shared"
-      for join in ("a.notice_id = l.notice_id AND a.lot = l.lot",
-                   "(a.notice_id, a.lot) = (l.notice_id, l.lot)",
-                   "a.notice_id = l.notice_id AND coalesce(a.lot, '-') = l.lot")),
-    "SELECT sum(l.lot_amount) FILTER (WHERE NOT a.lot_is_shared) FROM contract_lots l"
-    " JOIN contract_awards a USING (notice_id, lot)",
-    # `v_award` alone needs no join.
-    "SELECT sum(lot_amount) FROM v_award WHERE awardee_nif = 'A08435356'",
+    # The lots won alone, asked of the lots.
+    "SELECT sum(lot_amount) FROM contract_lots WHERE awardees = 1",
     # The IS of a condition is no alias.
     "SELECT sum(CASE WHEN a.own_amount IS NULL THEN 0 ELSE 1 END) FROM contract_lots l"
     " JOIN contract_awards a USING (notice_id, lot) WHERE l.lot_amount IS NOT NULL",

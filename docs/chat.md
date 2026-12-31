@@ -32,7 +32,7 @@ The review knows the mistakes the model has made:
 | Uses a NIF (tax ID) that the question never gave | sent back | runs with a warning |
 | Groups by the position of an aggregate | corrected, or sent back | runs with a warning |
 
-The check on the money of a lot accepts a join limited to one awardee's NIF or to the lots won alone, as long as it joins by the lot too. By the notice alone, each lot comes back once per award of its notice. It still misses an amount that a subquery computes before it is added up, such as `coalesce(lot_amount, 0) AS euros`, and it sends back some correct ways of asking for the lots won alone, such as `lot_is_shared = false`.
+The check on the money of a lot sends back every sum of `lot_amount` over a join with the awards, even when a filter leaves one awardee per lot and the figure is right. A join by the notice alone, an `OR` or a `CASE` undoes such a filter, and the check cannot tell. The message gives a form that adds each lot once: `contract_lots` alone, with its lots picked by a subquery. If the second attempt keeps a right query, it runs with a warning it does not deserve. The only exception is `represents_lot`, the mark of `v_award`. The check accepts it wherever it filters, even if an `OR` undoes it. It also misses an amount that a subquery computes before it is added up, such as `coalesce(lot_amount, 0) AS euros`.
 
 An answer with no rows, or with only zeros and nulls, is marked as empty. That matters because a wrong filter looks the same as "there was no money".
 

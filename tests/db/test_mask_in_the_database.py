@@ -32,6 +32,8 @@ NIE = "X1234567L"
 RAWS = ("12345678", "1234567", "87654321", "7654321", "31323334353637", "49505152535455",
         "BCDEFGH")
 CIF = "Q2866001G"
+#: Two persons masked as `****1119*`, in both orders: seeding order must not decide a test.
+ONE_MASK = (("11111119Z", "99911119A"), ("99911119A", "11111119Z"))
 
 
 @pytest.fixture
@@ -407,7 +409,7 @@ class TestTheFlatRelations:
                                           f" WHERE {name} LIKE '% PEREZ'") == [
                 ("****1111* PEREZ",), ("****9999* PEREZ",)], relation
 
-    @pytest.mark.parametrize("nifs", (("11111119Z", "99911119A"), ("99911119A", "11111119Z")))
+    @pytest.mark.parametrize("nifs", ONE_MASK)
     def test_two_alike_to_the_visitor_do_not_go_by_the_hidden_digits(self, base, nifs):
         # Same mask, name and figures: what still tells them apart must give the order.
         for number, nif in enumerate(nifs, start=30):
@@ -423,6 +425,41 @@ class TestTheFlatRelations:
         assert len(ids) == 2 and ids == sorted(ids)
         assert query_as(base["chat"], "SELECT buyers FROM awardee_totals"
                                       " WHERE awardee = 'PEREZ'") == [(1,), (2,)]
+
+    @pytest.mark.parametrize("nifs", ONE_MASK)
+    def test_two_awardees_apart_only_in_shared_lots_do_not_go_by_the_hidden_digits(self, base, nifs):
+        # Each has two contracts and one euro won alone. The second one shares a lot.
+        for number, nif in enumerate(nifs, start=30):
+            _seed_person(base["admin"], number, nif, "PEREZ")
+        _seed_contracts(base["admin"], [
+            {"document_id": "BOE-B-2025-9332", "awardee_nif": nifs[0], "awardee_raw": "PEREZ",
+             "award_amount": Decimal("0.00")},
+            {"document_id": "BOE-B-2025-9333", "awardee_nif": nifs[1], "awardee_raw": "PEREZ"},
+            {"document_id": "BOE-B-2025-9333"}])
+        recompute(base["admin"])
+        assert query_as(base["chat"], "SELECT contracts, own_amount, buyers, shared_lots"
+                                      " FROM awardee_totals WHERE awardee = 'PEREZ'") == [
+            (2, Decimal("1.00"), 1, 0), (2, Decimal("1.00"), 1, 1)]
+
+    @pytest.mark.parametrize("nifs", ONE_MASK)
+    @pytest.mark.parametrize("first, second, expected", (
+        ((("A", 100), ("A", 100)), (("A", 100), ("B", 100)), [(1, 200), (2, 100)]),
+        ((("A", 100), ("B", 100)), (("A", 150), ("B", 50)), [(2, 100), (2, 150)]),
+    ), ids=("grantors", "main grantor"))
+    def test_two_beneficiaries_without_number_do_not_go_by_the_hidden_digits(
+            self, base, nifs, first, second, expected):
+        # An entity has no `person_id` when its number has several NIFs.
+        for number, (nif, grants) in enumerate(zip(nifs, (first, second), strict=True), start=20):
+            _seed_entity(base["admin"], nif, "PEREZ", "unclassified")
+            _seed_grants(base["admin"], [
+                _grant(2 * number + i, beneficiary_nif=nif, level3=body,
+                       face_amount=euros, aid_equivalent=euros)
+                for i, (body, euros) in enumerate(grants)])
+        project_grantors(base["admin"])
+        recompute(base["admin"])
+        rows = query_as(base["chat"], "SELECT grants, aid_equivalent, grantors, main_grantor_euros"
+                                      " FROM beneficiary_totals WHERE beneficiary = 'PEREZ'")
+        assert rows == [(2, 200, *figures) for figures in expected]
 
 
 # --- 3. The others still read the real value -----------------------------------------

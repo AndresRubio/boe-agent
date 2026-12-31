@@ -81,15 +81,8 @@ _SET_OPERATOR = re.compile(r"\b(?:union|intersect|except)\b", re.I)
 _CTE_NAME = re.compile(
     r"(\w+)\s*(?:\([^()]*\)\s*)?\bas\s+(?:(?:not\s+)?materialized\s*)?\Z", re.I)
 _FILTER = re.compile(r"\)\s*filter\s*\([^()]*\)", re.I)
+#: The mark of one row per lot in `v_award`.
 _REPRESENTS_LOT = re.compile(r"\brepresents_lot\b", re.I)
-#: What leaves one awardee per lot: one NIF, or the lots won alone.
-_ONE_AWARDEE_PER_LOT = re.compile(
-    r"\bawardee_nif\s*=\s*'|\bnot\s+(?:\w+\.)?lot_is_shared\b|\bawardees\s*=\s*1\b", re.I)
-_OR = re.compile(r"\bor\b", re.I)
-_JOIN = re.compile(r"\bjoin\b|,", re.I)
-#: The lot in a join: `USING (…, lot)`, `a.lot = l.lot`, or the last of a row. `lot = '1'` is not.
-_JOINED_BY_LOT = re.compile(
-    r"\busing\s*\([^()]*\blot\b|\blot\s*\)?\s*=(?!\s*')|=\s*(?:\w+\.)?lot\b", re.I)
 _GROUP_BY = re.compile(r"\s*\bgroup\s+by\b", re.I)
 #: What ends the list of a GROUP BY at its parenthesis level.
 _GROUP_BY_END = re.compile(
@@ -238,8 +231,10 @@ def _names(mask: str) -> list[str]:
 def _repeats_lot_money(mask: str) -> bool:
     """`True` if a `sum` or `avg` of `lot_amount` reads a FROM with a row per awardee.
 
-    Each subquery is replaced, from the inside out, by the name of a relation that repeats lots
-    or of one that does not, so every query is read as if it had none."""
+    Only the mark of `v_award` leaves one row per lot. A filter on one awardee does not count: a
+    join without the lot, an OR or a CASE undoes it. Each subquery is replaced, from the inside
+    out, by the name of a relation that repeats lots or of one that does not, so every query is
+    read as if it had none."""
     repeating = {"contract_awards", "v_award"}
     money = {"lot_amount", *(m.group(1).lower() for m in _LOT_AMOUNT_ALIAS.finditer(mask))}
     open_texts = [""]
@@ -263,15 +258,6 @@ def _repeats_lot_money(mask: str) -> bool:
     return _reads_lots("(".join(open_texts), repeating, money)[0]
 
 
-def _leaves_one_row_per_lot(condition: str, by_lot: bool) -> bool:
-    """Whether `condition` keeps one row of each lot: the one marked in `v_award` or, in a join by
-    lot, a single awardee. An OR outside parentheses lets the other awardees back in."""
-    if _REPRESENTS_LOT.search(condition):
-        return True
-    return (by_lot and _ONE_AWARDEE_PER_LOT.search(condition) is not None
-            and _first_at_level(_OR, condition, 0, len(condition), _depths(condition), 0) is None)
-
-
 def _reads_lots(query: str, repeating: set[str], money: set[str]) -> tuple[bool, bool]:
     """Of a query without subqueries: whether it adds up the money of a lot once per awardee,
     and whether its own rows repeat a lot."""
@@ -287,19 +273,16 @@ def _reads_lots(query: str, repeating: set[str], money: set[str]) -> tuple[bool,
         if select is None or start is None:
             continue
         end_at = _first_at_level(_FROM_END, branch, start, len(branch), depth, 0)
-        end_at = len(branch) if end_at is None else end_at
-        # Joined by the notice alone, a lot comes back once per award of the notice.
-        by_lot = not _JOIN.search(branch, start, end_at) or _JOINED_BY_LOT.search(branch, start)
-        if (not relation.search(branch, start, end_at)
-                or _leaves_one_row_per_lot(branch[start:], bool(by_lot))):
+        if (not relation.search(branch, start, len(branch) if end_at is None else end_at)
+                or _REPRESENTS_LOT.search(branch, start)):
             continue
         for call in _ADDS_UP.finditer(branch):
             closing = next((i for i in range(call.end(), len(branch))
                             if depth[i] <= depth[call.start()]), len(branch))
             only = _FILTER.match(branch, closing)
             until = closing if only is None else only.end()
-            if (amount.search(branch, call.end(), closing)
-                    and not _leaves_one_row_per_lot(branch[call.end():until], bool(by_lot))):
+            if amount.search(branch, call.end(), closing) and not _REPRESENTS_LOT.search(
+                    branch, call.end(), until):
                 return True, True
         head = _SELECT_HEAD.match(branch, select.end())
         items = _split(branch, select.end(), start, depth, 0)
