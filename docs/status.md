@@ -21,7 +21,7 @@ Not built: ingestion of calls, a model-based award-route classifier, a compariso
 
 Both ledgers cover 2025-01-01 to 2026-12-20: 1,684,100 current grants and 23,820 current contracts. 927 grant records and 35 notices are in quarantine. Every BDNS day was asked for again up to 180 days back on 2026-12-27. More figures are in [measurements.md](measurements.md#what-is-loaded).
 
-Migrations `0001` to `0048` are applied. The demo copy was rebuilt on 2026-12-28 and matches the ingest database. The running web and the pipeline image are those of commit `45ea4e7`, from before the rename to English, so both need a rebuild once migration `0049` is applied.
+Migrations `0001` to `0049` are applied. `0049`, the rename to English, was applied on 2026-12-31. The demo copy was rebuilt on 2026-12-28 and holds the same rows under the Spanish names. The web and the pipeline image were built from commit `45ea4e7`, before the rename. All three need a rebuild.
 
 Nothing refreshes the data by itself today. Until the daily job is installed, or someone launches a run, the last day stays where it is.
 
@@ -73,7 +73,7 @@ It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions
 | Subject | The choice |
 |---|---|
 | Daily job | Install it and let it contact BDNS and BOE every morning, or keep launching runs by hand and accept stale data. |
-| Move to English names | Apply migration `0049` to the ingest database, then rebuild the demo copy, the web and the pipeline image. Until then the code on `main` and the ingest database do not match. In a checkout from before the rename, also move the untracked `despliegue/datos/*` to `deploy/data/` and `despliegue/aws/Pulumi.demo.yaml` to `deploy/aws/`. |
+| Move to English names | Rebuild the demo copy, the web and the pipeline image with the English names, or leave the demo switched off. Until then the pipeline image refuses to run against the ingest database, and the code on `main` does not work with the demo copy. In a checkout from before the rename, also move the untracked `despliegue/datos/*` to `deploy/data/` and `despliegue/aws/Pulumi.demo.yaml` to `deploy/aws/`. |
 | Slow pages | Let `/delays` and `/dossier` read the stored coverage, as `/metrics` and `/coverage` do, or keep them live and accept the 503s. |
 | Checking the labels | Have a person fill in the sheet of 30 titles, or publish the scores with their warning. |
 | Reconciliation for 2025 | Spend about 15 requests to compare the full year with the official list, or keep the January result. |
@@ -103,7 +103,7 @@ It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions
 
 ## Next steps
 
-1. Apply migration `0049` and rebuild the demo copy, the web and the pipeline image.
+1. Rebuild the demo copy, the web and the pipeline image with the English names.
 2. Make the pages readable for a stranger: plain titles, names in place of codes, Spanish number format. The commands would hand typed data to the web, where today they hand text.
 3. Let `/delays` and `/dossier` read stored coverage before anyone is shown the demo.
 4. Offer something to run: screenshots and a small sample database.
