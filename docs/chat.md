@@ -32,6 +32,8 @@ The review knows the mistakes the model has made:
 | Uses a NIF (tax ID) that the question never gave | sent back | runs with a warning |
 | Groups by the position of an aggregate | corrected, or sent back | runs with a warning |
 
+The check on the money of a lot sends back every sum of `lot_amount` over a join with the awards, even when a filter leaves one awardee per lot and the figure is right. A join by the notice alone, an `OR` or a `CASE` undoes such a filter, and the check cannot tell. The message gives a form that adds each lot once: `contract_lots` alone, with its lots picked by a subquery. If the second attempt keeps a right query, it runs with a warning it does not deserve. The only exception is `represents_lot`, the mark of `v_award`. The check accepts it wherever it filters, even if an `OR` undoes it. It also misses an amount that a subquery computes before it is added up, such as `coalesce(lot_amount, 0) AS euros`.
+
 An answer with no rows, or with only zeros and nulls, is marked as empty. That matters because a wrong filter looks the same as "there was no money".
 
 ## Roles and masking
@@ -122,6 +124,16 @@ The flat relations came on 2026-12-30, and a code review the same day led to tod
 | unseen6, blind | not scored | 22/40, 27/40 | 23/40, 28/40 |
 
 `unseen6` is the fair measure of today's prompt. Its 40 questions, 32 of them with an answer in the data, were written after the review by an author who saw neither the prompt nor the earlier questions, and the prompt has not changed since they were scored. Today's prompt and the one before differ by one question there, so the fixes of the review neither raised nor lowered the score. They were made because the relations gave some wrong figures.
+
+The scores above come from January and February 2025, and the demo holds 2025 and 2026. On 2026-12-31 the same 20 plain questions, ten on contracts and ten on grants, were asked about each year with today's prompt. The model wrote no SQL for 12 of the 20 about 2026, often saying that the year is in the future, and it wrote SQL for all 20 about 2025. Two additions were tried on those 40 questions, and neither is in the prompt:
+
+| Beside the question | No SQL for 2025 | No SQL for 2026 |
+|---|---|---|
+| Nothing, as today | 0/20 | 12/20 |
+| The loaded dates | 4/20 | 16/20 |
+| Today's date | 0/20 | 0/20 |
+
+This counts refusals only. Nobody checked whether the SQL was right.
 
 `unseen5` was written the same way for the flat relations. The first version scored on it, `dcc89d2784e6`, got 23 at the first attempt and 25 with the retry. A review then found that an awardee searched by its NIF loses the contracts that give none. `758626389159` fixed that by searching the written name, so its 24 is a second look at the same questions. The change was made for the figures, and no rule or example was written from those answers.
 

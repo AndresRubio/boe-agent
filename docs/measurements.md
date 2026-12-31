@@ -121,7 +121,7 @@ Measured on 2026-09-13 against BDNS's list of large beneficiaries.
 | `/metrics` before them, on a quiet machine | 27.1 to 27.7 s | 2026-12-27 |
 | `/coverage` with stored figures | 0.13 to 0.20 s | 2026-12-28 |
 | Filling the 16 stored views, ingest database | 30.1 s | 2026-12-28 |
-| Restoring the demo copy from a 416,708,121-byte dump | about 350 s | 2026-12-28 |
+| Restoring the demo copy from a 416,893,390-byte dump | about 350 s | 2026-12-31 |
 
 The ingest database was 2,667 MB on 2026-12-27, before the stored views. The demo copy is 2,613 MB with them, and they take 102 MB (2026-12-28).
 

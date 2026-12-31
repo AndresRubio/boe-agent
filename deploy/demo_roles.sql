@@ -479,7 +479,7 @@ SELECT e.person_id AS beneficiary_id, e.nif AS beneficiary_nif, e.preferred_name
 FROM public.mv_metric_beneficiary_dependency m
 LEFT JOIN public.entities e ON e.key = m.key
 ORDER BY demo_chat.mask(m.key) COLLATE "C", m.euros, m.grants,
-         demo_chat.mask(e.preferred_name) COLLATE "C";
+         demo_chat.mask(e.preferred_name) COLLATE "C", e.person_id, m.grantors, m.main_grantor_euros;
 
 -- What the chat reads as v_award. public.v_award orders the awardees of a lot by their key, so both the
 -- order of its rows and the one represents_lot marks would say something about the hidden digits.
@@ -563,7 +563,7 @@ LEFT JOIN (SELECT DISTINCT ON (upper(awardee_nif)) upper(awardee_nif) AS awardee
            ORDER BY upper(awardee_nif), count(*) DESC, demo_chat.mask(awardee_raw) COLLATE "C") s
        ON s.awardee_nif = t.awardee_nif
 ORDER BY demo_chat.mask(t.awardee_nif) COLLATE "C", t.own_amount, t.contracts,
-         demo_chat.mask(s.awardee_raw) COLLATE "C";
+         demo_chat.mask(s.awardee_raw) COLLATE "C", t.buyers, t.shared_lots;
 
 -- The chat's views: one per line of the list the generated block has just set, from public, and one per
 -- view of demo_flat, which wins when both have the relation. demo_chat.<relation> has the columns of its

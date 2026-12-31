@@ -81,11 +81,8 @@ _SET_OPERATOR = re.compile(r"\b(?:union|intersect|except)\b", re.I)
 _CTE_NAME = re.compile(
     r"(\w+)\s*(?:\([^()]*\)\s*)?\bas\s+(?:(?:not\s+)?materialized\s*)?\Z", re.I)
 _FILTER = re.compile(r"\)\s*filter\s*\([^()]*\)", re.I)
+#: The mark of one row per lot in `v_award`.
 _REPRESENTS_LOT = re.compile(r"\brepresents_lot\b", re.I)
-#: What leaves one awardee per lot: the row marked in `v_award`, one NIF, or the lots won alone.
-_ONE_ROW_PER_LOT = re.compile(
-    r"\brepresents_lot\b|\bawardee_nif\s*=\s*'|\bnot\s+(?:\w+\.)?lot_is_shared\b|\bawardees\s*=\s*1\b",
-    re.I)
 _GROUP_BY = re.compile(r"\s*\bgroup\s+by\b", re.I)
 #: What ends the list of a GROUP BY at its parenthesis level.
 _GROUP_BY_END = re.compile(
@@ -234,8 +231,10 @@ def _names(mask: str) -> list[str]:
 def _repeats_lot_money(mask: str) -> bool:
     """`True` if a `sum` or `avg` of `lot_amount` reads a FROM with a row per awardee.
 
-    Each subquery is replaced, from the inside out, by the name of a relation that repeats lots
-    or of one that does not, so every query is read as if it had none."""
+    Only the mark of `v_award` leaves one row per lot. A filter on one awardee does not count: a
+    join without the lot, an OR or a CASE undoes it. Each subquery is replaced, from the inside
+    out, by the name of a relation that repeats lots or of one that does not, so every query is
+    read as if it had none."""
     repeating = {"contract_awards", "v_award"}
     money = {"lot_amount", *(m.group(1).lower() for m in _LOT_AMOUNT_ALIAS.finditer(mask))}
     open_texts = [""]
@@ -275,7 +274,7 @@ def _reads_lots(query: str, repeating: set[str], money: set[str]) -> tuple[bool,
             continue
         end_at = _first_at_level(_FROM_END, branch, start, len(branch), depth, 0)
         if (not relation.search(branch, start, len(branch) if end_at is None else end_at)
-                or _ONE_ROW_PER_LOT.search(branch, start)):
+                or _REPRESENTS_LOT.search(branch, start)):
             continue
         for call in _ADDS_UP.finditer(branch):
             closing = next((i for i in range(call.end(), len(branch))
