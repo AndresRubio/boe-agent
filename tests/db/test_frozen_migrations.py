@@ -63,6 +63,7 @@ FROZEN = {
     "0046_metricas_por_receptor.sql": "91cd332d9b86e3f3813fb39083ad06325fa061c69eb906ed5bfbc271cfaa994c",
     "0047_marcas_de_grafia.sql": "2bbbc09627fb0dbaf6ef9aae405cad67f605de2d4ed63be87ad774ef8c946ced",
     "0048_cifras_guardadas.sql": "50a92929ec6c6efb4761a63b6718fa6a9d3ac3bf8d91977d57595d798386ee2a",
+    "0049_english_names.sql": "fdaeb9973cfc6b0ff696a26e1354dcaa16d0fd216e66a004b542f1f15b1f2d87",
 }
 
 
