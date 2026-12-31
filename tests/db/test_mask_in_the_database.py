@@ -65,6 +65,16 @@ def base(migrated_connection, container_dsn):
     }
 
 
+def _seed_person(admin, number: int, nif: str, name: str) -> None:
+    """A person with one grant and one contract of one euro."""
+    _seed_entity(admin, nif, name, "unclassified")
+    admin.execute("UPDATE entities SET person_id = %s WHERE nif = %s", (number, nif))
+    _seed_grants(admin, [_grant(number, beneficiary_nif=nif)])
+    _seed_contracts(admin, [{
+        "document_id": f"BOE-B-2025-93{number}", "awardee_nif": nif, "awardee_raw": name,
+        "buyer_nif": "Q2826000H", "award_amount": Decimal("1.00")}])
+
+
 def _without_raws(something) -> None:
     """No seeded personal NIF in `something`, neither in its repr nor with the cells of each row
     glued, also without non alphanumerics: a NIF split across two cells still counts."""
@@ -387,20 +397,32 @@ class TestTheFlatRelations:
         assert rows == [("****1111*",), ("****5555*",), ("****9999*",)]
 
     def test_two_with_one_mask_and_equal_figures_go_by_their_masked_name(self, base):
-        # Both NIFs are masked as `****1119*`. The raw one puts the second name first.
-        for number, (nif, name) in enumerate((("11111119Z", "ZETA"), ("99911119A", "ALFA")), start=30):
-            _seed_entity(base["admin"], nif, name, "unclassified")
-            _seed_grants(base["admin"], [_grant(number, beneficiary_nif=nif)])
-            base["admin"].execute(
-                "INSERT INTO contracts (document_id, awardee_raw, awardee_nif, award_amount,"
-                " row_hash, source_url, parser_version)"
-                " VALUES (%s, %s, %s, 1, repeat(%s, 64), 'u', 'p')",
-                (f"BOE-B-2025-93{number}", name, nif, str(number % 10)))
+        # Both NIFs are masked as `****1119*`. The raw NIF and the raw name put the first one first.
+        for number, (nif, name) in enumerate((("11111119Z", "11119999H PEREZ"),
+                                              ("99911119A", "22221111J PEREZ")), start=30):
+            _seed_person(base["admin"], number, nif, name)
         recompute(base["admin"])
         for relation, name in (("beneficiary_totals", "beneficiary"), ("awardee_totals", "awardee")):
             assert query_as(base["chat"], f"SELECT {name} FROM {relation}"
-                                          f" WHERE {name} IN ('ZETA', 'ALFA')") == [
-                ("ALFA",), ("ZETA",)], relation
+                                          f" WHERE {name} LIKE '% PEREZ'") == [
+                ("****1111* PEREZ",), ("****9999* PEREZ",)], relation
+
+    @pytest.mark.parametrize("nifs", (("11111119Z", "99911119A"), ("99911119A", "11111119Z")))
+    def test_two_alike_to_the_visitor_do_not_go_by_the_hidden_digits(self, base, nifs):
+        # Same mask, name and figures: what still tells them apart must give the order.
+        for number, nif in enumerate(nifs, start=30):
+            _seed_person(base["admin"], number, nif, "PEREZ")
+        # The first gets its second contract from another buyer, and the second from the same one.
+        for number, nif, buyer in ((32, nifs[0], "Q2826001F"), (33, nifs[1], "Q2826000H")):
+            _seed_contracts(base["admin"], [{
+                "document_id": f"BOE-B-2025-93{number}", "awardee_nif": nif, "awardee_raw": "PEREZ",
+                "buyer_nif": buyer, "award_amount": Decimal("1.00")}])
+        recompute(base["admin"])
+        ids = [i for (i,) in query_as(
+            base["chat"], "SELECT beneficiary_id FROM beneficiary_totals WHERE beneficiary = 'PEREZ'")]
+        assert len(ids) == 2 and ids == sorted(ids)
+        assert query_as(base["chat"], "SELECT buyers FROM awardee_totals"
+                                      " WHERE awardee = 'PEREZ'") == [(1,), (2,)]
 
 
 # --- 3. The others still read the real value -----------------------------------------
