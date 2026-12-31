@@ -36,7 +36,7 @@ class Loaded:
 
     stamp: runs.Stamp | None
     period: tuple[str, ...]
-    closed_lists: Mapping[str, Mapping[str, frozenset[str]]]
+    closed_lists: Mapping[str, frozenset[str]]
 
 
 def in_thread(task: Callable[[], None]) -> None:

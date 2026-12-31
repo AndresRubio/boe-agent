@@ -1,7 +1,7 @@
 -- The roles of the demo's copy: `boe_demo_pages` reads public for the pages, and `boe_demo_chat`
 -- runs the model's SQL and reads only the schema demo_chat. That schema has one view per relation of
--- the chat's list and one wrapper per function, which mask the NIFs of natural persons like
--- web/links.py does.
+-- the chat's list, the flat relations its prompt shows and one wrapper per function, all with the NIFs
+-- of natural persons masked like web/links.py does.
 --
 -- This configures a throwaway copy: it is not in migrations/ and is never applied to 5433. It can run
 -- twice. demo_roles.sh sets the passwords.
@@ -16,7 +16,7 @@ BEGIN
     END IF;
     -- The owner of what demo_chat holds. A view runs with its owner's rights, and so does a SECURITY
     -- DEFINER function. It cannot log in, and of public it reads only what its views mask (granted in the
-    -- loop below) and contracts (search_awardees reads it).
+    -- loop below) and what the generated block names.
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'boe_demo_definer') THEN
         CREATE ROLE boe_demo_definer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
     END IF;
@@ -72,7 +72,6 @@ REVOKE ALL ON SCHEMA public FROM boe_demo_definer;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM boe_demo_definer;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM boe_demo_definer;
 GRANT USAGE ON SCHEMA public TO boe_demo_definer;
-GRANT SELECT ON public.contracts TO boe_demo_definer;
 
 ALTER ROLE boe_demo_pages SET default_transaction_read_only = on;
 ALTER ROLE boe_demo_pages SET statement_timeout = '30s';
@@ -92,6 +91,7 @@ ALTER ROLE boe_demo_chat SET search_path = demo_chat;
 
 -- Rebuilt whole, so that it holds exactly what this file says.
 DROP SCHEMA IF EXISTS demo_chat CASCADE;
+DROP SCHEMA IF EXISTS demo_flat CASCADE;
 CREATE SCHEMA demo_chat;
 GRANT USAGE ON SCHEMA demo_chat TO boe_demo_chat;
 
@@ -296,11 +296,12 @@ CREATE FUNCTION demo_chat.search_buyers(text text)
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
     SELECT t.* FROM (
-        SELECT demo_chat.mask(g.buyer_nif) AS buyer_nif, count(*) AS matching_spellings
+        -- In upper case, as the flat relations give it: BOE writes some NIFs both ways.
+        SELECT demo_chat.mask(upper(g.buyer_nif)) AS buyer_nif, count(*) AS matching_spellings
         FROM public.buyer_spellings g
         WHERE to_tsvector('spanish', public.normalize_search(demo_chat.mask(g.buyer_raw)))
               @@ plainto_tsquery('spanish', public.normalize_search(text))
-        GROUP BY g.buyer_nif
+        GROUP BY upper(g.buyer_nif)
     ) AS t
     ORDER BY t.matching_spellings DESC, t.buyer_nif
 $$;
@@ -335,6 +336,22 @@ GRANT SELECT ON public.grantor_spellings TO boe_demo_pages;
 GRANT SELECT ON public.grantors TO boe_demo_pages;
 GRANT SELECT ON public.grants TO boe_demo_pages;
 GRANT SELECT ON public.l0_pages TO boe_demo_pages;
+GRANT SELECT ON public.mv_coverage TO boe_demo_pages;
+GRANT SELECT ON public.mv_coverage_pages TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_awardee_dependency TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_beneficiary_dependency TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_buyer_awardee_pairs TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_buyer_concentration TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_buyer_concentration_top3 TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_composition TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_cpv TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_grantor_concentration TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_month_end TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_overlap TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_procedure TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_repeated_pairs TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_route TO boe_demo_pages;
+GRANT SELECT ON public.mv_metric_sme TO boe_demo_pages;
 GRANT SELECT ON public.quarantine TO boe_demo_pages;
 GRANT SELECT ON public.v_award TO boe_demo_pages;
 GRANT SELECT ON public.v_call_route TO boe_demo_pages;
@@ -360,23 +377,13 @@ GRANT SELECT ON public.v_publication_delay TO boe_demo_pages;
 GRANT SELECT ON public.v_sme_award TO boe_demo_pages;
 GRANT SELECT ON public.v_swept_windows TO boe_demo_pages;
 GRANT SELECT ON public.work_queue TO boe_demo_pages;
+GRANT SELECT ON public.contracts TO boe_demo_definer;
+GRANT SELECT ON public.v_award TO boe_demo_definer;
+GRANT SELECT ON public.mv_metric_grantor_concentration TO boe_demo_definer;
+GRANT SELECT ON public.mv_metric_beneficiary_dependency TO boe_demo_definer;
+GRANT SELECT ON public.mv_metric_buyer_concentration TO boe_demo_definer;
+GRANT SELECT ON public.mv_metric_buyer_awardee_pairs TO boe_demo_definer;
 DO $$ BEGIN IF to_regclass('public.runs') IS NOT NULL THEN GRANT SELECT (id, today, finished_at, result) ON public.runs TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_coverage') IS NOT NULL THEN GRANT SELECT ON public.mv_coverage TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_coverage_pages') IS NOT NULL THEN GRANT SELECT ON public.mv_coverage_pages TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_awardee_dependency') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_awardee_dependency TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_beneficiary_dependency') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_beneficiary_dependency TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_buyer_awardee_pairs') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_buyer_awardee_pairs TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_buyer_concentration') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_buyer_concentration TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_buyer_concentration_top3') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_buyer_concentration_top3 TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_composition') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_composition TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_cpv') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_cpv TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_grantor_concentration') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_grantor_concentration TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_month_end') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_month_end TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_overlap') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_overlap TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_procedure') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_procedure TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_repeated_pairs') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_repeated_pairs TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_route') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_route TO boe_demo_pages; END IF; END $$;
-DO $$ BEGIN IF to_regclass('public.mv_metric_sme') IS NOT NULL THEN GRANT SELECT ON public.mv_metric_sme TO boe_demo_pages; END IF; END $$;
 GRANT EXECUTE ON FUNCTION public.search_awardees(text) TO boe_demo_pages;
 GRANT EXECUTE ON FUNCTION public.search_grantors(text) TO boe_demo_pages;
 GRANT EXECUTE ON FUNCTION public.search_calls(text) TO boe_demo_pages;
@@ -428,9 +435,140 @@ v_swept_windows
 ';
 -- end of the generated block
 
--- The chat's views, one per line of the list the generated block has just set: demo_chat.<relation>
--- with the columns of public.<relation>, in the same order, with the same name and type, and every
--- text column masked. The columns a line names after a hyphen (v_award -award_amount) are left out.
+-- The flat relations the prompt shows (chat/schema.py:FLAT_RELATIONS), unmasked. The chat has no USAGE
+-- on this schema: it reads the masked copies the loop below makes in demo_chat. Each one has a single
+-- grain and its facts in its own row, so that a question needs no join: the model gets joins wrong.
+--
+-- They show nothing the chat could not already read. Each join is a LEFT JOIN on a unique key: it cannot
+-- repeat a row, and the planner drops it when the query does not use its columns.
+--
+-- The totals read the stored figures (mv_). On the full copy those of the 399,925 beneficiaries take about
+-- 2 seconds, most of it the mask, and the others take milliseconds.
+CREATE SCHEMA demo_flat;
+
+-- BDNS writes some names with non-breaking spaces, which no visitor types. beneficiary_id counts the
+-- beneficiaries that have no NIF too. It is a number because masking a text key on every grant took a
+-- count past the chat's 10 seconds. It is the entity's, since BDNS gives a few NIFs two numbers.
+CREATE VIEW demo_flat.current_grants AS
+SELECT g.grant_code, g.grant_date, g.registration_date,
+       g.registration_date - g.grant_date AS publication_delay_days,
+       g.aid_equivalent, g.instrument_raw AS instrument,
+       translate(g.level1, chr(160), ' ') AS administration_level,
+       translate(g.level2, chr(160), ' ') AS administration,
+       translate(g.level3, chr(160), ' ') AS granting_body,
+       g.grantor_id, coalesce(e.person_id, g.person_id) AS beneficiary_id, g.beneficiary_nif,
+       g.beneficiary_raw AS beneficiary,
+       coalesce(e.entity_kind, 'unclassified') AS beneficiary_kind,
+       g.call_id, g.call_number, g.call_title, r.route_class AS award_route, g.has_project
+FROM public.v_grant_rollup g
+LEFT JOIN public.entities e ON e.key = 'nif:' || g.beneficiary_nif
+LEFT JOIN public.call_routes r ON r.call_id = g.call_id AND r.version = 'regex-v1';
+
+-- grantors stores the levels in lower case; in upper case they read as in current_grants.
+CREATE VIEW demo_flat.grantor_totals AS
+SELECT m.grantor_id, upper(g.level1) AS administration_level, upper(g.level2) AS administration,
+       upper(g.level3) AS granting_body, m.grants, m.euros AS aid_equivalent, m.beneficiaries,
+       m.top1_euros AS largest_beneficiary_euros, m.top3_euros AS top3_beneficiaries_euros, m.hhi
+FROM public.mv_metric_grantor_concentration m
+LEFT JOIN public.grantors g ON g.id = m.grantor_id;
+
+CREATE VIEW demo_flat.beneficiary_totals AS
+SELECT e.person_id AS beneficiary_id, e.nif AS beneficiary_nif, e.preferred_name AS beneficiary,
+       e.entity_kind AS beneficiary_kind, m.grants, m.euros AS aid_equivalent, m.grantors,
+       m.main_grantor_euros
+FROM public.mv_metric_beneficiary_dependency m
+LEFT JOIN public.entities e ON e.key = m.key
+ORDER BY demo_chat.mask(m.key) COLLATE "C", m.euros, m.grants,
+         demo_chat.mask(e.preferred_name) COLLATE "C";
+
+-- What the chat reads as v_award. public.v_award orders the awardees of a lot by their key, so both the
+-- order of its rows and the one represents_lot marks would say something about the hidden digits.
+CREATE VIEW demo_flat.v_award AS
+SELECT document_id, lot, awardee_raw, awardee_nif, awardee_without_key, award_amount,
+       upper(buyer_nif) AS buyer_nif, buyer_raw, buyer_nuts, department_code, department_raw, policy_domain, procedure_code,
+       procedure_raw, contract_type_code, contract_type_raw, lot_awardees, lot_amount,
+       row_number() OVER (PARTITION BY document_id, coalesce(lot, '-')
+                          ORDER BY masked_key COLLATE "C", masked_name COLLATE "C") = 1
+           AS represents_lot,
+       unkeyed_lot, own_amount
+FROM (SELECT *, demo_chat.mask(public.awardee_key(awardee_nif, awardee_raw)) AS masked_key,
+             demo_chat.mask(awardee_raw) AS masked_name
+      FROM public.v_award) a
+ORDER BY document_id, coalesce(lot, '-'), masked_key COLLATE "C", masked_name COLLATE "C";
+
+-- One row per award. contract_lots keeps the row that represents each lot, so its lot_amount can be
+-- added up; here the money is own_amount, which is null in a shared lot. A NIF the BOE printed masked is
+-- left out, because two companies can share it. A notice without lots has '-' in both relations, so that
+-- joining them by lot keeps it.
+--
+-- OFFSET 0 joins the day before any filter. Postgres guesses that a filter on a name keeps few rows, and
+-- then looks for the day of each one in the whole list: a ministry's lots took 9 seconds.
+CREATE VIEW demo_flat.contract_awards AS
+SELECT a.document_id AS notice_id, coalesce(a.lot, '-') AS lot, p.day AS publication_date,
+       CASE WHEN NOT a.awardee_without_key THEN upper(a.awardee_nif) END AS awardee_nif,
+       a.awardee_raw AS awardee, a.awardee_without_key, a.own_amount,
+       a.lot_awardees > 1 AS lot_is_shared, a.contract_type_raw AS contract_type,
+       a.procedure_raw AS procedure, upper(a.buyer_nif) AS buyer_nif, a.buyer_raw AS buyer, a.buyer_nuts,
+       a.department_raw AS department
+FROM public.v_award a
+LEFT JOIN (SELECT document_id, min(day) AS day FROM public.v_published_notice GROUP BY document_id) p
+       ON p.document_id = a.document_id
+ORDER BY a.document_id, coalesce(a.lot, '-'),
+         demo_chat.mask(public.awardee_key(a.awardee_nif, a.awardee_raw)) COLLATE "C",
+         demo_chat.mask(a.awardee_raw) COLLATE "C"
+OFFSET 0;
+
+CREATE VIEW demo_flat.contract_lots AS
+SELECT a.document_id AS notice_id, coalesce(a.lot, '-') AS lot, p.day AS publication_date, a.lot_amount,
+       a.lot_awardees AS awardees, a.contract_type_raw AS contract_type, a.procedure_raw AS procedure,
+       upper(a.buyer_nif) AS buyer_nif, a.buyer_raw AS buyer, a.buyer_nuts, a.department_raw AS department
+FROM public.v_award a
+LEFT JOIN (SELECT document_id, min(day) AS day FROM public.v_published_notice GROUP BY document_id) p
+       ON p.document_id = a.document_id
+WHERE a.represents_lot
+OFFSET 0;
+
+-- An organisation is written many ways, so buyer_totals and awardee_totals show its most used spelling.
+-- Its ties, and the rows of awardee_totals and beneficiary_totals, go by the masked text: the order of
+-- the raw one would say something about the hidden digits.
+--
+-- The metrics keep apart a buyer whose NIF comes in two cases, so its figures are grouped again. hhi is
+-- the metric's: the squared share of each awardee with a NIF in what they all won alone.
+CREATE VIEW demo_flat.buyer_totals AS
+SELECT m.buyer_nif, s.buyer_raw AS buyer, m.contracts, m.lot_amount, coalesce(p.awardees, 0) AS awardees,
+       p.largest_awardee_euros, p.hhi
+FROM (SELECT upper(buyer_nif) AS buyer_nif, sum(contracts)::bigint AS contracts,
+             sum(euros) AS lot_amount
+      FROM public.mv_metric_buyer_concentration GROUP BY upper(buyer_nif)) m
+LEFT JOIN (SELECT buyer_nif, count(*) AS awardees, max(euros) AS largest_awardee_euros,
+                  round(sum((euros / nullif(total, 0)) ^ 2) * 10000, 2) AS hhi
+           FROM (SELECT upper(buyer_nif) AS buyer_nif, sum(euros) AS euros,
+                        sum(sum(euros)) OVER (PARTITION BY upper(buyer_nif)) AS total
+                 FROM public.mv_metric_buyer_awardee_pairs GROUP BY upper(buyer_nif), nif) a
+           GROUP BY buyer_nif) p ON p.buyer_nif = m.buyer_nif
+LEFT JOIN (SELECT DISTINCT ON (upper(buyer_nif)) upper(buyer_nif) AS buyer_nif, buyer_raw
+           FROM public.buyer_spellings
+           ORDER BY upper(buyer_nif), occurrences DESC, demo_chat.mask(buyer_raw) COLLATE "C") s
+       ON s.buyer_nif = m.buyer_nif;
+
+CREATE VIEW demo_flat.awardee_totals AS
+SELECT t.awardee_nif, s.awardee_raw AS awardee, t.contracts, t.own_amount, t.buyers, t.shared_lots
+FROM (SELECT upper(awardee_nif) AS awardee_nif, count(*) AS contracts,
+             coalesce(sum(own_amount), 0) AS own_amount, count(DISTINCT upper(buyer_nif)) AS buyers,
+             count(*) FILTER (WHERE lot_awardees > 1) AS shared_lots
+      FROM public.v_award WHERE NOT awardee_without_key GROUP BY upper(awardee_nif)) t
+LEFT JOIN (SELECT DISTINCT ON (upper(awardee_nif)) upper(awardee_nif) AS awardee_nif, awardee_raw
+           FROM public.v_award WHERE NOT awardee_without_key
+           GROUP BY upper(awardee_nif), awardee_raw
+           ORDER BY upper(awardee_nif), count(*) DESC, demo_chat.mask(awardee_raw) COLLATE "C") s
+       ON s.awardee_nif = t.awardee_nif
+ORDER BY demo_chat.mask(t.awardee_nif) COLLATE "C", t.own_amount, t.contracts,
+         demo_chat.mask(s.awardee_raw) COLLATE "C";
+
+-- The chat's views: one per line of the list the generated block has just set, from public, and one per
+-- view of demo_flat, which wins when both have the relation. demo_chat.<relation> has the columns of its
+-- source, in the same order, with the same name and type, and every text column masked. The columns a
+-- line names after a hyphen (v_award -award_amount) are left out.
 --
 -- The columns come from the catalogue, so a new one is covered without touching this file. The script
 -- stops at a column whose type is not text, number, date, interval or boolean: an array, a jsonb or a
@@ -440,6 +578,8 @@ v_swept_windows
 -- are checked against whoever queries it, hence the chat's EXECUTE on awardee_key in the block.
 DO $$
 DECLARE
+    listed text[];
+    source text;
     line text;
     words text[];
     relation text;
@@ -447,32 +587,40 @@ DECLARE
     columns text;
     unmaskable text;
 BEGIN
+    listed := string_to_array(btrim(current_setting('boe_demo.chat_relations'), E'\n'), E'\n');
     FOR line IN
-        SELECT l FROM regexp_split_to_table(
-            btrim(current_setting('boe_demo.chat_relations'), E'\n'), E'\n') AS l
+        SELECT unnest(listed)
+        UNION ALL
+        SELECT relname FROM pg_class
+        WHERE relnamespace = 'demo_flat'::regnamespace
+          AND NOT EXISTS (SELECT FROM unnest(listed) AS l WHERE split_part(l, ' ', 1) = relname)
     LOOP
         words := string_to_array(line, ' ');
         relation := words[1];
+        source := CASE WHEN to_regclass(format('demo_flat.%I', relation)) IS NULL
+                       THEN 'public' ELSE 'demo_flat' END;
         IF EXISTS (SELECT FROM unnest(words[2:]) AS p WHERE p NOT LIKE '-_%') THEN
-            RAISE EXCEPTION 'public.%: only excluded columns (-column) may follow the relation: %',
-                relation, words[2:];
+            RAISE EXCEPTION '%.%: only excluded columns (-column) may follow the relation: %',
+                source, relation, words[2:];
         END IF;
         excluded := ARRAY(SELECT substr(p, 2) FROM unnest(words[2:]) AS p);
         IF (SELECT count(*) FROM pg_attribute a
-             WHERE a.attrelid = format('public.%I', relation)::regclass
+             WHERE a.attrelid = format('%I.%I', source, relation)::regclass
                AND a.attnum > 0 AND NOT a.attisdropped
                AND a.attname = ANY (excluded)) < cardinality(excluded) THEN
-            RAISE EXCEPTION 'public.%: does not have the columns it excludes: %', relation, excluded;
+            RAISE EXCEPTION '%.%: does not have the columns it excludes: %',
+                source, relation, excluded;
         END IF;
         SELECT string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod)), ', ')
           INTO unmaskable
           FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
-         WHERE a.attrelid = format('public.%I', relation)::regclass
+         WHERE a.attrelid = format('%I.%I', source, relation)::regclass
            AND a.attnum > 0 AND NOT a.attisdropped
            AND NOT a.attname = ANY (excluded)
            AND t.typcategory NOT IN ('S', 'N', 'D', 'T', 'B');
         IF unmaskable IS NOT NULL THEN
-            RAISE EXCEPTION 'public.%: columns the mask cannot handle: %', relation, unmaskable;
+            RAISE EXCEPTION '%.%: columns the mask cannot handle: %',
+                source, relation, unmaskable;
         END IF;
         SELECT string_agg(
                    CASE WHEN t.typcategory = 'S'
@@ -482,33 +630,35 @@ BEGIN
                    ', ' ORDER BY a.attnum)
           INTO columns
           FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
-         WHERE a.attrelid = format('public.%I', relation)::regclass
+         WHERE a.attrelid = format('%I.%I', source, relation)::regclass
            AND a.attnum > 0 AND NOT a.attisdropped
            AND NOT a.attname = ANY (excluded);
         IF columns IS NULL THEN
-            RAISE EXCEPTION 'public.%: no column is left', relation;
+            RAISE EXCEPTION '%.%: no column is left', source, relation;
         END IF;
-        EXECUTE format('CREATE VIEW demo_chat.%I AS SELECT %s FROM public.%I',
-                       relation, columns, relation);
+        EXECUTE format('CREATE VIEW demo_chat.%I AS SELECT %s FROM %I.%I',
+                       relation, columns, source, relation);
         EXECUTE format('GRANT SELECT ON demo_chat.%I TO boe_demo_chat', relation);
         -- The whole relation, excluded columns included, because the search_* wrappers read public.grants as
         -- this owner. What the chat must not see, its view leaves out.
-        EXECUTE format('GRANT SELECT ON public.%I TO boe_demo_definer', relation);
+        EXECUTE format('GRANT SELECT ON %I.%I TO boe_demo_definer', source, relation);
     END LOOP;
 END
 $$;
 RESET boe_demo.chat_relations;
 
--- Everything in demo_chat goes to its owner, once it all exists. The wrappers run as that owner and
--- need USAGE to name demo_chat.mask.
-GRANT USAGE ON SCHEMA demo_chat TO boe_demo_definer;
+-- Everything in both schemas goes to its owner, once it all exists. The wrappers run as that owner and
+-- need USAGE to name demo_chat.mask, and so do the views of demo_chat that read demo_flat.
+GRANT USAGE ON SCHEMA demo_chat, demo_flat TO boe_demo_definer;
 DO $$
 DECLARE
     o record;
 BEGIN
     FOR o IN
-        SELECT format('ALTER VIEW demo_chat.%I OWNER TO boe_demo_definer', relname) AS statement
-        FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace AND relkind = 'v'
+        SELECT format('ALTER VIEW %s OWNER TO boe_demo_definer', oid::regclass) AS statement
+        FROM pg_class
+        WHERE relnamespace IN ('demo_chat'::regnamespace, 'demo_flat'::regnamespace)
+          AND relkind = 'v'
         UNION ALL
         SELECT format('ALTER FUNCTION %s OWNER TO boe_demo_definer', oid::regprocedure)
         FROM pg_proc WHERE pronamespace = 'demo_chat'::regnamespace

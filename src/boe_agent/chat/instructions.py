@@ -39,23 +39,17 @@ COVERAGE_FIGURES = {
     ),
 }
 
-#: How an awardee is searched by name: a substring of the normalized text, which keeps the
-#: spellings without a NIF and the name of a UTE (`search_awardees` would lose them).
-AWARDEE_PREDICATE = (
-    "normalize_search(awardee_raw) LIKE '%' || normalize_search('text') || '%'"
-)
-
-#: The money of a set of lots: `lot_amount` repeats on every awardee of a lot, and only the
-#: row that represents the lot counts it.
-LOTS_SUM = "sum(lot_amount) FILTER (WHERE represents_lot)"
-
-#: How each kind of name is searched. `sql_review` repeats these forms when it sends back a
-#: query that compares a name as it is.
+#: How each kind of name is searched. A filter, not a join: a join repeats rows when a name
+#: matches twice. `sql_review` repeats these forms when it sends back a query that compares a
+#: name as it is. An awardee goes by its written name: `search_awardees` would lose the contracts
+#: that give no NIF, among them those of many UTEs. A department has no search function, and a
+#: visitor writes it without its capitals.
 HOW_TO_SEARCH = {
-    "grantors": "v_grant_rollup r JOIN search_grantors('text') b ON b.id = r.grantor_id",
-    "beneficiary": "JOIN search_entities('text') e ON e.nif = beneficiary_nif",
-    "buyers": "search_buyers('text'), which gives buyer_nif",
-    "awardee": f"{AWARDEE_PREDICATE}, which ignores case and accents",
+    "grantors": "grantor_id IN (SELECT id FROM search_grantors('text'))",
+    "beneficiary": "beneficiary_nif IN (SELECT nif FROM search_entities('text'))",
+    "buyers": "buyer_nif IN (SELECT buyer_nif FROM search_buyers('text'))",
+    "awardee": "normalize_search(awardee) LIKE '%' || normalize_search('text') || '%'",
+    "department": "normalize_search(department) LIKE '%' || normalize_search('text') || '%'",
 }
 
 #: What a question in Spanish calls the things the schema names in English, as in
@@ -74,10 +68,11 @@ QUESTION_WORDS = {
     "lote": "lot",
     "procedimiento": "procedure",
     "vigente": "current",
+    "ministerio, comunidad autónoma o ayuntamiento": "administration",
 }
 
 RULES = (
-    'Answer only with a JSON object {"sql": ..., "explanation": ...}.',
+    'Answer only with a JSON object {"explanation": ..., "sql": ...}.',
     "sql is ONE PostgreSQL 16 query that starts with SELECT or WITH, or null if the data"
     " cannot answer the question.",
     "explanation says what the query does, in the language of the question; it never gives"
@@ -85,49 +80,35 @@ RULES = (
     "In a question in Spanish,"
     f" {', '.join(f'{spanish} is {english}' for spanish, english in QUESTION_WORDS.items())}."
     " Grantors and beneficiaries belong to grants; buyers and awardees, to contracts.",
-    "The current rows are those with valid_to IS NULL; the views already apply that.",
-    "The money of a grant is aid_equivalent.",
-    "The contract money of an awardee is sum(own_amount); that of a set of lots (by buyer,"
-    f" procedure, type or date) is {LOTS_SUM},"
-    " or with WHERE represents_lot. Without that filter lot_amount is never added up: it"
-    " repeats on every awardee of the lot, and a shared lot would count once for each.",
-    "A name is never compared as it is with = or LIKE: the sources write it in capitals, in"
-    f" lower case or abbreviated. Grantor: {HOW_TO_SEARCH['grantors']}."
-    f" Beneficiary: {HOW_TO_SEARCH['beneficiary']}. Call:"
-    f" search_calls('text'), which gives call_id. Buyer: {HOW_TO_SEARCH['buyers']}."
-    f" Awardee: {HOW_TO_SEARCH['awardee']}.",
-    "procedure_raw (and procedures_raw of v_metric_procedure) and contract_type_raw"
-    " are closed lists: they are compared with = and their exact value ('Abierto', 'Negociado sin"
-    " publicidad', 'Servicios'…). Free text (description, call_title…) is compared with"
-    " ILIKE.",
-    "Use only the columns the schema gives each relation. grants has no"
-    " grantor_id (v_grant_rollup does); the v_metric_* views carry no names: a"
-    " grantor_id is named by joining it to grantors.id, a key to entities.key.",
-    "When grouping or ranking by a key (NIF, id), drop the null key with WHERE … IS NOT"
-    " NULL and order with DESC NULLS LAST.",
-    "A proportion is given with its two figures, the part and the total; the ratio goes beside"
-    " them if asked for, never alone.",
-    "How many of a total have a defect is read from v_coverage (numerator, denominator),"
-    " by ledger and figure; the total is the row with day_window IS NULL, except"
-    f" {' and '.join(PERIOD_FIGURES)}, which only come per window. Do not recompute it."
+    "Almost every question needs one relation: pick the one whose row is what is counted or"
+    " added up, and filter it. Do not join relations or write WITH if one is enough.",
+    "An organisation or call given by its name is found with its search function, never by"
+    f" comparing the name with =. Grantor: {HOW_TO_SEARCH['grantors']}."
+    f" Beneficiary: {HOW_TO_SEARCH['beneficiary']}."
+    " Call: call_id IN (SELECT call_id FROM search_calls('text'))."
+    f" Buyer: {HOW_TO_SEARCH['buyers']}. Awardee: {HOW_TO_SEARCH['awardee']}."
+    f" Department: {HOW_TO_SEARCH['department']}."
+    " Words inside a name or a title: ILIKE '%word%'.",
+    "To rank organisations over all the data, use their *_totals relation. With a filter,"
+    " group by their id or NIF, show max(name) and leave out the null NIF. Order every"
+    " ranking with DESC NULLS LAST and LIMIT.",
+    "How many of a total, or which part of it, takes two columns over the same rows:"
+    " count(*) FILTER (WHERE condition) AS part, count(*) AS total, or the same with sum.",
+    "A question about one figure returns one row: no GROUP BY, ORDER BY or LIMIT.",
+    "How good or complete the data are is read from v_coverage (numerator, denominator),"
+    " by ledger and figure, with day_window IS NULL, except"
+    f" {' and '.join(PERIOD_FIGURES)}, which only come per window ('YYYY-MM' and 'YYYY-MM-DD')."
     f" Contract figures: {'; '.join(COVERAGE_FIGURES['contracts'])}."
     f" Grant figures: {'; '.join(COVERAGE_FIGURES['grants'])}.",
-    "A grant is dated by grant_date, the day it was awarded; a contract, by"
-    " the day the BOE published its notice (v_published_notice.day, joined by"
-    " document_id), because the notice does not carry the day of the award: the same month is"
-    " not the same event in the two ledgers.",
-    "A month in text is written 'YYYY-MM', year and month in digits: month of"
-    " v_publication_delay, v_metric_month_end and v_swept_windows, and day_window of"
-    " v_coverage in windows of the month swept; the other windows are days, 'YYYY-MM-DD'.",
     "Grants and contracts are two ledgers: never add a figure of one to a figure of the other.",
-    "The v_metric_* views already apply their rules: use them when they answer the question.",
-    "Limit lists to what is asked for, with LIMIT.",
+    "The data hold what was awarded, to whom and when. They do not hold payments, bids, bidders,"
+    " salaries, staff, people in charge, politics, execution or forecasts: sql is null.",
 )
 
 #: Today's prompt: `fingerprint` of the schema text the chat reads on a migrated database with
 #: `demo_roles.sql`, and the examples. A database test fails when a rule, a description, a
 #: column of a chat view or an example changes it. The baked model's name carries it.
-FINGERPRINT = "81f5f46e7994"
+FINGERPRINT = "8491e7a547c4"
 
 _DATA_PACKAGE = "boe_agent.data"
 _EXAMPLES_NAME = "prompt_examples.csv"
@@ -178,7 +159,7 @@ def messages(schema_text: str, examples, question: str) -> list[Message]:
     for e in examples:
         output.append(Message("user", e.question))
         output.append(Message("assistant", json.dumps(
-            {"sql": e.sql, "explanation": e.explanation}, ensure_ascii=False)))
+            {"explanation": e.explanation, "sql": e.sql}, ensure_ascii=False)))
     output.append(Message("user", question))
     return output
 

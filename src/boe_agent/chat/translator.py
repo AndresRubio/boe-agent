@@ -17,13 +17,15 @@ import httpx
 
 NUM_PREDICT = 512
 
+#: Ollama makes the model write the fields in this order. The explanation goes first, so the
+#: model says what it is going to count before it writes the query.
 FORMAT_SPEC = {
     "type": "object",
     "properties": {
-        "sql": {"type": ["string", "null"]},
         "explanation": {"type": "string"},
+        "sql": {"type": ["string", "null"]},
     },
-    "required": ["sql", "explanation"],
+    "required": ["explanation", "sql"],
 }
 
 

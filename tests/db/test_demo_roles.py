@@ -17,7 +17,6 @@ from boe_agent.db.connection import connect_db
 from boe_agent.chat import schema
 from tests.support import demo_attacks
 from tests.support.demo_database import ROLES_SQL, apply_roles, query_as, role_dsn
-from tests.support.stored_figures import remove
 from tests.db.test_period import _add_notice
 from tests.db.test_views import _seed_contracts
 
@@ -54,7 +53,7 @@ class TestWhatIsAllowed:
     def test_the_pages_read_their_list(self, base, relation):
         query_as(base["pages"], f"SELECT count(*) FROM (SELECT * FROM {relation}) AS t")
 
-    @pytest.mark.parametrize("relation", schema.CHAT_RELATIONS)
+    @pytest.mark.parametrize("relation", (*schema.CHAT_RELATIONS, *schema.FLAT_RELATIONS))
     def test_the_chat_reads_its_list(self, base, relation):
         # `SELECT *` and not `count(*)`, which would let the planner drop the columns and with
         # them the EXECUTE their functions need.
@@ -227,6 +226,15 @@ class TestTheOwnerOfTheRedacted:
     """A view runs with the rights of its owner, and so does a `SECURITY DEFINER`:
     `boe_demo_definer`, which cannot log in and reads what the pages read."""
 
+    def test_the_unmasked_flat_relations_belong_to_the_definer(self, base):
+        views = _privileges(
+            base["admin"],
+            "SELECT relname, pg_get_userbyid(relowner) FROM pg_class"
+            " WHERE relnamespace = 'demo_flat'::regnamespace", None)
+        # And `v_award`, which the chat reads in the order of the mask.
+        assert dict(views) == dict.fromkeys(
+            (*schema.FLAT_RELATIONS, "v_award"), schema.DEFINER_ROLE)
+
     def test_everything_in_demo_chat_belongs_to_the_definer(self, base):
         owners = _privileges(
             base["admin"],
@@ -239,7 +247,7 @@ class TestTheOwnerOfTheRedacted:
             base["admin"],
             "SELECT (SELECT count(*) FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace),"
             " (SELECT count(*) FROM pg_proc WHERE pronamespace = 'demo_chat'::regnamespace)", None)
-        assert counts[0][0] == len(schema.CHAT_RELATIONS)
+        assert counts[0][0] == len(schema.CHAT_RELATIONS) + len(schema.FLAT_RELATIONS)
         assert counts[0][1] == len(DEMO_CHAT_FUNCTIONS)
 
     def test_the_definer_neither_logs_in_nor_commands(self, base):
@@ -374,14 +382,6 @@ class TestTheWebRun:
         assert row == (None,)
 
 
-def test_demo_roles_runs_on_a_copy_without_stored_figures(base):
-    admin = base["admin"]
-    remove(admin)
-    apply_roles(admin)  # an unconditional GRANT on an `mv_` would stop here
-    (row,) = _privileges(admin, "SELECT to_regclass('public.mv_coverage')", ())
-    assert row == (None,)
-
-
 class TestNothingMoreThanTheLists:
     """No role sees a relation or a function its list does not name."""
 
@@ -389,7 +389,7 @@ class TestNothingMoreThanTheLists:
         (schema.PAGES_ROLE,
          (*schema.PAGE_RELATIONS, *schema.STORED_PAGE_RELATIONS)),
         (schema.CHAT_ROLE, ()),
-        (schema.DEFINER_ROLE, (*schema.CHAT_RELATIONS, "contracts")),
+        (schema.DEFINER_ROLE, (*schema.CHAT_RELATIONS, *schema.DEFINER_RELATIONS)),
     ))
     def test_relations(self, base, role, allowed):
         extras = _privileges(
@@ -486,6 +486,10 @@ class TestNothingMoreThanTheLists:
         # PostgreSQL 15+ gives PUBLIC the USAGE of public, which the chat would inherit.
         ("public", "public", "USAGE", False),
         ("public", "demo_chat", "USAGE", False),
+        # The flat relations before the mask.
+        (schema.CHAT_ROLE, "demo_flat", "USAGE", False),
+        (schema.PAGES_ROLE, "demo_flat", "USAGE", False),
+        ("public", "demo_flat", "USAGE", False),
     ))
     def test_schemas(self, base, role, schema_sql, privilege, has):
         assert _privileges(base["admin"], "SELECT has_schema_privilege(%s, %s, %s)",
@@ -493,7 +497,7 @@ class TestNothingMoreThanTheLists:
 
     @pytest.mark.parametrize("role, allowed", (
         (schema.PAGES_ROLE, ()),
-        (schema.CHAT_ROLE, schema.CHAT_RELATIONS),
+        (schema.CHAT_ROLE, (*schema.CHAT_RELATIONS, *schema.FLAT_RELATIONS)),
     ))
     def test_demo_chat_relations(self, base, role, allowed):
         readable = {f[0] for f in _privileges(

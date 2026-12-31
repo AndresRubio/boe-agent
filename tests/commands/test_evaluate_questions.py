@@ -403,7 +403,7 @@ def test_a_forbidden_query_that_stops_reading_mid_run_says_so(environment, monke
 
 @pytest.mark.parametrize("split, other_split", [
     ("unseen", "development"), ("unseen2", "unseen"), ("unseen3", "unseen2"),
-    ("unseen4", "unseen3")])
+    ("unseen4", "unseen3"), ("unseen5", "unseen4"), ("unseen6", "unseen5")])
 def test_an_unseen_split_is_scored_alone(environment, monkeypatch, tmp_path, capsys, split,
                                          other_split):
     # Each blind measure is scored without the questions already seen.
@@ -425,7 +425,7 @@ def test_an_unknown_split_exits_two_with_usage(environment, monkeypatch, capsys)
         evaluate_questions._main(["fake", "extra"])
     err = capsys.readouterr().err
     assert exc.value.code == 2
-    assert "development|held_out|unseen|unseen2|unseen3|unseen4" in err
+    assert "development|held_out|unseen|unseen2|unseen3|unseen4|unseen5|unseen6" in err
 
 
 # --- A reference without rows -----------------------------------------------------------

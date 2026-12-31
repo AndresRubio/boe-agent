@@ -43,7 +43,7 @@ A language model wrote all 571 labels that the classifier is scored against. A s
 
 ### The chat
 
-It is wrong most of the time. On its last blind set it got 3 of 25 at the first attempt and 5 of 25 with the retry. The prompt in use today got 2 and 4 on the same questions, which are no longer blind. A wrong answer usually returns plausible rows. See [chat.md](chat.md).
+It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions whose author never saw the prompt, it got 23 at the first attempt and 28 with the retry. Before the flat relations, another 40 written the same way gave 8 and 10. A wrong answer usually returns plausible rows. Asked for the largest contract and its winner, it leaves out the lots that several awardees share and does not say so. On the full copy, with 1.68 million grants, every example of the prompt ran within the 10-second limit on the Mac on 2026-12-30. The slowest took 6.1 seconds, and ranking every company by its grants in one query took 8.8 on a busy machine, so a small AWS instance may not finish those. See [chat.md](chat.md).
 
 ### The sources
 
@@ -61,7 +61,8 @@ It is wrong most of the time. On its last blind set it got 3 of 25 at the first 
 ### The demo
 
 - `/delays` and `/dossier` read their coverage lines from the live view, close to the 30 seconds the pages are allowed. On 2026-12-29, on a busy machine, `/delays` answered 503 to two of five requests and the dossier of one organisation took 65.9 seconds. The stored view gave the same lines in 0.09 seconds.
-- `/metrics` shows raw figures and the names of database views.
+- `/metrics` shows raw figures and the names of database views. It also shows one buyer twice, because the gazette wrote its tax ID in both cases.
+- Three metric views the chat can query (`v_metric_beneficiary_dependency`, `v_metric_overlap` and `v_metric_repeated_pairs`) can return rows in the order of the hidden tax IDs.
 - Search has no period and does not forgive spelling mistakes.
 - On the pages, a person's tax ID that starts with `K`, `L` or `M` stays readable if it was written with a separator. Three such names were known on 2026-11-17.
 - A visitor can confirm some hidden digits of a person's tax ID when the source stored it in groups. This was accepted while the demo is private.
@@ -79,6 +80,7 @@ It is wrong most of the time. On its last blind set it got 3 of 25 at the first 
 | Ingesting calls | Add them and gain the purpose of each grant, or leave that question unanswered. It means more requests and new tables. |
 | A better award-route classifier | Try a model, extend the patterns and score them on an unseen month, or keep the current misses. |
 | Future of the chat | Keep it as a draft, pay for a stronger hosted model, use a larger local one (the Mac has 16 GB), or put the effort into more pages. |
+| Columns the chat sees | Show it what each contract buys, its budget, the bids and whether the winner is an SME, or keep leaving those questions unanswered. |
 | Mixed ledgers in the chat | Refuse a second attempt that puts grants and contracts in one column, or keep showing it with a warning. |
 | Text of the questions | Keep masked questions in the production log to learn from them, or keep only their length and a hash. |
 | Money of natural persons | Store the total that goes to them, which means a new column and asking BDNS again, or keep only the count. |

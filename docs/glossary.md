@@ -26,6 +26,7 @@ One English word per concept, used in the code, the database, the tests and the 
 | beneficiario | beneficiary | Who receives a grant |
 | adjudicatario | awardee | Who wins a contract |
 | entidad | entity | A receiving organisation, one per NIF |
+| administración (ministerio, comunidad autónoma o ayuntamiento) | administration | The body a grantor belongs to, its second published level |
 | departamento | department | The ministry or body BOE files a notice under |
 | persona física / jurídica | natural person / legal person | |
 | UTE | `ute` | A temporary joint venture. Kept: it is a legal form with no English name |

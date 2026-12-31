@@ -86,7 +86,7 @@ These read the demo copy through its own connection strings, not `BOE_AGENT_DSN`
 | Command | Tag | Needs | Does |
 |---|---|---|---|
 | `web [--host ADDRESS]` | read-only | `BOE_DEMO_PAGES_DSN`, `BOE_DEMO_CHAT_DSN`, `BOE_DEMO_MODEL`, a local Ollama | Serves the demo on 127.0.0.1:8000 ([web-demo.md](web-demo.md)) |
-| `evaluate_questions gemma4:latest development` | read-only | `BOE_DEMO_CHAT_DSN`, Ollama | Scores a model on the demo questions. The split is `development`, `held_out`, `unseen`, `unseen2`, `unseen3` or `unseen4` ([chat.md](chat.md)) |
+| `evaluate_questions gemma4:latest development` | read-only | `BOE_DEMO_CHAT_DSN`, Ollama | Scores a model on the demo questions. The split is `development`, `held_out`, `unseen`, `unseen2`, `unseen3`, `unseen4`, `unseen5` or `unseen6` ([chat.md](chat.md)) |
 | `modelfile gemma4:latest` | read-only | `BOE_DEMO_CHAT_DSN` | Prints a Modelfile with the chat prompt baked in, and on stderr the `ollama create` line |
 | `evaluate_route` | read-only | no database | Scores the award route classifier against labelled samples |
 

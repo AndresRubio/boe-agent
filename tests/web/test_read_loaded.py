@@ -8,7 +8,7 @@ from boe_agent.web import app as web_app
 from tests.support.clock import Clock
 
 STAMP = runs.Stamp(startup=datetime(2026, 11, 14, 8, 0, tzinfo=UTC), base=16384, run=3)
-LISTS = {"level1": {"grants": frozenset({"ESTADO"})}}
+LISTS = {"procedure": frozenset({"Abierto"})}
 
 
 class _Connection:

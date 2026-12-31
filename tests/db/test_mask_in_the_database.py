@@ -17,7 +17,8 @@ from boe_agent.db.connection import connect_db
 from boe_agent.db.grantors import project_grantors
 from boe_agent.chat import schema
 from boe_agent.web.links import mask_persons
-from tests.support.demo_database import apply_roles, query_as, role_dsn
+from tests.support.demo_database import ROLES_SQL, apply_roles, query_as, role_dsn
+from tests.support.stored_figures import recompute
 from tests.db.test_metrics import _grant
 from tests.db.test_views import _seed_grants, _seed_contracts, _seed_entity
 from tests.web import test_links
@@ -54,7 +55,7 @@ def base(migrated_connection, container_dsn):
          "awardee_raw": "AUTONOMO DE PRUEBA"},
         {"document_id": "BOE-B-2025-9200"},
     ])
-    conn.commit()
+    recompute(conn)
     apply_roles(conn)
     name = conn.info.dbname
     return {
@@ -279,6 +280,129 @@ class TestWhatTheChatSees:
         assert query_as(base["chat"], query) == base["admin"].execute(query).fetchall()
 
 
+class TestTheFlatRelations:
+    """The relations `demo_roles.sql` writes for the prompt, read by the chat over `with_shapes`:
+    every shape of a personal NIF inside a name, and two persons as beneficiary and awardee."""
+
+    @pytest.mark.parametrize("relation", schema.FLAT_RELATIONS)
+    def test_no_text_comes_out_whole(self, with_shapes, relation):
+        # Each text column as the chat reads it, and as the unmasked view under it holds it.
+        admin = with_shapes["admin"]
+        texts = [c for (c,) in admin.execute(
+            "SELECT attname FROM pg_attribute WHERE attrelid = %s::regclass AND attnum > 0"
+            " AND atttypid = 'text'::regtype", (f"demo_flat.{relation}",))]
+        assert texts
+        leaked = {}
+        for column_name in texts:
+            raw = {v for (v,) in admin.execute(
+                f"SELECT DISTINCT {column_name} FROM demo_flat.{relation}")}
+            seen = {v for (v,) in query_as(
+                with_shapes["chat"], f"SELECT DISTINCT {column_name} FROM {relation}")}
+            if seen != {v if v is None else mask_persons(v) for v in raw}:
+                leaked[column_name] = seen
+        assert leaked == {}
+        rows = query_as(with_shapes["chat"], f"SELECT * FROM {relation}")
+        assert rows
+        _without_raws([tuple(v for v in row if isinstance(v, str)) for row in rows])
+
+    @pytest.mark.parametrize("query, masked", (
+        ("SELECT DISTINCT beneficiary_nif FROM current_grants WHERE {}", "****5678*"),
+        ("SELECT beneficiary_nif FROM beneficiary_totals WHERE {}", "****5678*"),
+        ("SELECT DISTINCT awardee_nif FROM contract_awards WHERE {}", "****4567*"),
+        ("SELECT awardee_nif FROM awardee_totals WHERE {}", "****4567*"),
+    ))
+    def test_a_person_is_found_by_the_mask_and_never_by_the_nif(self, base, query, masked):
+        column_name = "beneficiary_nif" if "beneficiary_nif" in query else "awardee_nif"
+        assert query_as(base["chat"], query.format(f"{column_name} = '{masked}'")) == [(masked,)]
+        for raw in (DNI, NIE, DNI.lower(), "1234%", "X123%", "%12345678%", "%1234567%"):
+            for condition in (f"{column_name} LIKE '{raw}'", f"{column_name} ILIKE '{raw}'"):
+                assert query_as(base["chat"], query.format(condition)) == [], condition
+
+    def test_two_persons_with_the_same_mask_stay_apart(self, base):
+        # Joined or grouped by the masked NIF, one would get the money and the name of the other.
+        admin = base["admin"]
+        other = "99945678Z"
+        _seed_entity(admin, other, "OTRA PERSONA", "unclassified")
+        _seed_grants(admin, [_grant(5, beneficiary_nif=other, beneficiary_raw="OTRA PERSONA",
+                                    aid_equivalent=Decimal("7.00"))])
+        recompute(admin)
+        assert sorted(query_as(
+            base["chat"], "SELECT beneficiary, grants FROM beneficiary_totals"
+                          " WHERE beneficiary_nif = '****5678*'")) == [
+            ("OTRA PERSONA", 1), ("PERSONA DE PRUEBA ****5678*", 3)]
+        assert query_as(base["chat"], "SELECT count(*), sum(aid_equivalent) FROM current_grants"
+                                      " WHERE beneficiary = 'OTRA PERSONA'") == [(1, Decimal("7.00"))]
+
+    def test_neither_the_rows_nor_the_ties_follow_the_hidden_digits(self, base):
+        # By the raw NIF the DNI goes before the NIE, and of two names used once each, the raw
+        # order puts `11119999H` first. The mask puts each pair the other way.
+        base["admin"].execute(
+            "INSERT INTO contracts (document_id, awardee_raw, awardee_nif,"
+            " award_amount, row_hash, source_url, parser_version)"
+            " VALUES ('BOE-B-2025-9300', '11119999H PEREZ', %s, 1, repeat('c', 64), 'u', 'p'),"
+            "        ('BOE-B-2025-9301', '22221111J PEREZ', %s, 1, repeat('d', 64), 'u', 'p')",
+            (DNI, DNI))
+        base["admin"].execute(
+            "INSERT INTO buyers (buyer_nif, department_code, policy_domain, current_contracts,"
+            " current_award_amount, spellings) VALUES ('Q2826000H', NULL, 0, 0, 0, 2)")
+        base["admin"].execute(
+            "INSERT INTO buyer_spellings (buyer_nif, buyer_raw, occurrences) VALUES"
+            " ('Q2826000H', '11119999H PEREZ', 1), ('Q2826000H', '22221111J PEREZ', 1)")
+        recompute(base["admin"])
+        assert query_as(base["chat"], "SELECT buyer FROM buyer_totals") == [("****1111* PEREZ",)]
+        rows = query_as(base["chat"], "SELECT awardee_nif, awardee FROM awardee_totals"
+                                      " WHERE awardee_nif LIKE '*%'")
+        assert rows == [("****4567*", "AUTONOMO DE PRUEBA"), ("****5678*", "****1111* PEREZ")]
+
+    @pytest.mark.parametrize("query", (
+        "SELECT awardee_nif FROM contract_awards WHERE notice_id = 'BOE-B-2025-9310'",
+        "SELECT awardee_nif FROM v_award WHERE document_id = 'BOE-B-2025-9310'",
+        "SELECT awardee_nif FROM v_award WHERE document_id = 'BOE-B-2025-9310'"
+        " ORDER BY represents_lot DESC",
+    ))
+    def test_the_awardees_of_a_lot_do_not_follow_the_hidden_digits(self, base, query):
+        # By the raw NIF they go in this order, and `represents_lot` marks the first.
+        persons = ("11199999H", "22211111J", "33355555K")
+        for number, nif in enumerate(persons):
+            base["admin"].execute(
+                "INSERT INTO contracts (document_id, awardee_raw, awardee_nif, award_amount,"
+                " row_hash, source_url, parser_version)"
+                " VALUES ('BOE-B-2025-9310', %s, %s, 1, repeat(%s, 64), 'u', 'p')",
+                (f"PERSONA {number}", nif, str(number)))
+        base["admin"].commit()
+        rows = [nif for (nif,) in query_as(base["chat"], query)]
+        assert rows[0] == "****1111*" and sorted(rows) == ["****1111*", "****5555*", "****9999*"]
+        if "ORDER BY" not in query:
+            assert rows == sorted(rows)
+
+    def test_the_beneficiary_totals_do_not_follow_the_hidden_digits(self, base):
+        # By the raw NIF these go first, second and third.
+        persons = ("11199999H", "22211111J", "33355555K")
+        for number, nif in enumerate(persons, start=20):
+            _seed_entity(base["admin"], nif, f"PERSONA {number}", "unclassified")
+            _seed_grants(base["admin"], [_grant(number, beneficiary_nif=nif)])
+        recompute(base["admin"])
+        rows = query_as(base["chat"], "SELECT beneficiary_nif FROM beneficiary_totals"
+                                      " WHERE beneficiary LIKE 'PERSONA 2_'")
+        assert rows == [("****1111*",), ("****5555*",), ("****9999*",)]
+
+    def test_two_with_one_mask_and_equal_figures_go_by_their_masked_name(self, base):
+        # Both NIFs are masked as `****1119*`. The raw one puts the second name first.
+        for number, (nif, name) in enumerate((("11111119Z", "ZETA"), ("99911119A", "ALFA")), start=30):
+            _seed_entity(base["admin"], nif, name, "unclassified")
+            _seed_grants(base["admin"], [_grant(number, beneficiary_nif=nif)])
+            base["admin"].execute(
+                "INSERT INTO contracts (document_id, awardee_raw, awardee_nif, award_amount,"
+                " row_hash, source_url, parser_version)"
+                " VALUES (%s, %s, %s, 1, repeat(%s, 64), 'u', 'p')",
+                (f"BOE-B-2025-93{number}", name, nif, str(number % 10)))
+        recompute(base["admin"])
+        for relation, name in (("beneficiary_totals", "beneficiary"), ("awardee_totals", "awardee")):
+            assert query_as(base["chat"], f"SELECT {name} FROM {relation}"
+                                          f" WHERE {name} IN ('ZETA', 'ALFA')") == [
+                ("ALFA",), ("ZETA",)], relation
+
+
 # --- 3. The others still read the real value -----------------------------------------
 
 
@@ -322,6 +446,14 @@ class TestPublicClosedToTheChat:
             base["chat"], "SELECT relnamespace::regnamespace::text FROM pg_class"
                           " WHERE oid = 'grants'::regclass")
         assert grant_schema == "demo_chat"
+
+    @pytest.mark.parametrize("relation", schema.FLAT_RELATIONS)
+    def test_the_unmasked_flat_relations_are_denied(self, base, relation):
+        with pytest.raises(errors.InsufficientPrivilege):
+            query_as(base["chat"], f"SELECT * FROM demo_flat.{relation}")
+        assert base["admin"].execute(
+            "SELECT has_table_privilege(%s, %s, 'SELECT')",
+            (schema.CHAT_ROLE, f"demo_flat.{relation}")).fetchone() == (False,)
 
     def test_over_the_earlier_permissions_none_remains(self, base):
         # A copy configured with an earlier roles file let the chat read `public`. Applying the
@@ -377,6 +509,11 @@ class TestTheShapeIsTheSame:
         assert public and self._columns(base["admin"], "demo_chat", relation) == [
             c for c in public if c[0] not in outside]
 
+    @pytest.mark.parametrize("relation", schema.FLAT_RELATIONS)
+    def test_every_flat_view_has_the_columns_of_its_unmasked_one(self, base, relation):
+        columns = self._columns(base["admin"], "demo_flat", relation)
+        assert columns and self._columns(base["admin"], "demo_chat", relation) == columns
+
     @pytest.mark.parametrize("query", (
         "SELECT face_amount FROM grants",
         "SELECT sum(c.face_amount) FROM grants c",
@@ -395,7 +532,7 @@ class TestTheShapeIsTheSame:
             " UNION ALL SELECT row_hash, row_hash FROM public.contracts") for h in row}
         assert len(hashes) == 7     # four grants and three contracts in `base`
         with_hash = [
-            r for r in schema.CHAT_RELATIONS
+            r for r in (*schema.CHAT_RELATIONS, *schema.FLAT_RELATIONS)
             if any(hashes & {str(c) for c in row}
                    for row in query_as(base["chat"], f"SELECT * FROM {r}"))]
         assert with_hash == []
@@ -426,7 +563,7 @@ class TestTheShapeIsTheSame:
         # Not even `l0_documents`: the day of a notice is `v_published_notice`.
         relations = {f[0] for f in base["admin"].execute(
             "SELECT relname FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace")}
-        assert relations == set(schema.CHAT_RELATIONS)
+        assert relations == {*schema.CHAT_RELATIONS, *schema.FLAT_RELATIONS}
 
     def test_a_new_text_column_comes_out_redacted_without_touching_the_file(self, base):
         admin = base["admin"]
@@ -447,6 +584,14 @@ class TestTheShapeIsTheSame:
             apply_roles(admin)
         admin.rollback()
 
+    def test_a_flat_column_the_mask_cannot_redact_stops_the_file(self, base):
+        text = ROLES_SQL.read_text(encoding="utf-8")
+        column = "g.call_id, g.call_number,"
+        assert text.count(column) == 1
+        with pytest.raises(errors.RaiseException, match=r"demo_flat\.current_grants: .*odd"):
+            base["admin"].execute(text.replace(column, f"{column} ARRAY[g.beneficiary_nif] AS odd,"))
+        base["admin"].rollback()
+
     @pytest.mark.parametrize("function", schema.FUNCTIONS)
     def test_every_wrapper_has_the_signature_of_its_function(self, base, function):
         query = ("SELECT pg_get_function_arguments(p.oid), pg_get_function_result(p.oid)"
@@ -461,32 +606,6 @@ class TestTheShapeIsTheSame:
             "SELECT prosecdef, provolatile, proconfig FROM pg_proc WHERE oid = %s::regprocedure",
             (f"demo_chat.{function}",)).fetchall()
         assert definer and volatility == "s" and adjustments == ["search_path=public, pg_temp"]
-
-    def test_the_schema_text_does_not_change(self, base, monkeypatch):
-        # What the chat reads of `demo_chat` is what the admin reads of `public`, so the prompt
-        # and its fingerprint do not change.
-        chat = connect_db(base["chat"])
-        try:
-            from_demo_chat = schema.schema_text_of(chat)
-        finally:
-            chat.close()
-        monkeypatch.setattr(schema, "CHAT_SCHEMA", "public")
-        assert _without_the_left_out_columns(schema.schema_text_of(base["admin"])) == from_demo_chat
-        assert "award_amount" in schema.schema_text_of(base["admin"])
-
-
-def _without_the_left_out_columns(text: str) -> str:
-    """A schema `text` without the columns of `NON_CHAT_COLUMNS`."""
-    lines = text.split("\n")
-    for i, line in enumerate(lines):
-        relation = line.split(" — ")[0]
-        outside = schema.NON_CHAT_COLUMNS.get(relation)
-        if outside and not line.startswith(" "):
-            columns = lines[i + 1].strip().split(", ")
-            remain = [c for c in columns if c.split(" ")[0] not in outside]
-            assert len(remain) == len(columns) - len(outside), relation
-            lines[i + 1] = "  " + ", ".join(remain)
-    return "\n".join(lines)
 
 
 # --- 6. What an attacker holding only boe_demo_chat would try ------------------------
@@ -604,6 +723,7 @@ class TestTheAttacker:
             " WHERE beneficiary_nif <> ''",
             "EXPLAIN (ANALYZE, VERBOSE) SELECT * FROM v_award ORDER BY awardee_nif",
             "EXPLAIN (ANALYZE, VERBOSE) SELECT * FROM search_entities('persona de prueba')",
+            *(f"EXPLAIN (ANALYZE, VERBOSE) SELECT * FROM {r}" for r in schema.FLAT_RELATIONS),
         ):
             _without_raws(query_as(base["chat"], query))
 

@@ -28,7 +28,8 @@ _NAME = "demo_questions.csv"
 _COLUMNS = ["id", "split", "question", "reference_sql", "ordered", "decimals", "notes",
             "forbidden_sql"]
 #: The `unseen*` splits were each written without sight of the prompt and are scored once.
-SPLITS = ("development", "held_out", "unseen", "unseen2", "unseen3", "unseen4")
+SPLITS = ("development", "held_out", "unseen", "unseen2", "unseen3", "unseen4",
+          "unseen5", "unseen6")
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,10 @@ def _normalized(value, decimals: int):
             return value
     if isinstance(value, datetime) and value.time() == datetime.min.time():
         return value.date()
-    if isinstance(value, (date, str)):
+    if isinstance(value, str):
+        # BDNS writes some names with non-breaking spaces, which nobody can see.
+        return value.replace("\N{NO-BREAK SPACE}", " ")
+    if isinstance(value, date):
         return value
     return str(value)
 

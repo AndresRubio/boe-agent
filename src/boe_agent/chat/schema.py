@@ -1,12 +1,12 @@
-"""What each demo role reads and what the model sees: one list for both.
+"""What each demo role reads and which of it the model is told about.
 
 Only `schema_text_of` (the catalogue) and `closed_lists` (the values of a few columns of the
 chat views) read the database. `demo_roles.sql` holds between `START_MARKER` and
 `END_MARKER` what `permissions_block` generates, and a test requires them to be equal.
 
-The chat does not read `public`: it reads `CHAT_SCHEMA`, one view per relation of
-`CHAT_RELATIONS` that masks the NIF of natural persons, and one wrapper per function of
-`FUNCTIONS`.
+The chat does not read `public`: it reads `CHAT_SCHEMA`, which has one view per relation of
+`CHAT_RELATIONS` and of `FLAT_RELATIONS`, with the NIF of natural persons masked, and one
+wrapper per function of `FUNCTIONS`. The prompt describes only `PROMPT_RELATIONS`.
 """
 
 from collections import defaultdict
@@ -16,6 +16,7 @@ from psycopg.sql import SQL, Identifier, Literal
 
 from boe_agent.db import stored_figures, runs
 from boe_agent.db.migrations import IncompleteSchema
+from boe_agent.domain import award_route, entity_kind
 
 PAGES_ROLE = "boe_demo_pages"
 CHAT_ROLE = "boe_demo_chat"
@@ -54,7 +55,7 @@ TAXONOMIES = (
     "sectors",
 )
 
-#: The base tables the model sees. Not `contracts`: `v_award` carries its useful columns and
+#: The base tables the chat reads. Not `contracts`: `v_award` carries its useful columns and
 #: the lot rule, without `award_amount`.
 CHAT_TABLES = (
     "grants",
@@ -68,7 +69,31 @@ CHAT_TABLES = (
     *TAXONOMIES,
 )
 
+#: The relations of `public` the chat reads. The reference queries of the evaluation use them.
 CHAT_RELATIONS = VIEWS + CHAT_TABLES
+
+#: The relations `demo_roles.sql` defines for the model, each with a single grain and nothing to
+#: join.
+FLAT_RELATIONS = (
+    "current_grants",
+    "grantor_totals",
+    "beneficiary_totals",
+    "contract_lots",
+    "contract_awards",
+    "buyer_totals",
+    "awardee_totals",
+)
+
+#: What the prompt describes, in its order. The relations of `CHAT_RELATIONS` left out say the
+#: same as a flat one in a shape the model got wrong: a join for each date, or a lot's money
+#: repeated on every awardee.
+PROMPT_RELATIONS = (
+    *FLAT_RELATIONS,
+    "v_metric_overlap",
+    "v_metric_month_end",
+    "v_publication_delay",
+    "v_coverage",
+)
 
 #: The schema the chat role reads. `contracts` has no view there: `search_awardees`, which
 #: reads it, runs as its owner (`SECURITY DEFINER`).
@@ -76,8 +101,6 @@ CHAT_SCHEMA = "demo_chat"
 
 #: Columns a view of `CHAT_SCHEMA` leaves out. The two money columns invite wrong sums, and
 #: the hashes of a grant, computed over the unmasked record, would confirm a guessed NIF.
-#: Hiding them does not stop a sum of `lot_amount` without `represents_lot`: only the prompt
-#: rule and the description of `v_award` do.
 NON_CHAT_COLUMNS = {
     "grants": ("content_hash", "row_hash", "face_amount"),
     "v_award": ("award_amount",),
@@ -102,13 +125,23 @@ PAGE_RELATIONS = (
     "v_call_route", "v_swept_windows",
 )
 
-#: The stored figures (`mv_`) the pages read without a period. Their `GRANT` is conditional:
-#: `demo_roles.sql` also runs on copies that predate them.
+#: The stored figures (`mv_`) the pages read without a period.
 STORED_PAGE_RELATIONS = stored_figures.STORED_RELATIONS
 
 #: Tables the pages read only some columns of. `runs` also holds `alerts` and `tallies`,
-#: which the web does not show. The `GRANT` is conditional, as above.
+#: which the web does not show. The `GRANT` is conditional: a copy may lack the table.
 PAGE_COLUMNS = {"runs": runs.WEB_COLUMNS}
+
+#: What the owner of `demo_chat` reads beyond `CHAT_RELATIONS`, for `search_awardees` and the
+#: flat relations.
+DEFINER_RELATIONS = (
+    "contracts",
+    "v_award",
+    "mv_metric_grantor_concentration",
+    "mv_metric_beneficiary_dependency",
+    "mv_metric_buyer_concentration",
+    "mv_metric_buyer_awardee_pairs",
+)
 
 #: The functions that the allowed views and the pages call; a test compares them with what
 #: `pg_depend` says the views call.
@@ -133,134 +166,97 @@ CHAT_RELATIONS_SETTING = "boe_demo.chat_relations"
 START_MARKER = "-- start of the block that chat/schema.py generates: do not edit by hand"
 END_MARKER = "-- end of the generated block"
 
-#: What a row of each relation the model sees is, in one line.
+#: What a row of each relation of the prompt is, and how to count what it holds where that is
+#: not one per row.
 DESCRIPTIONS = {
-    "v_award": (
-        "a current contract (notice, lot, awardee): own_amount per awardee; "
-        "per lot, lot_amount where represents_lot"
+    "current_grants": (
+        "one row per current grant (BDNS). Grants: count(*). Beneficiaries:"
+        " count(DISTINCT beneficiary_id). Calls: count(DISTINCT call_id)"
     ),
-    "v_published_notice": (
-        "a downloaded BOE notice and its publication day, with or without a current "
-        "contract; to count contracts or notices with a contract, join it to v_award"
+    "grantor_totals": (
+        "one row per grantor with the totals of all its grants, without dates"
     ),
-    "v_coverage": (
-        "one coverage figure (ledger, figure, day_window): numerator over denominator "
-        "and the population it measures; never a percentage"
+    "beneficiary_totals": (
+        "one row per beneficiary with the totals of all its grants, without dates"
     ),
-    "v_grant_rollup": (
-        "a current BDNS grant with its grantor_id; the money is "
-        "aid_equivalent, without the face amount"
+    "contract_lots": (
+        "one row per lot of a contract notice (BOE), with the money of the lot."
+        " Lots: count(*). Notices: count(DISTINCT notice_id)"
     ),
-    "v_metric_composition": (
-        "one value of one axis of one ledger: grants by instrument, level1 or entity_kind, "
-        "contracts by policy_domain; filter ledger and axis, do not add axes or ledgers"
+    "contract_awards": (
+        "one row per contract, that is, one awardee of one lot. Contracts: count(*)."
+        " Companies: count(DISTINCT awardee_nif)"
     ),
-    "v_metric_grantor_concentration": (
-        "one grantor of grants, only by grantor_id (the name is in "
-        "grantors): beneficiaries, euros, euros of the top one and top three, HHI"
+    "buyer_totals": (
+        "one row per buyer with the totals of all its contracts,"
+        " without dates"
     ),
-    "v_metric_buyer_concentration": (
-        "one buyer of contracts: awardees, euros, unkeyed and "
-        "shared euros, euros of the largest and HHI index"
-    ),
-    "v_metric_beneficiary_dependency": (
-        "one beneficiary (key): grantors that pay it, euros and those of the "
-        "main grantor"
-    ),
-    "v_metric_month_end": (
-        "one month of grants: euros of the month, of the last day and of the last 3 days"
-    ),
-    "v_metric_repeated_pairs": (
-        "one (grantor, beneficiary) pair: grants, distinct months and euros"
-    ),
-    "v_metric_procedure": (
-        "one contracting procedure (procedures_raw, in the plural: 'Abierto', "
-        "'Restringido'…): notices, lots and euros once per lot, and unkeyed euros"
-    ),
-    "v_metric_route": (
-        "one (classifier version, level1): calls and euros per award route "
-        "class, as a range; never a share"
+    "awardee_totals": (
+        "one row per awardee with a NIF, with the totals of all its contracts,"
+        " without dates"
     ),
     "v_metric_overlap": (
-        "a NIF that is both a grant beneficiary and a contract awardee: "
-        "figures of each ledger apart, never added together"
+        "one row per NIF that is both a grant beneficiary and a contract awardee; its two"
+        " moneys are never added together"
+    ),
+    "v_metric_month_end": (
+        "one row per month of grants: euros of the month, of its last day and of its last 3 days"
     ),
     "v_publication_delay": (
-        "one month of grants: grants and publication delay (min, p50, p90, "
-        "max, in days) with its observation horizon"
+        "one row per month of grants: days from the award to its publication (median delay_p50,"
+        " 90th percentile delay_p90)"
     ),
-    "v_call_route": (
-        "one (call, level1) with current grants: grants, euros and its "
-        "route class (regex-v1); null class if not classified"
+    "v_coverage": (
+        "one data quality figure of one ledger: numerator out of denominator, never a percentage"
     ),
-    "v_swept_windows": (
-        "one month of fetched grant windows: swept windows, days in the month "
-        "and observation horizon in days"
+}
+
+
+def _one_of(values) -> str:
+    """`'a', 'b' or 'c'`."""
+    *before, last = (f"'{value}'" for value in values)
+    return f"{', '.join(before)} or {last}"
+
+
+#: What a column holds, beside its name in the prompt, wherever it appears. A list that ends in
+#: `…` is open: BOE and BDNS can publish a value nobody has seen.
+COLUMN_NOTES = {
+    "grant_date": "day of the award",
+    "aid_equivalent": "euros",
+    "instrument": (
+        "'SUBVENCIÓN y ENTREGA DINERARIA SIN CONTRAPRESTACIÓN', 'PRÉSTAMO', 'GARANTÍA',"
+        " 'VENTAJA FISCAL'…; compare with ILIKE '%préstamo%'"
     ),
-    "grants": (
-        "one version of a BDNS grant (current if valid_to is null); the "
-        "money is aid_equivalent"
+    "administration_level": _one_of(sorted(award_route.LEVELS)),
+    "administration": "the ministry, the autonomous community, or the province or town",
+    "granting_body": "the body inside it that grants",
+    "beneficiary_id": "never null, unlike the NIF",
+    "beneficiary_kind": _one_of(sorted(entity_kind.KINDS)),
+    "award_route": _one_of(sorted(award_route.CLASSES)),
+    "publication_date": "day of the notice in the BOE",
+    "lot": "'-' if the notice has no lots",
+    "lot_amount": "euros",
+    "own_amount": "euros won alone; null in a shared lot",
+    "awardee_without_key": "the BOE gives no usable NIF",
+    "contract_type": "'Obras', 'Servicios', 'Suministros', 'Mixto - Servicios'…",
+    "procedure": (
+        "'Abierto', 'Restringido', 'Negociado sin publicidad', 'Negociado con publicidad'…;"
+        " null if not stated"
     ),
-    "entities": (
-        "one beneficiary entity of BDNS (key 'nif:…' or 'idp:…'), with its NIF or "
-        "person_id and its kind"
-    ),
-    "entity_names": (
-        "one spelling of an entity's name as the source published it "
-        "(name_raw), with the times seen"
-    ),
-    "grantors": (
-        "one grantor (payer) of BDNS, by its three normalized levels level1, "
-        "level2 and level3"
-    ),
-    "grantor_spellings": (
-        "one raw triple of BDNS levels (level1_raw, level2_raw, level3_raw), with "
-        "the times seen and its grantor_id"
-    ),
-    "buyers": (
-        "one BOE buyer by buyer_nif, with its policy_domain and its "
-        "current contracts; current_award_amount already counts each lot once"
-    ),
-    "buyer_spellings": (
-        "one raw spelling (name, nuts, department) under a BOE buyer_nif, "
-        "with the times seen"
-    ),
-    "call_routes": (
-        "the route class of a call under one classifier version "
-        "(call_id, version): class, rule and method"
-    ),
-    "activities": (
-        "one version of an entry of the BDNS activities catalogue (CNAE sections) "
-        "(id, description); the current one has a null valid_to"
-    ),
-    "beneficiary_types": (
-        "one version of an entry of the BDNS beneficiary types catalogue "
-        "(id, description); the current one has a null valid_to"
-    ),
-    "purposes": (
-        "one version of an entry of the BDNS purposes catalogue (id, "
-        "description); the current one has a null valid_to"
-    ),
-    "instruments": (
-        "one version of an entry of the BDNS aid instruments catalogue "
-        "(id, description); the current one has a null valid_to"
-    ),
-    "objectives": (
-        "one version of an entry of the BDNS objectives catalogue (id, "
-        "description); the current one has a null valid_to"
-    ),
-    "regions": (
-        "one version of a region of the BDNS catalogue (id, description, parent_id, "
-        "level); the current one has a null valid_to"
-    ),
-    "regulations": (
-        "one version of an entry of the BDNS regulations catalogue (id, "
-        "description); the current one has a null valid_to"
-    ),
-    "sectors": (
-        "one version of an entry of the BDNS sectors catalogue (id, "
-        "description); the current one has a null valid_to"
-    ),
+    "buyer_nuts": "region code, 'ES300' is Madrid",
+    "department": "the ministry or body the buyer belongs to",
+    "month": "'YYYY-MM'",
+}
+#: The columns that mean something else in one relation.
+COLUMN_NOTES_IN = {
+    ("contract_lots", "awardees"): "how many share the lot",
+    ("buyer_totals", "awardees"): "how many different ones",
+    ("awardee_totals", "own_amount"): "euros won alone",
+}
+#: Columns the prompt leaves out: `ledger` says the same on every row of a metric view.
+UNTOLD_COLUMNS = {
+    "v_metric_overlap": ("ledger",),
+    "v_metric_month_end": ("ledger",),
 }
 
 
@@ -272,21 +268,20 @@ COLUMNS_QUERY = (
 
 
 def permissions_block() -> str:
-    """The `GRANT` lines of the pages and of the functions the chat views call, and a `SET`
-    of `CHAT_RELATIONS_SETTING` with the chat list, one relation per line followed by each
+    """The `GRANT` lines of the pages, of what the owner of `demo_chat` reads besides the chat's
+    list and of the functions the chat views call, and a `SET`
+    of `CHAT_RELATIONS_SETTING` with the chat list of `public`, one relation per line followed by each
     column of `NON_CHAT_COLUMNS` after a `-`. Fixed order, ending in `\\n`. Pure.
 
-    Generated so that the list the model sees is the one the role grants."""
+    Generated so that the list the tests check is the one the role grants."""
     lines = [f"GRANT SELECT ON public.{r} TO {PAGES_ROLE};"
-             for r in sorted(PAGE_RELATIONS)]
+             for r in sorted(PAGE_RELATIONS + STORED_PAGE_RELATIONS)]
+    lines.extend(f"GRANT SELECT ON public.{r} TO {DEFINER_ROLE};"
+                 for r in DEFINER_RELATIONS)
     lines.extend(
         f"DO $$ BEGIN IF to_regclass('public.{t}') IS NOT NULL THEN"
         f" GRANT SELECT ({', '.join(c)}) ON public.{t} TO {PAGES_ROLE}; END IF; END $$;"
         for t, c in sorted(PAGE_COLUMNS.items()))
-    lines.extend(
-        f"DO $$ BEGIN IF to_regclass('public.{r}') IS NOT NULL THEN"
-        f" GRANT SELECT ON public.{r} TO {PAGES_ROLE}; END IF; END $$;"
-        for r in sorted(STORED_PAGE_RELATIONS))
     lines.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {PAGES_ROLE};"
                  for f in FUNCTIONS)
     lines.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {CHAT_ROLE};"
@@ -301,61 +296,66 @@ def permissions_block() -> str:
     return "".join(f"{line}\n" for line in lines)
 
 
-#: Closed-list columns that the SQL review checks, and the chat relations their values are
-#: read from. `v_call_route` and `v_metric_route` also carry `level1`, with the values of
-#: `grants`: reading them would slow the start for nothing new.
+#: Closed-list columns that the SQL review checks and whose values are read from the database,
+#: with the relation they are read from.
 CLOSED_LISTS = {
-    "level1": ("grants", "v_grant_rollup", "grantors"),
-    "procedure_raw": ("v_award",),
-    "procedures_raw": ("v_metric_procedure",),
-    "contract_type_raw": ("v_award",),
+    "administration_level": "current_grants",
+    "procedure": "contract_lots",
+    "contract_type": "contract_lots",
+}
+#: The ones the project itself writes, so their values are known without reading.
+OWN_LISTS = {
+    "beneficiary_kind": entity_kind.KINDS,
+    "award_route": award_route.CLASSES,
 }
 LIST_QUERY = SQL("SELECT DISTINCT {c} FROM {e}.{r} WHERE {c} IS NOT NULL")
 #: The `statement_timeout` of each read of `closed_lists`, inside its transaction only. About
-#: 2.5 times the slowest one measured with a cold cache (measurements.md), and the two that
-#: scan `grants` fit in the 20 minutes `demo.sh` waits for the web.
+#: 2.5 times the slowest one measured with a cold cache (measurements.md), and the one that
+#: scans `grants` fits in the 20 minutes `demo.sh` waits for the web.
 LIST_LIMIT = "5min"
 
 
-def closed_lists(conn) -> dict[str, dict[str, frozenset[str]]]:
-    """The distinct non-null values of each column of `CLOSED_LISTS` per relation, read from
-    `CHAT_SCHEMA` under `LIST_LIMIT`, not the role's 10 s, which are for the model's SQL.
-    Rolls back, and the limit with it. Raises `IncompleteSchema` if a relation or column is
-    missing. The values are read from the database because their spelling differs by table."""
-    lists: dict[str, dict[str, frozenset[str]]] = {}
+def closed_lists(conn) -> dict[str, frozenset[str]]:
+    """The values of each closed-list column: `OWN_LISTS`, and the distinct non-null ones of
+    `CLOSED_LISTS`, read from `CHAT_SCHEMA` under `LIST_LIMIT`, not the role's 10 s,
+    which are for the model's SQL. Rolls back, and the limit with it. Raises `IncompleteSchema`
+    if a relation or column is missing."""
+    lists = dict(OWN_LISTS)
     try:
         conn.execute(SQL("SET LOCAL statement_timeout = {}").format(Literal(LIST_LIMIT)))
-        for column_name, relations in CLOSED_LISTS.items():
-            lists[column_name] = {}
-            for relation in relations:
-                query = LIST_QUERY.format(
-                    c=Identifier(column_name), e=Identifier(CHAT_SCHEMA), r=Identifier(relation))
-                try:
-                    rows = conn.execute(query).fetchall()
-                except (errors.UndefinedTable, errors.UndefinedColumn, errors.InsufficientPrivilege) as exc:
-                    raise IncompleteSchema(f"the chat cannot see {relation}.{column_name}") from exc
-                lists[column_name][relation] = frozenset(str(v) for (v,) in rows)
+        for column_name, relation in CLOSED_LISTS.items():
+            query = LIST_QUERY.format(
+                c=Identifier(column_name), e=Identifier(CHAT_SCHEMA), r=Identifier(relation))
+            try:
+                rows = conn.execute(query).fetchall()
+            except (errors.UndefinedTable, errors.UndefinedColumn, errors.InsufficientPrivilege) as exc:
+                raise IncompleteSchema(f"the chat cannot see {relation}.{column_name}") from exc
+            lists[column_name] = frozenset(str(v) for (v,) in rows)
     finally:
         conn.rollback()
     return lists
 
 
+def _column_line(relation: str, column_name: str, kind: str) -> str:
+    note = COLUMN_NOTES_IN.get((relation, column_name)) or COLUMN_NOTES.get(column_name)
+    return f"  {column_name} {kind}" + (f" -- {note}" if note else "")
+
+
 def schema_text_of(conn) -> str:
-    """Each relation the model sees, in the order of `CHAT_RELATIONS`: `name — description`
-    and below it its columns with their types, as the connection sees them in `CHAT_SCHEMA`.
-    Read from the catalogue, so a new column appears on its own. Rolls back. Raises
-    `IncompleteSchema` if a relation is missing."""
-    relations = CHAT_RELATIONS
+    """Each relation of `PROMPT_RELATIONS`: `name — description` and below it one line per column
+    with its type and its note, as the connection sees them in `CHAT_SCHEMA`. Read from the
+    catalogue, so a new column appears on its own. Rolls back. Raises `IncompleteSchema` if a
+    relation is missing."""
     try:
-        rows = conn.execute(COLUMNS_QUERY, (CHAT_SCHEMA, list(relations))).fetchall()
+        rows = conn.execute(COLUMNS_QUERY, (CHAT_SCHEMA, list(PROMPT_RELATIONS))).fetchall()
     finally:
         conn.rollback()
     columns = defaultdict(list)
-    for table_name, column_name, kind in rows:
-        columns[table_name].append(f"{column_name} {kind}")
-    missing = [r for r in relations if r not in columns]
+    for relation, column_name, kind in rows:
+        if column_name not in UNTOLD_COLUMNS.get(relation, ()):
+            columns[relation].append(_column_line(relation, column_name, kind))
+    missing = [r for r in PROMPT_RELATIONS if r not in columns]
     if missing:
         raise IncompleteSchema(f"the chat cannot see: {', '.join(missing)}")
-    return "\n".join(
-        f"{r} — {DESCRIPTIONS[r]}\n  {', '.join(columns[r])}" for r in relations
-    )
+    return "\n".join("\n".join((f"{r} — {DESCRIPTIONS[r]}", *columns[r]))
+                     for r in PROMPT_RELATIONS)
