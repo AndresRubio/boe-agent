@@ -1,6 +1,6 @@
 # Status
 
-State on 2026-12-29. This page tells what works, what is loaded, what would annoy you to find out alone, and which decisions wait for the owner.
+State on 2026-12-31. This page tells what works, what is loaded, what would annoy you to find out alone, and which decisions wait for the owner.
 
 ## What is built
 
@@ -21,7 +21,7 @@ Not built: ingestion of calls, a model-based award-route classifier, a compariso
 
 Both ledgers cover 2025-01-01 to 2026-12-20: 1,684,100 current grants and 23,820 current contracts. 927 grant records and 35 notices are in quarantine. Every BDNS day was asked for again up to 180 days back on 2026-12-27. More figures are in [measurements.md](measurements.md#what-is-loaded).
 
-Migrations `0001` to `0049` are applied. `0049`, the rename to English, was applied on 2026-12-31. The demo copy was rebuilt on 2026-12-28 and holds the same rows under the Spanish names. The web and the pipeline image were built from commit `45ea4e7`, before the rename. All three need a rebuild.
+Migrations `0001` to `0049` are applied. `0049`, the rename to English, was applied on 2026-12-31. The demo copy was rebuilt from the ingest database the same day, and every table and stored figure in it matches. The web and the pipeline image were built that day from commit `3593bc3`, before the later fixes to the check on lot money and to the order of tied people.
 
 Nothing refreshes the data by itself today. Until the daily job is installed, or someone launches a run, the last day stays where it is.
 
@@ -43,7 +43,7 @@ A language model wrote all 571 labels that the classifier is scored against. A s
 
 ### The chat
 
-It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions whose author never saw the prompt, it got 23 at the first attempt and 28 with the retry. Before the flat relations, another 40 written the same way gave 8 and 10. A wrong answer usually returns plausible rows. Asked for the largest contract and its winner, it leaves out the lots that several awardees share and does not say so. On the full copy, with 1.68 million grants, every example of the prompt ran within the 10-second limit on the Mac on 2026-12-30. The slowest took 6.1 seconds, and ranking every company by its grants in one query took 8.8 on a busy machine, so a small AWS instance may not finish those. See [chat.md](chat.md).
+It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions whose author never saw the prompt, it got 23 at the first attempt and 28 with the retry. Before the flat relations, another 40 written the same way gave 8 and 10. All these scores come from a copy with January and February 2025 alone, while the demo holds two years, and nobody has scored the chat on that. A wrong answer usually returns plausible rows. It often takes 2026 for the future and says there are no data: on 2026-12-31 it refused 12 of 20 plain questions about 2026, and none of the same 20 about 2025. No scored question asks about 2026, so the scores do not show this. Asked for the largest contract and its winner, it leaves out the lots that several awardees share and does not say so. On the full copy, with 1.68 million grants, every example of the prompt ran within the 10-second limit on the Mac on 2026-12-30. The slowest took 6.1 seconds, and ranking every company by its grants in one query took 8.8 on a busy machine, so a small AWS instance may not finish those. See [chat.md](chat.md).
 
 ### The sources
 
@@ -62,7 +62,7 @@ It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions
 
 - `/delays` and `/dossier` read their coverage lines from the live view, close to the 30 seconds the pages are allowed. On 2026-12-29, on a busy machine, `/delays` answered 503 to two of five requests and the dossier of one organisation took 65.9 seconds. The stored view gave the same lines in 0.09 seconds.
 - `/metrics` shows raw figures and the names of database views. It also shows one buyer twice, because the gazette wrote its tax ID in both cases.
-- Three metric views the chat can query (`v_metric_beneficiary_dependency`, `v_metric_overlap` and `v_metric_repeated_pairs`) can return rows in the order of the hidden tax IDs.
+- Three metric views the chat can query (`v_metric_beneficiary_dependency`, `v_metric_overlap` and `v_metric_repeated_pairs`) can return rows in the order of the hidden tax IDs. So can `entities` and `entity_names`, which are stored in that order: in the demo copy, on 2026-12-31, `entities` held 19 people with a masked tax ID and 15 of the 18 steps from one to the next went up. The prompt mentions neither.
 - Search has no period and does not forgive spelling mistakes.
 - On the pages, a person's tax ID that starts with `K`, `L` or `M` stays readable if it was written with a separator. Three such names were known on 2026-11-17.
 - A visitor can confirm some hidden digits of a person's tax ID when the source stored it in groups. This was accepted while the demo is private.
@@ -73,7 +73,7 @@ It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions
 | Subject | The choice |
 |---|---|
 | Daily job | Install it and let it contact BDNS and BOE every morning, or keep launching runs by hand and accept stale data. |
-| Move to English names | Rebuild the demo copy, the web and the pipeline image with the English names, or leave the demo switched off. Until then the pipeline image refuses to run against the ingest database, and the code on `main` does not work with the demo copy. In a checkout from before the rename, also move the untracked `despliegue/datos/*` to `deploy/data/` and `despliegue/aws/Pulumi.demo.yaml` to `deploy/aws/`. |
+| Old deploy folder | In the owner's checkout, the untracked `despliegue/` still holds six dumps from before the rename and `aws/Pulumi.demo.yaml`. Move the dumps to keep to `deploy/data/` and the Pulumi file to `deploy/aws/`, or leave them. An AWS deployment reads the Pulumi file from `deploy/aws/`. |
 | Slow pages | Let `/delays` and `/dossier` read the stored coverage, as `/metrics` and `/coverage` do, or keep them live and accept the 503s. |
 | Checking the labels | Have a person fill in the sheet of 30 titles, or publish the scores with their warning. |
 | Reconciliation for 2025 | Spend about 15 requests to compare the full year with the official list, or keep the January result. |
@@ -103,7 +103,7 @@ It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions
 
 ## Next steps
 
-1. Rebuild the demo copy, the web and the pipeline image with the English names.
+1. Stop the chat from refusing questions about 2026, and add some to the scored questions. In a first try, today's date beside the question brought a query for all 40. Whether those queries are right was not checked.
 2. Make the pages readable for a stranger: plain titles, names in place of codes, Spanish number format. The commands would hand typed data to the web, where today they hand text.
 3. Let `/delays` and `/dossier` read stored coverage before anyone is shown the demo.
 4. Offer something to run: screenshots and a small sample database.
