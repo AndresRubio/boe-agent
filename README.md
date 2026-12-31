@@ -32,7 +32,7 @@ Nothing is deleted. A record that disappears from the source is closed with a da
 
 ## Limits
 
-- The chat is wrong about four times in ten. Of 40 new questions whose author never saw its prompt it answered 24 correctly, so every answer is labelled a draft and shows its SQL.
+- The chat is wrong about three or four times in ten. Of 40 new questions whose author never saw its prompt it answered 28 correctly, 23 of them at the first attempt, so every answer is labelled a draft and shows its SQL.
 - The award-route classifier is scored against labels that a language model wrote and no person has checked.
 - Grants to natural persons are filtered out before anything is stored, and only counted.
 - The demo has no accounts and is meant to run on your own machine.

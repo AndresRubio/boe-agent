@@ -43,7 +43,7 @@ A language model wrote all 571 labels that the classifier is scored against. A s
 
 ### The chat
 
-It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions whose author never saw the prompt, it got 23 at the first attempt and 28 with the retry. Before the flat relations, another 40 written the same way gave 8 and 10. A wrong answer usually returns plausible rows. On the full copy, with 1.68 million grants, every example of the prompt ran within the 10-second limit on the Mac on 2026-12-30. The slowest took 6.1 seconds, and ranking every company by its grants in one query took 8.8 on a busy machine, so a small AWS instance may not finish those. See [chat.md](chat.md).
+It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions whose author never saw the prompt, it got 23 at the first attempt and 28 with the retry. Before the flat relations, another 40 written the same way gave 8 and 10. A wrong answer usually returns plausible rows. Asked for the largest contract and its winner, it leaves out the lots that several awardees share and does not say so. On the full copy, with 1.68 million grants, every example of the prompt ran within the 10-second limit on the Mac on 2026-12-30. The slowest took 6.1 seconds, and ranking every company by its grants in one query took 8.8 on a busy machine, so a small AWS instance may not finish those. See [chat.md](chat.md).
 
 ### The sources
 

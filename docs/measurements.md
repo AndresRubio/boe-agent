@@ -91,6 +91,7 @@ Days from the award to its registration, measured on 2026-10-19:
 | Two of the 609 `Otros` name awardees: one formalization and one correction. They never become contracts | 2026-11-16 |
 | All 1,238 formalizations of January and February 2025 carry CPV codes, 1,451 in all | 2026-10-20 |
 | BOE printed the SME sentence for 882 of 1,648 awardee rows of those months. No sentence states the opposite | 2026-10-20 |
+| 165 of those 1,648 rows have no usable NIF: 78 give none and 87 give one BOE printed masked. They won 305.9 million euros alone, of 1,324.5 | 2026-12-31 |
 | Adding the award amount once per awardee turns a €190M lot with 26 awardees into €4.94bn | 2026-10-19 |
 | A notice fetched twice was identical byte for byte (one notice, two requests) | 2026-09-16 |
 | In 4 of 29 formalizations the chosen bid exceeded the "highest" bid, because some fields hold unit prices. Bids cannot be compared between notices | 2026-09-17 |

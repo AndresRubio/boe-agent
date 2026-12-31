@@ -251,6 +251,9 @@ def test_a_nif_the_source_masked_is_no_key(ask, conn_of):
     assert ask("SELECT awardee, awardee_nif, awardee_without_key FROM contract_awards"
                " WHERE notice_id LIKE 'BOE-B-2025-960%' ORDER BY awardee") == [
         ("OTRA, S.L.", None, True), ("SUPEIM, S.L.", None, True)]
+    # Nor a line in the totals, which would add up both companies as one.
+    assert ask("SELECT awardee_nif FROM awardee_totals ORDER BY awardee_nif") == [
+        (AWARDEE,), ("B96863766",)]
 
 
 def test_the_two_contract_relations_join_on_a_notice_without_lots(ask):

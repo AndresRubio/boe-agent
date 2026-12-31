@@ -1,6 +1,6 @@
 # Chat
 
-The `/ask` page turns a question into one SQL query, runs it and shows the rows. It is right a little over half the time: of 40 new questions, whose author never saw the prompt, it answered 24, where the prompt before answered 10. The page therefore presents the query as a draft to be checked, next to pages whose figures come from tested views.
+The `/ask` page turns a question into one SQL query, runs it and shows the rows. It is right six or seven times in ten: of 40 new questions, whose author never saw the prompt, it answered 28, 23 of them at the first attempt. The page therefore presents the query as a draft to be checked, next to pages whose figures come from tested views.
 
 The model writes the query and a short explanation. It never sees a row and never states a figure. All figures on the page come from Postgres.
 
@@ -59,7 +59,9 @@ The prompt describes 11 relations, and seven of them exist only for the model. E
 
 The other four are the overlap between the two ledgers, the month-end figures, the publication delay and the coverage. The chat role can still read the rest of `demo_chat`, which the reference queries of the evaluation use, but the prompt does not mention it.
 
-`awardee_totals` and any ranking of awardees leave out the contracts whose notice gives no usable NIF, which are 78 of the 1,648 of January and February 2025 and add up to 272.1 million euros. A search by name does find them. It can also bring in a UTE that carries the name of one of its members.
+`awardee_totals` and any ranking of awardees leave out the awards whose notice gives no usable NIF. In January and February 2025 they are 165 of 1,648, with 305.9 million euros won alone: 78 give no NIF and 87 give one that BOE printed masked. A search by name does find them. It can also bring in a UTE that carries the name of one of its members.
+
+Asked for the largest contract and who won it, the chat ranks by `own_amount`, which is empty in a lot that several awardees share, and it does not say that it left those out. In January and February 2025 it answers 149.4 million euros, and the largest lot is one of 190 million shared by 26 awardees. Four of the five largest lots are shared. The data quality card under the answer gives the money in shared lots, 705.2 of 2,029.8 million euros, without linking it to the ranking. Asked for the largest lot, without the winner, the chat has ranked by the lot's money. [How it is evaluated](#how-it-is-evaluated) tells what was tried against this.
 
 Beneficiaries are counted by `beneficiary_id`, BDNS's own number, because some have no NIF: 85 of the 58,620 of January and February 2025. A search by name goes by the NIF and does not find those. A buyer's NIF is put in capitals, since the gazette wrote one of them both ways and it came out as two buyers. The metric behind `/metrics` still shows those two. A notice without lots has `-` as its lot, so that joining the two contract relations keeps it.
 
@@ -141,6 +143,8 @@ These were tried the same day over the first four slices (52 questions, first at
 | An awardee searched by its written name, where `search_awardees` gave its NIF | 41, 45 | 39, 44 | yes, because it finds the contracts without a NIF |
 | The most repeated of five answers, on development only | 16, 20 of 22 | 16, 20 of 22, five times slower | no |
 | The model's own thinking, on 42 questions | about the same | medians of 9 to 27 seconds | no |
+
+On 2026-12-31 another prompt, `275b81aff291`, was tried so that the largest contract would be the lot with the most money. Its example ranked `contract_lots` and listed every winner in a subquery, and a new rule said that `own_amount` leaves out the shared lots. It answered that question well. Over the seven slices before `unseen6`, 127 questions, it got 78 at the first attempt and 87 with the retry, where today's prompt gets 79 and 87. It gained three and two in `development`, stayed level in `held_out`, and lost four and two in the five `unseen` ones. One of the lost answers added up a buyer's lots through a join like the one in the example. It was not kept, and `unseen6` was not spent on it. A relation that carries the winners of each lot, so that no join is needed, has not been tried.
 
 For the same 20 answerable questions, the ordinary pages held every figure asked for in 11, and part of it in one. That is why the page points there.
 

@@ -73,15 +73,19 @@ _FROM = re.compile(r"\bfrom\b", re.I)
 _FROM_END = re.compile(
     r"\b(?:where|group|having|order|limit|offset|fetch|window|union|intersect|except)\b", re.I)
 _ADDS_UP = re.compile(r"\b(?:sum|avg)\s*\(", re.I)
-_LOT_AMOUNT_ALIAS = re.compile(r"\blot_amount\s+as\s+(\w+)", re.I)
+#: The AS is optional, and the END of a CASE is no alias.
+_LOT_AMOUNT_ALIAS = re.compile(
+    r"\blot_amount\s+(?:as\s+)?(?!end\b)(\w+)\s*(?:,|\bfrom\b)", re.I)
 _QUERY = re.compile(r"\s*(?:select|with)\b", re.I)
 _SET_OPERATOR = re.compile(r"\b(?:union|intersect|except)\b", re.I)
 _CTE_NAME = re.compile(
     r"(\w+)\s*(?:\([^()]*\)\s*)?\bas\s+(?:(?:not\s+)?materialized\s*)?\Z", re.I)
 _FILTER = re.compile(r"\)\s*filter\s*\([^()]*\)", re.I)
 _REPRESENTS_LOT = re.compile(r"\brepresents_lot\b", re.I)
-#: What leaves one awardee per lot: the row marked in `v_award`, or one NIF.
-_ONE_ROW_PER_LOT = re.compile(r"\brepresents_lot\b|\bawardee_nif\s*=\s*'", re.I)
+#: What leaves one awardee per lot: the row marked in `v_award`, one NIF, or the lots won alone.
+_ONE_ROW_PER_LOT = re.compile(
+    r"\brepresents_lot\b|\bawardee_nif\s*=\s*'|\bnot\s+(?:\w+\.)?lot_is_shared\b|\bawardees\s*=\s*1\b",
+    re.I)
 _GROUP_BY = re.compile(r"\s*\bgroup\s+by\b", re.I)
 #: What ends the list of a GROUP BY at its parenthesis level.
 _GROUP_BY_END = re.compile(

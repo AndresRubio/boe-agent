@@ -253,6 +253,9 @@ def test_what_the_two_ledgers_added_check_lets_through(sql):
     " JOIN contract_lots AS T1 USING (notice_id, lot) GROUP BY a.awardee_nif",
     "SELECT round(sum(coalesce(l.lot_amount, 0)), 2) FROM contract_lots l,"
     " (SELECT notice_id, lot FROM contract_awards) a WHERE a.notice_id = l.notice_id",
+    # Only the shared lots, which are the ones it repeats.
+    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
+    " WHERE a.lot_is_shared",
     # Inside a subquery, and with nothing wrong outside.
     "SELECT t.euros FROM (SELECT sum(lot_amount) AS euros FROM contract_lots JOIN contract_awards"
     " USING (notice_id, lot)) t",
@@ -264,6 +267,8 @@ def test_what_the_two_ledgers_added_check_lets_through(sql):
     "WITH a AS (SELECT * FROM contract_awards), b AS (SELECT * FROM a)"
     " SELECT sum(lot_amount) FROM contract_lots JOIN b USING (notice_id, lot)",
     "SELECT sum(t.euros) FROM (SELECT l.lot_amount AS euros FROM contract_lots l"
+    " JOIN contract_awards a USING (notice_id, lot)) t",
+    "SELECT sum(t.euros) FROM (SELECT l.lot_amount euros FROM contract_lots l"
     " JOIN contract_awards a USING (notice_id, lot)) t",
     "WITH a (notice_id, lot) AS MATERIALIZED (SELECT notice_id, lot FROM contract_awards)"
     " SELECT sum(l.lot_amount) FROM contract_lots l JOIN a USING (notice_id, lot)",
@@ -320,6 +325,14 @@ def test_the_money_of_a_lot_repeated_per_awardee_is_returned(sql):
     # An awardee is once in each lot.
     "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
     " WHERE a.awardee_nif = 'A08435356'",
+    # Nor a lot won alone.
+    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
+    " WHERE NOT a.lot_is_shared",
+    "SELECT sum(l.lot_amount) FROM contract_lots l JOIN contract_awards a USING (notice_id, lot)"
+    " WHERE l.awardees = 1",
+    # The END of a CASE is no alias.
+    "SELECT CASE WHEN l.awardees > 1 THEN l.lot_amount END, sum(CASE WHEN true THEN a.own_amount END)"
+    " FROM contract_lots l JOIN contract_awards a USING (notice_id, lot) GROUP BY 1",
     "SELECT 'sum(lot_amount)' FROM contract_awards",
 ))
 def test_what_the_repeated_lot_money_check_lets_through(sql):
