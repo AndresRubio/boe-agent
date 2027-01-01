@@ -1,4 +1,18 @@
 {
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook=\"$CLAUDE_PROJECT_DIR/scripts/ask_before_live.py\"; [ ! -f \"$hook\" ] || python3 \"$hook\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
   "enabledPlugins": {
     "issue-pipeline@andres-skills": false
   },

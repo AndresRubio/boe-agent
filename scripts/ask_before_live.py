@@ -1,0 +1,273 @@
+"""Claude Code hook: asks the owner before a Bash command that sends requests to BDNS or BOE.
+
+`.claude/settings.json` runs it before each Bash call, with the system's python3. Which commands are
+live comes from the tags of docs/commands.md. Any mention of a live one asks, unless the program only
+handles text, such as `grep` or `git`. A command the page does not list asks too.
+
+It reads the text of one Bash call. It does not see into a script file, nor notice Python code that
+calls `sources/` by itself. Python code that imports a live module asks even if it only wants a helper.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import re
+import shlex
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+PAGE = Path(__file__).resolve().parents[1] / "docs" / "commands.md"
+LAUNCHD_JOB = "es.boe-agent.pipeline"
+
+#: (module, its subcommand or option, or "") and whether the page tags it live.
+Tags = dict[tuple[str, str], bool]
+
+ROW = re.compile(r"^\| `([\w.]+)(?: (--?[a-z][\w-]*|[a-z_]+)(?= |`))?[^`]*` \| ([^|]+) \|", re.MULTILINE)
+
+# The two packages whose modules run as commands. The page leaves out the first one's name.
+MODULE = re.compile(r"(?:boe_agent\.commands(?:\.(?P<name>.*))?|(?P<fixture>tests\.fixtures\..+))$")
+SCRIPT_PATH = re.compile(r"(?:^|/)(?:boe_agent/commands/(?P<name>\w+)|(?P<fixture>tests/fixtures/\w+))\.py$")
+MENTION = re.compile(r"boe_agent[./]commands|tests[./]fixtures")
+
+# Python code: an import, a module's name as a string, a command line given to a shell.
+IN_CODE = [re.compile(pattern, re.MULTILINE) for pattern in (
+    r"^[ \t]*(?:from|import)\b[^\n;]*?\bboe_agent\.commands\.(\w+)",
+    r"^[ \t]*(?:from|import)\b[^\n;]*?\b(tests\.fixtures\.\w+)",
+    r"^[ \t]*from[ \t]+boe_agent\.commands[ \t]+import[ \t]*(\([^)]*\)|[^\n;]+)",
+    r"[\"']boe_agent\.commands\.(\w+)[\"']",
+    r"[\"'](tests\.fixtures\.\w+)[\"']",
+    r"\b(?:system|popen|run|call|check_\w+|getoutput)\([^\n]*?\bboe_agent\.commands\.(\w+)",
+)]
+
+HEREDOC = re.compile(
+    r"<<-?[ \t]*(?P<quote>['\"]?)(?P<end>[\w.-]+)(?P=quote)(?P<rest>[^\n]*)\n"
+    r"(?P<body>.*?)^[ \t]*(?P=end)[ \t]*$", re.MULTILINE | re.DOTALL)
+QUOTED_OR_COMMENT = re.compile(
+    r"\\.|'[^']*'|\"(?P<double>(?:\\.|[^\"\\])*)\"|(?:^|(?<=[\s;&|(]))(?P<comment>#[^\n]*)",
+    re.DOTALL)
+SUBSTITUTION = re.compile(r"\$\((.*)\)|(?<!\\)`([^`]*)`", re.DOTALL)
+#: The last word of a `docker run` that keeps the image's own command.
+PIPELINE_IMAGE = re.compile(r"^\S*pipeline\S*$", re.IGNORECASE)
+OPERATORS = ";&|()<>\n"
+REDIRECT = re.compile(r"&?[<>]+[&|]?")
+
+SHELLS = {"bash", "sh", "zsh", "ssh"}
+#: Words that may stand before the program of a command.
+BEFORE = {"if", "then", "do", "else", "elif", "while", "until", "!", "{", "time", "env", "command",
+          "exec", "nohup", "sudo", "uv", "run", "xargs"}
+#: They print, search, edit or move text and files, and launch nothing they are given.
+TEXT_PROGRAMS = {
+    "ag", "awk", "bat", "cat", "chmod", "cp", "cut", "diff", "echo", "egrep", "fgrep", "file", "gh", "git",
+    "grep", "head", "jq", "less", "ls", "mkdir", "more", "mv", "mypy", "open", "perl", "printf", "rg", "rm",
+    "ruff", "sed", "shellcheck", "sort", "stat", "tail", "tee", "test", "touch", "tr", "ugrep", "uniq", "wc",
+}
+#: They take pytest's options.
+PYTEST = {"pytest", "py.test", "tests.support.select_tests", "tests.support.mutate"}
+MARKERS = ("network", "db", "model", "image")
+
+
+def read_tags(page: str) -> Tags:
+    tags: Tags = {}
+    for module, selector, tag in ROW.findall(page):
+        is_live = "live" in re.split(r"[,\s]+", tag)
+        tags[module, selector] = tags.get((module, selector), False) or is_live
+    return tags
+
+
+def live_part(command: str, tags: Tags) -> str | None:
+    """What in `command` is live, in words for the owner, or None."""
+    return next(_live_parts(command, tags), None)
+
+
+def _live_parts(text: str, tags: Tags) -> Iterator[str]:
+    text = text.replace("\\\n", " ")
+    for heredoc in HEREDOC.finditer(text):
+        yield from _in_heredoc(text[:heredoc.start()], heredoc, tags)
+    text = HEREDOC.sub(lambda m: m["rest"], text)
+    for quoted in QUOTED_OR_COMMENT.finditer(text):
+        for inner in _substitutions(quoted["double"] or ""):
+            yield from _live_parts(inner, tags)
+    text = QUOTED_OR_COMMENT.sub(lambda m: "" if m["comment"] else m[0], text)
+    try:
+        pipelines = _pipelines(text)
+    except ValueError:  # a quote that never closes
+        if MENTION.search(text) or LAUNCHD_JOB in text:
+            yield "a command the hook cannot read"
+        return
+    for pipeline in pipelines:
+        feeds_a_shell = any(_program(words) in SHELLS for words in pipeline)
+        for words in pipeline:
+            if feeds_a_shell or _program(words) not in TEXT_PROGRAMS:
+                yield from _in_words(words, tags)
+
+
+def _pipelines(text: str) -> list[list[list[str]]]:
+    """The words of each simple command, grouped by the pipe that joins them."""
+    # Without this the 2 of `2>&1` would count as an argument.
+    text = re.sub(r"(?<!\S)\d+(?=[<>])", "", text)
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=OPERATORS)
+    lexer.whitespace, lexer.commenters, lexer.whitespace_split = " \t\r", "", True
+    pipelines: list[list[list[str]]] = [[[]]]
+    redirect = ""
+    for word in lexer:
+        if REDIRECT.fullmatch(word):
+            redirect = word
+        elif word in ("|", "|&"):
+            pipelines[-1].append([])
+        elif word and not word.strip(OPERATORS):
+            pipelines.append([[]])
+        elif redirect:
+            # A here-string is the program's input, as good as `-c`. The rest are file names.
+            pipelines[-1][-1] += ["-c", word] if redirect == "<<<" else []
+            redirect = ""
+        else:
+            pipelines[-1][-1].append(word if re.search(r"\s", word) else word.strip("`"))
+    return pipelines
+
+
+def _program(words: list[str]) -> str:
+    for word in words:
+        if not (_name(word) in BEFORE or word.startswith("-") or re.match(r"\w+=", word)):
+            return _name(word)
+    return ""
+
+
+def _substitutions(text: str) -> list[str]:
+    return [a or b for a, b in SUBSTITUTION.findall(text)]
+
+
+def _in_heredoc(before: str, heredoc: re.Match[str], tags: Tags) -> Iterator[str]:
+    fed = re.split(r"[;&|(\n]", before)[-1].split()
+    reaches_a_shell = any(_name(word) in SHELLS for word in re.split(r"[\s|]+", heredoc["rest"]))
+    if any(_is_python(word) for word in fed):
+        yield from _in_code(heredoc["body"], tags)
+    elif reaches_a_shell or _program(fed) not in TEXT_PROGRAMS:
+        yield from _live_parts(heredoc["body"], tags)
+    if not heredoc["quote"]:
+        for inner in _substitutions(heredoc["body"]):
+            yield from _live_parts(inner, tags)
+
+
+def _in_words(words: list[str], tags: Tags) -> Iterator[str]:
+    for i, word in enumerate(words):
+        if re.search(r"\s", word):
+            if re.fullmatch(r"-\w*c", words[i - 1]) and any(map(_is_python, words[:i])):
+                yield from _in_code(word, tags)
+            else:
+                yield from _live_parts(word, tags)
+        elif module := MODULE.search(word):
+            yield from _if_live(module["fixture"] or module["name"] or "", words[i + 1:], tags)
+        elif (script := SCRIPT_PATH.search(word)) and _is_launched(words[:i]):
+            name = script["name"] or script["fixture"].replace("/", ".")
+            yield from _if_live(name, words[i + 1:], tags)
+    yield from _in_pytest(words)
+    yield from _in_scheduled_run(words)
+
+
+def _is_launched(before: list[str]) -> bool:
+    """Whether only options, and values of options, stand between `python` or `uv run` and the file."""
+    for i in range(len(before) - 1, -1, -1):
+        if _is_python(before[i]) or before[i] == "run":
+            return True
+        is_value = before[i - 1].startswith("-") and before[i - 1] != "-m"
+        if not before[i].startswith("-") and not is_value:
+            return False
+    return False
+
+
+def _in_code(code: str, tags: Tags) -> Iterator[str]:
+    code = code.replace(";", "\n")
+    for pattern in IN_CODE:
+        for name in re.findall(r"[\w.]+", " ".join(pattern.findall(code))):
+            if any(is_live for (module, _), is_live in tags.items() if module == name):
+                yield f"`{name}`, from Python code"
+
+
+def _if_live(name: str, arguments: list[str], tags: Tags) -> Iterator[str]:
+    if len(arguments) == 1 and arguments[0] in ("-h", "--help"):
+        return
+    of_module = [is_live for (module, _), is_live in tags.items() if module == name]
+    # Without a row of its own, the call is as live as any row of its module, and an unlisted module is.
+    fallback = any(of_module) or not of_module
+    if tags.get((name, arguments[0] if arguments else ""), fallback):
+        yield f"`{' '.join([name or 'boe_agent.commands', *arguments])}`"
+
+
+def _in_pytest(words: list[str]) -> Iterator[str]:
+    options: list[str] = []
+    for word in words:
+        if word.startswith("PYTEST_ADDOPTS="):
+            options += word.partition("=")[2].split()
+    start = next((i for i, word in enumerate(words) if _name(word) in PYTEST), len(words))
+    options += words[start + 1:]
+    if {"--collect-only", "--co"} & set(options):
+        return
+    for word, following in itertools.zip_longest(options, options[1:], fillvalue=""):
+        mark = re.fullmatch(r"-[a-ln-zA-Z]*m(.*)", word, re.DOTALL)
+        if (mark and _selects_network(mark[1] or following)) or word.startswith("addopts="):
+            yield "the tests marked `network`"
+
+
+def _selects_network(marks: str) -> bool:
+    """Whether a test marked `network` can match. A `-m` replaces the default that leaves it out."""
+    if not re.fullmatch(r"[\w\s()]+", marks):
+        return True
+    # A test with other marks as well only matters to an expression that names `network`.
+    others = MARKERS[1:] if re.search(r"\bnetwork\b", marks) else ()
+    for values in itertools.product([False, True], repeat=len(others)):
+        names = dict.fromkeys(re.findall(r"\w+", marks), False)
+        names.update(zip(others, values), network=True)
+        try:
+            if eval(marks, {"__builtins__": {}}, names):
+                return True
+        except SyntaxError:
+            return True
+    return False
+
+
+def _in_scheduled_run(words: list[str]) -> Iterator[str]:
+    """The pipeline started through its image, its wrapper or its launchd job."""
+    names = {_name(word) for word in words}
+    if "docker" in names and {"run", "start", "restart"} & names and PIPELINE_IMAGE.search(words[-1]):
+        yield "the scheduled pipeline, in its container"
+    if "pipeline.sh" in names and "-n" not in words and words[0] != "for":
+        yield "the scheduled pipeline, through its wrapper"
+    if "launchctl" in names and {"kickstart", "start", "bootstrap", "load"} & names:
+        if any(LAUNCHD_JOB in word for word in words):
+            yield "the scheduled pipeline, through launchd"
+
+
+def _name(word: str) -> str:
+    return word.rsplit("/", 1)[-1]
+
+
+def _is_python(word: str) -> bool:
+    return re.fullmatch(r"python[\d.]*", _name(word)) is not None
+
+
+def _answer(command: str) -> str | None:
+    try:
+        tags = read_tags(PAGE.read_text(encoding="utf-8"))
+        return live_part(command, tags)
+    except Exception as exc:  # a failed hook lets the command through, so any error asks
+        mentions = ("boe_agent", "tests.fixtures", "pipeline", "pytest")
+        return f"unknown, the hook failed ({exc})" if any(m in command for m in mentions) else None
+
+
+def main() -> None:
+    found = _answer(json.load(sys.stdin).get("tool_input", {}).get("command", ""))
+    if found is None:
+        return
+    json.dump({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "ask",
+        "permissionDecisionReason": (
+            f"This sends requests to BDNS or BOE: {found}. Only the owner launches a live command "
+            "(docs/commands.md). If nobody can answer, leave it and ask the owner in chat."),
+    }}, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

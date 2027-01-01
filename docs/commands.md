@@ -10,6 +10,8 @@ Every command runs as `uv run python -m boe_agent.commands.<name>`. The tables b
 
 On the development database (port 5433), running a writing command is the owner's decision, and a change is verified on a clone first ([testing.md](testing.md)). One exception stands: once installed, the launchd job `es.boe-agent.pipeline` is the owner's standing permission for the scheduled run, which writes 5433 and the demo copy on 5434.
 
+In Claude Code, the hook `scripts/ask_before_live.py` asks the owner before a Bash command that this page tags live, that runs the `network` tests or that starts the scheduled run. It reads the tables of this page, so a new or renamed command needs its row here. It is a net for mistakes and has holes: it reads the text of one Bash call, so it sees neither inside a script file nor Python code that calls `sources/` by itself.
+
 ## Common behaviour
 
 `BOE_AGENT_DSN` names the database and has no default. A command without it raises `MissingDsn`. Events go to stderr as JSON lines, separate from the normal output, and `BOE_AGENT_LOG_LEVEL` sets the level ([logging.md](logging.md)).
@@ -96,6 +98,20 @@ Baking a model, where `<fingerprint>` is the one in the `ollama create` line the
 BOE_DEMO_CHAT_DSN=... uv run python -m boe_agent.commands.modelfile gemma4:latest > "$TMPDIR/Modelfile"
 ollama create boe-demo-gemma4:<fingerprint> -f "$TMPDIR/Modelfile"
 ```
+
+## Capturing fixtures
+
+These live in `tests/fixtures/` and run with their full name, as in `uv run python -m tests.fixtures.capture_boe_days`. [Its README](../tests/fixtures/README.md) says what may enter git.
+
+| Command | Tag | Does |
+|---|---|---|
+| `tests.fixtures.capture_boe_days` | live, read-only | Captures the BOE day fixtures, about 50 requests |
+| `tests.fixtures.capture_grant_populations capture raw/` | live, read-only | Captures the three BDNS populations |
+| `tests.fixtures.capture_grant_populations build raw/` | read-only | Builds their files from the captured folder |
+| `tests.fixtures.capture_large_beneficiaries capture raw/` | live, read-only | Captures the rows of four large organisations |
+| `tests.fixtures.capture_large_beneficiaries build raw/` | read-only | Builds their file from the captured folder |
+| `tests.fixtures.measure_boe_responses` | live, read-only | Measures BOE responses, three requests |
+| `tests.fixtures.sample_award_route` | read-only | Draws the calls to label by award route |
 
 ## Scheduled run
 

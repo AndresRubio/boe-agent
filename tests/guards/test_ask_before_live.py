@@ -1,0 +1,264 @@
+"""`scripts/ask_before_live.py`, the hook that makes Claude Code ask the owner before a live command.
+
+Its list is the `live` tags of docs/commands.md, so these tests also hold that page to the entry
+points that exist. Nothing here runs any of the commands: the hook only reads their text.
+"""
+
+import importlib.util
+import json
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "ask_before_live.py"
+RUN = "uv run python -m boe_agent.commands."
+
+_spec = importlib.util.spec_from_file_location("ask_before_live", SCRIPT)
+assert _spec is not None and _spec.loader is not None
+hook = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hook)
+
+TAGS = hook.read_tags((ROOT / "docs" / "commands.md").read_text(encoding="utf-8"))
+
+
+def _entry_points(folder: str) -> set[str]:
+    return {p.stem for p in (ROOT / folder).glob("*.py")
+            if re.search(r'^if __name__ == "__main__":$', p.read_text(encoding="utf-8"), re.MULTILINE)}
+
+
+def test_the_page_tags_exactly_the_entry_points():
+    """A renamed or new command with no row here would be unknown to the hook."""
+    commands = _entry_points("src/boe_agent/commands")
+    fixtures = _entry_points("tests/fixtures")
+    assert commands and fixtures
+    assert {module for module, _ in TAGS} == commands | {f"tests.fixtures.{name}" for name in fixtures}
+
+
+def test_the_live_commands_are_these():
+    """A tag that loses its `live` by mistake would silence the hook, so the list is written twice."""
+    assert {key for key, is_live in TAGS.items() if is_live} == {
+        ("taxonomies", ""), ("ingest_day", ""), ("sweep", ""), ("fetch_boe", ""),
+        ("fetch_boe", "--re-observe"), ("sweep_boe", ""), ("queue", "process"),
+        ("reconcile", ""), ("pipeline", ""), ("tests.fixtures.capture_boe_days", ""),
+        ("tests.fixtures.capture_grant_populations", "capture"),
+        ("tests.fixtures.capture_large_beneficiaries", "capture"),
+        ("tests.fixtures.measure_boe_responses", ""),
+    }
+
+
+def test_one_live_row_is_enough():
+    """Two rows can describe the same call. The later one must not hide that the first is live."""
+    page = "| `x 2025-01-01` | live, writes | A |\n| `x 2025-01-01 2025-01-31` | writes | B |\n"
+    assert hook.read_tags(page) == {("x", ""): True}
+
+
+@pytest.mark.parametrize("command", [
+    RUN + "taxonomies",
+    RUN + "ingest_day 2026-09-03",
+    RUN + "sweep 2026-09-01 2026-09-12",
+    RUN + "sweep_boe 2025-01-01 2025-01-31 --re-observe",
+    RUN + "fetch_boe 2025-03-12",
+    RUN + "fetch_boe --re-observe 2025-03-12",
+    RUN + "queue process bdns --max 31",
+    RUN + "reconcile 2025",
+    RUN + "pipeline",
+    RUN + "sweep --help 2026-09-01",
+    "uv run python -m tests.fixtures.capture_boe_days",
+    "uv run python tests/fixtures/capture_boe_days.py",
+    "uv run python -m tests.fixtures.capture_grant_populations capture raw",
+    # Around it
+    "uv run python -m \\\n  boe_agent.commands.taxonomies",
+    "uv run python -um boe_agent.commands.taxonomies",
+    "cd /x && BOE_AGENT_DSN=postgresql://x " + RUN + "sweep 2026-09-01 2026-09-12 > out.txt 2>&1",
+    "git status\n" + RUN + "taxonomies",
+    "for d in 01 02; do " + RUN + "ingest_day 2026-09-$d; done",
+    ".venv/bin/python -mboe_agent.commands.taxonomies",
+    "docker run --rm boe-pipeline:pinned uv run --no-sync python -m boe_agent.commands.taxonomies",
+    # Inside another shell
+    "bash -lc '" + RUN + "taxonomies'",
+    "docker exec x sh -c \"" + RUN + "taxonomies\"",
+    "eval '" + RUN + "taxonomies'",
+    "eval " + RUN + "taxonomies",
+    "tmux new-session -d -s x '" + RUN + "taxonomies'",
+    "echo '" + RUN + "taxonomies' | bash",
+    "cat <<'E' | bash\n" + RUN + "taxonomies\nE",
+    "cat <<'E' > notes.md; " + RUN + "taxonomies\ntext\nE",
+    "python tools/launch.py '" + RUN + "taxonomies'",
+    "ssh host <<'E'\n" + RUN + "taxonomies\nE",
+    "bash -c 'uv run pytest -m network'",
+    "echo \"$(" + RUN + "reconcile 2025)\"",
+    "echo \"`" + RUN + "reconcile 2025`\"",
+    "bash <<< '" + RUN + "taxonomies'",
+    "bash <<'E'\n" + RUN + "taxonomies\nE",
+    "C='" + RUN + "taxonomies'; bash -c \"$C\"",
+    "cat <<E\n$(" + RUN + "reconcile 2025)\nE",
+    # Without `-m`
+    "uv run python -u src/boe_agent/commands/sweep.py 2026-09-01 2026-09-12",
+    "uv run src/boe_agent/commands/sweep.py 2026-09-01 2026-09-12",
+    "uv run --module boe_agent.commands.taxonomies",
+    "python -X dev src/boe_agent/commands/taxonomies.py",
+    "python <<'E'\nfrom boe_agent.commands import (\n    coverage,\n    sweep,\n)\nsweep.main()\nE",
+    "python -c 'import sys, boe_agent.commands.sweep'",
+    "python -c 'from tests.fixtures.capture_boe_days import main; main()'",
+    "python -c 'import runpy; runpy.run_module(\"tests.fixtures.capture_boe_days\")'",
+    "python -c 'import os; os.system(\"python -m boe_agent.commands.taxonomies\")'",
+    "uv run python -c 'import sys; from boe_agent.commands import sweep; sweep.main()'",
+    "uv run python -c 'import runpy; runpy.run_module(\"boe_agent.commands.sweep\")'",
+    "uv run python src/boe_agent/commands/sweep.py 2026-09-01 2026-09-12",
+    "uv run python -c 'from boe_agent.commands import sweep; sweep.main()'",
+    "python - <<'E'\nimport boe_agent.commands.taxonomies as t\nt.main()\nE",
+    # What it cannot read, it asks about
+    "for m in sweep project; do " + RUN + "$m 2026-09-01 2026-09-12; done",
+    RUN + "{sweep,project} 2026-09-01 2026-09-12",
+    "M=boe_agent.commands.sweep; uv run python -m $M 2026-09-01 2026-09-12",
+    "P=boe_agent.commands; uv run python -m $P.sweep 2026-09-01 2026-09-12",
+    "RUN='uv run python -m boe_agent.commands'; $RUN.taxonomies",
+    "PY='uv run python -m'; $PY boe_agent.commands.taxonomies",
+    RUN + "queue $ACTION bdns",
+    RUN + "renamed_command",
+    RUN + "taxonomies # don't",
+    "echo \"never closed; " + RUN + "taxonomies",
+    # The scheduled run
+    "docker run --rm --name boe-pipeline --env-file x -v \"$PWD/deploy/data:/data\" boe-pipeline:pinned",
+    "docker run --rm \"$BOE_PIPELINE_IMAGE\"",
+    "docker start boe-pipeline",
+    "deploy/mac/pipeline.sh",
+    "BOE_PIPELINE_WAIT=10 deploy/mac/pipeline.sh",
+    "nohup deploy/mac/pipeline.sh &",
+    "cd deploy/mac && ./pipeline.sh",
+    "bash -x deploy/mac/pipeline.sh",
+    "bash deploy/mac/pipeline.sh",
+    "launchctl kickstart -k gui/$UID/es.boe-agent.pipeline",
+    "launchctl bootstrap gui/$UID ~/Library/LaunchAgents/es.boe-agent.pipeline.plist",
+    # The live tests
+    "uv run pytest -m network",
+    "uv run pytest -mnetwork tests/sources",
+    "uv run pytest -qm network",
+    "PYTEST_ADDOPTS='-m network' uv run pytest",
+    "uv run pytest -m 'network and db'",
+    "uv run pytest -n auto -m 'not db'",
+    "uv run pytest -m ''",
+    "uv run pytest -m \"$MARK\"",
+    "uv run pytest -m 'not'",
+    "uv run pytest -m '[].__len__()'",
+    "uv run pytest -o addopts=",
+])
+def test_it_asks(command):
+    assert hook.live_part(command, TAGS) is not None
+
+
+@pytest.mark.parametrize("command", [
+    "git status",
+    RUN + "sweep --completeness 2025-01-01 2025-12-31",
+    RUN + "sweep_boe --completeness 2025-01-01 2025-01-31",
+    RUN + "queue state bdns 2025-01-01 2025-01-31",
+    RUN + "project 2026-09-01 2026-09-12",
+    RUN + "coverage",
+    RUN + "dossier cruz roja",
+    RUN + "sweep --help",
+    RUN + "pipeline -h | head",
+    "docker run --rm boe-pipeline:pinned uv run python -m boe_agent.commands.pipeline --help",
+    "uv run python -c 'from boe_agent.commands import coverage; coverage.main()'",
+    "uv run python -m tests.fixtures.capture_grant_populations build raw",
+    "uv run python tests/fixtures/sample_award_route.py",
+    "r() { uv run python -m \"$@\"; }; r boe_agent.commands.queue state bdns",
+    "bash -c 'grep -rn boe_agent.commands.sweep docs'",
+    "N=`" + RUN + "delays`",
+    RUN + "sweep \\\n  --completeness 2025-01-01 2025-12-31",
+    "echo \"never closed",
+    # Text that names a command and runs nothing
+    "git status  # don't run python -m boe_agent.commands.sweep",
+    "git commit -m \"$MESSAGE\"",
+    "git commit -m \"It costs $5 more\" && " + RUN + "coverage",
+    "cat <<'E'\n`" + RUN + "reconcile 2025`\nE",
+    "grep -rn 'python -m boe_agent.commands.sweep' docs",
+    "git commit -m 'Explain python -m boe_agent.commands.sweep'",
+    "cat > notes.md <<'E'\n" + RUN + "sweep 2026-09-01 2026-09-12\nE",
+    "cat src/boe_agent/commands/sweep.py",
+    "uv run python -m tests.support.mutate src/boe_agent/commands/sweep.py A B -- tests/x.py -q",
+    "cat deploy/mac/pipeline.sh",
+    "bash -n deploy/mac/pipeline.sh",
+    "for f in scripts/check.sh deploy/mac/pipeline.sh; do shellcheck $f; done",
+    "docker run --rm --entrypoint sh boe-pipeline:pinned -c 'echo $BOE_PIPELINE_IMAGE'",
+    "uv run ruff check --fix src/boe_agent/commands/sweep.py",
+    "time -p grep boe_agent.commands.sweep docs",
+    "LC_ALL=C grep boe_agent.commands.sweep docs",
+    "grep -rn pytest -m 5 docs",
+    "grep -n -e pytest -e addopts= pyproject.toml",
+    "git commit -m pytest -m 'second paragraph'",
+    "python - <<'E'\ntext = 'uv run python -m boe_agent.commands.sweep'\nE",
+    "docker logs boe-pipeline",
+    "docker image inspect boe-pipeline:pinned",
+    "launchctl bootout gui/$UID/es.boe-agent.pipeline",
+    "launchctl kickstart gui/$UID/another.job",
+    "cat > deploy/mac/pipeline.sh <<'E'\n#!/bin/bash\nE",
+    "echo x > src/boe_agent/commands/sweep.py",
+    RUN + "sweep > out.txt --completeness 2025-01-01 2025-12-31",
+    RUN + "sweep --help 2>&1",
+    "uv run pytest --collect-only -q -m ''",
+    "uv run pytest --co -m network",
+    "uv run pytest -mdb tests/db",
+    "uv run pytest tests/commands/test_pipeline.py",
+    "uv run pytest -n auto",
+    "uv run pytest -n auto -m 'not db and not network and not model and not image'",
+    "uv run pytest -m image tests/deploy/test_image.py",
+    "uv run pytest -m model tests/chat/test_real_model.py",
+])
+def test_it_stays_silent(command):
+    assert hook.live_part(command, TAGS) is None
+
+
+def _settings_command() -> str:
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    [entry] = [e for e in settings["hooks"]["PreToolUse"] if e["matcher"] == "Bash"]
+    [declared] = entry["hooks"]
+    return declared["command"]
+
+
+def _run_hook(command: str, project: Path = ROOT) -> str:
+    """The hook as Claude Code launches it, from the line in `.claude/settings.json`."""
+    done = subprocess.run(
+        ["/bin/sh", "-c", _settings_command()], capture_output=True, text=True, timeout=60,
+        check=True, env={"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(project)},
+        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+    return done.stdout
+
+
+def test_the_declared_hook_asks_and_names_the_command():
+    answer = json.loads(_run_hook(RUN + "sweep 2026-09-01 2026-09-12"))["hookSpecificOutput"]
+    assert answer["hookEventName"] == "PreToolUse"
+    assert answer["permissionDecision"] == "ask"
+    assert "sweep" in answer["permissionDecisionReason"]
+
+
+def test_the_declared_hook_says_nothing_about_other_commands():
+    assert _run_hook("git status") == ""
+
+
+def test_a_checkout_without_the_hook_does_not_block_every_command(tmp_path):
+    """`python3` exits 2 when its file is missing, and 2 is the code that refuses the call."""
+    assert _run_hook("git status", tmp_path) == ""
+
+
+def test_a_long_command_is_read_at_once():
+    """Each `eval` once read the rest of the line again, which doubled the time per word."""
+    start = time.monotonic()
+    hook.live_part("x " + "eval ssh watch " * 2000 + "y " * 20000, TAGS)
+    assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize("page", [None, "# Commands\n\nNo table here.\n"])
+def test_without_a_readable_page_it_asks_about_every_command_of_the_package(tmp_path, page):
+    (tmp_path / "scripts").mkdir()
+    shutil.copy2(SCRIPT, tmp_path / "scripts" / SCRIPT.name)
+    if page is not None:
+        (tmp_path / "docs").mkdir()
+        (tmp_path / "docs" / "commands.md").write_text(page, encoding="utf-8")
+    answer = json.loads(_run_hook(RUN + "coverage", tmp_path))["hookSpecificOutput"]
+    assert answer["permissionDecision"] == "ask"
+    assert _run_hook("git status", tmp_path) == ""
