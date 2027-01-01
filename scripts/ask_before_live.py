@@ -4,8 +4,8 @@
 live comes from the tags of docs/commands.md. Any mention of a live one asks, unless the program only
 handles text, such as `grep` or `git`. A command the page does not list asks too.
 
-It reads the text of one Bash call. It does not see into a script file, nor notice Python code that
-calls `sources/` by itself. Python code that imports a live module asks even if it only wants a helper.
+It reads the text of one Bash call. It does not see into a script file, nor notice `curl` or Python
+code that reaches the services by itself. Python code that imports a live module asks even if it only wants a helper.
 """
 
 from __future__ import annotations
@@ -38,14 +38,16 @@ IN_CODE = [re.compile(pattern, re.MULTILINE) for pattern in (
     r"^[ \t]*from[ \t]+boe_agent\.commands[ \t]+import[ \t]*(\([^)]*\)|[^\n;]+)",
     r"[\"']boe_agent\.commands\.(\w+)[\"']",
     r"[\"'](tests\.fixtures\.\w+)[\"']",
-    r"\b(?:system|popen|run|call|check_\w+|getoutput)\([^\n]*?\bboe_agent\.commands\.(\w+)",
+    r"(?:system|popen|run|call|output)\([^)]{0,200}?\bboe_agent\.commands\.(\w+)",
 )]
 
 HEREDOC = re.compile(
     r"<<-?[ \t]*(?P<quote>['\"]?)(?P<end>[\w.-]+)(?P=quote)(?P<rest>[^\n]*)\n"
     r"(?P<body>.*?)^[ \t]*(?P=end)[ \t]*$", re.MULTILINE | re.DOTALL)
+# A `$(...)` inside double quotes may hold double quotes of its own.
+NESTED = r"\$\((?:\\.|\"[^\"]*\"|'[^']*'|\([^()]*\)|[^()\"'\\])*\)"
 QUOTED_OR_COMMENT = re.compile(
-    r"\\.|'[^']*'|\"(?P<double>(?:\\.|[^\"\\])*)\"|(?:^|(?<=[\s;&|(]))(?P<comment>#[^\n]*)",
+    r"\\.|'[^']*'|\"(?P<double>(?:\\.|" + NESTED + r"|(?!" + NESTED + r")[^\"\\])*)\"|(?:^|(?<=[\s;&|(]))(?P<comment>#[^\n]*)",
     re.DOTALL)
 SUBSTITUTION = re.compile(r"\$\((.*)\)|(?<!\\)`([^`]*)`", re.DOTALL)
 #: The last word of a `docker run` that keeps the image's own command.
@@ -53,15 +55,16 @@ PIPELINE_IMAGE = re.compile(r"^\S*pipeline\S*$", re.IGNORECASE)
 OPERATORS = ";&|()<>\n"
 REDIRECT = re.compile(r"&?[<>]+[&|]?")
 
-SHELLS = {"bash", "sh", "zsh", "ssh"}
+#: They run the text they are given.
+SHELLS = {"bash", "sh", "zsh", "ssh", "parallel"}
 #: Words that may stand before the program of a command.
 BEFORE = {"if", "then", "do", "else", "elif", "while", "until", "!", "{", "time", "env", "command",
-          "exec", "nohup", "sudo", "uv", "run", "xargs"}
-#: They print, search, edit or move text and files, and launch nothing they are given.
+          "exec", "nohup", "sudo", "timeout", "uv", "run", "xargs"}
+#: They print, search, edit or move text and files. What they are given is hardly ever a program to run.
 TEXT_PROGRAMS = {
-    "ag", "awk", "bat", "cat", "chmod", "cp", "cut", "diff", "echo", "egrep", "fgrep", "file", "gh", "git",
-    "grep", "head", "jq", "less", "ls", "mkdir", "more", "mv", "mypy", "open", "perl", "printf", "rg", "rm",
-    "ruff", "sed", "shellcheck", "sort", "stat", "tail", "tee", "test", "touch", "tr", "ugrep", "uniq", "wc",
+    "[", "ag", "awk", "bat", "cat", "chmod", "cp", "cut", "diff", "echo", "egrep", "fgrep", "file", "find", "gh",
+    "git", "grep", "head", "jq", "less", "ls", "mkdir", "more", "mv", "mypy", "nl", "open", "perl", "printf", "rg", "rm",
+    "ruff", "sed", "shasum", "shellcheck", "sort", "stat", "tail", "tee", "touch", "tr", "ugrep", "uniq", "wc",
 }
 #: They take pytest's options.
 PYTEST = {"pytest", "py.test", "tests.support.select_tests", "tests.support.mutate"}
@@ -96,11 +99,18 @@ def _live_parts(text: str, tags: Tags) -> Iterator[str]:
         if MENTION.search(text) or LAUNCHD_JOB in text:
             yield "a command the hook cannot read"
         return
-    for pipeline in pipelines:
-        feeds_a_shell = any(_program(words) in SHELLS for words in pipeline)
-        for words in pipeline:
-            if feeds_a_shell or _program(words) not in TEXT_PROGRAMS:
-                yield from _in_words(words, tags)
+    # A loop or a group can feed the pipe, so one that ends in a shell takes the exemption from all.
+    runs_text = any(_runs_its_input(words) for pipeline in pipelines for words in pipeline[1:])
+    for words in itertools.chain.from_iterable(pipelines):
+        if runs_text or _program(words) not in TEXT_PROGRAMS:
+            yield from _in_words(words, tags)
+
+
+def _runs_its_input(words: list[str]) -> bool:
+    if _program(words) in TEXT_PROGRAMS:
+        return False
+    return any(_name(word) in SHELLS for word in words) or (
+        any(map(_is_python, words)) and (words[-1] == "-" or _is_python(words[-1])))
 
 
 def _pipelines(text: str) -> list[list[list[str]]]:
@@ -129,7 +139,7 @@ def _pipelines(text: str) -> list[list[list[str]]]:
 
 def _program(words: list[str]) -> str:
     for word in words:
-        if not (_name(word) in BEFORE or word.startswith("-") or re.match(r"\w+=", word)):
+        if not (_name(word) in BEFORE or word.startswith("-") or re.match(r"\w+=|\d+[smh]?$", word)):
             return _name(word)
     return ""
 
@@ -140,8 +150,9 @@ def _substitutions(text: str) -> list[str]:
 
 def _in_heredoc(before: str, heredoc: re.Match[str], tags: Tags) -> Iterator[str]:
     fed = re.split(r"[;&|(\n]", before)[-1].split()
-    reaches_a_shell = any(_name(word) in SHELLS for word in re.split(r"[\s|]+", heredoc["rest"]))
-    if any(_is_python(word) for word in fed):
+    piped_to = re.split(r"[\s|]+", heredoc["rest"])
+    reaches_a_shell = any(_name(word) in SHELLS for word in piped_to)
+    if any(_is_python(word) for word in fed + piped_to):
         yield from _in_code(heredoc["body"], tags)
     elif reaches_a_shell or _program(fed) not in TEXT_PROGRAMS:
         yield from _live_parts(heredoc["body"], tags)
@@ -186,7 +197,8 @@ def _in_code(code: str, tags: Tags) -> Iterator[str]:
 
 
 def _if_live(name: str, arguments: list[str], tags: Tags) -> Iterator[str]:
-    if len(arguments) == 1 and arguments[0] in ("-h", "--help"):
+    # The scripts in tests/fixtures/ do not read `--help`: they would run.
+    if len(arguments) == 1 and arguments[0] in ("-h", "--help") and not name.startswith("tests."):
         return
     of_module = [is_live for (module, _), is_live in tags.items() if module == name]
     # Without a row of its own, the call is as live as any row of its module, and an unlisted module is.
@@ -206,7 +218,7 @@ def _in_pytest(words: list[str]) -> Iterator[str]:
         return
     for word, following in itertools.zip_longest(options, options[1:], fillvalue=""):
         mark = re.fullmatch(r"-[a-ln-zA-Z]*m(.*)", word, re.DOTALL)
-        if (mark and _selects_network(mark[1] or following)) or word.startswith("addopts="):
+        if (mark and _selects_network(mark[1] or following)) or re.match(r"(?:-o|--override-ini=)?addopts=", word):
             yield "the tests marked `network`"
 
 
