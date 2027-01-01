@@ -21,7 +21,7 @@ Not built: ingestion of calls, a model-based award-route classifier, a compariso
 
 Both ledgers cover 2025-01-01 to 2026-12-20: 1,684,100 current grants and 23,820 current contracts. 927 grant records and 35 notices are in quarantine. Every BDNS day was asked for again up to 180 days back on 2026-12-27. More figures are in [measurements.md](measurements.md#what-is-loaded).
 
-Migrations `0001` to `0049` are applied. `0049`, the rename to English, was applied on 2026-12-31. The demo copy was rebuilt from the ingest database the same day, and every table and stored figure in it matches. The web and the pipeline image were built that day from commit `3593bc3`, before the later fixes to the check on lot money and to the order of tied people.
+Migrations `0001` to `0049` are applied. `0049`, the rename to English, was applied on 2026-12-31. The demo copy was rebuilt from the ingest database the same day, and every table and stored figure in it matches. The web and the pipeline image were built that day from commit `3099d1a`, and the roles file of that commit was applied to the copy.
 
 Nothing refreshes the data by itself today. Until the daily job is installed, or someone launches a run, the last day stays where it is.
 
