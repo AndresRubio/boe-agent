@@ -16,12 +16,12 @@ scripts/check.sh                        # ruff, mypy and the smoke layer (--forc
 | Folder | Holds |
 |---|---|
 | `tests/support/` | Shared helpers and command line tools: `chunks` (CI shards), `catalog`, `clock`, `connections`, `coverage_predicates`, `day_in_l0`, `demo_attacks`, `demo_database`, `dependencies`, `earlier_migrations`, `event_log`, `grants`, `grants_server`, `imports`, `l1_store`, `migration_text`, `mutate`, `network_scanner`, `period`, `pg_tools`, `retention`, `same_code`, `select_tests`, `sql_spy`, `stored_figures`, `window_plan` |
-| `tests/guards/` | Checks over the whole tree: `test_aws_model.py`, `test_check_sh.py`, `test_checks.py`, `test_deploy.py`, `test_doc_pointers.py`, `test_face_amount_not_aggregated.py`, `test_hard_stops.py`, `test_layers.py`, `test_local_ports.py`, `test_runs_insert_only.py`, `test_suppressions.py`, `test_testing_md.py` |
+| `tests/guards/` | Checks over the whole tree: `test_ask_before_live.py`, `test_aws_model.py`, `test_check_sh.py`, `test_checks.py`, `test_deploy.py`, `test_doc_pointers.py`, `test_face_amount_not_aggregated.py`, `test_hard_stops.py`, `test_layers.py`, `test_local_ports.py`, `test_runs_insert_only.py`, `test_suppressions.py`, `test_testing_md.py` |
 | `tests/bdd/` | Gherkin acceptance scenarios, with `features/` beside them |
 | `tests/fixtures/` | Data captured from the real APIs, and the capture scripts |
 | `tests/deploy/` | The Mac wrapper and its launchd file, the restore script and the pipeline image |
 
-The guards hold these rules, among others: a grant's face amount is never added up, packages import only what [architecture.md](architecture.md) allows, the run tables are insert only, every `noqa` and `type: ignore` names its code and a reason, the local compose files publish ports on 127.0.0.1 only, and this table names every support module and guard.
+The guards hold these rules, among others: a grant's face amount is never added up, packages import only what [architecture.md](architecture.md) allows, the run tables are insert only, every `noqa` and `type: ignore` names its code and a reason, the local compose files publish ports on 127.0.0.1 only, the hook that asks before a live command knows every entry point, and this table names every support module and guard.
 
 Every folder except `fixtures/` has an `__init__.py`, so import helpers by full path (`from tests.support...`). A path to the repository root from a test file is `Path(__file__).resolve().parents[2]`.
 
