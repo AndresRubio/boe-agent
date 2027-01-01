@@ -8,6 +8,7 @@ import importlib.util
 import json
 import re
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -68,6 +69,24 @@ def test_one_live_row_is_enough():
     RUN + "reconcile 2025",
     RUN + "pipeline",
     RUN + "sweep --help 2026-09-01",
+    # Text programs that launch what they are given.
+    "find . -name x -exec " + RUN + "taxonomies \\;",
+    "find . -name x -ok sh -c '" + RUN + "taxonomies' \\;",
+    "find . -name x -execdir " + RUN + "taxonomies \\;",
+    "git bisect run uv run pytest -m network",
+    "git rebase -x 'uv run pytest -m network' main",
+    "git rebase --exec '" + RUN + "taxonomies' main",
+    "awk 'BEGIN { system(\"" + RUN + "taxonomies\") }'",
+    "perl -e 'system(\"" + RUN + "taxonomies\")'",
+    # The output of a text program, run as a command.
+    "eval \"$(echo " + RUN + "taxonomies)\"",
+    "eval $(echo " + RUN + "taxonomies)",
+    "bash -c \"$(echo " + RUN + "taxonomies)\"",
+    "$(echo " + RUN + "taxonomies)",
+    "\"$(echo " + RUN + "taxonomies)\"",
+    # The value of an option is not the program.
+    "uv run --with jq python -m boe_agent.commands.taxonomies",
+    "uv run --extra find --directory git python -m boe_agent.commands.taxonomies",
     "uv run python -m tests.fixtures.capture_boe_days",
     # The capture scripts read no arguments, so this one captures.
     "uv run python -m tests.fixtures.capture_boe_days --help",
@@ -208,6 +227,15 @@ def test_it_asks(command):
     "cat deploy/mac/pipeline.sh",
     "bash -n deploy/mac/pipeline.sh",
     "find . -name pipeline.sh",
+    "find . -name '*.md' -exec grep -l boe_agent.commands.sweep {} +",
+    "git log --grep boe_agent.commands.sweep -x",
+    "git grep -n boe_agent.commands.sweep",
+    "grep -rn 'system(\"python -m boe_agent.commands.sweep\")' docs",
+    "wc -l $(grep -rl boe_agent.commands.sweep docs)",
+    "perl -pi -e 's/boe_agent.comandos.barrido/boe_agent.commands.sweep/' docs/commands.md",
+    "N=$(grep -c boe_agent.commands.sweep docs/commands.md)",
+    "python tools/count.py \"$(grep -c boe_agent.commands.sweep docs/commands.md)\"",
+    "uv run --with rich grep -rn boe_agent.commands.sweep docs",
     "bash scripts/check.sh; grep -rn boe_agent.commands.sweep docs",
     "echo '" + RUN + "sweep' | docker exec -i db psql -f -",
     "cat <<-'E' > notes.md\n\t" + RUN + "taxonomies\n\tE",
@@ -255,11 +283,15 @@ def _settings_command() -> str:
 
 
 def _run_hook(command: str, project: Path = ROOT) -> str:
+    return _run_hook_on(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}), project)
+
+
+def _run_hook_on(call: str, project: Path = ROOT) -> str:
     """The hook as Claude Code launches it, from the line in `.claude/settings.json`."""
     done = subprocess.run(
         ["/bin/sh", "-c", _settings_command()], capture_output=True, text=True, timeout=60,
         check=True, env={"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(project)},
-        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+        input=call)
     return done.stdout
 
 
@@ -277,6 +309,25 @@ def test_the_declared_hook_says_nothing_about_other_commands():
 def test_a_checkout_without_the_hook_does_not_block_every_command(tmp_path):
     """`python3` exits 2 when its file is missing, and 2 is the code that refuses the call."""
     assert _run_hook("git status", tmp_path) == ""
+
+
+@pytest.mark.parametrize("call", ["", "not json", "[]", "{}", '{"tool_input": {}}', '{"tool_input": {"command": 7}}'])
+def test_a_call_it_cannot_read_asks(call):
+    """If the hook crashed, Claude Code would run the command."""
+    answer = json.loads(_run_hook_on(call))["hookSpecificOutput"]
+    assert answer["permissionDecision"] == "ask"
+
+
+def test_a_command_it_takes_too_long_to_read_asks(monkeypatch):
+    """Past the timeout in the settings, Claude Code would run the command."""
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert hook.SECONDS < settings["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"]
+    assert hook._answer("git status") is None
+    assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
+    monkeypatch.setattr(hook, "SECONDS", 0.05)
+    monkeypatch.setattr(hook, "live_part", lambda command, tags: time.sleep(5))
+    assert "too long" in hook._answer(RUN + "coverage")
+    assert hook._answer("git status") is None
 
 
 def test_a_long_command_is_read_at_once():

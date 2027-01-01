@@ -14,12 +14,15 @@ import itertools
 import json
 import re
 import shlex
+import signal
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 PAGE = Path(__file__).resolve().parents[1] / "docs" / "commands.md"
 LAUNCHD_JOB = "es.boe-agent.pipeline"
+#: Less than the timeout in the settings, past which Claude Code runs the command without an answer.
+SECONDS = 5.0
 
 #: (module, its subcommand or option, or "") and whether the page tags it live.
 Tags = dict[tuple[str, str], bool]
@@ -56,16 +59,20 @@ OPERATORS = ";&|()<>\n"
 REDIRECT = re.compile(r"&?[<>]+[&|]?")
 
 #: They run the text they are given.
-SHELLS = {"bash", "sh", "zsh", "ssh", "parallel"}
+SHELLS = {"bash", "sh", "zsh", "ssh", "parallel", "eval"}
 #: Words that may stand before the program of a command.
 BEFORE = {"if", "then", "do", "else", "elif", "while", "until", "!", "{", "time", "env", "command",
           "exec", "nohup", "sudo", "timeout", "uv", "run", "xargs"}
+#: Options, before the program, that take a value.
+VALUED = {"--with", "--group", "--extra", "--package", "--env-file", "--python", "--directory", "--project"}
 #: They print, search, edit or move text and files. What they are given is hardly ever a program to run.
 TEXT_PROGRAMS = {
     "[", "ag", "awk", "bat", "cat", "chmod", "cp", "cut", "diff", "echo", "egrep", "fgrep", "file", "find", "gh",
     "git", "grep", "head", "jq", "less", "ls", "mkdir", "more", "mv", "mypy", "nl", "open", "perl", "printf", "rg", "rm",
     "ruff", "sed", "shasum", "shellcheck", "sort", "stat", "tail", "tee", "touch", "tr", "ugrep", "uniq", "wc",
 }
+#: The words after which a text program takes a command to launch.
+LAUNCHES = {"find": {"-exec", "-execdir", "-ok", "-okdir"}, "git": {"run", "-x", "--exec"}}
 #: They take pytest's options.
 PYTEST = {"pytest", "py.test", "tests.support.select_tests", "tests.support.mutate"}
 MARKERS = ("network", "db", "model", "image")
@@ -101,9 +108,26 @@ def _live_parts(text: str, tags: Tags) -> Iterator[str]:
         return
     # A loop or a group can feed the pipe, so one that ends in a shell takes the exemption from all.
     runs_text = any(_runs_its_input(words) for pipeline in pipelines for words in pipeline[1:])
+    runs_text = runs_text or any(_runs_what_follows(words) for pipeline in pipelines for words in pipeline)
     for words in itertools.chain.from_iterable(pipelines):
-        if runs_text or _program(words) not in TEXT_PROGRAMS:
-            yield from _in_words(words, tags)
+        for command in (words, *_launched(words)):
+            if runs_text or _program(command) not in TEXT_PROGRAMS:
+                yield from _in_words(command, tags)
+
+
+def _launched(words: list[str]) -> Iterator[list[str]]:
+    """The commands that a text program is told to launch."""
+    program = _program(words)
+    for i, word in enumerate(words):
+        if word in LAUNCHES.get(program, ()):
+            yield words[i + 1:]
+        elif program in ("awk", "perl") and "system(" in word:
+            yield [word[word.index("system("):]]
+
+
+def _runs_what_follows(words: list[str]) -> bool:
+    """Whether the output of an unquoted `$(...)`, which the split left apart, is run as a command."""
+    return words[-1:] == ["$"] and (len(words) == 1 or _program(words) in SHELLS)
 
 
 def _runs_its_input(words: list[str]) -> bool:
@@ -138,8 +162,11 @@ def _pipelines(text: str) -> list[list[list[str]]]:
 
 
 def _program(words: list[str]) -> str:
+    is_value = False
     for word in words:
-        if not (_name(word) in BEFORE or word.startswith("-") or re.match(r"\w+=|\d+[smh]?$", word)):
+        if is_value or word in VALUED:
+            is_value = not is_value
+        elif not (_name(word) in BEFORE or word.startswith("-") or re.match(r"\w+=|\d+[smh]?$", word)):
             return _name(word)
     return ""
 
@@ -166,7 +193,7 @@ def _in_words(words: list[str], tags: Tags) -> Iterator[str]:
         if re.search(r"\s", word):
             if re.fullmatch(r"-\w*c", words[i - 1]) and any(map(_is_python, words[:i])):
                 yield from _in_code(word, tags)
-            else:
+            elif i == 0 or not word.startswith("$(") or _program(words) in SHELLS:  # else it is only text
                 yield from _live_parts(word, tags)
         elif module := MODULE.search(word):
             yield from _if_live(module["fixture"] or module["name"] or "", words[i + 1:], tags)
@@ -260,16 +287,27 @@ def _is_python(word: str) -> bool:
 
 
 def _answer(command: str) -> str | None:
+    signal.signal(signal.SIGALRM, _stop)
+    signal.setitimer(signal.ITIMER_REAL, SECONDS)
     try:
         tags = read_tags(PAGE.read_text(encoding="utf-8"))
         return live_part(command, tags)
     except Exception as exc:  # a failed hook lets the command through, so any error asks
         mentions = ("boe_agent", "tests.fixtures", "pipeline", "pytest")
         return f"unknown, the hook failed ({exc})" if any(m in command for m in mentions) else None
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+
+
+def _stop(*_: object) -> None:
+    raise TimeoutError("the command takes too long to read")
 
 
 def main() -> None:
-    found = _answer(json.load(sys.stdin).get("tool_input", {}).get("command", ""))
+    try:
+        found = _answer(json.load(sys.stdin)["tool_input"]["command"])
+    except Exception as exc:  # a call in a shape the hook does not know
+        found = f"unknown, the hook could not read the call ({exc!r})"
     if found is None:
         return
     json.dump({"hookSpecificOutput": {
