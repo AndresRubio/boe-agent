@@ -139,7 +139,7 @@ class TestRetentionIsReadFromL0ByQuarantineCoordinates:
     def test_an_already_resolved_row_withholds_nothing(self, db):
         """Its record is in L1, so counting it would take the same euro twice."""
         seed_l0(db, [l0_record("G11111111 MADE UP ENTITY", 50.0, 700001)])
-        quarantine_position(db, position=0, resolved="2027-01-01T00:00:00+00:00")
+        quarantine_position(db, position=0, resolved=True)
         assert quarantine_retention(db, fiscal_year=2025).rows == 0
 
     def test_the_window_of_another_year_does_not_go_in(self, db):

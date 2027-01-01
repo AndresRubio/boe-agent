@@ -40,13 +40,15 @@ def seed_l0(conn, records: list[dict], *, day_window: str = Q_WINDOW) -> None:
     )
 
 
-def quarantine_position(conn, position: int, *, day_window: str = Q_WINDOW, resolved=None):
+def quarantine_position(
+    conn, position: int, *, day_window: str = Q_WINDOW, resolved: bool = False
+) -> None:
     conn.execute(
         "INSERT INTO quarantine (source, endpoint, day_window, page_size, page, "
         "fetched_at, position, origin_id, invariant, detail, parser_version, "
         "resolved_at) VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, "
         "%s, NULL, 'value_out_of_range', 'non-leading asterisk in "
-        "beneficiary', 'grants/1', %s)",
+        "beneficiary', 'grants/1', CASE WHEN %s THEN now() END)",
         (day_window, Q_FETCHED_AT, position, resolved),
     )
 
