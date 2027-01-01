@@ -72,20 +72,34 @@ def test_one_live_row_is_enough():
     # Text programs that launch what they are given.
     "find . -name x -exec " + RUN + "taxonomies \\;",
     "find . -name x -ok sh -c '" + RUN + "taxonomies' \\;",
+    "find . -name x -okdir " + RUN + "taxonomies \\;",
     "find . -name x -execdir " + RUN + "taxonomies \\;",
     "git bisect run uv run pytest -m network",
     "git rebase -x 'uv run pytest -m network' main",
     "git rebase --exec '" + RUN + "taxonomies' main",
+    "git rebase --exec='uv run pytest -m network' main",
+    "git submodule foreach '" + RUN + "taxonomies'",
     "awk 'BEGIN { system(\"" + RUN + "taxonomies\") }'",
     "perl -e 'system(\"" + RUN + "taxonomies\")'",
+    "perl -e 'exec \"" + RUN + "taxonomies\"'",
+    "perl -e 'alarm shift; exec @ARGV' 60 " + RUN + "taxonomies",
     # The output of a text program, run as a command.
     "eval \"$(echo " + RUN + "taxonomies)\"",
     "eval $(echo " + RUN + "taxonomies)",
     "bash -c \"$(echo " + RUN + "taxonomies)\"",
+    "bash -c $(echo " + RUN + "taxonomies)",
+    "eval \"`echo " + RUN + "taxonomies`\"",
+    "bash -c \"$(cat <<'E'\n" + RUN + "taxonomies\nE\n)\"",
+    "docker exec app sh -c \"$(echo " + RUN + "taxonomies)\"",
     "$(echo " + RUN + "taxonomies)",
     "\"$(echo " + RUN + "taxonomies)\"",
+    # A command that only starts with a substitution.
+    "caffeinate -i bash -c \"$(which uv) run pytest -m network\"",
+    "tmux new-session -d -s x \"$(pwd)/.venv/bin/python -m boe_agent.commands.taxonomies\"",
     # The value of an option is not the program.
-    "uv run --with jq python -m boe_agent.commands.taxonomies",
+    *(f"uv run {option} git python -m boe_agent.commands.taxonomies" for option in (
+        "--with", "-w", "--with-requirements", "--group", "--only-group", "--extra", "--package", "--env-file",
+        "--python", "--directory", "--project")),
     "uv run --extra find --directory git python -m boe_agent.commands.taxonomies",
     "uv run python -m tests.fixtures.capture_boe_days",
     # The capture scripts read no arguments, so this one captures.
@@ -171,6 +185,7 @@ def test_one_live_row_is_enough():
     "nohup deploy/mac/pipeline.sh &",
     "cd deploy/mac && ./pipeline.sh",
     "bash -x deploy/mac/pipeline.sh",
+    "nice -n 10 deploy/mac/pipeline.sh",
     "bash deploy/mac/pipeline.sh",
     "launchctl kickstart -k gui/$UID/es.boe-agent.pipeline",
     "launchctl bootstrap gui/$UID ~/Library/LaunchAgents/es.boe-agent.pipeline.plist",
@@ -230,6 +245,11 @@ def test_it_asks(command):
     "find . -name '*.md' -exec grep -l boe_agent.commands.sweep {} +",
     "git log --grep boe_agent.commands.sweep -x",
     "git grep -n boe_agent.commands.sweep",
+    "git grep run boe_agent.commands.sweep",
+    "git grep -x boe_agent.commands.sweep",
+    "git commit -m run -m '" + RUN + "sweep'",
+    "bash scripts/check.sh $(git diff --name-only) && git commit -m 'Document " + RUN + "sweep'",
+    "eval $(ssh-agent -s); git commit -m 'Document " + RUN + "sweep'",
     "grep -rn 'system(\"python -m boe_agent.commands.sweep\")' docs",
     "wc -l $(grep -rl boe_agent.commands.sweep docs)",
     "perl -pi -e 's/boe_agent.comandos.barrido/boe_agent.commands.sweep/' docs/commands.md",
@@ -327,6 +347,7 @@ def test_a_command_it_takes_too_long_to_read_asks(monkeypatch):
     monkeypatch.setattr(hook, "SECONDS", 0.05)
     monkeypatch.setattr(hook, "live_part", lambda command, tags: time.sleep(5))
     assert "too long" in hook._answer(RUN + "coverage")
+    assert "too long" in hook._answer("uv run python tests/fixtures/capture_boe_days.py")
     assert hook._answer("git status") is None
 
 

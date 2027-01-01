@@ -33,6 +33,8 @@ ROW = re.compile(r"^\| `([\w.]+)(?: (--?[a-z][\w-]*|[a-z_]+)(?= |`))?[^`]*` \| (
 MODULE = re.compile(r"(?:boe_agent\.commands(?:\.(?P<name>.*))?|(?P<fixture>tests\.fixtures\..+))$")
 SCRIPT_PATH = re.compile(r"(?:^|/)(?:boe_agent/commands/(?P<name>\w+)|(?P<fixture>tests/fixtures/\w+))\.py$")
 MENTION = re.compile(r"boe_agent[./]commands|tests[./]fixtures")
+#: What a command of this project mentions. If the hook fails on one without it, it says nothing.
+OURS = re.compile(r"boe_agent|tests[./]fixtures|pipeline|pytest")
 
 # Python code: an import, a module's name as a string, a command line given to a shell.
 IN_CODE = [re.compile(pattern, re.MULTILINE) for pattern in (
@@ -64,15 +66,17 @@ SHELLS = {"bash", "sh", "zsh", "ssh", "parallel", "eval"}
 BEFORE = {"if", "then", "do", "else", "elif", "while", "until", "!", "{", "time", "env", "command",
           "exec", "nohup", "sudo", "timeout", "uv", "run", "xargs"}
 #: Options, before the program, that take a value.
-VALUED = {"--with", "--group", "--extra", "--package", "--env-file", "--python", "--directory", "--project"}
+VALUED = {"--with", "-w", "--with-requirements", "--group", "--only-group", "--extra", "--package", "--env-file",
+          "--python", "--directory", "--project"}
 #: They print, search, edit or move text and files. What they are given is hardly ever a program to run.
 TEXT_PROGRAMS = {
     "[", "ag", "awk", "bat", "cat", "chmod", "cp", "cut", "diff", "echo", "egrep", "fgrep", "file", "find", "gh",
     "git", "grep", "head", "jq", "less", "ls", "mkdir", "more", "mv", "mypy", "nl", "open", "perl", "printf", "rg", "rm",
     "ruff", "sed", "shasum", "shellcheck", "sort", "stat", "tail", "tee", "touch", "tr", "ugrep", "uniq", "wc",
 }
-#: The words after which a text program takes a command to launch.
-LAUNCHES = {"find": {"-exec", "-execdir", "-ok", "-okdir"}, "git": {"run", "-x", "--exec"}}
+#: Words that a command to launch follows, each with the word that has to stand before it.
+LAUNCHES = {"-exec": "find", "-execdir": "find", "-ok": "find", "-okdir": "find",
+            "run": "bisect", "-x": "rebase", "--exec": "rebase", "foreach": "submodule"}
 #: They take pytest's options.
 PYTEST = {"pytest", "py.test", "tests.support.select_tests", "tests.support.mutate"}
 MARKERS = ("network", "db", "model", "image")
@@ -100,6 +104,7 @@ def _live_parts(text: str, tags: Tags) -> Iterator[str]:
         for inner in _substitutions(quoted["double"] or ""):
             yield from _live_parts(inner, tags)
     text = QUOTED_OR_COMMENT.sub(lambda m: "" if m["comment"] else m[0], text)
+    text = re.sub(r"(?<!\\)`([^`]*)`", r"$(\1)", text)
     try:
         pipelines = _pipelines(text)
     except ValueError:  # a quote that never closes
@@ -108,26 +113,26 @@ def _live_parts(text: str, tags: Tags) -> Iterator[str]:
         return
     # A loop or a group can feed the pipe, so one that ends in a shell takes the exemption from all.
     runs_text = any(_runs_its_input(words) for pipeline in pipelines for words in pipeline[1:])
-    runs_text = runs_text or any(_runs_what_follows(words) for pipeline in pipelines for words in pipeline)
+    is_output_run = False
     for words in itertools.chain.from_iterable(pipelines):
         for command in (words, *_launched(words)):
-            if runs_text or _program(command) not in TEXT_PROGRAMS:
+            if runs_text or is_output_run or _program(command) not in TEXT_PROGRAMS:
                 yield from _in_words(command, tags)
+        # The split leaves the inside of an unquoted `$(...)` as the next command.
+        is_output_run = words[-1:] == ["$"] and (
+            len(words) == 1 or _program(words) == "eval" or re.fullmatch(r"-\w*c", words[-2]) is not None)
 
 
 def _launched(words: list[str]) -> Iterator[list[str]]:
     """The commands that a text program is told to launch."""
-    program = _program(words)
+    runs_code = _program(words) in ("awk", "perl")
     for i, word in enumerate(words):
-        if word in LAUNCHES.get(program, ()):
+        option, _, value = word.partition("=")
+        if option in LAUNCHES and LAUNCHES[option] in map(_name, words[:i]):
+            yield [value, *words[i + 1:]] if value else words[i + 1:]
+        elif runs_code and re.search(r"\b(?:system|exec)\b", word):
+            yield [word]
             yield words[i + 1:]
-        elif program in ("awk", "perl") and "system(" in word:
-            yield [word[word.index("system("):]]
-
-
-def _runs_what_follows(words: list[str]) -> bool:
-    """Whether the output of an unquoted `$(...)`, which the split left apart, is run as a command."""
-    return words[-1:] == ["$"] and (len(words) == 1 or _program(words) in SHELLS)
 
 
 def _runs_its_input(words: list[str]) -> bool:
@@ -157,7 +162,7 @@ def _pipelines(text: str) -> list[list[list[str]]]:
             pipelines[-1][-1] += ["-c", word] if redirect == "<<<" else []
             redirect = ""
         else:
-            pipelines[-1][-1].append(word if re.search(r"\s", word) else word.strip("`"))
+            pipelines[-1][-1].append(word)
     return pipelines
 
 
@@ -178,7 +183,9 @@ def _substitutions(text: str) -> list[str]:
 def _in_heredoc(before: str, heredoc: re.Match[str], tags: Tags) -> Iterator[str]:
     fed = re.split(r"[;&|(\n]", before)[-1].split()
     piped_to = re.split(r"[\s|]+", heredoc["rest"])
-    reaches_a_shell = any(_name(word) in SHELLS for word in piped_to)
+    # In `bash -c "$(cat <<'E'` the shell stands before the substitution.
+    around = re.split(r"[;&|\n]", before.rpartition("$(")[0])[-1].split()
+    reaches_a_shell = any(_name(word) in SHELLS for word in piped_to + around)
     if any(_is_python(word) for word in fed + piped_to):
         yield from _in_code(heredoc["body"], tags)
     elif reaches_a_shell or _program(fed) not in TEXT_PROGRAMS:
@@ -193,7 +200,8 @@ def _in_words(words: list[str], tags: Tags) -> Iterator[str]:
         if re.search(r"\s", word):
             if re.fullmatch(r"-\w*c", words[i - 1]) and any(map(_is_python, words[:i])):
                 yield from _in_code(word, tags)
-            elif i == 0 or not word.startswith("$(") or _program(words) in SHELLS:  # else it is only text
+            # A whole `$(...)` is run only as the command itself or by a shell. Elsewhere it is text.
+            elif i == 0 or not re.fullmatch(NESTED, word) or any(_name(w) in SHELLS for w in words[:i]):
                 yield from _live_parts(word, tags)
         elif module := MODULE.search(word):
             yield from _if_live(module["fixture"] or module["name"] or "", words[i + 1:], tags)
@@ -271,7 +279,8 @@ def _in_scheduled_run(words: list[str]) -> Iterator[str]:
     names = {_name(word) for word in words}
     if "docker" in names and {"run", "start", "restart"} & names and PIPELINE_IMAGE.search(words[-1]):
         yield "the scheduled pipeline, in its container"
-    if "pipeline.sh" in names and "-n" not in words and words[0] != "for":
+    is_only_parsed = any(_name(word) in SHELLS and option == "-n" for word, option in zip(words, words[1:]))
+    if "pipeline.sh" in names and not is_only_parsed and words[0] != "for":
         yield "the scheduled pipeline, through its wrapper"
     if "launchctl" in names and {"kickstart", "start", "bootstrap", "load"} & names:
         if any(LAUNCHD_JOB in word for word in words):
@@ -293,8 +302,7 @@ def _answer(command: str) -> str | None:
         tags = read_tags(PAGE.read_text(encoding="utf-8"))
         return live_part(command, tags)
     except Exception as exc:  # a failed hook lets the command through, so any error asks
-        mentions = ("boe_agent", "tests.fixtures", "pipeline", "pytest")
-        return f"unknown, the hook failed ({exc})" if any(m in command for m in mentions) else None
+        return f"unknown, the hook failed ({exc})" if OURS.search(command) else None
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
 
