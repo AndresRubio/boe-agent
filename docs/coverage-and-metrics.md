@@ -60,7 +60,7 @@ The `metrics` command reads everything in one transaction, prints up to 20 rows 
 
 ## Stored figures
 
-Migration `0048` stores the results of the 14 metric views and the two coverage views as materialized views (`mv_` names). `/metrics` and `/coverage` read them when no period is given. The commands, the chat and any request with a period read the live views.
+Migration `0048` stores the results of the 14 metric views and the two coverage views as materialized views (`mv_` names). `/metrics` and `/coverage` read them when no period is given. `/delays` and `/dossier` read the two stored coverage views for their coverage lines, and their own figures from the live views. The commands, the chat and any request with a period read the live views.
 
 Only the migration and `pg_restore` fill them. The demo database is always a restored dump, so its stored figures match its own rows. In the ingest database they go stale after the next load, and nothing reads them there. The gain is in [measurements.md](measurements.md#page-and-database-times).
 

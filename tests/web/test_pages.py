@@ -7,6 +7,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from boe_agent.chat import schema
 from boe_agent.commands import search, coverage, dossier, metrics, delays
 from boe_agent.db import dossier as db_dossier
 from boe_agent.db.buyers import project_buyers
@@ -527,6 +528,20 @@ def test_the_dossier_renders_the_cpv_and_the_flag(demo):
     measures = re.findall(r'<div class="ln measure([^"]*)"[^>]*>(.*?)</div>', response.text, re.S)
     (marker,) = [css_class for css_class, text in measures if "with an SME mark" in text]
     assert marker.strip() == "tone-neutral"
+
+
+@pytest.mark.parametrize("route", ("/delays", "/dossier/Q2866001G"))
+def test_the_coverage_lines_of_a_page_come_from_the_stored_figures(demo, route):
+    """The live coverage views take most of a minute on a real copy, so these pages read the stored
+    ones: without the right to read the live views they answer the same lines."""
+    before = lines_of(demo["client"].get(route).text)
+    assert before
+    for view in ("v_coverage", "v_coverage_pages"):
+        demo["admin"].execute(f"REVOKE SELECT ON {view} FROM {schema.PAGES_ROLE}")
+    demo["admin"].commit()
+    response = demo["client"].get(route)
+    assert response.status_code == 200
+    assert lines_of(response.text) == before
 
 
 def test_delays_renders_months_by_grantor_as_table_companions_measures(demo):

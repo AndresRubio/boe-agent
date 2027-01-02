@@ -79,7 +79,7 @@ These rebuild derived tables from the current rows ([dimensions.md](dimensions.m
 | `dossier "cruz roja"` | read-only | One recipient, by tax ID or text: grants and contracts, never added together |
 | `reconcile 2025` | live, read-only | Compares a year's totals with the BDNS large beneficiaries list, about 15 requests |
 
-`coverage` and `metrics` always read the live views, while the web pages without a period read stored copies ([coverage-and-metrics.md](coverage-and-metrics.md)).
+`coverage`, `metrics`, `delays` and `dossier` always read the live views, while their web pages read stored copies of the coverage, and `/metrics` and `/coverage` without a period of the rest too ([coverage-and-metrics.md](coverage-and-metrics.md)).
 
 ## Demo and evaluation
 

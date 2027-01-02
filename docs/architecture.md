@@ -61,7 +61,7 @@ The runtime needs `httpx` and `psycopg[binary]`. Three extras add the rest: `web
 
 A new dependency needs the owner's yes. There is no ORM, no command line framework, no async (FastAPI endpoints are plain `def`), no caching layer and no configuration system.
 
-The one cache is a set of `mv_` materialized views with the figures shown on the metrics and coverage pages. Only a migration and `pg_restore` fill them, never a command, so a copy's stored figures cannot fall behind its own rows. See [coverage-and-metrics.md](coverage-and-metrics.md).
+The one cache is a set of `mv_` materialized views with the figures shown on the metrics and coverage pages and the coverage lines of the delays and dossier pages. Only a migration and `pg_restore` fill them, never a command, so a copy's stored figures cannot fall behind its own rows. See [coverage-and-metrics.md](coverage-and-metrics.md).
 
 ## Decisions
 

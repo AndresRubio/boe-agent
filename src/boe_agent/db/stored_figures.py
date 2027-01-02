@@ -16,7 +16,8 @@ def stored_name(view_name: str) -> str:
     return PREFIX + view_name.removeprefix("v_")
 
 
-#: What `/metrics` and `/coverage` read without a period.
+#: What `/metrics` and `/coverage` read without a period. `/delays` and `/dossier` read the
+#: coverage ones for their coverage lines.
 STORED_VIEWS: tuple[str, ...] = (
     "v_coverage",
     "v_coverage_pages",

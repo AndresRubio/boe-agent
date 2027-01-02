@@ -64,6 +64,9 @@ TEXT_WIDTH = 100
 #: The dossier's relations plus those of `v_coverage`, which would otherwise fail with another error.
 REQUIRED_TABLES = tuple(dict.fromkeys(dossier.REQUIRED_TABLES + coverage.REQUIRED_TABLES))
 
+#: What the `/dossier` page needs, which reads the stored coverage.
+STORED_REQUIRED_TABLES = dossier.STORED_REQUIRED_TABLES
+
 
 #: Applied to a value before it is cut: a cut through a NIF leaves digits that no longer look like one.
 Redact = Callable[[str], str]

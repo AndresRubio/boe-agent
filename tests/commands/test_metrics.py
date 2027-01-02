@@ -938,7 +938,7 @@ class TestASingleTransaction:
             "SET LOCAL \"boe\".\"period_until\" = '2025-03-01'",
         ]
         reads = [*(f"FROM {view_name} ORDER BY" for view_name in metrics.VIEWS),
-                 metrics.COMPANIONS_QUERY, metrics._companions_query("v_coverage_pages"),
+                 metrics.COMPANIONS_QUERY, metrics.companions_query("v_coverage_pages"),
                  PERIOD_QUERY]
         for reading in reads:
             assert sum(reading in c for c in data[3:]) == 1, reading

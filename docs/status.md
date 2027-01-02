@@ -21,7 +21,9 @@ Not built: ingestion of calls, a model-based award-route classifier, a compariso
 
 Both ledgers cover 2025-01-01 to 2026-12-20: 1,684,100 current grants and 23,820 current contracts. 927 grant records and 35 notices are in quarantine. Every BDNS day was asked for again up to 180 days back on 2026-12-27. More figures are in [measurements.md](measurements.md#what-is-loaded).
 
-Migrations `0001` to `0049` are applied. `0049`, the rename to English, was applied on 2026-12-31. The demo copy was rebuilt from the ingest database the same day, and every table and stored figure in it matches. The web and the pipeline image were built that day from commit `3099d1a`, and the roles file of that commit was applied to the copy.
+Migrations `0001` to `0049` are applied. `0049`, the rename to English, was applied on 2026-12-31. The demo copy was rebuilt from the ingest database the same day, and every table and stored figure in it matches. The pipeline image `boe-pipeline:pinned` was built that day from commit `3099d1a`, and the roles file of that commit was applied to the copy. The web on port 8000 was rebuilt on 2027-01-01 from a working tree that read the stored coverage on `/delays` and `/dossier` and still had the old grant query of the dossier.
+
+`0050`, an index on the NIF of the current grants for the dossier, is written and applied nowhere. Applying it is the owner's step. The pipeline refuses to run, with exit 2, whenever the database and its own migration files differ. So a pipeline built from code that holds `0050` refuses until it is applied, and the pinned image, which was built before `0050` existed, refuses once it is applied and until it is rebuilt.
 
 Nothing refreshes the data by itself today. Until the daily job is installed, or someone launches a run, the last day stays where it is.
 
@@ -60,7 +62,7 @@ It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions
 
 ### The demo
 
-- `/delays` and `/dossier` read their coverage lines from the live view, close to the 30 seconds the pages are allowed. On 2026-12-29, on a busy machine, `/delays` answered 503 to two of five requests and the dossier of one organisation took 65.9 seconds. The stored view gave the same lines in 0.09 seconds.
+- The dossier of a large recipient still takes 9.0 to 23.9 seconds on the demo copy (2027-01-01, load average 7 to 13), because the copy lacks the index of migration `0050`. With that index the three grant queries of that dossier took 0.03 to 0.14 seconds together in a test database holding the copy's grants. The copy gets the index with a new dump, after `0050` is applied on 5433.
 - `/metrics` shows raw figures and the names of database views. It also shows one buyer twice, because the gazette wrote its tax ID in both cases.
 - Three metric views the chat can query (`v_metric_beneficiary_dependency`, `v_metric_overlap` and `v_metric_repeated_pairs`) can return rows in the order of the hidden tax IDs. So can `entities` and `entity_names`, which are stored in that order: in the demo copy, on 2026-12-31, `entities` held 19 people with a masked tax ID and 15 of the 18 steps from one to the next went up. The prompt mentions neither.
 - Search has no period and does not forgive spelling mistakes.
@@ -72,9 +74,9 @@ It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions
 
 | Subject | The choice |
 |---|---|
+| Migration `0050` | Apply it on 5433, which freezes it, rebuild `boe-pipeline:pinned` from a commit that holds it, and take a new dump so the demo copy gets the index and a fast dossier. The index is built with a plain `CREATE INDEX`, which blocks writes to `grants` while it runs. Or leave it unapplied: the dossier stays slow, and a pipeline built from code that holds `0050` exits 2. |
 | Daily job | Install it and let it contact BDNS and BOE every morning, or keep launching runs by hand and accept stale data. |
 | Old deploy folder | In the owner's checkout, the untracked `despliegue/` still holds six dumps from before the rename and `aws/Pulumi.demo.yaml`. Move the dumps to keep to `deploy/data/` and the Pulumi file to `deploy/aws/`, or leave them. An AWS deployment reads the Pulumi file from `deploy/aws/`. |
-| Slow pages | Let `/delays` and `/dossier` read the stored coverage, as `/metrics` and `/coverage` do, or keep them live and accept the 503s. |
 | Checking the labels | Have a person fill in the sheet of 30 titles, or publish the scores with their warning. |
 | Reconciliation for 2025 | Spend about 15 requests to compare the full year with the official list, or keep the January result. |
 | Ingesting calls | Add them and gain the purpose of each grant, or leave that question unanswered. It means more requests and new tables. |
@@ -105,6 +107,5 @@ It is wrong about three or four times in ten. On 2026-12-30, of 40 new questions
 
 1. Stop the chat from refusing questions about 2026, and add some to the scored questions. In a first try, today's date beside the question brought a query for all 40. Whether those queries are right was not checked.
 2. Make the pages readable for a stranger: plain titles, names in place of codes, Spanish number format. The commands would hand typed data to the web, where today they hand text.
-3. Let `/delays` and `/dossier` read stored coverage before anyone is shown the demo.
-4. Offer something to run: screenshots and a small sample database.
-5. Decide on the daily job and on the AWS deployment.
+3. Offer something to run: screenshots and a small sample database.
+4. Decide on the daily job and on the AWS deployment.
