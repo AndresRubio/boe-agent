@@ -610,7 +610,7 @@ def _serve_ledgers(app: FastAPI, site: _Site) -> None:
     @app.get("/delays", response_class=HTMLResponse)
     def delays_page(request: Request):
         with site.connection() as conn:
-            rows = delays.read_delays(conn)
+            rows = delays.read_delays(conn, saved=True)
         return site.page(request, "publication delays", delays.delay_lines(rows),
                          key="delays", active="delays")
 
@@ -654,8 +654,7 @@ def dossier_lines(site: _Site, text: str) -> tuple[list[str], int]:
         if isinstance(resolution, db_dossier.UniqueKey):
             if _is_of_person(resolution.key):
                 return [PERSON_MESSAGE], 200
-            found = db_dossier.read_dossier(
-                conn, resolution.key, tables=dossier.REQUIRED_TABLES)
+            found = db_dossier.read_dossier(conn, resolution.key, saved=True)
     lines, _code = dossier.output_lines(
         text, resolution, found, on_web=True, redact=links.mask_persons)
     return lines, 404 if isinstance(resolution, db_dossier.NothingFound) else 200

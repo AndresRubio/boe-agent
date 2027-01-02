@@ -26,7 +26,7 @@ def test_the_page_list_is_the_union_of_their_commands():
     union = set()
     for module in (coverage, delays, search, metrics, dossier):
         union |= set(module.REQUIRED_TABLES)
-    for module in (coverage, metrics):
+    for module in (coverage, delays, metrics, dossier):
         union |= set(module.STORED_REQUIRED_TABLES)
     granted_ones = set(schema.PAGE_RELATIONS) | set(schema.STORED_PAGE_RELATIONS)
     assert granted_ones == union

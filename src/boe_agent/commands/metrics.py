@@ -212,14 +212,16 @@ NOT_COMPUTABLE = (
 MAX_ROWS = 20
 
 
-def _companions_query(relation: str) -> str:
+def companions_query(relation: str) -> str:
+    """The rows without a window of `relation`, which is `v_coverage`, `v_coverage_pages` or the stored
+    copy of one of them, never user input."""
     return (
         f"SELECT ledger, figure, numerator, denominator, population FROM {relation}"
         " WHERE day_window IS NULL ORDER BY ledger DESC, figure"
     )
 
 
-COMPANIONS_QUERY = _companions_query("v_coverage")
+COMPANIONS_QUERY = companions_query("v_coverage")
 
 USAGE = (
     "usage: python -m boe_agent.commands.metrics [YYYY-MM [YYYY-MM]]"
@@ -560,10 +562,10 @@ def read_metrics(
     fixed = saved and period is None
     relation = {v: stored_name(v) if fixed else v for v in STORED_VIEWS}
     queries: dict = {view_name: (_query(view_name, relation[view_name]), None) for view_name in VIEWS}
-    queries[_COMPANIONS] = (_companions_query(relation["v_coverage"]), None)
+    queries[_COMPANIONS] = (companions_query(relation["v_coverage"]), None)
     queries[_OF_PERIOD] = (
         period_query(relation["v_coverage"]), {"figures": list(PERIOD_FIGURES)})
-    queries[_PAGE_COMPANIONS] = (_companions_query(relation["v_coverage_pages"]), None)
+    queries[_PAGE_COMPANIONS] = (companions_query(relation["v_coverage_pages"]), None)
     rows_read = read_several(
         conn, tables=STORED_REQUIRED_TABLES if fixed else REQUIRED_TABLES,
         queries=queries,

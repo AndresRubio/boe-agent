@@ -67,7 +67,7 @@ Each request opens its own connection, and the endpoints are ordinary functions.
 
 ## Latency
 
-`/metrics` and `/coverage` without a period read stored figures and are fast. The other pages compute theirs on every visit.
+`/metrics` and `/coverage` without a period read stored figures and are fast. `/delays` and `/dossier` read their coverage lines from the same stored figures and compute the rest on every visit: the delays of each month and grantor, and the totals of the recipient. The dossier finds the recipient's grants through an index on their NIF (migration `0050`). The other pages compute everything on every visit.
 
 | Page | Time | Conditions |
 |---|---|---|
@@ -77,10 +77,10 @@ Each request opens its own connection, and the endpoints are ordinary functions.
 | `/coverage`, three months | 4.51 s | the same |
 | `/` | 0.6 s | 2026-12-27, load average 7 |
 | `/search` | 1.9 s | the same |
-| `/delays` | 23.2 s | the same |
-| `/dossier` of a large recipient | 38.9 s | the same |
+| `/delays` | 3.3 to 6.4 s | 2027-01-01, load average 7 to 13 |
+| `/dossier` of a large recipient, with the old grant query | 9.0 to 23.9 s | the same |
 
-`/delays` and `/dossier` sit close to the 30-second limit of a statement; the dossier runs several. On a busy machine, or when Ollama holds a second model and memory runs out, they answer 503. A freshly restored copy is also slow until its data is in memory.
+Before they read the stored coverage, `/delays` took 23.2 s and that dossier 38.9 s (2026-12-27, load average 7), and on a busy machine they answered 503. The low end of each range was measured from the host and the high end through the packaged web on port 8000 later the same day, when the same read from the host was also slower. What is left of the dossier's time is the recipient's own totals: on a copy without the index of migration `0050`, each of its three grant queries reads the whole table twice. With the index, those three queries took 0.03 to 0.14 s together for the same recipient in a test database holding the copy's grants and entities (2027-01-01). A freshly restored copy is also slow until its data is in memory.
 
 ## Decisions
 
@@ -91,3 +91,7 @@ There is no JavaScript framework and no HTMX. A form that loads a full page is e
 The demo reads its own copy. Reading the ingest database was rejected: a visitor's query would compete with a load, and the chat's role would live beside the originals.
 
 Figures with a period are not stored. There are too many combinations, and the live views answer in seconds.
+
+`/delays` and `/dossier` read the stored coverage. Keeping them live was rejected: the coverage view alone took 27.9 s on the demo copy against 0.01 s for its stored copy (2027-01-01), which left both pages at the 30-second limit. The copy is a restored dump, so its stored coverage matches the rows the rest of the page reads.
+
+The dossier's grants are found from the key. The query used to work out the key of every current grant and then keep those of one recipient, which read the whole table and could use no index. It now starts from the NIF or the BDNS person id inside the key. Storing each recipient's totals was rejected: an index makes the live read fast enough, and a live figure is never older than the rows.

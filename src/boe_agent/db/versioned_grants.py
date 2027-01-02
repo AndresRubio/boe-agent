@@ -162,6 +162,8 @@ NON_CONSTRAINING_INDEXES = frozenset(
         # Current rows with and without NIF, by `person_id`, for `v_grant_key`.
         "grants_person_id_without_nif_current_idx",
         "grants_person_id_with_nif_current_idx",
+        # Current rows by NIF, where a dossier starts.
+        "grants_beneficiary_nif_current_idx",
     }
 )
 

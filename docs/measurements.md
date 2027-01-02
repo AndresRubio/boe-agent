@@ -120,6 +120,15 @@ Measured on 2026-09-13 against BDNS's list of large beneficiaries.
 | `/metrics` with stored figures | 2.4 to 3.0 s | 2026-12-28 |
 | `/metrics` before them, on a quiet machine | 27.1 to 27.7 s | 2026-12-27 |
 | `/coverage` with stored figures | 0.13 to 0.20 s | 2026-12-28 |
+| `/delays` with the stored coverage, load average 13 | 3.3 s | 2027-01-01 |
+| `/dossier` of Q2866001G with the stored coverage and the old grant query, load average 13 | 9.0 to 9.8 s | 2027-01-01 |
+| `/delays` through the packaged web on port 8000, load average 7 | 3.7 to 6.4 s | 2027-01-01 |
+| `/dossier` of Q2866001G through the packaged web on port 8000, with the old grant query, load average 7 | 14.5 to 23.9 s | 2027-01-01 |
+| The three grant queries of that dossier, old query, demo copy | 2.7, 2.8 and 3.2 s | 2027-01-01 |
+| The same three, found from the key with the index of `0050`, in a test database with the copy's grants and entities | 0.03 to 0.14 s together | 2027-01-01 |
+| Keys whose grant total differs between the old query's rule and the new one, of 399,925 keys over 1,684,100 current grants, in that test database | 0 | 2027-01-01 |
+| The rows of `v_coverage` without a window, demo copy | 27.9 s | 2027-01-01 |
+| The same rows of `mv_coverage` | 0.01 s | 2027-01-01 |
 | Filling the 16 stored views, ingest database | 30.1 s | 2026-12-28 |
 | Restoring the demo copy from a 416,893,390-byte dump | about 350 s | 2026-12-31 |
 

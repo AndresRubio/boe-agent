@@ -16,6 +16,7 @@ from boe_agent.commands import delays
 from boe_agent.db import migrations
 from boe_agent.sources.bdns import GRANTS_ENDPOINT
 from tests.support.network_scanner import imported_network_names
+from tests.support.stored_figures import recompute, remove
 from tests.support.connections import UnclosableConnection
 
 pytestmark = pytest.mark.db
@@ -306,3 +307,44 @@ class TestTheWholeReport:
         assert lines[index + 4] == "companion figures [grants]:"
         assert "   grantor missing from grantors: 0/5 = 0.000%  [current grants]" in (
             lines[index + 5:])
+
+
+class TestStoredFigures:
+    """`saved` reads the companion figures from `mv_coverage`. The delay views stay live. The seed
+    comes after migrating, so without `recompute` the stored view holds the rows of an empty database."""
+
+    @pytest.fixture
+    def recomputed(self, conn):
+        _seed_swept_window(conn, "2025-01-31", "2025-06-30")
+        _seed_grants(conn, "2025-01-10", LAGS)
+        conn.commit()
+        recompute(conn)
+        return conn
+
+    def test_the_stored_companions_are_the_live_ones(self, recomputed):
+        stored = delays.read_delays(recomputed, saved=True)
+        assert stored == delays.read_delays(recomputed)
+        assert stored.months and stored.companions
+
+    def test_without_saved_it_does_not_read_the_stored_view(self, recomputed):
+        before = delays.read_delays(recomputed, saved=True)
+        _seed_grants(recomputed, "2025-01-11", [3])
+        recomputed.commit()
+        assert delays.read_delays(recomputed).companions != before.companions
+        after = delays.read_delays(recomputed, saved=True)
+        assert after.companions == before.companions
+        # The delays are never stored: the new grant is in the month's count at once.
+        assert after.months != before.months
+
+    def test_the_stored_one_does_not_read_the_live_view(self, recomputed):
+        before = delays.read_delays(recomputed)
+        recomputed.execute("ALTER VIEW v_coverage RENAME TO renamed_v_coverage")
+        recomputed.commit()
+        assert delays.read_delays(recomputed, saved=True) == before
+
+    def test_without_the_stored_view_it_names_it(self, recomputed):
+        remove(recomputed)
+        with pytest.raises(migrations.IncompleteSchema, match="mv_coverage"):
+            delays.read_delays(recomputed, saved=True)
+        # A live read does not need the stored view.
+        assert delays.read_delays(recomputed).companions

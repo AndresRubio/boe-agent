@@ -24,6 +24,7 @@ import psycopg
 
 from boe_agent.db.entities import SOURCE
 from boe_agent.db.reading import require_functions, read_several
+from boe_agent.db.stored_figures import stored_name
 from boe_agent.domain.dossier_input import Nif, Text
 
 #: The relations the dossier reads.
@@ -31,6 +32,13 @@ REQUIRED_TABLES = (
     "entities", "entity_names", "grants", "v_award", "v_coverage",
     "v_sme_award", "v_notice_cpv", "v_coverage_pages",
 )
+
+#: The two coverage views, the only relations of the dossier that have a stored copy.
+_COVERAGE_VIEWS = ("v_coverage", "v_coverage_pages")
+
+#: What `read_dossier(saved=True)` reads: the stored copy where a coverage view was.
+STORED_REQUIRED_TABLES = tuple(
+    stored_name(table) if table in _COVERAGE_VIEWS else table for table in REQUIRED_TABLES)
 
 #: `require_tables` only looks at relations, so the functions are checked apart.
 SEARCH_FUNCTIONS = ("search_entities(text)", "search_awardees(text)")
@@ -155,32 +163,82 @@ class Dossier:
         return self.grants.n == 0 and without_contracts
 
 
+#: A current grant of this `person_id` carries a NIF, so its grants without one take that NIF.
+_HAS_A_NIF = (
+    "SELECT FROM grants s WHERE s.valid_to IS NULL AND s.beneficiary_nif IS NOT NULL"
+    " AND s.person_id = {person_id}"
+)
+
 #: The current grants of `%(key)s`, by the rule of `entities._resolve`: its NIF, else
 #: the smallest NIF seen with its `person_id`, else the stored entity's, else `idp:`.
 #: `COLLATE "C"` matches Python's `min`, which compares code points.
-_OWN_GRANTS = """
-WITH nif_of_person_id AS (
-    SELECT person_id, min(beneficiary_nif COLLATE "C") AS nif
-    FROM grants
-    WHERE valid_to IS NULL AND beneficiary_nif IS NOT NULL
-    GROUP BY person_id
+#:
+#: It starts from `%(nif)s` and `%(person_id)s`, the two halves of the key that
+#: `query_parameters` takes apart, so every read of `grants` goes through an index.
+#: `v_grant_key` states the same rule for all grants at once, and the tests compare the two.
+_OWN_GRANTS = f"""
+WITH person_ids AS (
+    -- The `person_id`s whose grants without a NIF are of this key.
+    -- Its smallest NIF is this one. A scalar subquery, as in `v_grant_key`, keeps the planner
+    -- from joining all of `grants` to find it.
+    SELECT g.person_id
+    FROM (SELECT DISTINCT person_id FROM grants
+          WHERE valid_to IS NULL AND beneficiary_nif = %(nif)s) AS g
+    WHERE (SELECT min(s.beneficiary_nif COLLATE "C") FROM grants s
+           WHERE s.valid_to IS NULL AND s.beneficiary_nif IS NOT NULL
+             AND s.person_id = g.person_id) = %(nif)s
+    UNION
+    -- No current grant gives it a NIF, and the stored entity keeps this one.
+    SELECT e.person_id
+    FROM entities e
+    WHERE e.key = %(key)s AND e.nif IS NOT NULL
+      AND NOT EXISTS ({_HAS_A_NIF.format(person_id="e.person_id")})
+    UNION
+    -- Nothing gives it a NIF, and it is the one in an `idp:` key.
+    SELECT %(person_id)s::bigint
+    WHERE NOT EXISTS ({_HAS_A_NIF.format(person_id="%(person_id)s::bigint")})
+      AND NOT EXISTS (SELECT FROM entities e
+                      WHERE e.person_id = %(person_id)s::bigint AND e.nif IS NOT NULL)
 ),
 own_grants AS (
     SELECT c.*
     FROM grants c
-    LEFT JOIN nif_of_person_id p
-      ON c.beneficiary_nif IS NULL AND p.person_id = c.person_id
-    LEFT JOIN entities e
-      ON c.beneficiary_nif IS NULL AND e.person_id = c.person_id AND e.nif IS NOT NULL
-    WHERE c.valid_to IS NULL
-      AND CASE
-            WHEN c.beneficiary_nif IS NOT NULL THEN 'nif:' || c.beneficiary_nif
-            WHEN p.nif IS NOT NULL THEN 'nif:' || p.nif
-            WHEN e.nif IS NOT NULL THEN 'nif:' || e.nif
-            ELSE 'idp:' || c.person_id
-          END = %(key)s
+    WHERE c.valid_to IS NULL AND c.beneficiary_nif = %(nif)s
+    UNION ALL
+    SELECT c.*
+    FROM grants c
+    WHERE c.valid_to IS NULL AND c.beneficiary_nif IS NULL
+      AND c.person_id IN (SELECT person_id FROM person_ids)
 )
 """
+
+_BIGINT = range(-2**63, 2**63)
+
+
+def _person_id_of(key: str) -> int | None:
+    """The `person_id` inside an `idp:` key, or `None` when `key` is not one as the database
+    writes it (`'idp:' || person_id`), which no grant can have."""
+    if not key.startswith("idp:"):
+        return None
+    text = key.removeprefix("idp:")
+    try:
+        number = int(text)
+    except ValueError:
+        return None
+    return number if str(number) == text and number in _BIGINT else None
+
+
+def query_parameters(key: str) -> dict:
+    """The parameters of every dossier query for `key`. `nif` and `person_id` are the key taken
+    apart, and at most one of them is not `None`."""
+    return {
+        "key": key,
+        "nif": key.removeprefix("nif:") if key.startswith("nif:") else None,
+        "person_id": _person_id_of(key),
+        "figures": list(PERIOD_FIGURES),
+        "source": SOURCE,
+    }
+
 
 _COMMON_QUERIES = {
     "header": (
@@ -203,16 +261,25 @@ _COMMON_QUERIES = {
         "SELECT call_id, call_title, count(*), sum(aid_equivalent) FROM own_grants"
         " GROUP BY call_id, call_title ORDER BY 4 DESC, 1"
     ),
-    "companions": (
-        "SELECT ledger, figure, day_window, numerator, denominator, population FROM v_coverage"
-        " WHERE day_window IS NULL ORDER BY ledger DESC, figure"
-    ),
-    "period": PERIOD_QUERY,
-    "page_companions": (
-        "SELECT ledger, figure, day_window, numerator, denominator, population"
-        " FROM v_coverage_pages WHERE day_window IS NULL ORDER BY ledger DESC, figure"
-    ),
 }
+
+
+def _unwindowed_query(relation: str) -> str:
+    return (
+        f"SELECT ledger, figure, day_window, numerator, denominator, population FROM {relation}"
+        " WHERE day_window IS NULL ORDER BY ledger DESC, figure"
+    )
+
+
+def _coverage_queries(*, saved: bool) -> dict[str, str]:
+    """The three coverage reads of a dossier, from the live views or from their stored copies."""
+    coverage, pages = (
+        tuple(stored_name(view) for view in _COVERAGE_VIEWS) if saved else _COVERAGE_VIEWS)
+    return {
+        "companions": _unwindowed_query(coverage),
+        "period": period_query(coverage),
+        "page_companions": _unwindowed_query(pages),
+    }
 
 #: `v_award` holds only current rows. `own_amount` is `NULL` on a shared lot.
 _OF_NIF = "FROM v_award WHERE upper(awardee_nif) = %(nif)s"
@@ -313,16 +380,21 @@ def resolve(conn: psycopg.Connection, entry: Nif | Text) -> UniqueKey | Candidat
 
 
 def read_dossier(
-    conn: psycopg.Connection, key: str, *, tables: Sequence[str] = REQUIRED_TABLES
+    conn: psycopg.Connection, key: str, *, saved: bool = False,
+    tables: Sequence[str] | None = None,
 ) -> Dossier:
     """Reads the dossier of `key` in one `REPEATABLE READ` snapshot, rolled back on
-    exit, so totals and companion figures describe the same state. Raises
-    `IncompleteSchema` if one of `tables` is missing."""
-    nif = key.removeprefix("nif:") if key.startswith("nif:") else None
-    parameters = {
-        "key": key, "nif": nif, "figures": list(PERIOD_FIGURES), "source": SOURCE,
-    }
-    queries = dict(_COMMON_QUERIES)
+    exit, so totals and companion figures describe the same state.
+
+    `saved` reads the coverage from `mv_coverage` and `mv_coverage_pages`, which are as
+    old as the copy; the entity's own totals are live either way. `tables` is what must
+    exist, by default what the chosen read names. Raises `IncompleteSchema` if one is
+    missing."""
+    if tables is None:
+        tables = STORED_REQUIRED_TABLES if saved else REQUIRED_TABLES
+    parameters = query_parameters(key)
+    nif = parameters["nif"]
+    queries = {**_COMMON_QUERIES, **_coverage_queries(saved=saved)}
     if nif is not None:
         queries.update(_CONTRACT_QUERIES)
     rows = read_several(

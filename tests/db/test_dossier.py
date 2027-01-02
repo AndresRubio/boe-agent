@@ -12,7 +12,9 @@ from decimal import Decimal
 import pytest
 
 from boe_agent.db import entities, dossier
+from boe_agent.db.migrations import IncompleteSchema
 from boe_agent.domain.dossier_input import Nif, Text
+from tests.support.stored_figures import recompute, remove
 from tests.db.test_views import (
     _seed_grants,
     _seed_contracts,
@@ -49,6 +51,28 @@ def _contract(i: int, **changes) -> dict:
 @pytest.fixture
 def conn(migrated_connection):
     return migrated_connection
+
+
+def _assert_every_dossier_is_that_of_the_view(conn, *without_grants: str) -> None:
+    """Each key of `v_grant_key` gets in its dossier the grants the view gives it: the tally, the
+    money and both breakdowns. The keys in `without_grants` get none."""
+    per_grantor = conn.execute(
+        "SELECT key, level1, level2, level3, count(*), sum(aid_equivalent) FROM v_grant_key"
+        " GROUP BY key, level1, level2, level3").fetchall()
+    per_call = conn.execute(
+        "SELECT key, call_id, call_title, count(*), sum(aid_equivalent) FROM v_grant_key"
+        " GROUP BY key, call_id, call_title").fetchall()
+    conn.rollback()
+    keys = {row[0] for row in per_grantor}
+    assert keys and not keys & set(without_grants)
+    for key in sorted(keys | set(without_grants)):
+        f = dossier.read_dossier(conn, key)
+        grantors = {row[1:] for row in per_grantor if row[0] == key}
+        assert set(f.grants.by_grantor) == grantors, key
+        assert len(f.grants.by_grantor) == len(grantors), key
+        assert set(f.grants.by_call) == {row[1:] for row in per_call if row[0] == key}, key
+        assert (f.grants.n, f.grants.aid_equivalent) == (
+            sum(row[-2] for row in grantors), sum((row[-1] for row in grantors), Decimal(0))), key
 
 
 @pytest.fixture
@@ -298,6 +322,7 @@ class TestTheGrantsAreThoseOfTheDimension:
         f = dossier.read_dossier(conn, f"nif:{NIF_OTHER}")
         assert (f.grants.n, f.grants.aid_equivalent) == (1, Decimal("5.00"))
         assert dossier.read_dossier(conn, "idp:4101").grants.n == 0
+        _assert_every_dossier_is_that_of_the_view(conn, "idp:4101")
 
     def test_under_nif_person_id_drift_dossier_and_dimension_separate(self, conn):
         """A known limit, pinned here. With one NIF seen under two `person_id`s the dimension
@@ -342,6 +367,7 @@ class TestTheGrantsAreThoseOfTheDimension:
         of_idp = dossier.read_dossier(conn, "idp:4305")
         assert of_idp.header == dossier.Header("idp:4305", None, None)
         assert (of_idp.grants.n, of_idp.grants.aid_equivalent) == (1, Decimal("5.00"))
+        _assert_every_dossier_is_that_of_the_view(conn)
 
     def test_the_tally_of_each_dossier_is_the_sum_of_its_times(self, seeded):
         # A row without a NIF under the `person_id` of `NIF_OTHER`: without it, filtering by
@@ -399,6 +425,82 @@ class TestTheGrantsAreThoseOfTheDimension:
         assert "GRAFIA INTRUSA DEL BOE" not in [name for name, _ in f.grant_spellings]
 
 
+class TestTheGrantsAreFoundFromTheKey:
+    """The dossier starts from the NIF or the `person_id` inside its key and reads the grants
+    through indexes. Each branch of the rule is compared with `v_grant_key`, which works the key
+    out for every grant."""
+
+    def test_a_person_id_with_two_nifs_gives_its_rows_without_one_to_the_smaller(self, conn):
+        smaller, larger = sorted((NIF_BOTH, NIF_OTHER))
+        _seed_grants(
+            conn,
+            [
+                _grant(0, beneficiary_nif=larger, person_id=4401,
+                       aid_equivalent=Decimal("10.00"), face_amount=Decimal("10.00")),
+                _grant(1, beneficiary_nif=smaller, person_id=4401,
+                       aid_equivalent=Decimal("20.00"), face_amount=Decimal("20.00")),
+                _grant(2, beneficiary_nif=None, person_id=4401,
+                       aid_equivalent=Decimal("5.00"), face_amount=Decimal("5.00")),
+                _grant(3, beneficiary_nif=None, person_id=4402,
+                       aid_equivalent=Decimal("7.00"), face_amount=Decimal("7.00")),
+            ],
+        )
+        conn.commit()
+        of_smaller = dossier.read_dossier(conn, f"nif:{smaller}")
+        assert (of_smaller.grants.n, of_smaller.grants.aid_equivalent) == (2, Decimal("25.00"))
+        of_larger = dossier.read_dossier(conn, f"nif:{larger}")
+        assert (of_larger.grants.n, of_larger.grants.aid_equivalent) == (1, Decimal("10.00"))
+        _assert_every_dossier_is_that_of_the_view(conn, "idp:4401")
+
+    @pytest.mark.parametrize("key", [
+        "idp:", "idp:abc", "idp:01003", "idp:+1003", "idp: 1003", "idp:-1003", "nif:", "1003",
+        NIF_BOTH, f"NIF:{NIF_BOTH}", f"nif:{NIF_BOTH.lower()}", f"idp:{NIF_BOTH}",
+    ])
+    def test_a_key_no_grant_has_reads_none(self, seeded, key):
+        f = dossier.read_dossier(seeded, key)
+        assert (f.grants.n, f.grants.by_grantor, f.grants.by_call) == (0, (), ())
+
+    def test_the_seeded_keys_are_those_of_the_view(self, seeded):
+        _assert_every_dossier_is_that_of_the_view(seeded, "idp:1001", f"nif:{NIF_BOE_ONLY}")
+
+    def test_it_reads_grants_through_indexes_and_never_whole(self, conn):
+        """3,000 grants of 300 NIFs and 30 without one, analyzed so that the planner chooses by
+        its estimates."""
+        _seed_grants(conn, [
+            _grant(i, beneficiary_nif=f"A{i % 300:08d}", person_id=7000 + i % 300)
+            for i in range(3_000)
+        ] + [
+            _grant(3_000 + i, beneficiary_nif=None, person_id=7000 + i) for i in range(30)
+        ])
+        conn.commit()
+        conn.execute("ANALYZE grants")
+        conn.commit()
+        for key in ("nif:A00000007", "idp:7007", "idp:9999"):
+            for name in ("grants", "by_grantor", "by_call"):
+                try:
+                    conn.execute("SET LOCAL jit = off")
+                    row = conn.execute(
+                        "EXPLAIN (FORMAT JSON) " + dossier._COMMON_QUERIES[name],
+                        dossier.query_parameters(key)).fetchone()
+                finally:
+                    conn.rollback()
+                assert row is not None
+                nodes = _plan_nodes(row[0][0]["Plan"])
+                whole = [n for n in nodes
+                         if n["Node Type"] == "Seq Scan" and n.get("Relation Name") == "grants"]
+                assert not whole, (key, name)
+                if key.startswith("nif:"):
+                    assert "grants_beneficiary_nif_current_idx" in {
+                        n.get("Index Name") for n in nodes}, (key, name)
+        f = dossier.read_dossier(conn, "nif:A00000007")
+        assert f.grants.n == 11  # ten with the NIF and the one without, of the same person id
+
+
+def _plan_nodes(plan: dict) -> list[dict]:
+    """Every node of `plan`, `InitPlan` and `SubPlan` included."""
+    return [plan] + [node for child in plan.get("Plans", []) for node in _plan_nodes(child)]
+
+
 class TestTheCompanionsAndThePeriod:
     def test_every_row_without_a_window_and_only_those(self, seeded):
         expected = seeded.execute(
@@ -430,6 +532,46 @@ class TestTheCompanionsAndThePeriod:
             (row for row in with_window if row[1] in dossier.PERIOD_FIGURES), key=repr
         )
         assert any(row[1] not in dossier.PERIOD_FIGURES for row in with_window)
+
+
+class TestStoredCoverage:
+    """`saved` reads the three coverage blocks from `mv_coverage` and `mv_coverage_pages`. The
+    entity's own totals stay live. The seed comes after migrating, so `recompute` fills the stored
+    views."""
+
+    KEY = f"nif:{NIF_BOTH}"
+
+    @pytest.fixture
+    def recomputed(self, seeded):
+        _seed_swept_window(seeded, "2025-01-15", "2025-02-01T12:00:00Z")
+        _seed_boe_observation(
+            seeded, "2025-01-15", declared=3, stored=3, observed_at="2025-01-15T10:00:00Z")
+        seeded.commit()
+        recompute(seeded)
+        return seeded
+
+    def test_the_stored_coverage_is_the_live_one(self, recomputed):
+        stored = dossier.read_dossier(recomputed, self.KEY, saved=True)
+        assert stored == dossier.read_dossier(recomputed, self.KEY)
+        assert stored.companions and stored.period and stored.page_companions
+
+    def test_the_stored_one_does_not_read_the_live_views(self, recomputed):
+        before = dossier.read_dossier(recomputed, self.KEY)
+        recomputed.execute("ALTER VIEW v_coverage RENAME TO renamed_v_coverage")
+        recomputed.execute("ALTER VIEW v_coverage_pages RENAME TO renamed_v_coverage_pages")
+        recomputed.commit()
+        assert dossier.read_dossier(recomputed, self.KEY, saved=True) == before
+
+    def test_without_the_stored_views_it_names_one(self, recomputed):
+        remove(recomputed)
+        with pytest.raises(IncompleteSchema, match="mv_coverage"):
+            dossier.read_dossier(recomputed, self.KEY, saved=True)
+        # A live read does not need the stored views.
+        assert dossier.read_dossier(recomputed, self.KEY).companions
+
+    def test_tables_given_by_the_caller_are_required_as_given(self, recomputed):
+        with pytest.raises(IncompleteSchema, match="no_such_table"):
+            dossier.read_dossier(recomputed, self.KEY, saved=True, tables=("no_such_table",))
 
 
 class TestByNameInBothLedgers:

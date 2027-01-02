@@ -5,6 +5,8 @@
 - Grantors are ordered by number of grants, never by delay, and no delay is compared with a legal
   deadline: which one applies is not settled.
 - Delay lines carry no percentage. The companion figures cover everything loaded.
+- The command reads the live `v_coverage`; only `read_delays(saved=True)` reads `mv_coverage`.
+  The delays themselves are always live.
 - Exits 2 naming what an incomplete schema lacks. Applies no migration.
 
 The figures are explained in docs/coverage-and-metrics.md.
@@ -12,10 +14,11 @@ The figures are explained in docs/coverage-and-metrics.md.
 
 from typing import NamedTuple
 
-from boe_agent.commands.metrics import COMPANIONS_QUERY, companion_lines
+from boe_agent.commands.metrics import companion_lines, companions_query
 from boe_agent.db.connection import connect_db
 from boe_agent.domain.share import Share
 from boe_agent.db.reading import read_several
+from boe_agent.db.stored_figures import stored_name
 from boe_agent.db.migrations import IncompleteSchema
 
 #: The relations the queries name and the base tables under them. This list is also part of the page role's
@@ -30,6 +33,10 @@ REQUIRED_TABLES = (
     "grantors",
     "grantor_spellings",
 )
+
+#: What reading the companion figures from the stored view needs: `mv_coverage` where `v_coverage` was.
+STORED_REQUIRED_TABLES = tuple(
+    stored_name(table) if table == "v_coverage" else table for table in REQUIRED_TABLES)
 
 QUERY = "SELECT * FROM v_publication_delay ORDER BY month"
 
@@ -67,16 +74,19 @@ class Reading(NamedTuple):
     companions: list[tuple]
 
 
-def read_delays(conn) -> Reading:
+def read_delays(conn, *, saved: bool = False) -> Reading:
     """The months, the delay per grantor and the companion figures, in one read-only transaction, so a
     section's counts and its month's come from the same data.
 
-    Raises `IncompleteSchema` if something is missing. Does not close `conn`."""
-    rows_read = read_several(conn, tables=REQUIRED_TABLES, queries={
-        "months": (QUERY, None),
-        "by_grantor": (BY_GRANTOR_QUERY, None),
-        "companions": (COMPANIONS_QUERY, None),
-    })
+    `saved` reads the companion figures from `mv_coverage`, which is as old as the copy. The delays are
+    live either way. Raises `IncompleteSchema` if something is missing. Does not close `conn`."""
+    coverage_relation = stored_name("v_coverage") if saved else "v_coverage"
+    rows_read = read_several(
+        conn, tables=STORED_REQUIRED_TABLES if saved else REQUIRED_TABLES, queries={
+            "months": (QUERY, None),
+            "by_grantor": (BY_GRANTOR_QUERY, None),
+            "companions": (companions_query(coverage_relation), None),
+        })
     return Reading(rows_read["months"], rows_read["by_grantor"], rows_read["companions"])
 
 
