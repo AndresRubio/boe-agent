@@ -5,6 +5,7 @@ points that exist. Nothing here runs any of the commands: the hook only reads th
 """
 
 import importlib.util
+import itertools
 import json
 import re
 import shutil
@@ -96,16 +97,83 @@ def test_one_live_row_is_enough():
     # A command that only starts with a substitution.
     "caffeinate -i bash -c \"$(which uv) run pytest -m network\"",
     "tmux new-session -d -s x \"$(pwd)/.venv/bin/python -m boe_agent.commands.taxonomies\"",
+    "bash -c \"`echo \"uv run python tests/fixtures/capture_boe_days.py\"`\"",
+    "eval \"$(echo 'export A=1'; echo '" + RUN + "taxonomies')\"",
+    "eval $(echo 'export A=1'; echo '" + RUN + "taxonomies')",
+    "nohup $(echo " + RUN + "taxonomies)",
+    "echo \"$(bash -c \"uv run pytest -m \\\"network\\\"\")\"",
+    "git bisect run bash <<'E'\n" + RUN + "taxonomies\nE",
+    "bash -c `echo \\`" + RUN + "taxonomies\\``",
+    "echo `date \\`nohup deploy/mac/pipeline.sh\\``",
+    "echo 'one ` here' \"`" + RUN + "reconcile 2025`\"",
+    "dash -c \"$(echo " + RUN + "taxonomies)\"",
+    "eval $(true | echo " + RUN + "taxonomies)",
+    "eval $(date; (echo " + RUN + "taxonomies))",
+    "watch '$(nohup $(echo " + RUN + "taxonomies))'",
+    "bash -c \"echo \\`" + RUN + "taxonomies\\`\"",
+    "bash -c \"echo \\$(deploy/mac/pipeline.sh)\"",
+    "bash -c \"echo \\\"\\$(ssh host \\\"docker start boe-pipeline\\\")\\\"\"",
+    "ssh host $(echo " + RUN + "taxonomies)",
+    "find . -exec sh -c $(echo " + RUN + "taxonomies) \\;",
+    "python -c \"$(cat <<'E'\nfrom boe_agent.commands import sweep\nsweep.main()\nE\n)\"",
+    "echo \"don't wait\"; OUT=`deploy/mac/pipeline.sh`; echo \"it's done: $OUT\"",
+    "echo \"it's on: `deploy/mac/pipeline.sh`\"; echo \"it's done\"",
+    "echo \"it's `deploy/mac/pipeline.sh`, isn't it\"",
+    "echo \\`; echo `deploy/mac/pipeline.sh`",
+    "echo `date # now`; deploy/mac/pipeline.sh",
+    "bash -c 'date\ndeploy/mac/pipeline.sh\ndate'",
+    "echo `deploy/mac/pipeline.sh # it's ok`",
+    "echo `date \\`date \\\\\\`nohup deploy/mac/pipeline.sh\\\\\\`\\``",
+    "X=`grep -n \"\\$(uv run pytest -m network -k \"a\")\" f`",
+    "python3 tools/report.py \"$(bash <<'E'\n" + RUN + "taxonomies\nE\n)\"",
+    "python3 tools/report.py \"$(cat <<'E' | bash\n" + RUN + "taxonomies\nE\n)\"",
+    "N=$(bash -c \"$(cat <<'E'\n" + RUN + "taxonomies\nE\n)\")",
+    "echo '" + RUN + "taxonomies' |\n  bash",
+    "echo '" + RUN + "taxonomies' | \n  bash",
+    "cat <<'E' |\n" + RUN + "taxonomies\nE\nbash",
+    "uv run pytest -m net\\\nwork",
+    "# a note \\\n" + RUN + "taxonomies",
+    "echo $'it\\'s'; uv run pytest -m network",
+    "bash <<< \"$(echo " + RUN + "taxonomies)\"",
+    "ksh -c \"$(echo " + RUN + "taxonomies)\"",
+    "bash -c '\"deploy/mac/pipeline.sh\"'",
+    "bash -c 'deploy/mac/pipeline.sh>x'",
+    "bash -c 'deploy/mac/pipeline.sh|cat'",
+    "bash -c 'deploy/mac/pipeline.sh&'",
+    "bash -c '(deploy/mac/pipeline.sh)'",
+    "bash -c 'uv\trun\tpytest\t-m\tnetwork'",
+    "perl -e 'system(\"deploy/mac/pipeline.sh\")'",
+    "perl -we 'system qw(" + RUN + "taxonomies)'",
+    "perl -e 'exec { $ARGV[0] } @ARGV' " + RUN + "taxonomies",
+    "perl -e '$c=\"" + RUN + "taxonomies\"; system $c'",
+    "git rebase -ix 'uv run pytest -m network' main",
+    "git rebase -x'uv run pytest -m network' main",
+    # Shell text without a space in it.
+    "bash -c 'X=`deploy/mac/pipeline.sh`'",
+    "bash -c 'deploy/mac/pipeline.sh;date'",
+    # A substitution in front of the path, which is still the file that runs.
+    "uv run python \"$(pwd)/tests/fixtures/capture_boe_days.py\"",
     # The value of an option is not the program.
     *(f"uv run {option} git python -m boe_agent.commands.taxonomies" for option in (
-        "--with", "-w", "--with-requirements", "--group", "--only-group", "--extra", "--package", "--env-file",
-        "--python", "--directory", "--project")),
+        "-C", "-P", "-f", "-i", "-p", "-w", "--allow-insecure-host", "--cache-dir", "--color", "--config-file",
+        "--config-setting", "--config-settings-package", "--default-index", "--directory", "--env-file",
+        "--exclude-newer", "--exclude-newer-package", "--extra", "--extra-index-url", "--find-links",
+        "--fork-strategy", "--group", "--index", "--index-strategy", "--index-url", "--keyring-provider",
+        "--link-mode", "--no-binary-package", "--no-build-isolation-package", "--no-build-package",
+        "--no-editable-package", "--no-extra", "--no-group", "--no-sources-package", "--only-group",
+        "--package", "--prerelease", "--prerelease-package", "--project", "--python", "--python-platform",
+        "--refresh-package", "--reinstall-package", "--resolution", "--upgrade-group", "--upgrade-package",
+        "--with", "--with-editable", "--with-requirements")),
     "uv run --extra find --directory git python -m boe_agent.commands.taxonomies",
     "uv run python -m tests.fixtures.capture_boe_days",
     # The capture scripts read no arguments, so this one captures.
     "uv run python -m tests.fixtures.capture_boe_days --help",
     "uv run python -m tests.fixtures.measure_boe_responses -h",
     "uv run python tests/fixtures/capture_boe_days.py",
+    "uv run python tests/fixtures/capture_*.py",
+    "uv run python src/boe_agent/commands/sweep*.py",
+    "cd tests/fixtures && uv run python capture_boe_days.py",
+    "cd src/boe_agent/commands && python ./sweep.py 2026-09-01 2026-09-12",
     "uv run python -m tests.fixtures.capture_grant_populations capture raw",
     # Around it
     "uv run python -m \\\n  boe_agent.commands.taxonomies",
@@ -143,8 +211,14 @@ def test_one_live_row_is_enough():
     "echo \"`" + RUN + "reconcile 2025`\"",
     "bash <<< '" + RUN + "taxonomies'",
     "bash <<'E'\n" + RUN + "taxonomies\nE",
+    "bash <<E\necho \"\\$(" + RUN + "taxonomies)\"\nE",
+    # The escapes belong to the quotes around the heredoc.
+    "ssh host \"(cat <<E\n\\$(" + RUN + "taxonomies)\nE\n)\"",
+    "echo \"$(\n  # it's slow\n  uv run pytest -m \"network\"\n)\"",
+    "dash -c \"python x.py \\\"\\$(bash <<'E'\nbash -c '\\`uv run python tests/fixtures/capture_boe_days.py\\`'\nE\n)\\\"\"",
     "C='" + RUN + "taxonomies'; bash -c \"$C\"",
     "cat <<E\n$(" + RUN + "reconcile 2025)\nE",
+    "cat <<E\nIt isn't `" + RUN + "reconcile 2025`, it's text\nE",
     # Without `-m`
     "uv run python -u src/boe_agent/commands/sweep.py 2026-09-01 2026-09-12",
     "uv run src/boe_agent/commands/sweep.py 2026-09-01 2026-09-12",
@@ -156,6 +230,14 @@ def test_one_live_row_is_enough():
     "python -c 'import runpy; runpy.run_module(\"tests.fixtures.capture_boe_days\")'",
     *(f"python -c 'x.{call}(\"cd /x; python -m boe_agent.commands.taxonomies\")'" for call in
       ("system", "popen", "run", "call", "check_call", "check_output", "getoutput")),
+    "python -c 'import os; os.system(\"uv run pytest -m network\")'",
+    "python -c 'import os; os.system(\"git pull\\n" + RUN + "taxonomies\")'",
+    "python -c 'import os; os.system(\"# load\\nuv run pytest -m network\")'",
+    "python -c 'import os; os.system(\"bash -c \\\"$(echo uv run pytest -m network)\\\"\")'",
+    "python -c 'import subprocess; subprocess.Popen([\"uv\", \"run\", \"pytest\", \"-m\", \"network\"])'",
+    "python -c 'from tests.fixtures import capture_boe_days as c; c.main()'",
+    "python -c 'import os; os.system(\"$(which uv) run pytest -m network\")'",
+    "python -c 'x.run([\"uv\", \"run\", \"pytest\", \"-m\", \"network\"])'",
     "python <<'E'\nsubprocess.run(\n    \"python -m boe_agent.commands.taxonomies\",\n    shell=True)\nE",
     "uv run python -c 'import sys; from boe_agent.commands import sweep; sweep.main()'",
     "uv run python -c 'import runpy; runpy.run_module(\"boe_agent.commands.sweep\")'",
@@ -178,6 +260,8 @@ def test_one_live_row_is_enough():
     "docker run --rm \"$BOE_PIPELINE_IMAGE\"",
     "docker start boe-pipeline",
     "docker restart boe-pipeline",
+    "docker start boe-pipeline another",
+    "docker start boe-pipeline <<< 'text'",
     "launchctl start es.boe-agent.pipeline",
     "launchctl load ~/Library/LaunchAgents/es.boe-agent.pipeline.plist",
     "deploy/mac/pipeline.sh",
@@ -185,6 +269,7 @@ def test_one_live_row_is_enough():
     "nohup deploy/mac/pipeline.sh &",
     "cd deploy/mac && ./pipeline.sh",
     "bash -x deploy/mac/pipeline.sh",
+    "ssh -n host deploy/mac/pipeline.sh",
     "nice -n 10 deploy/mac/pipeline.sh",
     "bash deploy/mac/pipeline.sh",
     "launchctl kickstart -k gui/$UID/es.boe-agent.pipeline",
@@ -210,6 +295,36 @@ def test_it_asks(command):
     assert hook.live_part(command, TAGS) is not None
 
 
+LIVE = [RUN + "taxonomies", "uv run pytest -m network", "deploy/mac/pipeline.sh",
+        "uv run python tests/fixtures/capture_boe_days.py"]
+#: Programs that run, now or later, the text they are given. The hook knows only some of them by name.
+RUNNERS = ["bash -c {}", "dash -c {}", "caffeinate -i bash -c {}", "docker exec app sh -c {}", "ssh host {}",
+           "eval {}", "watch {}", "trap {} EXIT", "tmux new-session -d {}", "ruby -e {}", "find . -exec sh -c {} \\;"]
+#: The live command as an argument: plain, or inside a substitution that runs it.
+SUBSTITUTED = ["{}", "$({})", "`{}`", "X=$({})", "X=`{}`", "date; echo $({})"]
+
+
+#: What stands around it. The apostrophes are text, and must not pair up across the command.
+AROUND = ["{}", "echo \"don't\"; {}; echo \"it's\"", "python tools/report.py \"$(bash <<'E'\n{}\nE\n)\"",
+          "# it's a note\n{}"]
+
+
+@pytest.mark.parametrize("around", AROUND)
+@pytest.mark.parametrize("quote", ["'", '"'])
+@pytest.mark.parametrize("runner", RUNNERS)
+def test_it_asks_however_the_live_command_is_wrapped(runner, quote, around):
+    """A hole tends to sit in a mix of these, where no single example shows it."""
+    silent = [command for live, form in itertools.product(LIVE, SUBSTITUTED)
+              if hook.live_part(command := around.format(runner.format(quote + form.format(live) + quote)), TAGS) is None]
+    assert silent == []
+
+
+@pytest.mark.parametrize("around", AROUND)
+@pytest.mark.parametrize("form", ["$({})", "`{}`", '"$({})"', '"`{}`"', "$(date; echo \"`{}`\")"])
+def test_it_asks_about_a_live_substitution(form, around):
+    assert [live for live in LIVE if hook.live_part(around.format("X=" + form.format(live)), TAGS) is None] == []
+
+
 @pytest.mark.parametrize("command", [
     "git status",
     RUN + "sweep --completeness 2025-01-01 2025-12-31",
@@ -229,6 +344,7 @@ def test_it_asks(command):
     "N=`" + RUN + "delays`",
     RUN + "sweep \\\n  --completeness 2025-01-01 2025-12-31",
     "echo \"never closed",
+    "echo \"never closed, in boe_agent/web",
     # Text that names a command and runs nothing
     "git status  # don't run python -m boe_agent.commands.sweep",
     "git commit -m \"$MESSAGE\"",
@@ -241,6 +357,12 @@ def test_it_asks(command):
     "uv run python -m tests.support.mutate src/boe_agent/commands/sweep.py A B -- tests/x.py -q",
     "cat deploy/mac/pipeline.sh",
     "bash -n deploy/mac/pipeline.sh",
+    "bash -x -n deploy/mac/pipeline.sh",
+    "bash -xn deploy/mac/pipeline.sh",
+    "/bin/bash -n deploy/mac/pipeline.sh",
+    "awk '/exec/ {print}' deploy/mac/pipeline.sh",
+    "awk '{system(\"date\")}' deploy/mac/pipeline.sh",
+    "perl -pi -e 's/the system runs uv run pytest -m network/x/' docs/a.md",
     "find . -name pipeline.sh",
     "find . -name '*.md' -exec grep -l boe_agent.commands.sweep {} +",
     "git log --grep boe_agent.commands.sweep -x",
@@ -255,6 +377,23 @@ def test_it_asks(command):
     "perl -pi -e 's/boe_agent.comandos.barrido/boe_agent.commands.sweep/' docs/commands.md",
     "N=$(grep -c boe_agent.commands.sweep docs/commands.md)",
     "python tools/count.py \"$(grep -c boe_agent.commands.sweep docs/commands.md)\"",
+    "python tools/count.py \"$(grep -c boe_agent.commands.sweep a) $(grep -c boe_agent.commands.sweep b)\"",
+    "bash scripts/check.sh \"$(grep -rl boe_agent.commands.sweep docs)\"",
+    "grep -c $(echo boe_agent.commands.sweep) docs/commands.md",
+    "git commit -m 'Explain `uv run pytest -m network` and $(uv run pytest -m network)'",
+    "python tools/sweep.py 2026-09-01",
+    "git commit -m \"Explain \\$(uv run pytest -m network)\"",
+    "cat > notes.md <<E\nRun \\`pytest\\`. It isn't \\`" + RUN + "sweep\\`.\nE",
+    "cat > x.sh <<E\necho \"\\$(cat \\$1)\" \"\\$(sed 's/a/\"/' boe_agent/web)\"\nE",
+    "python tools/note.py \"$(cat <<'E'\nThen run " + RUN + "sweep\nE\n)\"",
+    "python -c 'from tests.fixtures import sample_award_route'",
+    "echo 'one `'; grep -rn boe_agent.commands.sweep docs; echo 'two `'",
+    "git rebase --exec='grep -rn boe_agent.commands.sweep docs' main",
+    "python tools/count.py \"$(echo \"a \\\"; deploy/mac/pipeline.sh\\\" b\")\"",
+    "grep ssh $(grep -rl boe_agent.commands.sweep docs)",
+    # Words that read the same each time, which the hook must not read forever.
+    "python tools/note.py 'one ` in pytest'",
+    "python tools/note.py 'one\u00a0pytest'",
     "uv run --with rich grep -rn boe_agent.commands.sweep docs",
     "bash scripts/check.sh; grep -rn boe_agent.commands.sweep docs",
     "echo '" + RUN + "sweep' | docker exec -i db psql -f -",
@@ -263,6 +402,9 @@ def test_it_asks(command):
     "[ -f deploy/mac/pipeline.sh ]",
     "shasum deploy/mac/pipeline.sh",
     "timeout 10 grep -rn boe_agent.commands.sweep docs",
+    "nice -n 10 cat deploy/mac/pipeline.sh",
+    "bash -c 'cat deploy/mac/pipeline.sh'",
+    "caffeinate -i cat deploy/mac/pipeline.sh",
     "grep -rn boe_agent.commands.sweep docs | python3 -c 'import sys; print(len(sys.stdin.read()))'",
     "grep -rn boe_agent.commands.sweep docs | grep bash",
     "for f in scripts/check.sh deploy/mac/pipeline.sh; do shellcheck $f; done",
@@ -347,14 +489,19 @@ def test_a_command_it_takes_too_long_to_read_asks(monkeypatch):
     monkeypatch.setattr(hook, "SECONDS", 0.05)
     monkeypatch.setattr(hook, "live_part", lambda command, tags: time.sleep(5))
     assert "too long" in hook._answer(RUN + "coverage")
-    assert "too long" in hook._answer("uv run python tests/fixtures/capture_boe_days.py")
+    assert "too long" in hook._answer("uv run python -m tests.fixtures.capture_boe_days")
+    assert "too long" in hook._answer("python capture_boe_days.py")
+    assert "too long" in hook._answer("docker run \"$BOE_PIPELINE_IMAGE\"")
+    assert "too long" in hook._answer("py.test -m network")
     assert hook._answer("git status") is None
 
 
 def test_a_long_command_is_read_at_once():
-    """Each `eval` once read the rest of the line again, which doubled the time per word."""
+    """An `eval` that read the rest of the line again would double the time with each word."""
     start = time.monotonic()
     hook.live_part("x " + "eval ssh watch " * 2000 + "y " * 20000, TAGS)
+    # Each comment could be read in two ways, which doubles the time too.
+    hook._answer('echo "$(' + "\n # pytest" * 100)
     assert time.monotonic() - start < 5
 
 
